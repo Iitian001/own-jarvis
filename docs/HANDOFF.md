@@ -24,6 +24,12 @@ Holes found by attacking the prototypes. The app was copied from the unfixed ver
 - Office automation (`com`) uses the same one-use approvals.
 Speed facts for honest wording: real-Windows helper numbers are in the "Windows app" runs; do not claim "faster than Skydive" until it is raced.
 
+## Must fix: weak computers (seen on real Windows without a graphics chip, 24 Dec)
+Pictures: the "Windows picture" workflow (`tests/windows/picture.ts`).
+- The start sequence was still showing lines more than 60 s after opening. It must follow the clock, end within 3 s whatever the frame rate, and never hold back the chat box.
+- The animation used so much processor that the helper failed to fill a box (`not_found` after 4.9 s). Lower the quality by itself when frames are slow, down to a still picture; pause drawing while the window is covered or hidden and while Jarvis uses the screen.
+- Done when `tests/windows/picture.ts` passes and its first picture shows the chat, not the start sequence.
+
 ## Proven, and how
 | Part | Result | Where |
 |---|---|---|
