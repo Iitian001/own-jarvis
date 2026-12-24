@@ -98,7 +98,7 @@ fn invoke(i: &Item) -> R<&'static str> {
             if p & P_SELECT != 0 && matches!(role, "tab" | "radio" | "item") { el.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)?.Select()?; return Ok("select") }
             if p & P_INVOKE != 0 { el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke()?; return Ok("invoke") }
             if p & P_EXPAND != 0 { let x = el.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)?; if x.CurrentExpandCollapseState()? == ExpandCollapseState_Expanded { x.Collapse()? } else { x.Expand()? } return Ok("expand") }
-            el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)?.DoDefaultAction()?; Ok("default")
+            let l = el.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)?; if l.CurrentDefaultAction()?.is_empty() { return Err(Error::empty()) } l.DoDefaultAction()?; Ok("default")
         })(); let _ = tx.send(r.map_err(|e| e.to_string()));
     } });
     match rx.recv_timeout(Duration::from_millis(400)) { Ok(Ok(s)) => Ok(s), Ok(Err(m)) => Err(json!({"err":"no_pattern","msg":m})), Err(_) => Ok("sent") }
@@ -111,6 +111,9 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
             crate::overlay::pointer(x, y); input::click(x, y, s["button"].as_str().unwrap_or("left"), s["count"].as_u64().unwrap_or(1) as u32).map_err(e)?; Ok(json!({"on":i.as_ref().map(line),"form_ms":ms})) }
         "press" => { let i = target(u, s, !dry)?; let h = root_of(&i); can_act(h)?; let ms = gate(u, s, dry, "press", Some(&i), h, "")?; if dry { return Ok(json!({})) }
             let c = center(&i); crate::overlay::pointer(c.0, c.1);
+            // Without a real press command, "default action" may answer "done" and do nothing. A click on this very control is sure.
+            if i.pats & (P_TOGGLE | P_INVOKE | P_EXPAND) == 0 && !(i.pats & P_SELECT != 0 && matches!(i.role, "tab" | "radio" | "item")) {
+                if let Ok((x, y, g)) = point(u, s) { if win::at(x, y) == h && g.as_ref().is_some_and(|g| g.name == i.name && g.role == i.role && (g.id == i.id || i.native)) { input::click(x, y, "left", 1).map_err(e)?; return Ok(json!({"how":"mouse","form_ms":ms})) } } }
             match invoke(&i) { Ok(how) => Ok(json!({"how":how,"form_ms":ms})),
                 // The ticket is used up, so this must be the very same control.
                 Err(_) => { let (x, y, g) = point(u, s)?; if win::at(x, y) != h || !g.as_ref().is_some_and(|g| g.name == i.name && g.role == i.role && (g.id == i.id || i.native)) { return Err(json!({"err":"covered","found":g.as_ref().map(line)})) } input::click(x, y, "left", 1).map_err(e)?; Ok(json!({"how":"mouse","form_ms":ms})) } } }
