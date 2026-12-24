@@ -73,6 +73,10 @@ test('"close whatsapp" closes that tab only, and never a whole window', async ()
   await run(async ({ b, say, d }) => { b.tabs = []; b.hidden = true; b.add(WA, 'WhatsApp'); const x = await say('close whatsapp'); assert.ok(!x.ok); assert.match(x.say!, /not sure/); assert.equal(b.tabs.length, 1); assert.ok(d.wins.includes(b.w)); });
   await run(async ({ b, say }) => { const t = b.add(WA, 'WhatsApp', undefined, false); t.mute = true; const x = await say('close whatsapp'); assert.ok(!x.ok, 'the address is not known'); assert.equal(b.tabs.length, 2); });
 });
+test('the browser also reports a page that is not in front, as while a tab is shared: nothing is closed or taken for it', () => run(async ({ b, say, d }) => {
+  b.tabs = []; b.add('https://web.telegram.org/a/', 'Telegram', (put) => { put('other', 'document', 'WhatsApp', [-20, -60, 1400, 760], { value: WA }); }); b.add('https://news.example/', 'News', undefined, false); b.on = 0; const x = await say('close whatsapp'); assert.ok(!x.ok, JSON.stringify(x)); assert.equal(b.tabs.length, 2); assert.deepEqual(d.effects, []); assert.ok(!d.log.includes('ctrl+w'));
+}));
+test('a frame inside the page does not hide its address', () => run(async ({ b, say }) => { b.add(WA, 'WhatsApp', (put) => { put('f', 'document', 'Frame', [50, 50, 200, 200], { value: 'https://frame.example/' }); }); const x = await say('close whatsapp'); assert.ok(x.ok, JSON.stringify(x)); assert.ok(!b.tabs.some((t) => t.url === WA)); }));
 test('locked: nothing is switched or opened', () => run(async ({ app, b, say }) => { b.add(WA, 'WhatsApp', undefined, false); app.core.safety.setMode('locked'); const x = await say('open whatsapp'); assert.ok(!x.ok); assert.equal(b.on, 0); assert.deepEqual(b.opened, []); }));
 test('"open the whatsapp app" without it: one short sentence, and the web version', () => run(async ({ b, say }) => { const x = await say('open the whatsapp app'); assert.ok(x.ok); assert.match(x.say!, /not installed/); assert.deepEqual(b.opened, [WA]); }));
 

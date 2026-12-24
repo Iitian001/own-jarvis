@@ -10,6 +10,8 @@
 - A damaged database is put aside as `jarvis.sqlite.damaged-<time>` and the newest daily copy is used.
 - One setting, `limits.agentsAtOnce`, decides how many agents work at the same time. A provider on this computer or home network always gets one job at a time. `brain.spreadAgents` spreads work over several providers; private data goes only to `brain.privateProviders`.
 - The helper (`native/bin`) is checked against `SHA256SUMS`. After any change in `native/windows-hands` run `node native/build.mjs`. Every action that needs a yes uses a one-use ticket and a task number.
+- A browser that a test tool controls also reports the pages of hidden tabs; a normal Edge or Chrome does not. So the Windows check of web versions starts the browser like any program. When two pages stand at the same place, `strip()` gives no address and nothing is closed.
+- A mission can pause for a limit that a late answer has already cleared. Then it is woken at once, once in ten minutes.
 - A button without a real press command gets a checked mouse click. "Default action" can say "done" and do nothing (seen on real Windows).
 - With a mail account connected, mail goes through `server/mail`; without one, the Gmail page is used.
 - Every file that is not in `scripts/changeable.mjs` is protected from Jarvis's own updates. `tests/improve/tricks.test.ts` looks for exact pieces of some files; if it says "the file changed, so this trick needs a new place", move the trick, do not remove it.

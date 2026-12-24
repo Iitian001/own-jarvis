@@ -18,11 +18,11 @@
 | Yes and Stop by voice | 🟡 | Same |
 | Page, themes, all views, phone size | 🟡 | Linux browser with a practice AI |
 | Several agents at once | 🟡 | Practice AI |
-| Web versions: WhatsApp, Telegram, YouTube, 80 services | 🟡 | Real browser on practice pages |
-| Sending a WhatsApp or Telegram message | 🟡 | Practice pages, one question, sent once |
+| Web versions: find, open, switch and close the right tab; YouTube; signed out | 🟡 | Windows, in a normal Edge, on practice pages. Never on the real sites |
+| Sending a WhatsApp or Telegram message | 🟡 | Windows, in a normal Edge, on practice pages: one question, sent once. Never on the real sites |
 | Email | 🟡 | Practice mail server |
 | Jarvis improves its own code, restarts, goes back | 🟡 | Linux, practice AI |
-| "Plan limit reached" message | 🟡 | Practice AI |
+| "Plan limit reached" message, and going on afterwards | 🟡 | Practice AI |
 | Other AI providers by address and key | 🟡 | Practice server |
 | Smart home, calendar entries, tool servers (MCP) | 🟡 | Practice servers |
 | Outlook mail | ❌ not possible yet | Microsoft needs its own sign-in |
