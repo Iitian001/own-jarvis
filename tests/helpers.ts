@@ -38,7 +38,7 @@ export async function pairedPage(app: App) {
 /** Builds the page into its own folder, so parallel work never fights over web/dist. Pass it on: testApp(mods, undefined, { webDist: buildPage() }). */
 export function buildPage(): string {
   const root = path.resolve(import.meta.dirname, '..'), out = path.join(tempDir(), 'dist');
-  execFileSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', path.join(root, 'web/vite.config.ts'), '--logLevel', 'error'], { cwd: root, stdio: 'inherit', env: { ...process.env, JARVIS_WEB_DIST: out } }); return out;
+  execFileSync(process.execPath, [path.join(root, 'node_modules/vite/bin/vite.js'), 'build', '--config', path.join(root, 'web/vite.config.ts'), '--logLevel', 'error', '--bypass-lock'], { cwd: root, stdio: 'inherit', env: { ...process.env, JARVIS_WEB_DIST: out } }); return out;
 }
 /** Chromium for .e2e.ts tests: this machine's Playwright, or installed Chrome/Edge through playwright-core. */
 export async function browser(args: string[] = []): Promise<import('playwright-core').Browser> {
