@@ -1,0 +1,59 @@
+name: Windows probe
+# Checks what a real Windows machine gives us: a usable desktop, the built-in C# compiler,
+# UI Automation, screen capture and input. Runs by hand, or when this file changes.
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/windows-probe.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: System
+        shell: powershell
+        run: |
+          (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber | Format-List | Out-String).Trim()
+          "Node $(node -v)"
+          "Session: $([Diagnostics.Process]::GetCurrentProcess().SessionId)  Interactive: $([Environment]::UserInteractive)"
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          "csc present: $(Test-Path $csc)"
+      - name: Desktop, capture, UI Automation and input
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+          $b = [Windows.Forms.SystemInformation]::VirtualScreen
+          "Screen: $($b.Width)x$($b.Height)"
+          try {
+            $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+            $g = [Drawing.Graphics]::FromImage($bmp)
+            $t = [Diagnostics.Stopwatch]::StartNew()
+            $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+            "Capture: ok in $($t.ElapsedMilliseconds) ms"
+          } catch { "Capture: FAILED $($_.Exception.Message)" }
+          $p = Start-Process notepad -PassThru
+          Start-Sleep 4
+          $root = [Windows.Automation.AutomationElement]::RootElement
+          $wins = $root.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition)
+          "Top-level windows: $($wins.Count)"
+          foreach ($w in $wins) { "  - $($w.Current.Name) [$($w.Current.ClassName)]" }
+          $np = $wins | Where-Object { $_.Current.ClassName -eq 'Notepad' } | Select-Object -First 1
+          if ($np) {
+            $t.Restart()
+            $n = $np.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition).Count
+            "Notepad: $n controls read in $($t.ElapsedMilliseconds) ms"
+            try { $np.SetFocus(); [Windows.Forms.SendKeys]::SendWait('hello from jarvis'); "Input: sent" } catch { "Input: FAILED $($_.Exception.Message)" }
+            Start-Sleep 1
+            $types = New-Object Windows.Automation.OrCondition(
+              (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Document)),
+              (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)))
+            $doc = $np.FindFirst([Windows.Automation.TreeScope]::Descendants, $types)
+            if ($doc) {
+              $pat = $null
+              if ($doc.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$pat)) { "Text read back: '$($pat.DocumentRange.GetText(100))'" }
+              elseif ($doc.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$pat)) { "Text read back: '$($pat.Current.Value)'" }
+            } else { "Text box: not found" }
+          } else { "Notepad window: not found" }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue

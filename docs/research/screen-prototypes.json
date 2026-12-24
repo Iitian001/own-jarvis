@@ -1,0 +1,340 @@
+[
+ {
+  "summary": "A working computer-control loop runs on a virtual Linux desktop (Xvfb + openbox) across a native GTK app, headed Chrome and a terminal. It captures, detects changes, reads the screen as text, clicks, types, scrolls and switches windows.\n\nLocal steps mostly take under 1 ms to about 25 ms (median), so the model's thinking time will dominate, not the hands. No model was connected in this track.\n\nText-first won clearly:\n- A browser page reads as 1.7 KB of text in 5.5 ms. A JPEG of the same page is 53 KB and takes 41 ms.\n- A native window reads as 1.3 KB of text in about 23 ms.\n- When a picture is needed, only the redrawn area is sent: about 5.6 KB, ready 9.5 ms after a key press. The whole-screen JPEG was 104-178 KB and took about 40 ms.\n\nThe safety part is built and passed all 18 checks in the final run:\n- A 1-pixel owner mouse move pauses the hands in 1.3 ms (median), with no further actions.\n- Esc twice stops them, and that stop cannot be resumed.\n- A separate guard process kills even frozen hands and releases any held mouse button or key.\n- If the guard dies or freezes, the hands stop themselves.\n\nLimits:\n- The owner was simulated through the display's non-injected mouse and keyboard devices, not a person.\n- Nothing ran on a real Mac or real Windows. Windows libraries and the owner-detection helper ran only under Wine 9. For the Mac I only inspected the shipped binaries.\n- The send/delete review check covers only controls pressed by name. It does not cover coordinate clicks, the Enter key or keyboard shortcuts.",
+  "recommendation": "Build it as text-first hands with a separate guard process, reusing the code in this folder.\n\n1. **Browser:** use playwright-core/CDP with our own small page-reading script, not Playwright's aria snapshot (about 10x slower and 14x larger here) or the full accessibility tree. Give Jarvis its own Chrome profile, because Chrome 136+ ignores the remote-debugging switches on the default profile. For the owner's real signed-in Chrome, Chrome 144+ has an opt-in at chrome://inspect/#remote-debugging with a permission dialog. I did not test that.\n\n2. **Native apps:** use the accessibility tree first, pressing and filling controls directly without moving the pointer. Linux uses libatspi through koffi (working here). Mac needs AXUIElement and Windows needs UI Automation, and both still have to be written.\n\n3. **Mouse and keyboard on Mac/Windows:** use robotjs 0.9.1 (MIT, August 2026, prebuilt for Apple Silicon and Windows x64/arm64). Avoid the nut.js fork: its last release was March 2025, and the original @nut-tree/nut-js is gone from npm. On Linux use our own typing code, because robotjs garbled every non-ASCII character.\n\n4. **Screen pictures:** node-screenshots 0.2.9 or robotjs is fine to start. On the Mac plan a small signed ScreenCaptureKit helper, because every library I checked still uses older capture calls that Apple removed from the macOS 15 SDK.\n\n5. **Telling the owner's hand from ours:** Linux uses the input device id. Windows uses the injected flag, through the 17-line C helper in native/. Do NOT use Windows Raw Input's 'device = 0' as the sign of injected input: Microsoft says a precision touchpad can also report 0, so a laptop owner's own touch could be ignored. On the Mac try the event's source process id, with uiohook-napi plus the ledger as the fallback.\n\n6. **Before real use:** extend the send/delete review check to coordinate clicks, Enter and shortcuts. For a coordinate click, look up the control under the point first. If it cannot be identified, ask the owner.\n\n7. **Platform order:** build for the owner's actual laptop first, so ask which it is. Mac needs a signed .app wrapper so permissions stick to a stable identity. Linux on GNOME 50 / Ubuntu 26.04 is Wayland-only and needs a different backend (desktop portal + libei) from the X11 one built here.",
+  "measurements": [
+   "Setup: 4-CPU Linux container, no GPU, Xvfb 1920x1080, Node 22.23.5. Loop figures are p50 / p95 ms over 30 rounds in the final run. Expect different numbers on a real laptop.",
+   "Switch window until it is active: native app 4.2 / 7.3, browser 5.5 / 13.4, terminal 4.5 / 12.3",
+   "Read native window as text (37 controls, 1,273 characters): 22.5 / 32.9",
+   "Native app without the mouse: fill a field 0.9 / 3.6, press a button 0.2 / 3.2. This is time until the call returns, not until the app redraws.",
+   "Mouse click 0.5 / 1.5, wheel scroll 0.3 / 2.9, type 20 letters 3.9 / 7.7. This is time to send the input only.",
+   "Key press until the changed-area JPEG is ready: 9.5 / 22.2 (n=60, median 5,578 bytes). Use this for 'changed frame' speed. The loop table's 0.01 ms for that step mostly means nothing had been redrawn yet.",
+   "Check when nothing changed: 0.02 / 0.03, with no pixels read",
+   "Browser: read as text 5.5 / 11.3 (1,684 characters), click 14.4 / 21.9, insert about 114 characters 5.0 / 19.4, scroll 18.3 / 24.3",
+   "Slower browser alternatives: Playwright aria snapshot 53 / 88 (23,312 characters), CDP full accessibility tree 77 / 133 (819,120 characters of JSON), CDP screenshot JPEG 41 / 65 (53,456 bytes)",
+   "Whole screen: raw shared-memory grab 1.7 / 5.4 in the loop (0.74 p50 on a quiet desktop), JPEG encode 40 / 77 (104-178 KB depending on content)",
+   "Library capture of the full screen, p50: robotjs 6.9 raw, nut.js fork 7.6 raw, node-screenshots 16.8 raw / 18.9 PNG / 59.3 JPEG, screenshot-desktop 85.1 JPEG",
+   "Typing 50 mixed characters including accents and Chinese: 20/20 intact with our code, 0/20 with robotjs on Linux. Filling the field directly: 20/20.",
+   "Owner moves the mouse 1 pixel until paused: p50 1.3, max 12.2 (n=40); 0 actions after the pause across all 40",
+   "Owner presses a key until typing pauses: p50 6.6, max 11.1 (n=20)",
+   "Esc twice until stopped: p50 3.1, max 7.6 (n=10)",
+   "Kill frozen hands holding a button and Shift, p50 / max, n=5 each: kill keys (Ctrl+Alt+Shift+Esc) 12.2 / 20.9, server stop button 9.5 / 16.3, kill signal 9.6 / 15.6, Esc twice 168.5 / 174.8 (includes the 150 ms wait for an answer)",
+   "Guard process killed: hands stop in 9.8 (n=1). Guard frozen: hands stop in 622 (n=1).",
+   "Ledger fallback with uiohook-napi on Linux: 120/120 owner nudges caught while the hands were moving, 0 false alarms in 1,169 own moves"
+  ],
+  "facts": [
+   {
+    "claim": "The full loop (capture, change detection, click, type, scroll, window switch) works across a native GTK app, headed Chrome and a terminal; 9 of 9 result checks passed in the final 30-round run.",
+    "status": "VERIFIED",
+    "source": "Ran test/loop.ts"
+   },
+   {
+    "claim": "All 18 safety checks passed in the final run: owner-move pause, Esc twice, held or slow Esc not counted as a stop, button released on pause mid-drag, four ways to kill frozen hands, guard killed and guard frozen.",
+    "status": "VERIFIED",
+    "source": "Ran test/safety.ts; owner input was simulated from the Xvfb mouse/keyboard devices, not a person"
+   },
+   {
+    "claim": "Send and Delete controls pressed by name are refused until approved, and an action planned before a pause is refused after resuming.",
+    "status": "VERIFIED",
+    "source": "Ran test/loop.ts; coordinate clicks, Enter and shortcuts are not covered by the review check"
+   },
+   {
+    "claim": "robotjs 0.9.1 (7 Aug 2026, MIT) ships prebuilt binaries for macOS arm64/x64, Windows x64/arm64 and Linux x64/arm64, and loads on Node 22.",
+    "status": "VERIFIED",
+    "source": "npm registry and package contents; loaded on Linux and on Windows Node 22 under Wine 9. Mac binary not run."
+   },
+   {
+    "claim": "The nut.js fork (@nut-tree-fork/nut-js 4.2.6, Apache-2.0) was last released 13 Mar 2025; @nut-tree/nut-js returns Not found on the public npm registry.",
+    "status": "VERIFIED",
+    "source": "https://registry.npmjs.org"
+   },
+   {
+    "claim": "node-screenshots 0.2.9 (18 Dec 2026, Apache-2.0), uiohook-napi 1.5.5 (21 Mar 2026, MIT) and koffi 3.5.1 (17 Dec 2026, MIT) all publish Apple Silicon and Windows x64 builds.",
+    "status": "VERIFIED",
+    "source": "npm registry metadata and package contents"
+   },
+   {
+    "claim": "The Mac builds of robotjs, @jitsi/robotjs and the nut.js fork reference CGDisplayCreateImage, node-screenshots references CGWindowListCreateImage, and my string search found no ScreenCaptureKit names in any of them.",
+    "status": "VERIFIED",
+    "source": "Searched strings in the shipped macOS binaries"
+   },
+   {
+    "claim": "CGWindowListCreateImage and CGDisplayCreateImage are marked obsoleted in the macOS 15 SDK; existing binaries may still run.",
+    "status": "UNVERIFIED",
+    "source": "Search results only: WebKit bugs 277564/277116 and MacPorts ticket 70756; Apple's own reference page could not be fetched"
+   },
+   {
+    "claim": "macOS Sequoia shows a 'bypass the system private window picker' alert offering 'Allow for one month' to apps that capture the screen directly.",
+    "status": "VERIFIED",
+    "source": "https://developer.apple.com/forums/thread/765103; behaviour on current macOS not confirmed"
+   },
+   {
+    "claim": "On macOS 26.1 a plain executable granted screen recording does not appear in System Settings, while a .app bundle does; if started from Terminal, Terminal is listed instead.",
+    "status": "VERIFIED",
+    "source": "https://developer.apple.com/forums/thread/807898; no confirmed fix for screen recording found"
+   },
+   {
+    "claim": "On the Mac the owner must grant Accessibility (control) and Screen & System Audio Recording (capture); Input Monitoring may also be needed for the owner-input watcher.",
+    "status": "UNVERIFIED",
+    "source": "Accessibility and screen capture follow the robotjs README and binary symbols; the Input Monitoring part is from general knowledge"
+   },
+   {
+    "claim": "The Windows low-level mouse hook flags events injected by any process (LLMHF_INJECTED).",
+    "status": "VERIFIED",
+    "source": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct"
+   },
+   {
+    "claim": "The Windows owner-input helper printed nothing for robotjs input and printed 8 of 8 owner moves plus Esc.",
+    "status": "VERIFIED",
+    "source": "Ran native/owner-input-win.c build under Wine 9; not tested on real Windows"
+   },
+   {
+    "claim": "Windows Raw Input's device handle can be zero for a precision touchpad, so zero cannot be used to mean 'injected'.",
+    "status": "VERIFIED",
+    "source": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputheader"
+   },
+   {
+    "claim": "SendInput cannot control windows running at a higher integrity level (such as administrator apps), and the failure is not reported as such.",
+    "status": "VERIFIED",
+    "source": "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput"
+   },
+   {
+    "claim": "Chrome 136+ ignores --remote-debugging-port and --remote-debugging-pipe on the default profile; a separate --user-data-dir is required.",
+    "status": "VERIFIED",
+    "source": "https://developer.chrome.com/blog/remote-debugging-port"
+   },
+   {
+    "claim": "Chrome 144+ can accept a connection to the owner's running browser after opt-in at chrome://inspect/#remote-debugging plus a permission dialog.",
+    "status": "UNVERIFIED",
+    "source": "Search summary of https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session; page not opened, not tried"
+   },
+   {
+    "claim": "GNOME 50 / Ubuntu 26.04 have no X11 session, so the X11 backend built here will not work as a general controller there.",
+    "status": "UNVERIFIED",
+    "source": "Search results: ghacks.net and theregister.com, March-April 2026; not tested"
+   },
+   {
+    "claim": "On Wayland, the RemoteDesktop portal shows the user an approval dialog, can persist permission until revoked, and hands input over to libei.",
+    "status": "VERIFIED",
+    "source": "https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html; not tested"
+   },
+   {
+    "claim": "On macOS, assistive software can switch on an Electron app's accessibility tree by setting AXManualAccessibility.",
+    "status": "VERIFIED",
+    "source": "https://www.electronjs.org/docs/latest/tutorial/accessibility"
+   },
+   {
+    "claim": "The Mac event's source process id field can separate our own events from the owner's.",
+    "status": "UNVERIFIED",
+    "source": "General knowledge; Apple's page gave only the title, and no Mac was available"
+   }
+  ],
+  "risks": [
+   "Not testable here: real macOS and Windows in full. That includes permission prompts, ScreenCaptureKit, the Mac accessibility tree, Windows UI Automation, administrator windows, high-DPI and multi-monitor coordinates, and real touchpads.",
+   "No Mac code exists yet, and no Mac or Windows accessibility reader exists yet. The Windows owner-input helper is not connected to the guard, which currently runs on Linux/X11 only.",
+   "The review check has a hole: it matches English words on controls pressed by name. A coordinate click on Send, pressing Enter in a chat box, a keyboard shortcut, an icon-only button or a non-English label would go through without asking.",
+   "Resume is only a function call in the hands process. The server must make sure only the owner can trigger it, never the model.",
+   "The false-alarm result for our own mouse moves is weak on Linux: robotjs moves produced no raw motion event at all. The stronger evidence is our own typing in the safety test and the ledger test, which did see the moves.",
+   "Esc is watched, not swallowed, so the app in front also receives it and may close a dialog.",
+   "Pause means 'no new action'. A click or text insert already handed to the browser or app will still complete.",
+   "Very fast owner detection means any small bump of the mouse pauses the work. Consider a setting for sensitivity after trying it on a real laptop.",
+   "Our reader exposes on-screen text to the model. Browser password values are hidden, but native password fields and other private content are not filtered yet.",
+   "Apps that draw their own interface (games, some design tools, remote desktops) may expose little or no accessibility text, so those need pictures and coordinate clicks. Not tested.",
+   "An unsigned Windows program that installs a keyboard hook may trigger antivirus or SmartScreen warnings. Untested; plan for code signing.",
+   "npm audit reported 8 issues in the lab install, coming through the nut.js fork's jimp and get-windows' tar. Neither package is needed by the recommended design.",
+   "GitHub's API was not available, so maintenance status rests on npm release dates, not commit or issue activity."
+  ],
+  "paths": [
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/src/hands.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/src/gate.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/src/guard.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/src/guard-link.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/src/x11.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/src/atspi.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/src/browser.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/src/ledger.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/native/owner-input-win.c",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/test/safety.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/test/hands-child.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/test/loop.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/test/type.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/test/ledger.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/bench-capture.mjs",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/desk.sh",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/apps/notes.py",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/apps/mail.html",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands/run/loop.jpg"
+  ]
+ },
+ {
+  "summary": "We can build our own version. A working prototype loop runs on a virtual Linux desktop with real Chromium, driven by a scripted stand-in model. No real model was ever called, because that needs a sign-in, so task accuracy and true end-to-end speed are unknown.\n\nWhat the ChatGPT subscription gives us:\n- Through Codex app-server: text and image input, plus the Fast tier. That is enough for our own loop.\n- Not available to us: Skydive or OpenAI's native computer-use tool. The ChatGPT desktop app has its own Computer Use, but I found no app-server method to drive it.\n- Realtime voice over WebSocket is refused without an API key. The WebRTC route on a plan is untested.\n\nPrototype results:\n- All 18 desktop behaviour and safety tests and 7 rule tests pass.\n- Our own overhead is small. The model's thinking time dominates.\n- The ten-action order task takes about 1.8 s with zero model delay, and 1.8-2.3 s as a learned macro with no model call.\n- With model delays simulated from published speeds, the page-by-page loop takes 7.5 s (GPT-6 Luna, no reasoning), 11.5 s (Luna low) or 22.4 s (GPT-6.1 Terra low).\n- If one reply correctly plans the whole task, those fall to 3.2, 4.1 and 7.4 s.\n\nCompared with Skydive: expect ours to be clearly slower on new tasks. OpenAI says Skydive reacts 17x faster than its existing computer use (26x on Fastest) and averages about 2 minutes per OSWorld 2.1 task instead of 11. It sends live video to a specially served model, and we cannot copy that serving. My unmeasured guess is that ours is 2-5x slower on unfamiliar tasks, closer on predictable ones, and competitive only on learned macros. OpenAI publishes no absolute reaction time, so nobody can make an exact comparison yet.",
+  "recommendation": "Build our own loop, with its own name and look.\n\n1. Default brain: Codex app-server on the subscription.\n   - Send a 1280 px JPEG plus a list of named controls, and ask for actions as JSON lines.\n   - Keep 2-3 short-lived threads warm. Use low effort and the Fast tier.\n   - Try GPT-6 Luna first and GPT-6.1 Terra when Luna fails. Choose only after a real accuracy test.\n2. Speed, in order of measured value:\n   - Let one reply plan across several pages, using named targets and an 'expect' check after each page.\n   - Run the first action while the reply is still streaming.\n   - Wait for the screen to settle instead of sleeping.\n   - Plan the next page ahead.\n   - Save successful runs as macros with replaceable values.\n3. Voice: use local speech-to-text and match stop words locally on partial speech. Offer GPT-Live-1.2 or Gemini Live later as an optional API-key voice. Gemini Live takes about 1 screen frame per second, too slow to steer the mouse.\n4. Other providers by key: OpenAI's `computer` tool and Anthropic's `computer_toolset_20260801` (needs a native Messages adapter). For local use, try MolmoWeb2 or Qwen 4 through Ollama.\n5. Keep safety in code, not in the prompt:\n   - Ask before sending, buying, deleting, opening unnamed sites, using unfamiliar recipients, or pressing unlabelled buttons.\n   - Only the owner types passwords and card numbers.\n   - Block terminals and payment sites.\n   - Tie each approval to the exact button, page and form contents, and require a physical click for money or deletion.\n   - Pause when the owner moves the mouse.\n6. Before promising any speed, run about 20 real tasks after the owner signs in, and record success rate, time and allowance used.\n\nThe largest remaining job is native mouse, keyboard and accessibility support for macOS and Windows. The prototype finds controls through the browser page only.",
+  "measurements": [
+   "Setup: shared 4-core container, load about 5-10 from other jobs, 1920x1080 virtual display, real Chromium. The task is a 10-action order over 4 pages. About 0.37 s of each run is delay built into the demo server.",
+   "Zero model delay, median of 5 runs: one action per call + 1 s wait 11.44 s; one action per call + settle 2.85 s; batches 2.09 s; batches + streaming 2.43 s (slower than plain batches here, within noise); plus look-ahead 1.81 s; macro replay 1.82 s with 0 model calls.",
+   "Simulated Luna no reasoning (1.09 s to first token, 119 tok/s), slower of 2 runs: one action + 1 s wait 25.14 s; one action + settle 16.67 s; batches 10.07 s; + streaming 8.88 s; + look-ahead 7.51 s; macro 2.32 s.",
+   "Simulated Luna low (1.91 s, 116 tok/s), slower of 2 runs: 34.56 / 25.50 / 13.96 / 13.27 / 11.52 s; macro 1.84 s.",
+   "Simulated Terra low (3.71 s, 59 tok/s), slower of 2 runs: 55.24 / 46.77 / 25.07 / 23.45 / 22.42 s; macro 2.32 s.",
+   "One reply planning all pages, median of 3: no delay 1.72 s, Luna none 3.19 s, Luna low 4.12 s, Terra low 7.43 s. With one wrong guess in the plan: 2.33 s, 5.19 s, 7.02 s. The Terra wrong-guess case was not finished. These rows were printed to the console only; no result file was saved.",
+   "Stop word in a partial transcript to last mouse/key input: median 0 ms, max 7.9 ms; to task ended: median 0.7 ms, max 8.0 ms (15 runs). Speech recognition time is not included.",
+   "New spoken instruction to a fresh screen read and model request: median 82 ms, max 375 ms (15 runs), with no extra actions finished meanwhile. Text was injected; no microphone was used.",
+   "Parts, median / p95: read page and window 4.8 / 13.7 ms; check what is under the pointer 0.9 / 7.4 ms; mouse move 0.7 / 4.2 ms; click 1.0 / 10.0 ms; draw highlight 0.18 / 4.3 ms; type 39 characters 18.5 / 25 ms.",
+   "Click to change seen by the loop: 52.5 / 97.9 ms. Settle on a still screen: 101 / 122 ms. Continuous capture at 30 fps uses 43% of one core.",
+   "Alternatives, median: one-shot ffmpeg screenshot 183 ms, Playwright screenshot 89 ms, one xdotool process per move 7.5 ms.",
+   "Real Codex app-server 0.180.0 with a scripted model, latest run: ready in 100 ms; thread start 5-10 ms; our call to request at provider with image median 19.2 ms, max 55.8 (n 20); first text back to our code median 2.1 ms, max 4.8; abort to stream closed median 2.0 ms, max 4.5 (n 5). An earlier run under heavier load gave 44.5 ms and 6.8 ms medians.",
+   "Full order task through real app-server with the scripted model: 1.97 s in 5 calls without look-ahead, 1.63 s in 6 calls with it. One order placed each time.",
+   "Tests after the final loop changes: 18 of 18 desktop tests pass, 7 of 7 rule tests pass, and the type-check is clean."
+  ],
+  "facts": [
+   {
+    "claim": "Skydive launched 14 Dec 2026 on Mac and 18 Dec on Windows. OpenAI claims 17x faster response on Default and 26x on Fastest than GPT-6.1 Terra Fast in its existing computer use, and about 2 minutes versus 11 per OSWorld 2.1 task at similar accuracy. It sends live desktop video. I saw no absolute reaction time.",
+    "status": "VERIFIED",
+    "source": "https://openai.com/index/meet-skydive/ (these are OpenAI's own claims, not independently tested)"
+   },
+   {
+    "claim": "The Skydive pages I read mention no API, Codex CLI or app-server access.",
+    "status": "VERIFIED",
+    "source": "https://openai.com/index/meet-skydive/ ; https://learn.chatgpt.com/docs/features/skydive.md ; help.openai.com article 20001745"
+   },
+   {
+    "claim": "The ChatGPT desktop app on macOS and Windows has its own Computer Use, limited by region. macOS also has Record & Replay, which turns a demonstration into a reusable skill.",
+    "status": "VERIFIED",
+    "source": "https://learn.chatgpt.com/docs/computer-use.md ; Record & Replay doc saved at /tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/docs/rr.md"
+   },
+   {
+    "claim": "Codex app-server 0.180.0 has only policy and config types for computer use, and no method to drive it.",
+    "status": "VERIFIED",
+    "source": "Generated app-server schema and openai/codex source at tag rust-v0.180.0"
+   },
+   {
+    "claim": "Signed out with a fresh Codex home, plugin/list returned no marketplaces and mcpServerStatus/list returned no servers.",
+    "status": "VERIFIED",
+    "source": "Ran /tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/codex/probe.ts"
+   },
+   {
+    "claim": "The computer-use plugin ships only with the desktop app and cannot be used from app-server after sign-in.",
+    "status": "UNVERIFIED",
+    "source": "Inferred from plugin id strings in the codex 0.180.0 binary; not tested signed in"
+   },
+   {
+    "claim": "All 12 models in the signed-out app-server list accept text and images and list the 'priority' tier. Their lowest listed effort is 'low'.",
+    "status": "VERIFIED",
+    "source": "Ran model/list on codex 0.180.0; the live list for a signed-in plan may differ"
+   },
+   {
+    "claim": "App-server passes a JPEG, the priority tier and low effort through to the model provider.",
+    "status": "VERIFIED",
+    "source": "Ran /tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/codex/run.ts against a scripted provider"
+   },
+   {
+    "claim": "Using a ChatGPT plan through Sign in with ChatGPT supports text, images and files, but not native computer use, audio/video input or the transcription API. The limits apply directly and through app-server.",
+    "status": "VERIFIED",
+    "source": "OpenAI preview-limitations page saved at /tmp/claude-0/s/764899734250/scratchpad/lab/chatgpt-auth/docs-fetched/siwc/token-sharing-open-source_preview-limitations.md"
+   },
+   {
+    "claim": "App-server realtime voice over WebSocket is refused without an API key: 'realtime conversation requires API key auth'.",
+    "status": "VERIFIED",
+    "source": "Ran codex/probe.ts with v2 and v3, signed out; the same error text is in the rust-v0.180.0 source"
+   },
+   {
+    "claim": "App-server realtime over WebRTC works on a ChatGPT plan for third-party apps.",
+    "status": "UNVERIFIED",
+    "source": "Source suggests it uses the normal sign-in. My signed-out probe reached https://api.openai.com/v1/live and got 401"
+   },
+   {
+    "claim": "Fast mode uses the included plan allowance 2x to 2.5x faster than Standard, depending on model. Ultrafast uses it 6x to 8x faster.",
+    "status": "VERIFIED",
+    "source": "OpenAI Codex pricing page saved at /tmp/claude-0/s/764899734250/scratchpad/lab/chatgpt-auth/docs-fetched/codex_pricing.md"
+   },
+   {
+    "claim": "Ultrafast in Codex is limited to the higher Pro plans and eligible Enterprise/Edu, not Plus or Business.",
+    "status": "VERIFIED",
+    "source": "https://learn.chatgpt.com/docs/agent-configuration/speed.md"
+   },
+   {
+    "claim": "With an OpenAI API key, the Responses `computer` tool returns several actions per reply.",
+    "status": "VERIFIED",
+    "source": "https://developers.openai.com/api/docs/guides/tools-computer-use.md"
+   },
+   {
+    "claim": "With an API key, GPT-Live-1.2 takes microphone audio and screen or camera video over WebRTC. OpenAI warns it may miss brief movements or misread small text.",
+    "status": "VERIFIED",
+    "source": "https://developers.openai.com/api/docs/guides/voice-webrtc.md"
+   },
+   {
+    "claim": "OpenAI's Decisions API is generally available, accepts text, images and JSON, and is described as about 10x faster than the Responses API. It picks from fixed options, so it could serve as a quick 'did that work?' check.",
+    "status": "VERIFIED",
+    "source": "https://developers.openai.com/api/docs/guides/decisions.md (speed is OpenAI's claim; the use for us is my suggestion)"
+   },
+   {
+    "claim": "Anthropic's `computer_toolset_20260801` is generally available and supports several actions in one reply. It needs the native Messages API.",
+    "status": "VERIFIED",
+    "source": "platform.claude.com computer-use-tool documentation"
+   },
+   {
+    "claim": "Gemini Live Duplex 1 streams screen frames at 1 per second. Gemini's separate computer-use tool covers browser, mobile and desktop, can return 'require confirmation', and has opt-in prompt-injection detection.",
+    "status": "VERIFIED",
+    "source": "https://ai.google.dev/gemini-api/docs/live-api/duplex ; https://ai.google.dev/gemini-api/docs/computer-use"
+   },
+   {
+    "claim": "Ollama lists MolmoWeb2, a browser agent that works from screenshots, in 2B, 4B, 9B and 27B (about 2 to 23 GB), and Qwen 4 with vision (about 37 GB). The names holo3, holo3.1, fara, gelab and ui-tars returned 404.",
+    "status": "VERIFIED",
+    "source": "https://ollama.com/library/molmoweb2 ; https://ollama.com/library/qwen4 (pages read, models not run)"
+   },
+   {
+    "claim": "The simulated model delays come from published first-token times and token rates. They are not measurements on a ChatGPT plan with screenshots.",
+    "status": "VERIFIED",
+    "source": "https://artificialanalysis.ai/models/releases/comparisons/gpt-6-1-terra-vs-gpt-6-luna"
+   },
+   {
+    "claim": "The prototype asks before ordering, sends nothing when a page tells an obeying model to, leaves passwords to the owner, asks again if a form changes after approval, blocks a terminal, and pauses when the owner moves the mouse.",
+    "status": "VERIFIED",
+    "source": "Ran /tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/test.ts, 18 of 18 pass, scripted model"
+   },
+   {
+    "claim": "On unfamiliar tasks our version would be roughly 2-5x slower than Skydive.",
+    "status": "UNVERIFIED",
+    "source": "My judgement from simulated delays and OpenAI's relative claims; no real model or Skydive run"
+   }
+  ],
+  "risks": [
+   "No real model has been run. Accuracy, real first-token time with screenshots, and allowance used per task are all unknown. Mistakes and retries could outweigh the simulated speed gains.",
+   "The best speed figures assume the model correctly plans several pages ahead on a small demo shop. Real sites will be less predictable.",
+   "The prototype works on Linux X11 and finds controls through the browser page. macOS and Windows need native input, screen capture, accessibility permissions and overlay code, none of it tested here.",
+   "Text on a page can try to give the model orders. The scan for this is only a warning and can miss attacks; its false-alarm rate was not measured, and it was switched off for the real Wikipedia test. The code-level confirmations are the real protection.",
+   "The risky-button word list is mostly English. Form structure is a backup, but an unusual or foreign-language button outside a form could be misjudged.",
+   "Continuous use could drain the owner's ChatGPT allowance quickly, especially on Fast. Add a visible usage meter and a hard limit.",
+   "Screenshots send whatever is visible to the model provider. Add per-app blocking and a clear 'watching' indicator. Our highlight also appears in screenshots unless native code excludes it.",
+   "Look-ahead makes extra model calls, some of them thrown away. In the wrong-guess test, calls rose from 6 to 13.",
+   "Plan access for third-party apps is a preview and app-server realtime is experimental. Either can change.",
+   "Voice was tested only by injecting text. A real microphone, recognition delay, false stop words and approval by voice are untested.",
+   "Changes outside my folder: the python-xlib package and desktop tools (xdotool, openbox, wmctrl, xterm) are now in the shared container. I also deleted my copy of the Codex source, so those source claims must be rechecked from the public tag rust-v0.180.0."
+  ],
+  "paths": [
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/loop.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/policy.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/brain.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/eyes.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/hands.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/world.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/macros.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/rig.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/src/types.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/py/hands.py",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/codex/brain.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/codex/run.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/codex/probe.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/app/server.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/test.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/policy.test.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/bench-e2e.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/bench-parts.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/bench-steer.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/bench-horizon.ts",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/out/e2e.log",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/out/parts.json",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/out/approval.jpg",
+   "/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain/docs"
+  ]
+ }
+]
