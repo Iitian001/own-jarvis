@@ -9,7 +9,7 @@ const all: Started[] = []; after(async () => { for (const s of all) if (s.p.exit
 const go = (...a: Parameters<typeof start>): Started => { const s = start(...a); all.push(s); return s; };
 const up = (data: string, name: string) => wait(async () => (await who(data)) === name, `${name} runs`);
 
-test('no versions: the download runs, as before', async () => { const h = smallHome(), s = go(h); await up(h.data, 'original'); assert.deepEqual(log(h.data).slice(0, 2), ['start original v0', 'go true']); await s.stop(); assert.equal(await s.code, 0); });
+test('no versions: the download runs, as before', async () => { const h = smallHome(), s = go(h); await up(h.data, 'original'); assert.deepEqual(log(h.data).slice(0, 2), ['start original v0', 'go true']); await s.stop(); assert.equal(await s.code, process.platform === 'win32' ? null : 0); /* Windows ends a program at once, without a code */ });
 
 test('a good version runs; its first start makes a backup of the database', async () => {
   const h = smallHome(); fs.writeFileSync(path.join(h.data, 'jarvis.sqlite'), 'my data'); addVersion(h, 1, 'ok'); const s = go(h); await up(h.data, 'v1'); await wait(() => log(h.data).includes('go true'), 'the starter looked at it');
