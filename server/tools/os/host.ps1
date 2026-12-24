@@ -1,0 +1,141 @@
+# Jarvis helper for Windows PowerShell 5.1. It reads one JSON request per line and answers with one JSON line.
+# The script is fixed. Values only ever arrive as data, never as code.
+$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$in = New-Object System.IO.StreamReader ([Console]::OpenStandardInput()), $utf8
+$out = New-Object System.IO.StreamWriter ([Console]::OpenStandardOutput()), $utf8
+$out.AutoFlush = $true
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+namespace JarvisOs {
+  [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IEndpointVolume {
+    [PreserveSig] int RegisterControlChangeNotify(IntPtr n); [PreserveSig] int UnregisterControlChangeNotify(IntPtr n); [PreserveSig] int GetChannelCount(out uint c);
+    [PreserveSig] int SetMasterVolumeLevel(float v, IntPtr ctx); [PreserveSig] int SetMasterVolumeLevelScalar(float v, IntPtr ctx);
+    [PreserveSig] int GetMasterVolumeLevel(out float v); [PreserveSig] int GetMasterVolumeLevelScalar(out float v);
+    [PreserveSig] int SetChannelVolumeLevel(uint c, float v, IntPtr ctx); [PreserveSig] int SetChannelVolumeLevelScalar(uint c, float v, IntPtr ctx);
+    [PreserveSig] int GetChannelVolumeLevel(uint c, out float v); [PreserveSig] int GetChannelVolumeLevelScalar(uint c, out float v);
+    [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, IntPtr ctx); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m);
+  }
+  [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+  [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IDevices { [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IntPtr d); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice d); }
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Devices { }
+  public static class Sound {
+    static IEndpointVolume Get() {
+      IDevice d; int hr = ((IDevices)(new Devices())).GetDefaultAudioEndpoint(0, 1, out d); if (hr != 0 || d == null) throw new Exception("There is no speaker or headphone on this computer.");
+      Guid iid = typeof(IEndpointVolume).GUID; object o; Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o)); return (IEndpointVolume)o;
+    }
+    public static int Level() { float v; Marshal.ThrowExceptionForHR(Get().GetMasterVolumeLevelScalar(out v)); return (int)Math.Round(v * 100); }
+    public static bool Muted() { bool m; Marshal.ThrowExceptionForHR(Get().GetMute(out m)); return m; }
+    public static void SetLevel(int v) { Marshal.ThrowExceptionForHR(Get().SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(100, v)) / 100f, IntPtr.Zero)); }
+    public static void SetMuted(bool m) { int hr = Get().SetMute(m, IntPtr.Zero); if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
+  }
+  public static class Keys {
+    [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+    [DllImport("user32.dll")] public static extern bool LockWorkStation();
+    public static void Press(byte k) { keybd_event(k, 0, 1, UIntPtr.Zero); keybd_event(k, 0, 3, UIntPtr.Zero); }
+  }
+}
+'@
+Add-Type -AssemblyName System.Windows.Forms, System.Runtime.WindowsRuntime
+$asTask = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); if (-not $t.Wait(4000)) { throw 'Windows did not answer in time.' }; $t.Result }
+function MediaSession {
+  $type = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+  (Await ($type::RequestAsync()) $type).GetCurrentSession()
+}
+function ShellOpen($what) { $i = New-Object System.Diagnostics.ProcessStartInfo; $i.FileName = $what; $i.UseShellExecute = $true; [void][System.Diagnostics.Process]::Start($i) }
+function Windows { Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } }
+$script:toastId = $null
+function ToastId {
+  if ($script:toastId) { return $script:toastId }
+  try { $k = 'HKCU:\Software\Classes\AppUserModelId\Jarvis.Assistant'; if (-not (Test-Path $k)) { [void](New-Item $k -Force) }; Set-ItemProperty $k DisplayName 'Jarvis'; $script:toastId = 'Jarvis.Assistant' }
+  catch { $script:toastId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe' }
+  $script:toastId
+}
+function ToastXml($a) {
+  $title = [System.Security.SecurityElement]::Escape($a.title); $body = [System.Security.SecurityElement]::Escape($a.body)
+  $stay = ''; $button = ''; $sound = ''
+  if ($a.stay) { $stay = ' scenario="reminder"'; $button = '<actions><action activationType="system" arguments="dismiss" content="OK"/></actions>' }
+  if ($a.silent) { $sound = '<audio silent="true"/>' }
+  '<toast' + $stay + '><visual><binding template="ToastGeneric"><text>' + $title + '</text><text>' + $body + '</text></binding></visual>' + $sound + $button + '</toast>'
+}
+function Folders {
+  $f = [ordered]@{ desktop = [Environment]::GetFolderPath('Desktop'); documents = [Environment]::GetFolderPath('MyDocuments'); pictures = [Environment]::GetFolderPath('MyPictures'); music = [Environment]::GetFolderPath('MyMusic'); videos = [Environment]::GetFolderPath('MyVideos') }
+  try { $d = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders').'{374DE290-123F-4565-9164-39C4925E467B}' } catch { $d = $null }
+  if (-not $d) { $d = Join-Path $env:USERPROFILE 'Downloads' }
+  $f.downloads = $d; $f
+}
+$todo = @{
+  'ping'         = { param($a) @{ ps = $PSVersionTable.PSVersion.ToString(); apartment = [Threading.Thread]::CurrentThread.GetApartmentState().ToString() } }
+  'volume'       = { param($a)
+    $level = [JarvisOs.Sound]::Level(); $was = @{ level = $level; muted = [JarvisOs.Sound]::Muted() }
+    if ($null -ne $a.level) { [JarvisOs.Sound]::SetLevel([int]$a.level) } elseif ($null -ne $a.change) { [JarvisOs.Sound]::SetLevel($level + [int]$a.change) }
+    if ($null -ne $a.mute) { [JarvisOs.Sound]::SetMuted([bool]$a.mute) } elseif ($null -ne $a.level -or $a.change -gt 0) { [JarvisOs.Sound]::SetMuted($false) }
+    @{ level = [JarvisOs.Sound]::Level(); muted = [JarvisOs.Sound]::Muted(); before = $was } }
+  'media'        = { param($a)
+    $s = $null; try { $s = MediaSession } catch { }
+    $did = $false
+    if ($s) { switch ($a.do) {
+      'toggle' { $did = Await ($s.TryTogglePlayPauseAsync()) ([bool]) } 'play' { $did = Await ($s.TryPlayAsync()) ([bool]) } 'pause' { $did = Await ($s.TryPauseAsync()) ([bool]) }
+      'next' { $did = Await ($s.TrySkipNextAsync()) ([bool]) } 'previous' { $did = Await ($s.TrySkipPreviousAsync()) ([bool]) } 'stop' { $did = Await ($s.TryStopAsync()) ([bool]) } } }
+    if ($did) { return @{ how = 'app'; app = $s.SourceAppUserModelId } }
+    if (-not $s -and ($a.do -eq 'pause' -or $a.do -eq 'stop')) { throw 'Nothing is playing.' }
+    [JarvisOs.Keys]::Press(@{ toggle = 0xB3; play = 0xB3; pause = 0xB3; next = 0xB0; previous = 0xB1; stop = 0xB2 }[$a.do]); @{ how = 'key' } }
+  'playing'      = { param($a)
+    $s = MediaSession; if (-not $s) { return @{ playing = $false } }
+    $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime])
+    @{ playing = ($s.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Playing'); title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; app = $s.SourceAppUserModelId } }
+  'clip.get'     = { param($a)
+    if ([System.Windows.Forms.Clipboard]::ContainsText()) { return @{ kind = 'text'; text = [System.Windows.Forms.Clipboard]::GetText() } }
+    if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) { return @{ kind = 'files'; files = @([System.Windows.Forms.Clipboard]::GetFileDropList()) } }
+    if ([System.Windows.Forms.Clipboard]::ContainsImage()) { return @{ kind = 'picture' } }
+    @{ kind = 'empty' } }
+  'clip.set'     = { param($a) if ($a.text) { [System.Windows.Forms.Clipboard]::SetText($a.text) } else { [System.Windows.Forms.Clipboard]::Clear() }; @{} }
+  'toast'        = { param($a)
+    [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+    $x = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $x.LoadXml((ToastXml $a))
+    $id = ToastId; $n = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id); $n.Show([Windows.UI.Notifications.ToastNotification]::new($x)); @{ setting = $n.Setting.ToString(); id = $id } }
+  'apps'         = { param($a) @{ apps = @(Get-StartApps | ForEach-Object { @{ name = $_.Name; id = $_.AppID } }) } }
+  'open.app'     = { param($a) ShellOpen ('shell:AppsFolder\' + $a.id); @{} }
+  'open'         = { param($a) ShellOpen $a.what; @{} }
+  'show'         = { param($a) [void][System.Diagnostics.Process]::Start('explorer.exe', '/select,"' + $a.path + '"'); @{} }
+  'windows'      = { param($a) @{ windows = @(Windows | ForEach-Object { @{ pid = $_.Id; name = $_.ProcessName; title = $_.MainWindowTitle } }) } }
+  'close'        = { param($a) $p = Get-Process -Id $a.pid; if ($p.ProcessName -ne $a.name) { throw 'That app is gone.' }; [void]$p.CloseMainWindow(); @{ closed = $p.WaitForExit(2500) } }
+  'lock'         = { param($a) if (-not [JarvisOs.Keys]::LockWorkStation()) { throw 'Windows did not lock.' }; @{} }
+  'sleep'        = { param($a) [void][System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false); @{} }
+  'brightness'   = { param($a)
+    try { $now = (Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness } catch { throw 'This screen does not let Windows change its brightness.' }
+    if ($null -ne $a.level) { $m = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods | Select-Object -First 1; [void](Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = [byte]$a.level }) }
+    @{ level = $(if ($null -ne $a.level) { $a.level } else { $now }); before = $now } }
+  'battery'      = { param($a) $b = [System.Windows.Forms.SystemInformation]::PowerStatus; if ($b.BatteryChargeStatus.ToString() -match 'NoSystemBattery|Unknown') { return @{ has = $false } }; @{ has = $true; percent = [int][Math]::Round($b.BatteryLifePercent * 100); plugged = ($b.PowerLineStatus.ToString() -eq 'Online'); secondsLeft = $b.BatteryLifeRemaining } }
+  'folders'      = { param($a) Folders }
+  'bin.ok'       = { param($a) @{ bad = @($a.paths | Where-Object { (New-Object System.IO.DriveInfo ([System.IO.Path]::GetPathRoot($_))).DriveType -ne 'Fixed' }) } }
+  'bin.restore'  = { param($a)
+    $bin = (New-Object -ComObject Shell.Application).NameSpace(10); $left = @()
+    foreach ($p in $a.paths) {
+      $dir = [System.IO.Path]::GetDirectoryName($p); $hit = $null
+      foreach ($i in @($bin.Items())) { if ($i.ExtendedProperty('System.Recycle.DeletedFrom') -eq $dir -and ($i.Name -eq [System.IO.Path]::GetFileName($p) -or $i.Name -eq [System.IO.Path]::GetFileNameWithoutExtension($p))) { if (-not $hit -or $i.ExtendedProperty('System.Recycle.DateDeleted') -gt $hit.ExtendedProperty('System.Recycle.DateDeleted')) { $hit = $i } } }
+      if ($hit -and -not (Test-Path -LiteralPath $p)) { $hit.InvokeVerb('undelete') }
+      $n = 0; while (-not (Test-Path -LiteralPath $p) -and $n -lt 20) { Start-Sleep -Milliseconds 100; $n++ }
+      if (-not (Test-Path -LiteralPath $p)) { $left += $p }
+    }
+    @{ left = $left } }
+}
+$out.WriteLine('{"id":0,"ok":true}')
+while ($null -ne ($line = $in.ReadLine())) {
+  if (-not $line.Trim()) { continue }
+  $id = -1
+  try {
+    $q = $line | ConvertFrom-Json; $id = $q.id
+    if (-not $todo.ContainsKey([string]$q.do)) { throw "Unknown request $($q.do)" }
+    $r = & $todo[[string]$q.do] $q.args
+    $out.WriteLine((@{ id = $id; ok = $true; value = $r } | ConvertTo-Json -Depth 6 -Compress))
+  } catch {
+    $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+    $out.WriteLine((@{ id = $id; ok = $false; error = $e.Message } | ConvertTo-Json -Compress))
+  }
+}

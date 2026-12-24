@@ -1,0 +1,108 @@
+import path from 'node:path';
+import * as z from 'zod';
+import { defineTool, output, type Block, type Lane, type Look, type RunHandle } from '../../shared/index.ts';
+import { ROOT } from '../core/config.ts';
+import { defineModule, type JarvisModule, type ModuleContext } from '../core/module.ts';
+import { Browser, type BrowserOptions } from './browser.ts';
+import { controlOf, ScreenControl, setControl } from './control.ts';
+import { Hands, type HandsApi } from './hands.ts';
+import { OwnerMoved, Refused, Replan, type At, type Step, type Who } from './types.ts';
+
+/** Reasons it cannot run on this system at all. Windows has the helper; other systems have no input watcher, so nothing moves. */
+class NoHands implements HandsApi {
+  readonly watching = false; on(): this { return this; } close(): void {}
+  ensure(): Promise<void> { return Promise.reject(new Error('Screen control works on Windows only.')); }
+  ask(): Promise<Record<string, unknown>> { return Promise.resolve({ err: 'helper_gone' }); } do(): Promise<Record<string, unknown>> { return this.ask(); }
+}
+const Ref = z.string().regex(/^[db]\d+$/).describe('ref from the newest look, like d12 or b7');
+const Place = { ref: Ref.optional(), name: z.string().max(200).optional().describe('exact visible name, when there is no ref yet'), x: z.number().optional(), y: z.number().optional() };
+const StepInput = z.discriminatedUnion('do', [
+  z.object({ do: z.literal('press'), ...Place, button: z.enum(['left', 'right']).optional(), double: z.boolean().optional() }),
+  z.object({ do: z.literal('type'), ref: Ref.optional(), name: z.string().max(200).optional(), text: z.string().max(20_000), append: z.boolean().optional() }),
+  z.object({ do: z.literal('keys'), chord: z.string().min(1).max(40).describe('like ctrl+f, enter, pagedown') }),
+  z.object({ do: z.literal('scroll'), dy: z.number().min(-5000).max(5000).describe('pixels, positive is down') }),
+  z.object({ do: z.literal('open'), url: z.string().max(4000) }),
+  z.object({ do: z.literal('app'), name: z.string().min(1).max(120) }),
+  z.object({ do: z.literal('focus'), windowId: z.string().max(30) }),
+  z.object({ do: z.literal('window'), what: z.enum(['min', 'max', 'restore', 'close', 'desktop']), windowId: z.string().max(30).optional() }),
+]);
+type StepIn = z.output<typeof StepInput>;
+const place = (s: { ref?: string; name?: string; x?: number; y?: number }): At | undefined => (s.ref ? { ref: s.ref } : s.name ? { name: s.name } : s.x !== undefined && s.y !== undefined ? { x: s.x, y: s.y } : undefined);
+const toStep = (s: StepIn): Step => {
+  if (s.do === 'press') { const at = place(s); if (!at) throw new Error('press needs a ref, a name, or x and y'); return { do: 'press', at, ...(s.button ? { button: s.button } : {}), ...(s.double ? { count: 2 as const } : {}) }; }
+  if (s.do === 'type') { const into = place(s); return { do: 'type', text: s.text, ...(into ? { into } : {}), ...(s.append ? { replace: false } : {}) }; }
+  return s;
+};
+const lane = z.enum(['desktop', 'browser']).default('desktop').describe("desktop = the owner's programs on screen; browser = Jarvis's own browser window");
+/** One short line per control. Secrets never have a value here. */
+export function lookText(l: Look, max = 160): string {
+  const c = l.controls.slice(0, max).map((c) => `[${c.ref}] ${c.role} "${c.name}"${c.secret ? ' (secret, owner types this)' : c.value ? ` = ${JSON.stringify(c.value.slice(0, 200))}` : ''}${c.focused ? ' *cursor*' : ''}${'href' in c && typeof c.href === 'string' ? ` -> ${c.href.slice(0, 200)}` : ''}`);
+  return [`Window: ${l.title} (${l.app})${l.url ? `\nAddress: ${l.url}` : ''}`, ...c, l.controls.length > max ? `(${l.controls.length - max} more not shown)` : '', l.text ? `Text on the page:\n${l.text.slice(0, 5000)}` : ''].filter(Boolean).join('\n');
+}
+const show = (l: Look, note = ''): ReturnType<typeof output> => { const b: Block[] = [{ type: 'text', text: (note ? note + '\n\n' : '') + lookText(l) }]; if (l.jpeg) b.push({ type: 'image', mediaType: 'image/jpeg', data: l.jpeg.data }); return output(b, note || `Looked at ${l.title}`.slice(0, 120)); };
+
+export type ScreenModuleOptions = { hands?: (ctx: ModuleContext) => HandsApi; browser?: Partial<BrowserOptions> };
+export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
+  return defineModule({
+    id: 'screen',
+    register(ctx) {
+      const dir = process.env.JARVIS_HANDS ?? path.join(ROOT, 'native', 'bin');
+      const hands = o.hands?.(ctx) ?? (process.platform === 'win32' ? new Hands({ bin: dir, track: (p) => ctx.safety.track(p), allowed: () => !ctx.safety.state.halted }) : new NoHands());
+      const c = new ScreenControl(ctx, hands, new Browser({ profile: path.join(ctx.config.dataDir, 'browser'), channel: () => ctx.settings.get().screen.browser, onBlocked: () => ctx.bus.emit({ type: 'notice', level: 'warn', text: 'A page tried to send a form by itself. I stopped it.' }), ...o.browser }));
+      setControl(ctx.services, c); ctx.onStop(() => c.close());
+      ctx.services.provide('screen', { status: () => c.status(), stop: (why) => c.stop(why), front: () => c.front() });
+      ctx.bus.on('stopped', (e) => { if (c.busy) c.stop(e.why); }); ctx.bus.on('safety', (e) => { if (!e.state.halted && c.status().state !== 'off') void c.start(); });
+
+      const available = (): true | string => (process.platform === 'win32' || o.hands ? true : 'Screen control works on Windows only.');
+      const task = <T>(id: { runId: string; signal: AbortSignal }, label: string, fn: (who: Who) => Promise<T>): Promise<T> => {
+        const run = ctx.runs.get(id.runId); if (!run) throw new Error('This work has already ended.');
+        return c.use(run, label, id.signal, (signal) => fn({ run, by: 'model', ownerText: words(ctx, run), signal }));
+      };
+      ctx.tools.register(defineTool({
+        name: 'screen_look', title: 'Look at the screen', core: true, description: 'Read the window in front as a list of controls with refs. Set picture only when the text is not enough. Look before screen_do unless you already have fresh refs.',
+        input: z.object({ lane, picture: z.boolean().default(false) }), risk: 0, kind: 'read', reversible: true, flow: { readsPrivate: false, returnsUntrusted: true }, timeoutMs: 45_000, available,
+        preview: (a) => `Read ${a.lane === 'browser' ? "Jarvis's browser window" : 'the window in front'}${a.picture ? ' and take a picture' : ''}`,
+        run: (a, t) => task(t, 'Looking at the screen', async (w) => {
+          const l = await c.look(a.lane, { picture: a.picture, signal: w.signal, run: w.run }); return show(l);
+        }),
+      }));
+      ctx.tools.register(defineTool({
+        name: 'screen_do', title: 'Use the screen', core: true, description: 'Do up to 12 steps, then look again. Put steps that belong together in one call. Steps that send, buy, delete or are unclear ask the owner by themselves: never ask in chat first, and never try another way around a refusal. Passwords are typed by the owner.',
+        input: z.object({ lane, steps: z.array(StepInput).min(1).max(12) }), risk: 1, kind: 'local', reversible: false, flow: { returnsUntrusted: true }, timeoutMs: 15 * 60_000, available,
+        preview: (a) => a.steps.map((s) => JSON.stringify(s)).join('\n'),
+        run: (a, t) => task(t, 'Working on the screen', async (w) => {
+          const done: string[] = []; let note = '';
+          for (const s of a.steps) { t.report(`${s.do} ${'name' in s ? s.name ?? '' : ''}`); try { await c.act(toStep(s), a.lane, w); done.push(s.do); } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
+          if (!note) await settle(w.signal, a.lane);
+          const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch((e: unknown) => { if (e instanceof Replan || e instanceof Refused) return null; throw e; });
+          const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : head;
+        }),
+      }));
+      /** Wait for the screen to become quiet, so the next look is not of a half-drawn page. */
+      const settle = async (signal: AbortSignal, l: Lane): Promise<void> => { signal.throwIfAborted(); if (l === 'desktop') await hands.ask('settle', { quiet: 60, ms: 1200 }); else await new Promise((r) => setTimeout(r, 80)); };
+      ctx.tools.register(defineTool({
+        name: 'volume', title: 'Change the volume', description: 'Set the laptop volume (level 0-100), change it by some points, or mute.', input: z.object({ level: z.number().min(0).max(100).optional(), by: z.number().min(-100).max(100).optional(), mute: z.boolean().optional() }), risk: 1, kind: 'local', reversible: true, available,
+        preview: (a) => (a.mute !== undefined ? (a.mute ? 'Mute the sound' : 'Turn the sound back on') : a.level !== undefined ? `Volume to ${a.level}%` : `Volume by ${a.by ?? 0}`),
+        run: async (a, t) => { await hands.ensure(); const was = await hands.ask('volume'); const r = await hands.ask('volume', { ...(a.level !== undefined ? { set: a.level } : a.by !== undefined ? { by: a.by } : {}), ...(a.mute !== undefined ? { mute: a.mute } : a.level || (a.by ?? 0) > 0 ? { mute: false } : {}) }); if (r.err) throw new Error('This laptop has no sound output right now.'); if (!was.err) t.undoable({ level: was.level as number, mute: was.mute as boolean }); return r.mute ? 'Sound is off.' : `Volume is ${r.level}%.`; },
+        undo: async (d) => { const p = d as { level: number; mute: boolean }; await hands.ask('volume', { set: p.level, mute: p.mute }); },
+      }));
+      ctx.tools.register(defineTool({
+        name: 'media', title: 'Control music and video', description: 'Play, pause or skip whatever is playing on the laptop, or say what it is.', input: z.object({ do: z.enum(['play', 'pause', 'toggle', 'next', 'prev', 'info']) }), risk: 1, kind: 'local', reversible: true, flow: { returnsUntrusted: true }, available,
+        preview: (a) => ({ play: 'Play', pause: 'Pause', toggle: 'Play or pause', next: 'Next track', prev: 'Previous track', info: "See what's playing" })[a.do],
+        run: async (a) => { await hands.ensure(); const r = await hands.ask('media', { cmd: a.do }, 5000); if (r.err) throw new Error('Nothing is playing that I can control.'); return `${r.playing ? 'Playing' : 'Paused'}: ${r.title || 'unknown'}${r.artist ? ` by ${r.artist}` : ''}`; },
+      }));
+
+      ctx.ws.on('screen.control', async (m) => { if (m.action === 'stop') c.stop('Stopped by you.'); else if (m.action === 'pause') c.pause(); else if (m.action === 'resume') await c.resume(); else await c.start(); });
+      ctx.http.route('GET /api/screen', {}, () => c.status());
+      ctx.http.route('GET /api/screen/controls', {}, () => ({ timings: c.timings(), trusted: c.trustedList(), trustable: c.trustable() }));
+      ctx.http.route('POST /api/screen/trust', { body: z.object({ key: z.string().max(2000) }) }, (r) => ({ ok: c.trust(r.body.key) }));
+      ctx.http.route('POST /api/screen/distrust', { body: z.object({ key: z.string().max(2000) }) }, (r) => ({ ok: c.distrust(r.body.key) }));
+    },
+    start(ctx) { void controlOf(ctx.services)!.start(); },
+  });
+}
+/** The owner's own words of this turn, for "did this address come from you". */
+function words(ctx: ModuleContext, run: RunHandle): string {
+  if (!run.conversationId) return ''; const rows = ctx.db.prepare("select text from messages where conversation_id=? and origin='owner' order by ts desc limit 3").all(run.conversationId) as { text: string }[]; return rows.map((r) => r.text).join('\n');
+}
+export default screenModule();

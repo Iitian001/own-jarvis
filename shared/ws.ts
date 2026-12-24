@@ -1,10 +1,10 @@
 import * as z from 'zod';
-import type { BrainError, ProviderInfo, Usage } from './brain.ts';
+import type { BrainError, BrainMode, ProviderInfo, Usage } from './brain.ts';
 import type { ActionKind, Card, Risk } from './tools.ts';
 import type { Approval, ApprovalStatus, SafetyState } from './approvals.ts';
 import type { StoredMessage } from './memory.ts';
 import type { Agent, Mission } from './swarm.ts';
-import type { SpeechItem, Transcript, VoiceStatus } from './voice.ts';
+import type { SpeechItem, Transcript, VoiceStatus, VoiceTurn } from './voice.ts';
 import type { FastResult, ScreenStatus } from './screen.ts';
 import type { Settings } from './settings.ts';
 import type { Health, Telemetry } from './telemetry.ts';
@@ -93,10 +93,13 @@ export type ServerEvent =
   | { type: 'voice.transcript'; transcript: Transcript }
   | { type: 'voice.speech'; item: SpeechItem }
   | { type: 'voice.hush' }
+  /** Only to the page that is listening. */
+  | ({ type: 'voice.turn' } & VoiceTurn)
   | { type: 'screen.status'; status: ScreenStatus }
   | { type: 'screen.action'; runId: string; text: string; ms: number; ok: boolean }
   | { type: 'auth'; signedIn: boolean; account?: string; plan?: string; note?: string }
   | { type: 'providers'; providers: ProviderInfo[] }
+  | { type: 'brain.mode'; mode: BrainMode }
   | { type: 'usage'; providerId: string; model: string; usage: Usage; today: Usage }
   | { type: 'settings'; settings: Settings }
   | { type: 'health'; health: Health }

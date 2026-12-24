@@ -11,4 +11,4 @@ export type Job = {
   tools?: string[]; graceMs: number; nextAt: number | null; enabled: boolean; fails: number; created: number;
 };
 export type NewJob = Pick<Job, 'kind' | 'title' | 'when' | 'text'> & Partial<Pick<Job, 'watch' | 'tools' | 'graceMs'>>;
-export type JobRun = { jobId: string; slot: number; state: 'started' | 'done' | 'failed' | 'missed' | 'interrupted' | 'retry'; started: number; ended?: number };
+export type JobRun = { jobId: string; slot: number; state: 'started' | 'done' | 'failed' | 'missed' | 'interrupted' | 'retry'; started: number; ended?: number; /** result or reason, short */ note?: string };

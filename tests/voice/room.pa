@@ -1,0 +1,7 @@
+load-module module-native-protocol-unix
+load-module module-null-sink sink_name=spk rate=48000
+load-module module-null-sink sink_name=room rate=48000
+load-module module-remap-source source_name=mic master=room.monitor
+load-module module-loopback source=spk.monitor sink=room latency_msec=60
+set-default-sink spk
+set-default-source mic

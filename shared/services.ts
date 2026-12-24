@@ -30,6 +30,8 @@ export interface BrainService {
   /** Raw stream of one step, for screen control that acts on each line as it arrives. */
   stream(o: Omit<CompleteOptions, 'onText'>): AsyncIterable<BrainEvent>;
   stop(conversationId: string): void;
+  /** Web search by the model provider, in a separate call that holds ONLY the search words. null = no provider here can do it. The result is outside text. */
+  webSearch(query: string, signal: AbortSignal): Promise<{ text: string; sources: { title: string; url: string }[] } | null>;
   /** Open the connection early (called when the owner starts speaking). */
   warm(): void;
 }
@@ -37,10 +39,16 @@ export interface BrainService {
 export interface AuthService {
   status(): { signedIn: boolean; account?: string; plan?: string; note?: string };
   /** Server only. Never send it to the browser, a log or a tool. */
-  accessToken(signal?: AbortSignal): Promise<string>;
+  accessToken(signal?: AbortSignal, /** the last one was refused */ force?: boolean): Promise<string>;
+  /** The plan was refused or its limit is reached (plain English), or undefined when it works again. */
+  trouble(text: string | undefined): void;
 }
 /** BRAIN: server/providers */
-export interface ProvidersService { list(): ProviderInfo[]; }
+export interface ProvidersService {
+  list(): ProviderInfo[];
+  /** Is there any model that could answer now? */
+  ready(): boolean;
+}
 /** TOOLS: server/memory */
 export interface MemoryService {
   /** Short text about the owner, always in the prompt. */

@@ -1,0 +1,58 @@
+// Text side of the wake word, plus the "was that really the user?" checks. Pure functions.
+const lev = (a: string, b: string) => {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { let p = d[0]!; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]!; d[j] = Math.min(t + 1, d[j - 1]! + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } }
+  return d[b.length]!;
+};
+const words = (t: string) => t.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [];
+const ALIAS: Record<string, string[]> = { jarvis: ['jarvis', 'jarvus', 'jervis', 'jarves', 'jarviss', 'javis', 'jarvi', 'jarvish', 'charvis', 'garvis', 'jarvas', 'jarvis\'', 'jarvey', 'jarvie'] };
+/** Real words that are close to the name in sound or spelling. They never count, even when the acoustic model fired. */
+const DECOY = /^(?:travis|charges?|service|harvest|java|jar|mavis|davis|elvis|chavez|janice|janis|james|jack|john|jane|joe|jim|just)$/;
+const LEAD = /^(?:hey|hi|ok|okay|yo|hello|a|hay|he|good|morning|evening|afternoon|and|so|well|um|uh|please)$/;
+
+export const hasDecoy = (text: string) => words(text).some(w => DECOY.test(w));
+
+export interface Wake { hit: boolean; command: string }
+/** `acoustic`: the browser's "Hey Jarvis" model fired during this utterance, so a mangled spelling is accepted. */
+export function wake(text: string, name = 'jarvis', acoustic = false): Wake {
+  const ws = [...text.matchAll(/[\p{L}\p{N}']+/gu)].map(m => ({ w: m[0].toLowerCase().replace(/'s$/, ''), at: m.index!, end: m.index! + m[0].length }));
+  const alias = ALIAS[name] ?? [name];
+  const isName = (w: string) => alias.includes(w) || (!ALIAS[name] && w.length > 4 && lev(w, name) <= 1);
+  const rest = (from: number) => text.slice(from).replace(/^[\s,.!?:;-]+/, '').trim();
+  for (let i = 0; i < Math.min(ws.length, 4); i++) { // the name must open the sentence
+    if (isName(ws[i]!.w)) return { hit: true, command: rest(ws[i]!.end) };
+    if (!LEAD.test(ws[i]!.w)) break;
+  }
+  const last = ws.at(-1); // "what time is it, Jarvis?"
+  if (last && ws.length > 2 && isName(last.w)) return { hit: true, command: text.slice(0, last.at).replace(/[\s,]+$/, '').trim() };
+  if (acoustic) {
+    if (!ws.length) return { hit: false, command: '' };
+    const said = ws.findLast(x => isName(x.w)); if (said) return { hit: true, command: rest(said.end) }; // name after other talk in the same breath
+    const k = LEAD.test(ws[0]!.w) ? 1 : 0, a = ws[k], b = ws[k + 1];
+    if (!a) return { hit: true, command: '' };                       // only "Hey" came through
+    if (DECOY.test(a.w)) return { hit: false, command: '' };
+    if (k && a.w[0] === name[0]) return { hit: true, command: rest(a.end) }; // "Hey jobys": the small model's favourite mistake
+    if (lev(a.w, name) <= 3) return { hit: true, command: rest(a.end) };
+    if (b && lev(a.w + b.w, name) <= 3) return { hit: true, command: rest(b.end) }; // "job is", "jar of us"
+  }
+  return { hit: false, command: '' };
+}
+
+/** Is this just our own recent speech leaking back through the speakers? */
+export function isEcho(heard: string, spoken: string): boolean {
+  const h = words(heard); if (!h.length) return true;
+  const s = ' ' + words(spoken).join(' ') + ' ';
+  if (h.length <= 2) return s.includes(' ' + h.join(' ') + ' ');
+  let hit = 0; for (let i = 0; i < h.length - 1; i++) if (s.includes(` ${h[i]} ${h[i + 1]} `)) hit++;
+  return hit / (h.length - 1) >= 0.6;
+}
+export const STOP = /^(?:(?:please|ok|okay|hey|no|jarvis)[\s,.]+)*(?:stop|quiet|be quiet|silence|shut up|enough|that's enough|that is enough|cancel|cancel that|never ?mind|pause|hold on|wait)(?:[\s,]+(?:talking|speaking|it|that|there|please|now|jarvis|sir|everything|all))*[\s.!]*$/i;
+export const BACKCHANNEL = /^(?:(?:mm+|m+h+m+|uh[\s-]*huh|hmm+|ah+|oh|yeah|yep|yes|ok|okay|right|sure|cool|nice|wow|got it|i see)[\s,.!-]*)+$/i;
+/** The words themselves say more is coming ("remind me to", "and um"): wait a little longer whatever the turn model thinks. */
+export const UNFINISHED = /(?:^|[\s,])(?:and|or|but|because|so|if|when|that|which|to|the|a|an|my|your|of|for|with|in|on|at|from|by|about|than|um+|uh+|er+|erm)[\s,.…-]*$/i;
+/** "Stop everything": also end work that is running quietly. */
+export const STOP_ALL = /\b(?:everything|all)\b/i;
+export const MUTE = /^(?:please[\s,]+)?(?:stop listening|go to sleep|mute(?: yourself)?|turn (?:off|yourself off))[\s.!]*$/i;
+/** Answers to "Is that OK?". Whole sentence only, so "yes but first..." is never an OK. The small listener sometimes adds an "ah" at the end. */
+export const YES = /^(?:(?:yes|yeah|yep|sure|ok|okay|go ahead|do it|allow it|please do|confirmed?)(?:[\s,]+(?:please|jarvis|sir|do it|go ahead))*)(?:[\s,.]+(?:ah|uh|um|oh))?[\s.!]*$/i;
+export const NO = /^(?:(?:no|nope|don't|do not|don't do it|do not do it)(?:[\s,]+(?:thanks|thank you|please|jarvis|do that|do it|don't))*)(?:[\s,.]+(?:ah|uh|um|oh))?[\s.!]*$/i;

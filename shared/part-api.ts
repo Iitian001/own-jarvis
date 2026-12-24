@@ -4,7 +4,7 @@
  * If you already made a route with another shape, keep yours and change the line here: the page follows this file.
  * `body` and `reply` are types only. All routes need the owner's session, like every /api route.
  */
-import type { ProviderInfo, ProviderKind, Usage } from './brain.ts';
+import type { BrainMode, ProviderInfo, ProviderKind, ProviderModels, Usage } from './brain.ts';
 import type { Conversation, Memory, MemoryArea, StoredMessage } from './memory.ts';
 import type { Job, JobRun, NewJob } from './schedule.ts';
 import type { ScreenStatus } from './screen.ts';
@@ -13,8 +13,8 @@ import type { VoiceStatus } from './voice.ts';
 
 export type AuthStatus = { signedIn: boolean; account?: string; plan?: string; note?: string; /** a sign-in window is open and we wait for it */ pending?: boolean };
 /** `key` only ever goes from the page to the server. */
-export type ProviderDraft = { label: string; kind: ProviderKind; baseUrl?: string; key?: string; models?: { fast?: string; smart?: string }; enabled?: boolean; order?: number };
-export type ProviderTest = { ok: boolean; /** plain English */ message: string; ms?: number; models?: string[] };
+export type ProviderDraft = { label: string; kind: ProviderKind; baseUrl?: string; key?: string; models?: ProviderModels; enabled?: boolean; order?: number };
+export type ProviderTest = { ok: boolean; /** plain English */ message: string; ms?: number; models?: string[]; /** one line per check */ steps?: { step: 'list' | 'chat' | 'tools' | 'vision'; ok: boolean; ms: number; detail: string }[] };
 export type VoiceChoice = { id: string; label: string; ready: boolean };
 export type McpServerInfo = { id: string; name: string; url?: string; command?: string; enabled: boolean; state: 'ready' | 'off' | 'error' | 'connecting'; note?: string; tools: number };
 
@@ -22,7 +22,7 @@ export type PartApi = {
   // BRAIN
   'GET /api/auth': { reply: AuthStatus };
   /** Starts the official sign-in. The page opens `url` in a new tab; the `auth` event says when it is done. */
-  'POST /api/auth/login': { reply: { url: string } };
+  'POST /api/auth/login': { /** another = connect a different account */ body?: { another?: boolean }; reply: { url: string } };
   'POST /api/auth/cancel': { reply: { ok: boolean } };
   'POST /api/auth/logout': { reply: { ok: boolean } };
   'GET /api/providers': { reply: ProviderInfo[] };
@@ -31,6 +31,9 @@ export type PartApi = {
   'DELETE /api/providers/:id': { reply: { ok: boolean } };
   /** One small real request to a saved provider: is it reachable, is the key good, which models are there. */
   'POST /api/providers/:id/test': { reply: ProviderTest };
+  /** How Jarvis talks. `red` cannot be chosen here: it follows the safety mode `auto`. Changes arrive as `brain.mode` events. */
+  'GET /api/brain/mode': { reply: { mode: BrainMode; modes: { id: BrainMode; label: string; about: string }[] } };
+  'POST /api/brain/mode': { body: { mode: Exclude<BrainMode, 'red'> }; reply: { mode: BrainMode } };
   'GET /api/usage': { reply: { providerId: string; model: string; today: Usage }[] };
   'GET /api/conversations': { /** ?q= full-text search */ reply: Conversation[] };
   'GET /api/conversations/:id/messages': { /** oldest first */ reply: StoredMessage[] };
@@ -48,10 +51,53 @@ export type PartApi = {
   'PATCH /api/jobs/:id': { body: Partial<Pick<Job, 'title' | 'text' | 'when' | 'enabled'>>; reply: { ok: boolean } };
   'DELETE /api/jobs/:id': { reply: { ok: boolean } };
   'GET /api/mcp': { reply: McpServerInfo[] };
+  /** One server, or the usual {"mcpServers": {...}} text in `json`. Nothing starts yet. */
+  'POST /api/mcp': { body: { json: string } | { name: string; command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string> }; reply: { ids: string[] } };
+  /** Shows an approval card with the full command or address, then starts it. */
+  'POST /api/mcp/:id/start': { reply: { ok: boolean } };
+  'POST /api/mcp/:id/stop': { reply: { ok: boolean } };
+  'DELETE /api/mcp/:id': { reply: { ok: boolean } };
+  'GET /api/mcp/:id/tools': { reply: { name: string; risk: number; enabled: boolean }[] };
+  /** accept: the owner looked at a changed tool; it comes back as a new one that asks. */
+  'PATCH /api/mcp/:id/tools/:name': { body: { risk?: 0 | 1 | 2 | 3; enabled?: boolean; accept?: boolean }; reply: { ok: boolean } };
+  /** Brings back what was just deleted. Works for ten minutes. */
+  'POST /api/memory/:id/restore': { reply: { ok: boolean } };
+  'GET /api/memory/:id/why': { reply: { ok: boolean; quote?: string; byHand?: boolean; said?: number; message?: string; older?: { text: string; t: number }[] } };
+  'GET /api/memory-state': { reply: { paused: boolean } };
+  'PUT /api/memory-state': { body: { paused: boolean }; reply: { paused: boolean } };
+  'POST /api/memory-wipe': { body: { sure: true }; reply: { ok: boolean; n: number } };
+  'GET /api/notes': { /** ?q= */ reply: { id: string; title: string; text: string; created: number; updated: number }[] };
+  'POST /api/notes': { body: { title: string; text: string }; reply: { id: string; title: string; text: string; created: number; updated: number } };
+  'PATCH /api/notes/:id': { body: { title?: string; text?: string }; reply: { id: string; title: string; text: string; created: number; updated: number } };
+  'DELETE /api/notes/:id': { reply: { ok: boolean } };
+  'POST /api/notes/:id/restore': { reply: { ok: boolean } };
+  /** Read-only calendars by their private ICS link. The link is stored like a key and never comes back. */
+  'GET /api/calendars': { reply: { id: string; name: string; host: string }[] };
+  'POST /api/calendars': { body: { name: string; url: string }; reply: { id: string; name: string; host: string } };
+  'DELETE /api/calendars/:id': { reply: { ok: boolean } };
+  'GET /api/home': { reply: { connected: boolean; url?: string } };
+  'POST /api/home': { body: { url: string; token: string }; reply: { ok: boolean } };
+  'DELETE /api/home': { reply: { ok: boolean } };
+  /** Optional Brave Search key. An empty key removes it. */
+  'GET /api/search-key': { reply: { saved: boolean } };
+  'PUT /api/search-key': { body: { key: string }; reply: { ok: boolean } };
+  'GET /api/nudges': { reply: { id: string; topic: string; level: string; text: string; status: string; created: number }[] };
+  'POST /api/nudges/:id': { body: { answer: 'seen' | 'less' | 'never' }; reply: { ok: boolean } };
   // SWARM
   'GET /api/missions': { /** newest first */ reply: Mission[] };
   'DELETE /api/missions/:id': { reply: { ok: boolean } };
+  /** One mission with its agents and report (`answer`, Markdown without raw HTML or outside pictures). */
+  'GET /api/missions/:id': { reply: Mission };
+  /** For state 'needs-owner' (closed while running, usage limit). When `mission.unsure` is set, ask the owner and send skip or again. */
+  'POST /api/missions/:id/resume': { body: { unsure?: 'skip' | 'again' }; reply: Mission };
+  /** Per name the newest version, plus the active one when that is older: use name + version as key. */
   'GET /api/skills': { reply: Skill[] };
+  /** All versions of one skill, newest first. */
+  'GET /api/skills/:name': { reply: Skill[] };
+  /** Jarvis writes and tests a skill (can take a minute). ok: false = saved as a draft that failed its tests. Not switched on. */
+  'POST /api/skills/make': { body: { request: string }; reply: { skill: Skill; ok: boolean; problems: string[] } };
+  /** The owner's own text, a new version of a skill, or a pasted one. Tested, not switched on. */
+  'POST /api/skills': { body: Pick<Skill, 'name' | 'kind' | 'description' | 'tests'> & { body: string; tools?: string[]; params?: Record<string, string> }; reply: { skill: Skill; ok: boolean; problems: string[] } };
   'PATCH /api/skills/:name': { body: { state: Extract<SkillState, 'active' | 'off'>; /** the version the owner looked at */ sha: string }; reply: { ok: boolean; why?: string } };
   'DELETE /api/skills/:name': { reply: { ok: boolean } };
   // VOICE
@@ -60,4 +106,11 @@ export type PartApi = {
   'POST /api/voice/download': { reply: { ok: boolean; why?: string } };
   // SCREEN
   'GET /api/screen': { reply: ScreenStatus };
+  /** Buttons the owner chose to trust, buttons Jarvis asked about lately (only those can be trusted), and real step times of the last 7 days. */
+  'GET /api/screen/controls': { reply: { trusted: { key: string; label: string; created: number; last_used: number | null }[]; trustable: { key: string; label: string }[]; timings: { command: string; lane: string; n: number; p50: number; p95: number }[] } };
+  'POST /api/screen/trust': { body: { key: string }; reply: { ok: boolean } };
+  'POST /api/screen/distrust': { body: { key: string }; reply: { ok: boolean } };
+  /** Shortcuts learned from finished screen jobs. */
+  'GET /api/macros': { reply: { macros: { name: string; phrase: string; lines: string[]; uses: number; paused: boolean }[] } };
+  'DELETE /api/macros/:name': { params: { name: string }; reply: { ok: boolean } };
 };

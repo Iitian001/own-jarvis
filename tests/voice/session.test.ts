@@ -1,0 +1,65 @@
+// Fast checks with stand-in engines (no models needed).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { VoiceTurn } from '../../shared/index.ts';
+import { Chunker, speakable } from '../../server/voice/chunker.ts';
+import { VoiceSession, type SessionDeps } from '../../server/voice/session.ts';
+import { BACKCHANNEL, NO, STOP, YES, isEcho, wake } from '../../server/voice/wake-text.ts';
+
+const split = (t: string) => { const out: string[] = [], c = new Chunker((s) => out.push(s)); for (const k of t.match(/.{1,3}/gs)!) c.push(k); c.end(); return out; };
+test('reply is cut into sentences; code, links and marks are not read out', () => {
+  assert.deepEqual(split('Of course. Dr. Smith is in at 3.5 miles, e.g. near the U.S. border today. Next one follows here.'), ['Of course.', 'Dr. Smith is in at 3.5 miles,', 'e.g. near the U.S. border today.', 'Next one follows here.']);
+  assert.deepEqual(split('Here it is:\n```js\nlet a = 1. ;\n```\nDone, **sir**.'), ['Here it is:', 'I have put the code on screen.', 'Done, sir.']);
+  assert.equal(speakable('See [the docs](https://a.b/c) 🎉 at https://www.example.com/x/y'), 'See the docs at example.com'); assert.ok(split('word '.repeat(200)).every((s) => s.length <= 201));
+});
+test('wake word, stop words, yes and no in text', () => {
+  assert.deepEqual(wake('Hey Jarvis, what time is it?'), { hit: true, command: 'what time is it?' }); assert.equal(wake('What time is it, Jarvis?').command, 'What time is it');
+  assert.equal(wake('I told my friend about Jarvis yesterday.').hit, false); assert.equal(wake('Hey Travis.', 'jarvis', true).hit, false); assert.equal(wake('Hey Jarvi open mail', 'jarvis', true).command, 'open mail');
+  for (const s of ['Stop.', 'Jarvis, stop talking!', 'No, wait.', 'Never mind', 'stop everything', 'Cancel that please']) assert.ok(STOP.test(s), s); assert.ok(!STOP.test('Stop the backup job')); assert.ok(BACKCHANNEL.test('Mm-hmm, okay.')); assert.ok(!BACKCHANNEL.test('Okay open it'));
+  for (const s of ['Yes.', 'Yes, please.', 'Go ahead, Jarvis']) assert.ok(YES.test(s), s); for (const s of ['Yes but not that one', 'say yes or no', 'yesterday', 'no']) assert.ok(!YES.test(s), s); assert.ok(NO.test("No, don't do it.")); assert.ok(!NO.test('No problem, go on'));
+  assert.ok(isEcho('a light wind from the west', 'overcast, with a light wind from the west.')); assert.ok(!isEcho('what about tomorrow then', 'overcast, with a light wind from the west.'));
+});
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type SayOptions = { acoustic?: boolean; playedMs?: number; over?: boolean };
+function rig(extra: Partial<SessionDeps> = {}) {
+  let next = ''; const sent: VoiceTurn[] = [], spoken: { text: string; heard: boolean }[] = [], heard: string[] = [], said: string[] = [], shown: string[] = [], partials: string[] = []; let n = 0, transcribed = 0;
+  const s = new VoiceSession({
+    engines: () => ({ stt: { id: 's', transcribe: async () => { transcribed++; return next; } }, tts: { id: 't', speak: async (t) => ({ samples: new Float32Array(1000 * t.split(' ').length), rate: 1000 }) }, speak: { voice: 'v', speed: 1 } }), // one second a word
+    brain: async function* (t) { heard.push(t); yield 'First sentence is here now. '; yield 'Second sentence is a longer one here. '; yield 'Shall I go on?'; },
+    send: (e) => sent.push(e), transcript: (t) => (t.final ? shown : partials).push(t.text), speech: (i) => said.push(i.text), options: () => ({ wakeWord: true, speakReplies: true }), onSpoken: (p) => spoken.push(p), ...extra });
+  const frames = (k = 20) => { const from = n + 1; for (let i = 0; i < k; i++) s.frame(++n, Buffer.alloc(2053).subarray(5)); return { from, to: n }; };
+  const say = async (text: string, { acoustic = false, playedMs = -1, over = playedMs >= 0 }: SayOptions = {}) => { next = text; if (playedMs >= 0) void s.message({ type: 'voice.page', do: 'paused', playedMs }); void s.message({ type: 'voice.page', do: 'segment', ...frames(), acoustic, playedMs: Math.max(0, playedMs), over }); await wait(5); void s.message({ type: 'voice.page', do: 'endTurn' }); await wait(15); };
+  const last = <T extends VoiceTurn['do']>(d: T) => sent.filter((m): m is Extract<VoiceTurn, { do: T }> => m.do === d).at(-1);
+  return { s, sent, spoken, heard, said, shown, partials, frames, say, last, set: (t: string) => { next = t; }, count: () => transcribed, end: () => s.message({ type: 'voice.page', do: 'finished', id: last('done')!.id }) };
+}
+test('needs the name, then answers; ignored words are never shown', async () => {
+  const r = rig(); await r.say('open my mail'); assert.equal(r.last('heard')!.action, 'no-wake'); assert.equal(r.last('heard')!.text, undefined); assert.deepEqual(r.shown, []);
+  await r.say('Jarvis, open my mail'); assert.equal(r.last('heard')!.text, 'open my mail'); assert.deepEqual(r.shown, ['open my mail']); assert.equal(r.said.length, 3);
+});
+test('an interruption keeps only what was heard', async () => { const r = rig(); await r.say('Jarvis, hello'); await r.say('What about tomorrow instead?', { playedMs: 7000 }); assert.equal(r.spoken.map((p) => p.text).join(' '), 'First sentence is here now. Second sentence'); assert.ok(r.last('cancel')); assert.deepEqual(r.heard, ['hello', 'What about tomorrow instead?']); });
+test('nods, echo and a TV do not cut the reply', async () => {
+  const r = rig(); void r.s.message({ type: 'voice.page', do: 'mic', echoCancelled: false }); await r.say('Jarvis, hello');
+  await r.say('mm-hmm', { playedMs: 1000 }); assert.equal(r.last('heard')!.action, 'nod'); await r.say('sentence is a longer one', { playedMs: 1500 }); assert.equal(r.last('heard')!.action, 'echo');
+  await r.say('and now the football results', { playedMs: 2000 }); assert.equal(r.last('heard')!.action, 'no-wake'); assert.equal(r.sent.filter((m) => m.do === 'resume').length, 3); assert.equal(r.last('cancel'), undefined);
+  await r.say('Jarvis stop', { playedMs: 3000 }); assert.equal(r.last('heard')!.action, 'stop'); assert.ok(r.last('cancel')); assert.equal(r.last('stop-all'), undefined);
+});
+test('yes over the final question is an answer', async () => { const r = rig(); await r.say('Jarvis, hello'); await r.say('Yes', { playedMs: 13_000 }); assert.equal(r.last('heard')!.action, 'command'); });
+test('"stop" with nothing being said stops the work; "go to sleep" mutes', async () => { const r = rig(); await r.say('Jarvis, stop'); assert.ok(r.last('stop-all')); await r.say('Jarvis, go to sleep'); assert.ok(r.last('mute')); });
+test('words that were ready at the first quiet are not transcribed twice', async () => {
+  const r = rig(); r.set('Jarvis, hello'); const a = r.frames(18); void r.s.message({ type: 'voice.page', do: 'lull', ...a }); const b = r.frames(6); void r.s.message({ type: 'voice.page', do: 'segment', from: a.from, to: b.to, acoustic: false, playedMs: 0, over: false, lull: a.to }); await wait(5); void r.s.message({ type: 'voice.page', do: 'endTurn' }); await wait(10); assert.equal(r.count(), 1); assert.deepEqual(r.heard, ['hello']);
+});
+test('words so far are passed on only when they are meant for Jarvis', async () => {
+  const fast: string[] = [], r = rig({ onPartial: (t) => fast.push(t) }); r.set('the film was about'); const a = r.frames(5); void r.s.message({ type: 'voice.page', do: 'hearing', from: a.from }); r.frames(40); await wait(5); assert.deepEqual([fast, r.partials], [[], []]);
+  r.set('Jarvis open the'); r.frames(40); await wait(5); assert.deepEqual(fast, ['open the']); assert.deepEqual(r.partials, ['open the']); assert.deepEqual(r.heard, []);
+});
+test('spoken yes: only when allowed, never over our own voice, and only the exact words', async () => {
+  const r = rig(); r.s.askApproval('a1', 'Move the file?', false); await wait(20); r.end(); await r.say('Jarvis, yes'); assert.equal(r.last('answer'), undefined); assert.match(r.said[0]!, /I need your OK/);
+  const q = rig(); q.s.askApproval('a2', 'Move the file?', true); await wait(20); await q.say('yes', { playedMs: 9000, over: true }); assert.equal(q.last('answer'), undefined); q.end(); await q.say('yes but later'); assert.equal(q.last('answer'), undefined);
+  const k = rig(); k.s.askApproval('a3', 'Move the file?', true); await wait(20); k.end(); await k.say('Yes, please.'); assert.deepEqual(k.last('answer'), { do: 'answer', approvalId: 'a3', yes: true });
+  const no = rig(); no.s.askApproval('a4', 'Send the mail?', false); await wait(20); no.end(); await no.say('No.'); assert.equal(no.last('answer')?.yes, false);
+});
+test('an online listener gets only speech meant for Jarvis', async () => {
+  let online = 0, text = 'the news at six'; const r = rig({ engines: () => ({ stt: { id: 'l', transcribe: async () => text }, better: { id: 'o', transcribe: async () => { online++; return 'Jarvis, open the mail'; } }, tts: { id: 't', speak: async () => ({ samples: new Float32Array(10), rate: 1000 }) }, speak: { voice: '', speed: 1 } }) });
+  await r.say(''); assert.equal(online, 0); text = 'Jarvis, open the nail'; await r.say(''); assert.equal(online, 1); assert.deepEqual(r.heard, ['open the mail']);
+});

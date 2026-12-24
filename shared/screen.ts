@@ -40,4 +40,4 @@ export type ScreenStatus = {
   lanes: Partial<Record<Lane, 'works' | string>>; task?: string;
 };
 /** Result of trying to answer without a model. */
-export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro'; say?: string; ok: boolean; ms: number };
+export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro' | 'plan'; say?: string; ok: boolean; ms: number };

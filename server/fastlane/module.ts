@@ -1,0 +1,117 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as z from 'zod';
+import { defineTool, errorText, type FastResult, type GateAction, type Labels, type RunHandle } from '../../shared/index.ts';
+import { GateRefused } from '../core/gate.ts';
+import { defineModule, type ModuleContext } from '../core/module.ts';
+import { controlOf } from '../screen/control.ts';
+import { OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
+import { instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Contact, type Ctx, type Hit } from './grammar.ts';
+import { Macros } from './macros.ts';
+import { Job, planLines, Unsure } from './plan.ts';
+import { command } from './text.ts';
+
+const DOCS = /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|mp4|mp3|epub)$/i;
+/** Names of documents in the usual folders, so "open my resume" needs no search. Names only; nothing is read. */
+class Files {
+  private list: { names: string[]; path: string }[] = []; private at = 0; private busy = false;
+  get(): { names: string[]; path: string }[] { if (Date.now() - this.at > 60_000) void this.scan(); return this.list; }
+  async scan(): Promise<void> {
+    if (this.busy) return; this.busy = true; this.at = Date.now(); const home = os.homedir(), dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => [path.join(home, d), ...(process.env.OneDrive ? [path.join(process.env.OneDrive, d)] : [])]); const out = new Map<string, { names: string[]; path: string }>();
+    for (const d of new Set(dirs)) for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) { if (!e.isFile() || !DOCS.test(e.name) || out.size > 3000) continue; const n = path.parse(e.name).name.replace(/[_\-.]+/g, ' ').trim(); if (n.length > 2) out.set(path.join(d, e.name), { names: [n, e.name], path: path.join(d, e.name) }); }
+    this.list = [...out.values()]; this.busy = false;
+  }
+}
+/** A person's number or address from what the owner told Jarvis to remember. Used only when exactly one fits; the owner sees it before anything is sent. */
+export function people(ctx: ModuleContext, name: string): Contact[] {
+  const n = name.toLowerCase().trim(), mem = ctx.services.tryGet('memory'); if (!mem || n.length < 2) return []; const out = new Map<string, Contact>();
+  for (const m of mem.recall(`${name} phone number email`, 12)) {
+    const at = m.text.toLowerCase().search(new RegExp(`(^|[^\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'u')); if (at < 0) continue;
+    const phones = [...new Set((m.text.match(/\+?\d[\d ()-]{7,}\d/g) ?? []).map((p) => p.replace(/[^\d+]/g, '')))], mails = [...new Set(m.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? [])]; if (phones.length > 1 || mails.length > 1 || (!phones.length && !mails.length)) continue;
+    const full = m.text.slice(at).match(/\p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*)*/u)?.[0] ?? name; const key = full.toLowerCase().includes(n) ? full : name, c = out.get(key) ?? { names: [...new Set([name, key])] };
+    if (phones[0] && c.phone && c.phone !== phones[0]) { out.set(key + phones[0], { names: [key], phone: phones[0] }); continue; } if (phones[0]) c.phone = phones[0]; if (mails[0]) c.email ??= mails[0]; out.set(key, c);
+  }
+  return [...out.values()];
+}
+type Spec = { key: string; lines: AsyncIterable<string>; ctl: AbortController };
+
+export default defineModule({
+  id: 'fastlane',
+  register(ctx) {
+    const macros = new Macros(ctx.db), files = new Files(); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
+    const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c && c.hands.watching && c.status().state !== 'off' ? c : undefined; };
+    let wins: Ctx['open'] = [], winsAt = 0;
+    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = [...w.windows].sort((a, b) => Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title) })).filter((x) => x.names.length); };
+    const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get() });
+    const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}`;
+    const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
+    ctx.onStop(() => { clearTimeout(timer); drop(); });
+
+    const tool = async (run: RunHandle, name: string, input: unknown): Promise<{ ok: boolean; text: string }> => { const r = await run.exec({ callId: `fast-${crypto.randomUUID()}`, name, input }); return { ok: r.ok, text: r.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n') }; };
+    /** Learned only from a plan that worked first time and was made without seeing any screen. `made` = the labels the run had when that plan was asked for, so the gate judges what the plan was really made from. If the gate would ask, nothing is learned. */
+    const learn = async (run: RunHandle, text: string, lines: string[], made: Labels): Promise<void> => {
+      const m = macros.make(text, lines); if (!m) return; const a: GateAction = { tool: 'macro_save', args: m, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: `Remember how to do: ${m.phrase}` };
+      if (ctx.gate.decide(a, made).do !== 'run') return;
+      await ctx.gate.execute(a, { runId: run.id, origin: run.origin, labels: made, signal: run.signal }, () => macros.save(m));
+    };
+
+    const handle = async (o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult> => {
+      const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }; clearTimeout(timer); const key = command(o.text);
+      const c = control();
+      if (STOP.test(o.text.trim()) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
+      if (!key || key.length > 300 || ctx.safety.state.halted || !ready()) { drop(); return no; }
+      if (Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
+      const hit: Hit = instant(o.text, context()), mac = hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
+      const planned = !hit && !mac && brain && PLANISH.test(key) && !notPlan(key); if (!hit && !mac && !planned) { drop(); return no; }
+      if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, ms: ms() }; }
+      const lane: 'instant' | 'recipe' | 'macro' | 'plan' = hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
+      const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
+      let ok = false, say: string | undefined, pass = false;
+      const work = async (signal: AbortSignal): Promise<void> => {
+        const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i) }, { run, text: o.text, signal });
+        const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (r.blind) await learn(run, o.text, r.lines, made); };
+        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); say = job.saidBack; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type'].includes(hit.tag)) throw e; await plan(); } return; }
+        if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
+        const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
+      };
+      try {
+        const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media'); // these need no hands
+        if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
+      } catch (e) {
+        if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
+        else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }
+      }
+      run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return no;
+      c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(say ? { say } : {}) };
+    };
+
+    ctx.services.provide('fastlane', {
+      tryHandle: handle,
+      /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
+      preview(partial) {
+        const c = control(); if (!c) return; if (STOP.test(partial.trim()) && c.busy) { c.stop('You said stop.'); return; } c.warm(); if (Date.now() - winsAt > 1500) { winsAt = Date.now(); void windows(); }
+        const key = command(partial); if (key === heard) return; heard = key; if (spec && spec.key !== key) drop(); clearTimeout(timer); if (!ready() || key.split(' ').length < 3 || !PLANISH.test(key) || notPlan(key)) return;
+        timer = setTimeout(() => {
+          const brain = ctx.services.tryGet('brain'); if (!brain || spec?.key === key || ctx.safety.state.halted || instant(partial, context()) || macros.match(partial)) return;
+          const ctl = new AbortController(), q: string[] = []; let end = false, err: unknown, wake = () => {};
+          void (async () => { try { for await (const l of planLines(brain, `${facts()}\nSAID: ${partial}`, ctl.signal)) { q.push(l); wake(); } } catch (e) { err = e; } end = true; wake(); })();
+          spec = { key, ctl, lines: (async function* () { for (let i = 0; ; ) { while (i < q.length) yield q[i++]!; if (end) { if (err) throw err; return; } await new Promise<void>((r) => { wake = r; }); } })() };
+          setTimeout(() => { if (spec?.ctl === ctl) drop(); }, 15_000).unref(); // the sentence never came
+        }, 150);
+      },
+    });
+    /** The chat brain can hand over a whole screen job; the fast planner then streams it. */
+    ctx.tools.register(defineTool({
+      name: 'screen_task', title: 'Do a job on the screen', core: true, description: 'Give a whole job for the owner\'s screen in plain words (open programs, fill, click, search, prepare a message). Fastest way for several steps. It plans, acts and checks by itself and asks the owner where needed. Put every name, text and address it needs into the goal.',
+      input: z.object({ goal: z.string().min(3).max(4000), lane: z.enum(['desktop', 'browser']).default('desktop') }), risk: 1, kind: 'local', reversible: false, flow: { returnsUntrusted: true }, timeoutMs: 15 * 60_000,
+      available: () => (process.platform === 'win32' || (control()?.hands.watching ?? false) ? true : 'Screen control works on Windows only.'), preview: (a) => a.goal,
+      run: async (a, t) => {
+        const c = control(), run = ctx.runs.get(t.runId); if (!c || !run) throw new Error('Screen control is not running.');
+        return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i) }, { run, text: a.goal, signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); return r.status === 'pass' ? 'This is not a screen job. Use another tool.' : `Done. Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return `Not finished: ${e.message}`; throw e; } });
+      },
+    }));
+    ctx.http.route('GET /api/macros', {}, () => ({ macros: macros.all() }));
+    ctx.http.route('DELETE /api/macros/:name', {}, (r) => ({ ok: macros.forget(r.params.name!) }));
+  },
+});

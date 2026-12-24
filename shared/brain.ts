@@ -73,6 +73,10 @@ export interface Brain {
 
 /** What the settings page shows for each way of thinking Jarvis has. Never contains a key. */
 export type ProviderKind = 'chatgpt-plan' | 'openai-responses' | 'openai-chat' | 'anthropic' | 'google';
+/** fast: voice and quick work. smart: typed chat. vision and swarm are optional; they fall back to smart and fast. */
+export type ProviderModels = { fast?: string; smart?: string; vision?: string; swarm?: string };
+/** How Jarvis talks and what it pays attention to. It never changes what is allowed. `red` = working alone, and is on exactly while the safety mode is `auto`. */
+export type BrainMode = 'calm' | 'live' | 'watch' | 'coach' | 'red';
 export type ProviderInfo = {
   id: string;
   label: string;
@@ -82,7 +86,9 @@ export type ProviderInfo = {
   enabled: boolean;
   /** Lower comes first. The first working one answers; the next is the fallback. */
   order: number;
-  models: { fast?: string; smart?: string };
+  models: ProviderModels;
+  /** Names from the provider's own list, when it gives one. */
+  available?: { id: string; label: string }[];
   state: 'ready' | 'signed-out' | 'untested' | 'error';
   note?: string;
 };

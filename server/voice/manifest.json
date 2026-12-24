@@ -1,0 +1,146 @@
+{
+ "browser": {
+  "use": "wake word + end of turn (served to the page)",
+  "licence": "Apache-2.0 (LiveKit, keep NOTICE); BSD-2-Clause (Daily)",
+  "files": [
+   {
+    "path": "hey_jarvis.onnx",
+    "url": "https://github.com/livekit/livekit-wakeword/releases/download/v2.2.0/hey_jarvis.onnx",
+    "size": 7406177,
+    "sha256": "8b554c50809888ac14f67fa21acc3bd85e58f5678ee4f2be5d0041f9a2e62843"
+   },
+   {
+    "path": "smart-turn-v3.2-cpu.onnx",
+    "url": "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx",
+    "size": 8679182,
+    "sha256": "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
+   }
+  ]
+ },
+ "moonshine-base": {
+  "use": "speech-to-text, default",
+  "licence": "MIT",
+  "files": [
+   {
+    "path": "encoder_model.ort",
+    "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27/resolve/8f4d6c58c03d40bcea40043bb7120a878f2bbef6/encoder_model.ort",
+    "size": 31326816,
+    "sha256": "7c66495948d0d08ec1af454cd4b5514862ae6511e94712a60e6d83eaec8dc8cf"
+   },
+   {
+    "path": "decoder_model_merged.ort",
+    "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27/resolve/8f4d6c58c03d40bcea40043bb7120a878f2bbef6/decoder_model_merged.ort",
+    "size": 109424400,
+    "sha256": "d9d7b333af34bc552580576ddcf248a1c6c839e0d3b43b09afb9376ed009899d"
+   },
+   {
+    "path": "tokens.txt",
+    "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-base-en-quantized-2026-02-27/resolve/8f4d6c58c03d40bcea40043bb7120a878f2bbef6/tokens.txt",
+    "size": 549350,
+    "sha256": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"
+   }
+  ]
+ },
+ "moonshine-tiny": {
+  "use": "speech-to-text, weak laptops",
+  "licence": "MIT",
+  "files": [
+   {
+    "path": "encoder_model.ort",
+    "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27/resolve/d1e6c30921780b8508d04b492dfb3ce8a51605d4/encoder_model.ort",
+    "size": 13281600,
+    "sha256": "94e90a4654fc45cdfedb77c4c08e1739f48862998e58fada384b25118134f221"
+   },
+   {
+    "path": "decoder_model_merged.ort",
+    "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27/resolve/d1e6c30921780b8508d04b492dfb3ce8a51605d4/decoder_model_merged.ort",
+    "size": 30412256,
+    "sha256": "cf524c4862d36e9e5ab032eddc73637efd822d70e868ac575cf1a46e1e4708a0"
+   },
+   {
+    "path": "tokens.txt",
+    "url": "https://huggingface.co/csukuangfj2/sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27/resolve/d1e6c30921780b8508d04b492dfb3ce8a51605d4/tokens.txt",
+    "size": 549350,
+    "sha256": "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049"
+   }
+  ]
+ },
+ "parakeet-v3": {
+  "use": "speech-to-text, best accuracy, 25 European languages",
+  "licence": "CC-BY-4.0 (NVIDIA, credit needed)",
+  "files": [
+   {
+    "path": "encoder.int8.onnx",
+    "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/encoder.int8.onnx",
+    "size": 653312901,
+    "sha256": "269c3819b33395c9a85b68afa6378d76cb52ccb2f38cb9e657285c23e0a1ebe8"
+   },
+   {
+    "path": "decoder.int8.onnx",
+    "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/decoder.int8.onnx",
+    "size": 11845274,
+    "sha256": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"
+   },
+   {
+    "path": "joiner.int8.onnx",
+    "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/joiner.int8.onnx",
+    "size": 6355277,
+    "sha256": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"
+   },
+   {
+    "path": "tokens.txt",
+    "url": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/47ae16ffe8296c615b38407145d645adf5f9e8c0/tokens.txt",
+    "size": 93939,
+    "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+   }
+  ]
+ },
+ "kokoro": {
+  "use": "text-to-speech, default",
+  "licence": "Apache-2.0",
+  "files": [
+   {
+    "path": "model.onnx",
+    "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/f7b96bb6bef5c5da4d3aa4f4e0498fbbf62dc78b/model.onnx",
+    "size": 325560556,
+    "sha256": "b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11"
+   },
+   {
+    "path": "voices.bin",
+    "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/f7b96bb6bef5c5da4d3aa4f4e0498fbbf62dc78b/voices.bin",
+    "size": 28200960,
+    "sha256": "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29"
+   },
+   {
+    "path": "tokens.txt",
+    "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/f7b96bb6bef5c5da4d3aa4f4e0498fbbf62dc78b/tokens.txt",
+    "size": 687,
+    "sha256": "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425"
+   },
+   {
+    "path": "lexicon-gb-en.txt",
+    "url": "https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0/resolve/f7b96bb6bef5c5da4d3aa4f4e0498fbbf62dc78b/lexicon-gb-en.txt",
+    "size": 6366635,
+    "sha256": "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7"
+   }
+  ]
+ },
+ "piper-cori": {
+  "use": "text-to-speech, weak laptops",
+  "licence": "public-domain dataset, trained from scratch",
+  "files": [
+   {
+    "path": "model.onnx",
+    "url": "https://huggingface.co/csukuangfj/vits-piper-en_GB-cori-medium/resolve/e304c95c578725ba9cab0cff451c4e5d9aaf889e/en_GB-cori-medium.onnx",
+    "size": 63531507,
+    "sha256": "8b0d3cdd77f2878e0aa2048103eabb4d01b334783f99629f042bcf703aeba487"
+   },
+   {
+    "path": "tokens.txt",
+    "url": "https://huggingface.co/csukuangfj/vits-piper-en_GB-cori-medium/resolve/e304c95c578725ba9cab0cff451c4e5d9aaf889e/tokens.txt",
+    "size": 940,
+    "sha256": "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d"
+   }
+  ]
+ }
+}

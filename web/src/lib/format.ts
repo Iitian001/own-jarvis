@@ -1,0 +1,22 @@
+import type { JobWhen } from '../../../shared/index.ts';
+export const ms = (n: number): string => (n < 1000 ? `${Math.round(n)} ms` : n < 60_000 ? `${(n / 1000).toFixed(1)} s` : `${Math.floor(n / 60_000)}:${String(Math.floor(n / 1000) % 60).padStart(2, '0')}`);
+export const gb = (b: number): string => `${(b / 1e9).toFixed(b > 1e11 ? 0 : 1)} GB`;
+export const num = (n: number): string => (n < 10_000 ? n.toLocaleString() : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
+export const clock = (t: number): string => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+export function when(t: number): string {
+  const diff = Math.round((day(new Date(t)) - day(new Date())) / 86_400_000), c = clock(t);
+  if (diff === 0) return `today at ${c}`; if (diff === 1) return `tomorrow at ${c}`; if (diff === -1) return `yesterday at ${c}`;
+  const d = new Date(t); return `${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })} at ${c}`;
+}
+export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** Plain words for a schedule. An unusual cron line is shown as it is. */
+export function whenWords(w: JobWhen): string {
+  if (w.type === 'once') return cap(when(w.at));
+  if (w.type === 'every') return w.minutes % 1440 === 0 ? (w.minutes === 1440 ? 'Every day' : `Every ${w.minutes / 1440} days`) : w.minutes % 60 === 0 ? (w.minutes === 60 ? 'Every hour' : `Every ${w.minutes / 60} hours`) : `Every ${w.minutes} minutes`;
+  const m = /^(\d{1,2}) (\d{1,2}) (\*|\d{1,2}) \* (\*|\d(?:-\d|(?:,\d)*))$/.exec(w.cron.trim()); if (!m) return `Schedule ${w.cron}`;
+  const at = `at ${m[2]!.padStart(2, '0')}:${m[1]!.padStart(2, '0')}`, d = m[4]!;
+  if (m[3] !== '*') return `Day ${m[3]} of every month ${at}`; if (d === '*') return `Every day ${at}`; if (d === '1-5') return `Weekdays ${at}`; if (d === '0,6' || d === '6,0') return `Weekends ${at}`;
+  return `${d.split(',').map((x) => (x.includes('-') ? x.split('-').map((y) => DAYS[Number(y) % 7]).join(' to ') : DAYS[Number(x) % 7])).join(', ')} ${at}`;
+}

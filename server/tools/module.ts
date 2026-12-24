@@ -1,0 +1,44 @@
+import * as z from 'zod';
+import { defineTool, type Card } from '../../shared/index.ts';
+import { defineModule } from '../core/module.ts';
+import { briefingTool } from './briefing.ts';
+import { Calendars, calendarTools } from './calendar.ts';
+import { fileTools } from './files.ts';
+import { Heavy } from './heavy.ts';
+import { homeTools } from './home.ts';
+import { infoTools } from './info.ts';
+import { laptopTools } from './laptop.ts';
+import { notesMigration, noteTools } from './notes.ts';
+import { closeLaptop, laptop } from './os/os.ts';
+import { Places } from './places.ts';
+import { shellTool } from './shell.ts';
+import { shareTools } from './shared.ts';
+import { saveSearchKey, searchKey, webTools } from './web.ts';
+
+export default defineModule({
+  id: 'tools', migrations: [notesMigration],
+  register(ctx) {
+    const heavy = new Heavy(), places = new Places(ctx), cals = new Calendars(ctx, heavy);
+    ctx.onStop(() => heavy.close()); ctx.onStop(closeLaptop);
+    webTools(ctx, heavy); infoTools(ctx); calendarTools(ctx, cals); briefingTool(ctx, cals); fileTools(ctx, places, heavy); laptopTools(ctx, places); noteTools(ctx); shellTool(ctx); const home = homeTools(ctx);
+    shareTools(ctx, { cals, heavy, home, places });
+
+    ctx.tools.register(defineTool({
+      name: 'find_tools', title: 'Look for a tool', core: true, parallel: true, risk: 0, kind: 'read', reversible: true, description: 'Search all of Jarvis\'s tools by what you want to do. Use it when no tool in your list fits.', input: z.object({ query: z.string().min(2).max(200) }), preview: (a) => `Look for a tool: ${a.query}`,
+      run: async (a) => { const l = ctx.tools.search(a.query); return l.length ? l : 'No tool fits. Tell the owner what is missing.'; },
+    }));
+    const cell = z.union([z.string().max(500), z.number()]);
+    ctx.tools.register(defineTool({
+      name: 'show_card', title: 'Show on the desk', risk: 0, kind: 'local', reversible: true, description: 'Show the owner a text, a table or a link as a card.', input: z.object({ title: z.string().min(1).max(120), text: z.string().max(8000).optional(), table: z.object({ columns: z.array(z.string().max(100)).max(12), rows: z.array(z.array(cell).max(12)).max(100) }).optional(), url: z.string().url().max(2000).refine((u) => /^https?:/.test(u)).optional() }), preview: (a) => `Show "${a.title}"`,
+      run: async (a, c) => { const card: Card = { kind: a.table ? 'table' : a.url ? 'link' : 'text', title: a.title, text: a.text, data: a.table ?? (a.url ? { url: a.url } : undefined) }; c.card(card); return 'Shown.'; },
+    }));
+    ctx.http.route('GET /api/search-key', {}, () => ({ saved: !!searchKey(ctx) }));
+    ctx.http.route('PUT /api/search-key', { body: z.object({ key: z.string().trim().max(200) }) }, (r) => { saveSearchKey(ctx, r.body.key); return { ok: true }; });
+    ctx.http.route('POST /api/tools/recheck', {}, async () => { await ctx.tools.recheck(); return ctx.tools.info(); });
+    ctx.health.set({ part: 'tools', label: 'Laptop tools', status: 'starting' }); cals.state(); home.state();
+  },
+  async start(ctx) {
+    laptop().warm(); await shareTools.get(ctx).places.learn(); const all = ctx.tools.info(), off = all.filter((t) => t.available !== true && t.available !== 'checking' && !/not connected|no calendar/.test(t.available));
+    ctx.health.set({ part: 'tools', label: 'Laptop tools', status: 'ok', detail: `${all.length - off.length} tools ready.${off.length ? ` Not on this computer: ${off.map((t) => t.title).join(', ')}.` : ''}` });
+  },
+});

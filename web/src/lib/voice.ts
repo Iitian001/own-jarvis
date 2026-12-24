@@ -1,0 +1,34 @@
+/** The page's side of talking: loads the voice part once, keeps its state in the store, and starts it from a real click. */
+import type { VoiceControl, VoiceLink } from '../../../shared/index.ts';
+import { link } from './link.ts';
+import { fail, setStore, store, useStore } from './store.ts';
+import { loadVoice, voiceInstalled } from './voice-slot.ts';
+
+let voice: VoiceControl | null = null, loading: Promise<VoiceControl | null> | null = null;
+export const theVoice = (): VoiceControl | null => voice;
+/** Spoken words belong to the conversation that is open. */
+const voiceLink: VoiceLink = { send: (m) => { const x = m as { type?: string }; link.send(x?.type === 'chat.send' ? { ...x, conversationId: store().conversationId } : m); }, sendBinary: (c, d, tag) => link.sendBinary(c, d, tag), on: (t, f) => link.on(t, f), onBinary: (c, f) => link.onBinary(c, f) };
+
+export function ensureVoice(): Promise<VoiceControl | null> {
+  return (loading ??= loadVoice(voiceLink).then((v) => {
+    voice = v; setStore({ voiceHere: !!v }); if (!v) return null;
+    v.useConversation?.(store().conversationId); useStore.subscribe((s, o) => { if (s.conversationId !== o.conversationId) v.useConversation?.(s.conversationId); }); setStore({ voice: v.status }); v.onChange((s) => setStore((x) => ({ voice: s, ...(s.state === 'listening' && x.voice?.state !== 'listening' ? { heard: null } : {}), ...(s.state === 'speaking' || x.caption?.who === 'owner' ? {} : { caption: null }) })));
+    v.onCaption((text, who) => setStore({ caption: text ? { text, who } : null })); return v;
+  }, (e: unknown) => { loading = null; setStore({ voiceHere: false }); throw e; }));
+}
+/** The microphone button. Off: turn on and listen. Waiting for the wake word: listen now. Speaking: be quiet. Listening: turn off. */
+export async function micButton(): Promise<void> {
+  try {
+    const v = await ensureVoice(); if (!v) return; const s = v.status.state;
+    if (s === 'speaking') return v.hush(); if (s === 'listening' || s === 'hearing') return v.stop(); if (s === 'loading') return;
+    if (s === 'off' || s === 'error') await v.start(); if (v.status.state !== 'off' && v.status.state !== 'error') { if (v.status.muted) v.mute(false); v.listenNow(); }
+  } catch (e) { fail(explain(e)); }
+}
+export async function voiceOn(): Promise<void> { try { const v = await ensureVoice(); if (v && (v.status.state === 'off' || v.status.state === 'error')) await v.start(); } catch (e) { fail(explain(e)); } }
+export const voiceOff = (): void => voice?.stop();
+const explain = (e: unknown): Error => { const n = (e as { name?: string })?.name; return n === 'NotAllowedError' ? new Error('The browser blocked the microphone. Click the icon left of the address, allow the microphone, then try again.') : n === 'NotFoundError' ? new Error('No microphone was found on this computer.') : e instanceof Error ? e : new Error(String(e)); };
+/** With "keep listening" on, voice starts at the first click: browsers allow sound only after one. */
+export function autoVoice(): () => void {
+  if (!voiceInstalled) { setStore({ voiceHere: false }); return () => {}; } setStore({ voiceHere: true });
+  const f = () => { if (store().settings?.voice.enabled && !voice) void voiceOn(); off(); }, off = () => removeEventListener('pointerdown', f); addEventListener('pointerdown', f); return off;
+}

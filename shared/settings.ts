@@ -42,6 +42,8 @@ export const Settings = z.object({
   limits: z.object({
     toolCallsPerTurn: z.number().int().min(1).max(200).default(40),
     missionTokens: z.number().int().min(1000).max(5_000_000).default(300_000),
+    /** All missions of one day together. */
+    missionTokensPerDay: z.number().int().min(1000).max(50_000_000).default(900_000),
     missionMinutes: z.number().int().min(1).max(240).default(20),
     agentsAtOnce: z.number().int().min(1).max(8).default(4),
   }).prefault({}),

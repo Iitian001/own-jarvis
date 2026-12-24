@@ -1,25 +1,71 @@
-import { useEffect, useState } from 'react';
-import type { Approval, SafetyState } from '../../shared/index.ts';
-import { link, pair, type LinkState } from './lib/link.ts';
+import { Component, useEffect, useState, type ReactNode } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { Command as CmdIcon, Power, StopCircle, WarningCircle, X } from '@phosphor-icons/react';
+import { notices } from './lib/feel.ts';
+import { clock } from './lib/format.ts';
+import { link, pair } from './lib/link.ts';
+import { busy, dropToast, go, kill, liveAgents, mood, release, setStore, stopAll, themeNow, toast, useStore, wire, type Mood } from './lib/store.ts';
 import { views } from './lib/views.ts';
+import { autoVoice } from './lib/voice.ts';
+import { Approvals } from './parts/approval.tsx';
+import { Composer } from './parts/composer.tsx';
+import { Palette } from './parts/palette.tsx';
+import { Setup, setupDone } from './parts/setup.tsx';
+import { CoreCanvas, Stage } from './parts/stage.tsx';
+import { Trouble, useNow } from './parts/ui.tsx';
 
-/** The bare frame: connection, stop, questions that need the owner, and every view. The UI part replaces its look. */
+const TABS = views.filter((v) => !v.hidden), FIRST = new Set(['talk', 'swarm', 'briefing', 'activity']);
+const WORD: Record<Mood, string> = { offline: 'Not connected', off: 'Everything is off', alert: 'Needs your OK', listening: 'Listening', speaking: 'Speaking', screen: 'Using your screen', agents: 'Agents working', tool: 'Working', thinking: 'Thinking', idle: 'Ready' };
+
+/** Escape works from anywhere; Stop also turns everything off when pressed again right after. */
+function StopButton() {
+  const m = useStore(mood), on = busy(m), [again, setAgain] = useState(false); useEffect(() => { if (!again) return; const t = setTimeout(() => setAgain(false), 5000); return () => clearTimeout(t); }, [again]);
+  if (m === 'off') return <button className="stop go" onClick={release}><Power size={17} weight="bold" />Turn on</button>;
+  return again ? <button className="stop hot" onClick={() => { setAgain(false); void kill(); }}><Power size={17} weight="bold" />Turn all off</button> : <button className={'stop' + (on ? ' hot' : '')} title="Stop all work now (Ctrl+.)" onClick={() => { void stopAll().then(() => toast('Stopped. Nothing is running.')); setAgain(true); }}><StopCircle size={17} weight="fill" />Stop</button>;
+}
+function Header() {
+  const m = useStore(mood), n = useStore((s) => liveAgents(s).length), safety = useStore((s) => s.safety), view = useStore((s) => s.view), notes = useStore((s) => s.notes.length), v = useStore((s) => s.voice?.state);
+  const word = m === 'agents' ? `${n} ${n === 1 ? 'agent' : 'agents'} working` : m === 'idle' && v === 'waiting' ? 'Say "Hey Jarvis"' : WORD[m];
+  return <header><h1>Jarvis</h1><p className={'state m-' + m} role="status">{word}</p>
+    {safety.mode !== 'ask' && !safety.halted ? <button className="limits" title="Change the safety mode" onClick={() => go('settings', 'safety')}>{safety.mode === 'auto' ? <>Auto<span>{safety.autoUntil ? ` until ${clock(safety.autoUntil)}` : ''}</span></> : 'Look only'}</button> : null}
+    <nav aria-label="Main">{TABS.map((t) => <button key={t.id} className={FIRST.has(t.id) ? '' : 'xtra'} aria-current={t.id === view ? 'page' : undefined} onClick={() => go(t.id)}>{t.title}{t.id === 'reminders' && notes ? <i className="dot" aria-label={`${notes} new`} /> : null}</button>)}<button className="more" aria-current={!FIRST.has(view) ? 'page' : undefined} onClick={() => setStore({ palette: true })}>More</button></nav>
+    <button className="icon cmd" aria-label="Commands (Ctrl+K)" title="Commands (Ctrl+K)" onClick={() => setStore({ palette: true })}><CmdIcon size={18} /></button><StopButton /></header>;
+}
+function Lost() { const at = useStore((s) => s.lostAt), now = useNow(!!at), s = at ? (now - at) / 1000 : 0; return at && s > 1 ? <div className="banner" role="alert"><WarningCircle size={18} /><p>{s > 12 ? <>Jarvis does not answer. If its window is closed, open the Jarvis folder and run <code>npm start</code>.</> : 'The connection was lost. Trying again.'}</p></div> : null; }
+const Halted = () => (useStore((s) => s.safety.halted) ? <div className="banner" role="alert"><Power size={18} /><p>Everything is off. No action can run until you turn Jarvis back on.</p><button onClick={release}>Turn on</button></div> : null);
+const Toasts = () => { const list = useStore((s) => s.toasts); return <div className="toasts" role="status" aria-live="polite">{list.map((t) => <div key={t.id} className={'toast ' + t.level}><p>{t.text}</p>{t.act ? <button onClick={() => { t.act!.run(); dropToast(t.id); }}>{t.act.label}</button> : null}<button className="icon" aria-label="Close" onClick={() => dropToast(t.id)}><X size={14} /></button></div>)}</div>; };
+
+/** Start-up: each line is a real check of a part, in the order Jarvis reports it. */
+function Boot({ done }: { done(): void }) {
+  const health = useStore(useShallow((s) => s.health)), open = useStore((s) => s.conn === 'open'), lines = open ? [{ part: 'link', label: 'Connected on this computer only', status: 'ok' }, ...health.map((h) => ({ part: h.part, label: `${h.label}${h.status === 'ok' ? '' : h.status === 'starting' ? ' is starting' : h.status === 'off' ? ' is off' : h.status === 'needs-setup' ? ' needs setup' : ' has a problem'}`, status: h.status }))].slice(0, 9) : [], [n, setN] = useState(0);
+  useEffect(() => { if (!open) return; const t = setTimeout(() => (n >= lines.length ? done() : setN(n + 1)), n >= lines.length ? 350 : 110); return () => clearTimeout(t); }, [n, lines.length, open]); // eslint-disable-line
+  useEffect(() => { const f = () => { if (open) done(); }; addEventListener('keydown', f); addEventListener('pointerdown', f); return () => { removeEventListener('keydown', f); removeEventListener('pointerdown', f); }; }, [open]); // eslint-disable-line
+  return <div className="boot"><div className="stage" /><ol>{lines.slice(0, n).map((l) => <li key={l.part} className={l.status === 'broken' ? 'bad' : ''}>{l.label}</li>)}</ol>{open ? null : <p>Connecting</p>}</div>;
+}
+/** One broken view must never take the Stop button or the approvals with it. */
+class Guard extends Component<{ children: ReactNode; what: string }, { error?: Error }> {
+  override state: { error?: Error } = {}; static getDerivedStateFromError(error: Error) { return { error }; }
+  override render() { return this.state.error ? <Trouble what={`${this.props.what} could not be shown.`} why={this.state.error.message} retry={() => this.setState({ error: undefined })} /> : this.props.children; }
+}
+const booted = (): boolean => { try { return sessionStorage.getItem('jarvis.boot') === '1'; } catch { return true; } };
+
 export function App() {
-  const [state, setState] = useState<LinkState>('connecting'), [asks, setAsks] = useState<Approval[]>([]), [safety, setSafety] = useState<SafetyState>(), [view, setView] = useState(views[0]?.id);
+  const conn = useStore((s) => s.conn), ever = useStore((s) => s.everOpen), theme = useStore(themeNow), view = useStore((s) => s.view), asks = useStore((s) => s.approvals.length), named = useStore((s) => (s.settings ? !!s.settings.owner.name : undefined)), reduced = useStore((s) => s.settings?.look.reducedMotion);
+  const [boot, setBoot] = useState(!booted()), [setup, setSetup] = useState<boolean | null>(null);
   useEffect(() => {
-    const off = [link.onState(setState), link.on('hello', (e) => { setAsks(e.approvals); setSafety(e.safety); }), link.on('safety', (e) => setSafety(e.state)),
-      link.on('approval.request', (e) => setAsks((a) => [...a.filter((x) => x.id !== e.approval.id), e.approval])), link.on('approval.resolved', (e) => setAsks((a) => a.filter((x) => x.id !== e.id)))];
-    pair().then((ok) => (ok ? link.connect() : setState('signed-out')), () => setState('lost')); return () => { off.forEach((f) => f()); link.close(); };
+    const m = /^#\/(\w+)(?:\/(\w+))?$/.exec(location.hash); if (m && views.some((v) => v.id === m[1])) setStore({ view: m[1]!, section: m[2] ?? '' });
+    const off = [wire(), notices(), autoVoice()]; pair().then((ok) => (ok ? link.connect() : setStore({ conn: 'signed-out' })), () => { setStore({ lostAt: Date.now() }); link.connect(); });
+    const keys = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey) return; if (e.key === 'k') { e.preventDefault(); setStore((s) => ({ palette: !s.palette })); } else if (e.key === '.') { e.preventDefault(); void stopAll().then(() => toast('Stopped. Nothing is running.')); } };
+    const hash = () => { const x = /^#\/(\w+)(?:\/(\w+))?$/.exec(location.hash); if (x && views.some((v) => v.id === x[1])) setStore({ view: x[1]!, section: x[2] ?? '' }); };
+    addEventListener('keydown', keys); addEventListener('hashchange', hash); return () => { off.forEach((f) => f()); removeEventListener('keydown', keys); removeEventListener('hashchange', hash); link.close(); };
   }, []);
-  if (state === 'signed-out') return <main><h1>Jarvis</h1><p>This page is not connected. Run <code>npm start</code> again to open a new one.</p></main>;
-  const Current = views.find((v) => v.id === view)?.Component;
-  return <main>
-    <h1>Jarvis</h1>
-    <p role="status">{state !== 'open' ? 'Connecting…' : safety?.halted ? 'Everything is stopped.' : 'Connected.'}</p>
-    {safety?.halted ? <button onClick={() => link.send({ type: 'kill.release' })}>Turn Jarvis back on</button> : <button onClick={() => link.send({ type: 'kill' })}>Stop everything</button>}
-    {asks.map((a) => <section key={a.id} aria-label="Needs your OK"><h2>{a.title}</h2><pre>{a.preview}</pre><p>{a.reason}</p>
-      <button onClick={() => link.send({ type: 'approval.answer', id: a.id, digest: a.digest, yes: true })}>Allow once</button> <button onClick={() => link.send({ type: 'approval.answer', id: a.id, digest: a.digest, yes: false })}>Do not allow</button></section>)}
-    <nav>{views.filter((v) => !v.hidden).map((v) => <button key={v.id} aria-current={v.id === view ? 'page' : undefined} onClick={() => setView(v.id)}>{v.title}</button>)}</nav>
-    {Current && state === 'open' ? <Current /> : null}
-  </main>;
+  const section = useStore((s) => s.section); useEffect(() => { if (/^#ticket=/.test(location.hash)) return; if (!location.hash && view === 'talk') return; const h = `#/${view}${section ? '/' + section : ''}`; if (location.hash !== h) history[location.hash ? 'pushState' : 'replaceState'](null, '', h); }, [view, section]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.toggleAttribute('data-calm', !!reduced); }, [theme, reduced]);
+  useEffect(() => { document.title = asks ? `(${asks}) Needs your OK - Jarvis` : 'Jarvis'; }, [asks]);
+  useEffect(() => { if (setup === null && named !== undefined) setSetup(!named && !setupDone()); }, [named, setup]);
+  const endBoot = () => { try { sessionStorage.setItem('jarvis.boot', '1'); } catch { /* private window */ } setBoot(false); };
+  if (conn === 'signed-out') return <><CoreCanvas /><div className="boot"><div className="stage" /><div className="signed-out"><h1>This page is not connected</h1><p>For your safety, Jarvis opens only from its own link. Go to the Jarvis folder and run <code>npm start</code>. It opens a new page.</p></div></div></>;
+  const Current = (views.find((v) => v.id === view) ?? views[0])!.Component;
+  return <><CoreCanvas />{boot || !ever || setup === null ? <Boot done={endBoot} /> : setup ? <div className="hud in-setup" data-view="setup"><header><h1>Jarvis</h1><p className="state">First start</p></header><div className="stage" /><Setup close={() => setSetup(false)} /><Toasts /></div>
+    : <div className={'hud' + (asks ? ' asking' : '')} data-view={view}><Header /><Guard what="The picture"><Stage /></Guard><main><Lost /><Halted /><div className="scroll" key={view}><Guard what="This page"><Current /></Guard></div><Approvals /><Composer /></main><Toasts /></div>}<Palette /></>;
 }

@@ -116,7 +116,7 @@ export class JarvisCore {
     const audio = this.reduced ? .45 : 1; u.uLevel.value = this.level * audio; u.uBass.value = (this.spec[0] + this.spec[1] + this.spec[2]) / 3 * audio;
     u.uTime.value += dt * m; u.uSpin.value += dt * l.spin * m * (1 + this.level * .6);
     u.uMix.value = Math.min(1, u.uMix.value + dt / .9); if (this.queue && u.uMix.value >= .55) this.setState(this.queue);
-    u.uFlow.value = l.flow; u.uTwist.value = l.twist; u.uBreath.value = l.breath * m; u.uPacket.value = l.packet; u.uPacketSpeed.value = l.speed; u.uGain.value = l.gain; u.uHot.value = l.hot + this.level * .6; u.uAttn.value = l.attn; u.uWidth.value = l.width; u.uGather.value = l.gather;
+    u.uFlow.value = l.flow; u.uTwist.value = l.twist; u.uBreath.value = l.breath * m; u.uPacket.value = l.packet; u.uPacketSpeed.value = l.speed; u.uGain.value = l.gain * Math.min(1, .3 + this.center.scale / 260); /* the same threads on fewer pixels would burn out to white */ u.uHot.value = l.hot + this.level * .6; u.uAttn.value = l.attn; u.uWidth.value = l.width; u.uGather.value = l.gather;
     u.uHeart.value = l.heart * (1 + this.level * .9 * audio) + (this.reduced ? 0 : l.breath * .05 * Math.sin(this.clock * .7));
     this.applyPal(k(4)); this.fracture += (Math.max(THEMES[this.theme].fracture, this.auto ? .85 : 0) - this.fracture) * k(2.2); u.uFracture.value = this.fracture < .01 ? 0 : this.fracture * (this.state === 'alert' ? 0 : 1);
     let i = 0; const A = u.uAgents.value as THREE.Vector4[]; for (const a of this.agents.values()) { a.pos.lerp(a.target, k(2.6)); a.act += (a.actT - a.act) * k(4); A[i++].set(a.pos.x, a.pos.y, a.pos.z, a.act); } u.uAgentCount.value = i;

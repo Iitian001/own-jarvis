@@ -1,0 +1,188 @@
+/** One page's voice conversation: decides whether speech was meant for Jarvis, speaks the reply sentence by sentence, handles interruptions. */
+import type { SpeechItem, VoicePageMessage, VoiceTurn } from '../../shared/index.ts';
+import { Chunker } from './chunker.ts';
+import type { SpeakOptions, Stt, Tts } from './engines.ts';
+import { BACKCHANNEL, MUTE, NO, STOP, STOP_ALL, UNFINISHED, YES, hasDecoy, isEcho, wake } from './wake-text.ts';
+
+export type SessionDeps = {
+  /** Read each time, so a new engine or voice takes over between sentences. */
+  engines(): { stt: Stt; /** an online service the owner chose; gets only speech that was meant for Jarvis */ better?: Stt; tts: Tts; speak: SpeakOptions };
+  brain(text: string, signal: AbortSignal): AsyncIterable<string>;
+  send(e: VoiceTurn): void;
+  transcript(t: { utteranceId: string; text: string; final: boolean }): void;
+  speech(item: SpeechItem, pcm: Float32Array): void;
+  options(): { wakeWord: boolean; speakReplies: boolean };
+  /** Words so far, only once we know they are meant for us. */
+  onPartial?(text: string): void;
+  /** Someone is talking to us: warm the connection up. */
+  onAddressed?(): void;
+  /** What was really said aloud, for an honest history. */
+  onSpoken?(s: { id: string; text: string; heard: boolean }): void;
+  followUpMs?: number; fillerAfterMs?: number; now?: () => number;
+};
+type Part = { n: number; text: string; ms: number };
+type Reply = { id: string; user: string; ctl: AbortController; parts: Part[]; done: boolean; sent: boolean; endedAt: number; say?: (t: string) => void };
+type Ask = { id: string; until: number; allowYes: boolean };
+type Heard = { text: string; ms: number };
+const FRAME_MS = 32, KEEP_FRAMES = 1300, MAX_TURN = 16000 * 60;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export type HeardAction = Extract<VoiceTurn, { do: 'heard' }>['action'];
+
+export class VoiceSession {
+  private d: Required<Pick<SessionDeps, 'followUpMs' | 'fillerAfterMs' | 'now'>> & SessionDeps;
+  private reply?: Reply; private frames = new Map<number, Float32Array>(); private segs: Float32Array[] = []; private acoustic = false; private over = false;
+  private text: Promise<Heard> = Promise.resolve({ text: '', ms: 0 }); private segNo = 0; private lull?: { from: number; to: number; text: Promise<Heard> };
+  private open?: number; private partialAt = 0; private partialBusy = false; private lastFrame = 0; private warmed = false; private uid = 0;
+  private awakeUntil = 0; private recent = ''; private recentAt = -1e12; private paused = 0; private judged = false; private cut = false; private byName = false; private ask?: Ask; private closed = false;
+  static n = 0;
+  constructor(d: SessionDeps) { this.d = { followUpMs: 8000, fillerAfterMs: 1500, now: Date.now, ...d }; }
+
+  private get active(): Reply | undefined { return this.reply && !this.reply.done ? this.reply : undefined; }
+  get speaking(): boolean { return !!this.active?.parts.length; }
+  get busy(): boolean { return !!this.active; }
+  private get awake(): boolean { return this.d.now() < this.awakeUntil; }
+  private listen(ms = this.d.followUpMs): void { this.awakeUntil = this.d.now() + ms; this.d.send({ do: 'listen', ms }); }
+
+  /* ---------- from the page ---------- */
+  frame(tag: number, data: Uint8Array): void {
+    if (this.closed || data.byteLength !== 2048) return; // 512 samples of 16 kHz float32
+    this.frames.set(tag, new Float32Array(new Uint8Array(data).buffer)); this.lastFrame = tag; this.frames.delete(tag - KEEP_FRAMES);
+    if (this.frames.size > KEEP_FRAMES * 1.5) for (const k of this.frames.keys()) if (k < tag - KEEP_FRAMES || k > tag) this.frames.delete(k);
+    if (this.open !== undefined && !this.lull && !this.partialBusy && tag - this.partialAt >= 19) void this.partial();
+  }
+  message(m: VoicePageMessage): Promise<void> | void {
+    if (this.closed) return;
+    switch (m.do) {
+      case 'hearing': this.open = m.from; this.partialAt = m.from + 6; this.lull = undefined; break;
+      case 'lull': if (this.open === undefined) this.open = m.from; this.lull = { from: m.from, to: m.to, text: this.hear([...this.segs, this.audio(m.from, m.to)]) }; this.lull.text.catch(() => {}); break;
+      case 'wake': this.addressed(); break;
+      case 'segment': this.onSegment(m); break;
+      case 'endTurn': return this.onEndTurn();
+      case 'paused': this.paused = m.playedMs; this.judged = false; break;
+      case 'finished': if (this.reply?.id === m.id && this.reply.sent) this.finish(this.reply, Infinity); break;
+      case 'stop': this.paused = m.playedMs; this.cancel('stopped'); break;
+      case 'mic': this.byName = !m.echoCancelled; break;
+      case 'listen': this.addressed(); this.listen(10_000); break;
+    }
+  }
+  private addressed(): void { if (!this.warmed) { this.warmed = true; this.d.onAddressed?.(); } }
+  private audio(from: number, to: number): Float32Array {
+    const parts: Float32Array[] = []; for (let i = Math.max(from, to - KEEP_FRAMES); i <= to; i++) { const f = this.frames.get(i); if (f) parts.push(f); } return join(parts);
+  }
+  private async hear(parts: Float32Array[]): Promise<Heard> { const a = join(parts), t = performance.now(); return { text: a.length < 1600 ? '' : await this.d.engines().stt.transcribe(a.subarray(-MAX_TURN)), ms: Math.round(performance.now() - t) }; }
+
+  /** Words so far, while the owner is still talking. Shown and passed on only when they are meant for Jarvis. */
+  private async partial(): Promise<void> {
+    const from = this.open!, to = this.lastFrame, seg = this.segNo; if ((to - from) * FRAME_MS > 12_000) return;
+    this.partialBusy = true; this.partialAt = to;
+    try {
+      const { text } = await this.hear([...this.segs, this.audio(from, to)]); if (this.segNo !== seg || this.open !== from || !text) return;
+      const w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text; if (!this.meant(w.hit, text)) return;
+      if (this.active && STOP.test(cmd) && !isEcho(text, this.recent)) return; // final words decide a stop; the reply is already paused by now
+      this.addressed(); this.d.transcript({ utteranceId: `u${this.uid}`, text: cmd || text, final: false }); if (cmd) this.d.onPartial?.(cmd);
+    } catch { /* the final words will tell */ } finally { this.partialBusy = false; }
+  }
+  private meant(named: boolean, text: string): boolean { return this.active ? named || (!this.byName && !isEcho(text, this.recent) && !BACKCHANNEL.test(text)) : this.awake || (named && this.d.options().wakeWord); }
+
+  private onSegment(m: Extract<VoicePageMessage, { do: 'segment' }>): void {
+    const l = this.lull, reuse = l && m.lull === l.to && l.from === m.from; this.open = undefined; this.lull = undefined; this.segNo++; this.partialAt = 0;
+    const a = this.audio(m.from, m.to); this.text = reuse ? l.text : this.hear([...this.segs, a]); this.segs.push(a);
+    this.acoustic ||= m.acoustic; this.over ||= m.over; if (this.active) { this.paused = m.playedMs; this.judged = false; }
+    this.text.then((r) => this.judgeInterruption(r), () => {});
+  }
+  private classify(text: string): { action: HeardAction; cmd: string; yes?: boolean } {
+    const o = this.d.options(), w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text, busy = !!this.active, echo = this.d.now() - this.recentAt < 10_000 && isEcho(text, this.recent) && (busy || this.d.now() - this.recentAt < 1500);
+    if (!text && !w.hit) return { action: 'empty', cmd: '' };
+    const ask = this.ask && this.d.now() < this.ask.until ? this.ask : undefined;
+    if (ask && (!this.over || !echo) && NO.test(cmd)) return { action: 'answer', cmd, yes: false };
+    // A yes counts only when the voice was silent, so the question itself or its echo can never be the answer.
+    if (ask?.allowYes && !this.over && !this.byName && YES.test(cmd)) return { action: 'answer', cmd, yes: true };
+    if (ask && !ask.allowYes && !this.over && YES.test(cmd)) return { action: 'nod', cmd: 'needs a click' };
+    if (!w.hit && busy && this.acoustic && !hasDecoy(text)) return { action: 'awake', cmd: '' }; // name heard under our own voice, words unclear: be quiet and listen
+    if (!w.hit && echo) return { action: 'echo', cmd: '' };
+    const named = w.hit && (o.wakeWord || busy || this.awake);
+    if ((STOP.test(cmd) || MUTE.test(cmd)) && (busy || named || this.awake)) return { action: 'stop', cmd };
+    if (busy && !named && BACKCHANNEL.test(text) && !this.answering()) return { action: 'nod', cmd: '' };
+    if (!named && (busy ? this.byName : !this.awake)) return { action: 'no-wake', cmd: '' };
+    return cmd ? { action: 'command', cmd } : { action: 'awake', cmd: '' };
+  }
+  /** "Yes" spoken over the final question of a reply is an answer, not a nod. */
+  private answering(): boolean { const p = this.reply?.parts ?? [], last = p.at(-1); return !!last?.text.trim().endsWith('?') && this.paused > p.reduce((a, x) => a + x.ms, 0) - last.ms; }
+  /** The page has paused our reply because it heard speech. Give up the reply, or carry on? */
+  private judgeInterruption({ text }: Heard): void {
+    const r = this.active; if (!r || this.judged) return; this.judged = true;
+    const { action } = this.classify(text);
+    if (action === 'command' || action === 'stop' || action === 'awake') { this.cut = true; this.cancel('interrupted'); } else { if (r.parts.length) this.recentAt = this.d.now(); this.d.send({ do: 'resume', id: r.id }); }
+  }
+  private async onEndTurn(): Promise<void> {
+    const seg = this.segNo; let r: Heard;
+    try { r = await this.text; } catch (e) { this.reset(); this.d.send({ do: 'heard', action: 'empty', sttMs: 0 }); this.d.send({ do: 'error', message: `Could not turn speech into text. ${(e as Error).message}` }); return; }
+    const better = this.d.engines().better;
+    if (better && ['command', 'awake'].includes(this.classify(r.text).action)) try { const text = await better.transcribe(join(this.segs)); if (text) r = { ...r, text }; } catch { /* its wrapper already said so; the local words stand */ }
+    if (UNFINISHED.test(r.text)) await wait(1800);
+    if (seg !== this.segNo || this.open !== undefined || this.closed) return; // more speech came while we were transcribing
+    const hadReply = !!this.active || this.cut, { action, cmd, yes } = this.classify(r.text), utteranceId = `u${this.uid}`; this.reset();
+    const mine = action === 'command' || action === 'stop' || action === 'answer';
+    if (mine) this.d.transcript({ utteranceId, text: cmd, final: true });
+    this.d.send({ do: 'heard', action, sttMs: r.ms, ...(mine ? { text: cmd } : {}) });
+    if (action === 'nod' && cmd) { const t = 'That one needs a click.'; if (this.active?.say) this.active.say(t); else void this.announce(t); }
+    if (action === 'answer') { const a = this.ask!; this.ask = undefined; this.d.send({ do: 'answer', approvalId: a.id, yes: !!yes }); if (this.active) this.d.send({ do: 'resume', id: this.active.id }); }
+    else if (action === 'stop') {
+      this.cancel('stop word'); if (MUTE.test(cmd)) { this.awakeUntil = 0; this.d.send({ do: 'mute' }); return; }
+      if (!hadReply || STOP_ALL.test(cmd)) this.d.send({ do: 'stop-all' }); // nothing was being said, so it means the work
+      this.listen();
+    } else if (action === 'awake') { this.cancel('interrupted'); this.listen(); }
+    else if (action === 'command') {
+      const p = this.reply; // the thought went on just after we started thinking: answer the whole of it
+      const joined = p?.user && !p.parts.length && this.d.now() - p.endedAt < 2500 ? `${p.user} ${cmd}` : cmd;
+      this.cancel('new request'); void this.respond(joined, this.d.brain);
+    }
+  }
+  private reset(): void { this.segs = []; this.acoustic = false; this.over = false; this.judged = false; this.cut = false; this.warmed = false; this.uid++; }
+
+  /* ---------- speaking ---------- */
+  /** Say something nobody asked for right now (reminders, finished work). Waits for a pause. */
+  async announce(text: string, interrupt = false): Promise<void> {
+    if (interrupt) this.cancel('something urgent');
+    const until = this.d.now() + 120_000; while (!this.closed && (this.active || this.open !== undefined || this.segs.length) && this.d.now() < until) await wait(150);
+    if (this.closed) return; return this.respond('', async function* () { yield text; });
+  }
+  /** A question that needs the owner's yes or no, said inside the current reply when there is one. */
+  askApproval(id: string, title: string, allowYes: boolean): void {
+    this.ask = { id, until: this.d.now() + 60_000, allowYes }; const t = allowYes ? `I need your OK. ${title} Say yes or no.` : `I need your OK. ${title} Please click to allow it.`;
+    const r = this.active; if (r?.say) r.say(t); else void this.announce(t);
+  }
+  askDone(id: string): void { if (this.ask?.id === id) this.ask = undefined; }
+  hush(): void { this.cancel('stopped'); }
+  close(): void { this.cancel('voice is off'); this.closed = true; this.frames.clear(); }
+
+  private cancel(why: string): void { const r = this.active; if (!r) return; r.ctl.abort(new DOMException(why, 'AbortError')); this.finish(r, this.paused); this.d.send({ do: 'cancel', id: r.id, why }); }
+  private finish(r: Reply, playedMs: number): void {
+    if (r.done) return; r.done = true; let left = playedMs;
+    for (const p of r.parts) {
+      const heard = left >= p.ms, w = p.text.split(' '), text = heard ? p.text : w.slice(0, Math.max(0, Math.floor((left / p.ms) * w.length))).join(' ');
+      if (text) this.d.onSpoken?.({ id: r.id, text, heard }); left -= p.ms;
+    }
+    if (r.parts.length) this.recentAt = this.d.now(); this.paused = 0; this.listen();
+  }
+  private async respond(user: string, brain: SessionDeps['brain']): Promise<void> {
+    const r: Reply = (this.reply = { id: `s${++VoiceSession.n}`, user, ctl: new AbortController(), parts: [], done: false, sent: false, endedAt: this.d.now() }), { signal } = r.ctl;
+    this.recent = ''; this.paused = 0; let queue: Promise<void> = Promise.resolve(), started = false, failed = false; const aloud = !user || this.d.options().speakReplies;
+    const say = (text: string) => {
+      started = true; queue = queue.then(async () => {
+        if (signal.aborted || !aloud) return; const { tts, speak } = this.d.engines();
+        try {
+          const a = await tts.speak(text, speak, signal); if (signal.aborted) return; const n = ++VoiceSession.n;
+          r.parts.push({ n, text, ms: (a.samples.length / a.rate) * 1000 }); this.recent += ' ' + text; this.recentAt = this.d.now(); this.d.speech({ id: r.id, n, text, sampleRate: a.rate }, a.samples);
+        } catch (e) { if (!signal.aborted && !failed) { failed = true; this.d.send({ do: 'error', message: `Could not speak. ${(e as Error).message}` }); } }
+      });
+    };
+    r.say = say; const filler = user && aloud ? setTimeout(() => { if (!started && !signal.aborted) say('One moment.'); }, this.d.fillerAfterMs) : undefined;
+    try { const c = new Chunker(say); for await (const t of brain(user, signal)) { if (signal.aborted) return; c.push(t); } if (signal.aborted) return; c.end(); }
+    catch (e) { if (signal.aborted) return; say(`Sorry, that did not work. ${(e as Error).message}`); }
+    finally { clearTimeout(filler); }
+    await queue; if (signal.aborted) return;
+    r.sent = true; this.d.send({ do: 'done', id: r.id }); if (!r.parts.length) this.finish(r, 0);
+  }
+}
+export function join(parts: Float32Array[]): Float32Array { if (parts.length === 1) return parts[0]!; const out = new Float32Array(parts.reduce((a, p) => a + p.length, 0)); let i = 0; for (const p of parts) { out.set(p, i); i += p.length; } return out; }

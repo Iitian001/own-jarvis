@@ -8,6 +8,7 @@ export type HttpApi = {
   'GET /api/state': { version: string; safety: SafetyState; settings: Settings; health: Health[]; approvals: Approval[]; platform: string; dataDir: string; secrets: { backend: string; note: string } };
   'GET /api/health': Health[];
   'GET /api/tools': ToolInfo[];
+  'POST /api/tools/recheck': ToolInfo[];
   'GET /api/approvals': Approval[];
   'POST /api/approvals/:id': { ok: boolean };
   'GET /api/activity': AuditRow[];
