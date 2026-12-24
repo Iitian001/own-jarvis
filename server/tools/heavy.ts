@@ -16,7 +16,7 @@ export class Heavy {
   private worker(): Worker {
     if (this.w) return this.w;
     const w = new Worker(new URL('./heavy-worker.mjs', import.meta.url), { execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 512 }, stdout: true, stderr: true });
-    const drop = (why: string) => { if (this.w === w) this.w = undefined; for (const [k, x] of this.waiting) { this.waiting.delete(k); x.no(new Error(why)); } };
+    const drop = (why: string) => { if (this.w !== w) return; this.w = undefined; for (const [k, x] of this.waiting) { this.waiting.delete(k); x.no(new Error(why)); } };
     w.on('message', (m: { id: number; ok: boolean; value?: unknown; error?: string }) => { const x = this.waiting.get(m.id); this.waiting.delete(m.id); if (!this.waiting.size) w.unref(); if (m.ok) x?.ok(m.value); else x?.no(new Error(m.error)); });
     w.on('error', (e) => drop(`Could not read it: ${e.message}`)); w.on('exit', () => drop('Reading was stopped.')); w.stdout.resume(); w.stderr.resume(); w.unref(); this.w = w; return w;
   }

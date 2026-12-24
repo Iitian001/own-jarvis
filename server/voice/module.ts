@@ -96,12 +96,12 @@ class Voice implements VoiceService {
 
   /* ---------- status ---------- */
   status(): VoiceStatus {
-    const busy = this.pct !== undefined && !this.host, part = (id: string): NonNullable<VoiceStatus['parts'][VoicePart]> => (id ? 'ready' : busy ? 'downloading' : this.error ?? 'missing');
+    const busy = this.pct !== undefined && !this.host, { now } = this.plan(), part = (id: ModelId): NonNullable<VoiceStatus['parts'][VoicePart]> => (this.host || this.store.has(id) ? 'ready' : busy ? 'downloading' : this.error ?? 'missing');
     const local = this.store.has('browser') ? 'ready' : busy ? 'downloading' : 'missing';
-    return { state: this.error && !this.host ? 'error' : this.loading && !this.host ? 'loading' : this.state, muted: this.muted, parts: { wake: local, turn: local, vad: 'ready', stt: part(this.host?.sttId ?? ''), tts: part(this.host?.ttsId ?? '') }, ...(this.pct !== undefined ? { downloadPct: this.pct } : {}), ...(this.error ? { error: this.error } : {}) };
+    return { state: this.error && !this.host ? 'error' : this.loading && !this.host ? 'loading' : this.state, muted: this.muted, parts: { wake: local, turn: local, vad: 'ready', stt: part(now[0]), tts: part(now[1]) }, ...(this.pct !== undefined ? { downloadPct: this.pct } : {}), ...(this.error ? { error: this.error } : {}) };
   }
   private push(): void {
-    const status = this.status(), key = JSON.stringify(status); if (key === this.lastStatus) return; this.lastStatus = key; this.ctx.bus.emit({ type: 'voice.status', status });
+    const status = this.status(), key = JSON.stringify(status); if (key !== this.lastStatus) { this.lastStatus = key; this.ctx.bus.emit({ type: 'voice.status', status }); }
     const size = Math.ceil(this.store.missing(['browser', ...this.plan().now]) / 1e6), h = this.host;
     this.ctx.health.set({ part: 'voice', label: 'Voice', ...(this.error ? { status: 'broken', detail: this.error, fix: 'Press the microphone to try again.' } : this.loading ? { status: 'starting', detail: this.pct !== undefined ? 'Getting the voice files' : 'Loading' } : h ? { status: 'ok', detail: `Hears with ${this.remotes.stt?.id ?? h.sttId}, speaks with ${this.remotes.tts?.id ?? h.ttsId}` } : size ? { status: 'needs-setup', detail: `The voice files are not on this laptop yet (${size} MB)`, fix: 'Press the microphone once.' } : { status: 'off', detail: 'Press the microphone to talk' }) });
   }
@@ -183,7 +183,7 @@ class Voice implements VoiceService {
     http.route('GET /api/voice', {}, () => { const { now, best } = this.plan(), c = this.cfg; return { status: this.status(), voices: VOICES.map((v) => choice(v, v.engine)), hearing: HEARING.map((h) => choice(h, h.id)), using: this.host ? { stt: this.host.sttId, tts: this.host.ttsId } : null, needMb: Math.ceil(this.store.missing(['browser', ...now]) / 1e6), laterMb: Math.ceil(this.store.missing([...best]) / 1e6), micId: c.micId, wakeWord: c.wakeWord, remote: remote() }; });
     http.route('POST /api/voice/download', {}, () => { this.prepare().catch(() => {}); return { ok: true }; });
     http.route('POST /api/voice/sample', { body: z.object({ voice: z.string().max(60) }) }, async (r) => {
-      const v = VOICES.find((x) => x.id === r.body.voice); if (!v) throw new HttpError(404, 'That voice does not exist.'); if (this.host?.ttsId !== v.engine) throw new HttpError(409, 'Choose this voice first; then its files are loaded.');
+      const v = VOICES.find((x) => x.id === r.body.voice); if (!v) throw new HttpError(404, 'That voice does not exist.'); if (!this.host && this.store.has('browser') && this.store.has(v.engine)) await this.prepare(); if (this.host?.ttsId !== v.engine) throw new HttpError(409, 'Choose this voice first; then its files are loaded.');
       const a = await this.host.tts.speak('Good evening. All systems are ready.', { voice: v.id, speed: this.cfg.speed }, r.signal); r.res.setHeader('content-type', 'audio/wav'); r.res.setHeader('cache-control', 'no-store'); r.res.end(wav(a.samples, a.rate)); return HANDLED;
     });
     http.route('PUT /api/voice/remote', { body: Remote }, (r) => {

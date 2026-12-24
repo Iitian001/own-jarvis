@@ -47,6 +47,8 @@ export function webTools(ctx: ModuleContext, heavy: Heavy): void {
         r = await firstThatWorks<Hit[]>([
           ...(key ? [['Brave', async () => full((await getJson<{ web?: { results?: { title: string; url: string; description?: string; page_age?: string }[] } }>(`${BRAVE}/res/v1/web/search?q=${encodeURIComponent(a.query)}&count=${a.count}`, { signal: c.signal, headers: { 'x-subscription-token': key } })).web?.results?.map((x) => ({ title: strip(x.title), url: x.url, text: strip(x.description ?? ''), date: x.page_age?.slice(0, 10) })) ?? [])] as [string, () => Promise<Hit[]>]] : []),
           ['Exa', async () => full(parseExa(await exa.call('web_search_exa', { query: a.query, numResults: a.count }, c.signal)))],
+          // The model provider's own search, as a separate call that holds only these words. Slower, so not first.
+          ['Your model provider', async () => { const b = ctx.services.tryGet('brain'); const x = b && (await b.webSearch(a.query, c.signal)); if (!x) throw new Error('not available'); return full([{ title: a.query, url: x.sources[0]?.url ?? '', text: x.text }, ...x.sources.map((y) => ({ title: y.title, url: y.url, text: '' }))].filter((y) => y.text || y.url)); }],
           ['DuckDuckGo', async () => full(parseDuck(pageText(await safeGet(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(a.query)}`, { signal: c.signal, headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36' } }))))],
         ], c.signal, note); if (old.size > 100) old.delete(old.keys().next().value!); old.set(k, { until: Date.now() + 300_000, v: r });
       }
@@ -64,7 +66,7 @@ export function webTools(ctx: ModuleContext, heavy: Heavy): void {
         else if (/pdf/i.test(p.type) || p.body.subarray(0, 5).toString() === '%PDF-') { const r = await heavy.run('pdf', { data: p.body }, c.signal, 40_000); return `${p.url}, PDF, ${r.pages} pages\n\n${r.text}`; }
         else if (/^(text\/plain|application\/json|text\/csv|text\/markdown)/i.test(p.type)) return `${p.url}\n\n${pageText(p)}`;
         else if (/^(image|audio|video)\//i.test(p.type)) return `${p.url} is not a page with text (${p.type}).`;
-        else { const r = await heavy.run('page', { html: pageText(p), url: p.url }, c.signal, 15_000); best = [r.title && `# ${r.title}`, p.url, [r.author, r.published].filter(Boolean).join(', '), '', r.text].filter((x, i) => x || i === 3).join('\n'); if (r.text.replace(/\s+/g, '').length >= 300) return best; why = 'The page shows almost no text without its scripts.'; }
+        else { const r = await heavy.run('page', { html: pageText(p), url: p.url }, c.signal, 15_000); best = [r.title && `# ${r.title}`, p.url, [r.author, r.published].filter(Boolean).join(', '), '', r.text].filter((x, i) => x || i === 3).join('\n'); if (r.text.replace(/\s+/g, '').length >= 300) return best; why = 'There is very little text here. The page may need its scripts to show more.'; }
       } catch (e) { why = e instanceof Error ? e.message : String(e); if (c.signal.aborted || /inside your own network|not valid|not allowed|unusual port/.test(why)) throw e; }
       // A second reader that runs the page's scripts. It learns the address, so never with private data in use.
       if (!ctx.runs.get(c.runId)?.labels.private) { try { const t = await exa.call('web_fetch_exa', { urls: [u.href], maxCharacters: 30_000 }, c.signal); if (t.replace(/\s+/g, '').length > Math.max(300, best.length)) return t; } catch { /* the first reason is the useful one */ } }

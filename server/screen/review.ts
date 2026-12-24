@@ -77,8 +77,8 @@ export function review(a: Step, f: Fact, p: Policy): Verdict {
   if (desk && BLOCKED.test(app)) return { level: 'block', why: `${f.app} is off limits for screen control.` };
   if (a.do === 'scroll') return GO;
   if (a.do === 'type') {
-    if (!f.editable) return { level: 'block', why: 'No text field has the cursor. Loose letters would act as shortcuts.' };
     if (f.secret) return { level: 'handoff', why: 'Only you type passwords and codes.' };
+    if (!f.editable) return { level: 'block', why: 'No text field has the cursor. Loose letters would act as shortcuts.' };
     if (secretText(a.text)) return { level: 'handoff', why: 'This looks like a card number or key. Please type it yourself.' };
     if (/[\n\t\r]/.test(a.text) && !f.multiline) return { level: 'block', why: 'Enter and Tab must be separate steps here.' };
     const who = a.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|https?:\/\/[^\s"')]+|\+?\d[\d ()-]{7,}\d/g)?.find((v) => !said(p.ownerText, v)); return who ? ask('send', `"${who}" did not come from you`) : GO;

@@ -77,6 +77,8 @@ export class VoiceSession {
     this.partialBusy = true; this.partialAt = to;
     try {
       const { text } = await this.hear([...this.segs, this.audio(from, to)]); if (this.segNo !== seg || this.open !== from || !text) return;
+      // Without echo cancelling our own voice fills the microphone, so look for a stop word at the very end of what we hear.
+      const tail = text.split(/[.!?,]\s+/).at(-1)!; if (this.active && this.byName && STOP.test(tail) && !isEcho(tail, this.recent)) { this.cancel('stop word'); return; }
       const w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text; if (!this.meant(w.hit, text)) return;
       if (this.active && STOP.test(cmd) && !isEcho(text, this.recent)) return; // final words decide a stop; the reply is already paused by now
       this.addressed(); this.d.transcript({ utteranceId: `u${this.uid}`, text: cmd || text, final: false }); if (cmd) this.d.onPartial?.(cmd);
@@ -91,7 +93,7 @@ export class VoiceSession {
     this.text.then((r) => this.judgeInterruption(r), () => {});
   }
   private classify(text: string): { action: HeardAction; cmd: string; yes?: boolean } {
-    const o = this.d.options(), w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text, busy = !!this.active, echo = this.d.now() - this.recentAt < 10_000 && isEcho(text, this.recent) && (busy || this.d.now() - this.recentAt < 1500);
+    const o = this.d.options(), w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text, busy = !!this.active, echo = this.d.now() - this.recentAt < 10_000 && isEcho(text, this.recent) && (busy || this.over || this.d.now() - this.recentAt < 1500);
     if (!text && !w.hit) return { action: 'empty', cmd: '' };
     const ask = this.ask && this.d.now() < this.ask.until ? this.ask : undefined;
     if (ask && (!this.over || !echo) && NO.test(cmd)) return { action: 'answer', cmd, yes: false };
@@ -103,7 +105,7 @@ export class VoiceSession {
     const named = w.hit && (o.wakeWord || busy || this.awake);
     if ((STOP.test(cmd) || MUTE.test(cmd)) && (busy || named || this.awake)) return { action: 'stop', cmd };
     if (busy && !named && BACKCHANNEL.test(text) && !this.answering()) return { action: 'nod', cmd: '' };
-    if (!named && (busy ? this.byName : !this.awake)) return { action: 'no-wake', cmd: '' };
+    if (!named && (this.byName && (busy || this.over) ? true : !busy && !this.awake)) return { action: 'no-wake', cmd: '' };
     return cmd ? { action: 'command', cmd } : { action: 'awake', cmd: '' };
   }
   /** "Yes" spoken over the final question of a reply is an answer, not a nod. */

@@ -15,10 +15,11 @@ import { shellTool } from './shell.ts';
 import { shareTools } from './shared.ts';
 import { saveSearchKey, searchKey, webTools } from './web.ts';
 
+const mine = new WeakMap<object, string[]>();
 export default defineModule({
   id: 'tools', migrations: [notesMigration],
   register(ctx) {
-    const heavy = new Heavy(), places = new Places(ctx), cals = new Calendars(ctx, heavy);
+    const before = new Set(ctx.tools.names()), heavy = new Heavy(), places = new Places(ctx), cals = new Calendars(ctx, heavy);
     ctx.onStop(() => heavy.close()); ctx.onStop(closeLaptop);
     webTools(ctx, heavy); infoTools(ctx); calendarTools(ctx, cals); briefingTool(ctx, cals); fileTools(ctx, places, heavy); laptopTools(ctx, places); noteTools(ctx); shellTool(ctx); const home = homeTools(ctx);
     shareTools(ctx, { cals, heavy, home, places });
@@ -34,10 +35,10 @@ export default defineModule({
     }));
     ctx.http.route('GET /api/search-key', {}, () => ({ saved: !!searchKey(ctx) }));
     ctx.http.route('PUT /api/search-key', { body: z.object({ key: z.string().trim().max(200) }) }, (r) => { saveSearchKey(ctx, r.body.key); return { ok: true }; });
-    ctx.health.set({ part: 'tools', label: 'Laptop tools', status: 'starting' }); cals.state(); home.state();
+    mine.set(ctx.db, ctx.tools.names().filter((n) => !before.has(n))); ctx.health.set({ part: 'tools', label: 'Laptop tools', status: 'starting' }); cals.state(); home.state();
   },
   async start(ctx) {
-    laptop().warm(); await shareTools.get(ctx).places.learn(); const all = ctx.tools.info(), off = all.filter((t) => t.available !== true && t.available !== 'checking' && !/not connected|no calendar/.test(t.available));
+    laptop().warm(); await shareTools.get(ctx).places.learn(); await ctx.tools.recheck(); const own = new Set(mine.get(ctx.db)), all = ctx.tools.info().filter((t) => own.has(t.name)), off = all.filter((t) => t.available !== true && t.available !== 'checking' && !/not connected|no calendar|does this/.test(t.available));
     ctx.health.set({ part: 'tools', label: 'Laptop tools', status: 'ok', detail: `${all.length - off.length} tools ready.${off.length ? ` Not on this computer: ${off.map((t) => t.title).join(', ')}.` : ''}` });
   },
 });

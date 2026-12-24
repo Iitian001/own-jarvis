@@ -18,7 +18,7 @@ const PAGES = { home: '', display: 'display', night_light: 'nightlight', sound: 
 const gb = (n: number) => `${(n / 1073741824).toFixed(1)} GB`;
 
 export async function systemStatus(signal?: AbortSignal): Promise<Record<string, unknown>> {
-  const { default: si } = await import('systeminformation'); const slow = <T>(p: Promise<T>): Promise<T | undefined> => Promise.race([p.catch(() => undefined), new Promise<undefined>((r) => { const t = setTimeout(() => r(undefined), 9000); t.unref(); signal?.addEventListener('abort', () => r(undefined), { once: true }); })]);
+  const si = await import('systeminformation'); const slow = <T>(p: Promise<T>): Promise<T | undefined> => Promise.race([p.catch(() => undefined), new Promise<undefined>((r) => { const t = setTimeout(() => r(undefined), 9000); t.unref(); signal?.addEventListener('abort', () => r(undefined), { once: true }); })]);
   const [load, mem, disks, bat, proc, up] = await Promise.all([slow(si.currentLoad()), slow(si.mem()), slow(si.fsSize()), slow(laptop().battery()), slow(si.processes()), slow(si.networkStats())]);
   return {
     ...(load ? { cpu: `${Math.round(load.currentLoad)}% of ${nodeOs.cpus().length} cores` } : {}), ...(mem ? { memory: `${gb(mem.total - mem.available)} of ${gb(mem.total)} used (${Math.round((1 - mem.available / mem.total) * 100)}%)` } : {}),
@@ -31,16 +31,18 @@ export async function systemStatus(signal?: AbortSignal): Promise<Record<string,
 
 export function laptopTools(ctx: ModuleContext, places: Places): void {
   const T = ctx.tools, L = laptop, win = process.platform === 'win32';
+  /** The screen part brings its own faster volume and media tools when its helper works. Then these step back, so the model sees one of each. */
+  const unless = (twin: string, what: 'volume' | 'media') => () => (ctx.tools.usable(twin) === true ? `the "${twin}" tool does this` : L().can(what));
   T.register(defineTool({
     name: 'system_status', title: 'Check the laptop', core: true, parallel: true, risk: 0, kind: 'read', reversible: true, description: 'Live state of this laptop: processor, memory, disks, battery, network, busiest programs.', input: z.object({}), preview: () => 'Check processor, memory, disks and battery', run: (_a, c) => systemStatus(c.signal),
   }));
   T.register(defineTool({
-    name: 'set_volume', title: 'Volume', core: true, risk: 1, kind: 'local', reversible: true, available: () => L().can('volume'), description: 'Set the sound volume (0 to 100), change it by some steps, or mute. With no arguments it only tells the volume.',
+    name: 'set_volume', title: 'Volume', core: true, risk: 1, kind: 'local', reversible: true, available: unless('volume', 'volume'), description: 'Set the sound volume (0 to 100), change it by some steps, or mute. With no arguments it only tells the volume.',
     input: z.object({ level: z.number().int().min(0).max(100).optional(), change: z.number().int().min(-100).max(100).optional(), mute: z.boolean().optional() }), preview: (a) => (a.mute !== undefined ? (a.mute ? 'Mute the sound' : 'Turn the sound on') : a.level !== undefined ? `Set the volume to ${a.level}` : a.change ? `Volume ${a.change > 0 ? '+' : ''}${a.change}` : 'Check the volume'),
     run: async (a, c) => { const r = await L().volume(a); if (a.level !== undefined || a.change || a.mute !== undefined) c.undoable({ level: r.before.level, mute: r.before.muted }); return r.muted ? `Muted (volume ${r.level}).` : `Volume ${r.level}.`; }, undo: async (d) => { await L().volume(d as { level: number; mute: boolean }); },
   }));
   T.register(defineTool({
-    name: 'media_control', title: 'Music and video', core: true, risk: 1, kind: 'local', reversible: true, available: () => L().can('media'), description: 'Control what is playing now, in any app: play, pause, next, previous, stop.', input: z.object({ do: z.enum(['toggle', 'play', 'pause', 'next', 'previous', 'stop']) }), preview: (a) => ({ toggle: 'Play or pause', play: 'Play', pause: 'Pause', next: 'Next track', previous: 'Previous track', stop: 'Stop playing' })[a.do],
+    name: 'media_control', title: 'Music and video', core: true, risk: 1, kind: 'local', reversible: true, available: unless('media', 'media'), description: 'Control what is playing now, in any app: play, pause, next, previous, stop.', input: z.object({ do: z.enum(['toggle', 'play', 'pause', 'next', 'previous', 'stop']) }), preview: (a) => ({ toggle: 'Play or pause', play: 'Play', pause: 'Pause', next: 'Next track', previous: 'Previous track', stop: 'Stop playing' })[a.do],
     run: async (a) => { await L().media(a.do); return 'Done.'; },
   }));
   T.register(defineTool({

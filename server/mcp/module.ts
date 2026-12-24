@@ -10,7 +10,8 @@ import { defineModule, type ModuleContext } from '../core/module.ts';
 import { killTree } from '../core/safety.ts';
 
 type Config = { command: string; args: string[]; folder?: string; env: string[] } | { url: string; headers: string[] };
-type Hidden = { env?: Record<string, string>; headers?: Record<string, string> };
+/** Environment values for a program, or headers for an address. */
+type Hidden = Record<string, string>;
 type Row = { id: string; name: string; config: string; enabled: number; approved_hash: string | null; created: number };
 type Live = { client?: Client; transport?: StdioClientTransport; off: (() => void)[]; state: McpServerInfo['state']; note?: string; tries: number; timer?: NodeJS.Timeout; tools: number; ended?: boolean };
 type RemoteTool = { name: string; description?: string; inputSchema: object };
@@ -34,7 +35,7 @@ class McpHub {
     if (o.url) { let u: URL; try { u = new URL(o.url); } catch { throw new HttpError(400, 'That address is not valid.'); } const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname); if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new HttpError(400, 'The address must start with https.'); if (u.username || u.password) throw new HttpError(400, 'Put keys in headers, not in the address.'); config = { url: u.href, headers: Object.keys(o.headers ?? {}) }; bind = u.origin; }
     else config = { command: o.command!, args: o.args ?? [], ...(o.cwd ? { folder: o.cwd } : {}), env: Object.keys(o.env ?? {}) };
     if (this.rows().some((r) => slug(r.name) === slug(name))) throw new HttpError(400, `There is already a server called "${name}".`);
-    const h: Hidden = o.url ? { headers: o.headers } : { env: o.env }; if (Object.keys(o.headers ?? o.env ?? {}).length) this.ctx.secrets.set(`mcp:${id}`, JSON.stringify(h), bind);
+    const h: Hidden = (o.url ? o.headers : o.env) ?? {}; if (Object.keys(h).length) this.ctx.secrets.set(`mcp:${id}`, JSON.stringify(h), bind);
     this.ctx.db.prepare('insert into mcp_servers(id,name,config,enabled,approved_hash,state,created) values(?,?,?,0,null,null,?)').run(id, name, JSON.stringify(config), Date.now()); this.state(); return id;
   }
   /** Asks the owner with the full command or address, then starts it. The OK is remembered for exactly this command and these values. */
@@ -55,8 +56,8 @@ class McpHub {
     try {
       const client = new Client({ name: 'jarvis', version: '0.1.0' }, { versionNegotiation: { mode: 'auto' }, listChanged: { tools: { autoRefresh: false, onChanged: () => { void this.tools(r, l).catch((e: unknown) => this.ctx.log.warn('mcp tools', e)); } } } }); l.client = client;
       let t: StreamableHTTPClientTransport | StdioClientTransport;
-      if ('url' in c) t = new StreamableHTTPClientTransport(new URL(c.url), { requestInit: { headers: h.headers ?? {}, redirect: 'error' } });
-      else { l.transport = t = new StdioClientTransport({ command: c.command, args: c.args, cwd: c.folder ?? os.homedir(), env: { ...getDefaultEnvironment(), ...h.env }, stderr: 'pipe' }); t.stderr?.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-600); }); }
+      if ('url' in c) t = new StreamableHTTPClientTransport(new URL(c.url), { requestInit: { headers: h, redirect: 'error' } });
+      else { l.transport = t = new StdioClientTransport({ command: c.command, args: c.args, cwd: c.folder ?? os.homedir(), env: { ...getDefaultEnvironment(), ...h }, stderr: 'pipe' }); t.stderr?.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-600); }); }
       await client.connect(t, { timeout: 60_000 }); if (l.ended) { void client.close(); return; } client.onclose = () => again(`It stopped. ${err.trim().split('\n').at(-1) ?? ''}`.trim());
       await this.tools(r, l); l.state = 'ready'; this.state(); const calm = setTimeout(() => { tries = 0; }, 60_000); calm.unref(); l.off.push(() => clearTimeout(calm));
     } catch (e) { again(`${e instanceof Error ? e.message : String(e)} ${err.trim().split('\n').at(-1) ?? ''}`.trim()); }

@@ -15,8 +15,11 @@ export async function call<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH'
   const r = await fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) });
   const j = (await r.json().catch(() => null)) as T & { error?: string }; if (!r.ok) throw new Error(r.status === 404 && (!j?.error || j.error === 'not found') ? 'This part of Jarvis is not running.' : (j?.error ?? `Jarvis answered ${r.status}.`)); return j;
 }
-/** A picture or file Jarvis saved, as bytes. */
-export async function getFile(id: string): Promise<Blob> { const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}`); if (!r.ok) throw new Error('That file is gone.'); return r.blob(); }
+/** Pictures, files and sound, as bytes. */
+export async function bytes(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Blob> {
+  const r = await fetch(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) }); if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'That file is gone.'); return r.blob();
+}
+export const getFile = (id: string): Promise<Blob> => bytes('GET', `/api/artifacts/${encodeURIComponent(id)}`);
 /** Typed for the core's own routes: api('GET /api/tools'). */
 export const api = <K extends keyof HttpApi>(route: K, params: Record<string, string> = {}, body?: unknown): Promise<HttpApi[K]> => { const [m, p] = route.split(' ') as ['GET', string]; return call<HttpApi[K]>(m, p.replace(/:(\w+)/g, (_, k: string) => encodeURIComponent(params[k] ?? '')), body); };
 

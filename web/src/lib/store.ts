@@ -115,11 +115,13 @@ export const themeNow = (s: State): Settings['look']['theme'] => { const t = s.s
 export const setTalkMode = (mode: Exclude<BrainMode, 'red'>): void => { void part('POST /api/brain/mode', { body: { mode } }).then((r) => set((s) => ({ talkMode: s.talkMode ? { ...s.talkMode, mode: r.mode } : undefined })), fail); };
 
 /* ---------- parts ---------- */
+/** Every part reports its health when it starts, also when it is broken. One that never reported is not installed, so there is nothing to ask it. */
+const has = (id: string): boolean => get().health.some((h) => h.part === id), absent = <T,>(): Promise<T> => Promise.reject(new Error('This part of Jarvis is not running.'));
 export async function loadBrains(): Promise<void> {
-  const [a, p, u] = await Promise.allSettled([part('GET /api/auth'), part('GET /api/providers'), part('GET /api/usage')]);
+  const [a, p, u] = await Promise.allSettled([has('auth') ? part('GET /api/auth') : absent<Awaited<ReturnType<typeof part<'GET /api/auth'>>>>(), has('providers') ? part('GET /api/providers') : absent<Awaited<ReturnType<typeof part<'GET /api/providers'>>>>(), has('providers') ? part('GET /api/usage') : absent<Awaited<ReturnType<typeof part<'GET /api/usage'>>>>()]);
   set((s) => ({ brainKnown: true, auth: a.status === 'fulfilled' ? a.value : undefined, providers: p.status === 'fulfilled' ? p.value : undefined, usage: u.status === 'fulfilled' && Array.isArray(u.value) ? Object.fromEntries(u.value.map((x) => [x.providerId + '/' + x.model, x])) : s.usage }));
 }
-export const loadMissions = (): Promise<void> => part('GET /api/missions').then((l) => set({ missions: Object.fromEntries(l.map((m) => [m.id, m])), missionsState: 'ready' }), (e: Error) => set({ missionsState: e.message }));
+export const loadMissions = (): Promise<void> => (has('swarm') ? part('GET /api/missions') : absent<Mission[]>()).then((l) => set({ missions: Object.fromEntries(l.map((m) => [m.id, m])), missionsState: 'ready' }), (e: Error) => set({ missionsState: e.message }));
 /** Is there anything that can answer? undefined = not known yet. */
 export const hasBrain = (s: State): boolean | undefined => (!s.brainKnown ? undefined : !!s.auth?.signedIn || !!s.providers?.some((p) => p.enabled && p.kind !== 'chatgpt-plan' && (p.state === 'ready' || p.state === 'untested')));
 
@@ -143,8 +145,10 @@ export function handle(e: ServerEvent): void {
       if (e.stale) { // we missed things: nothing that was "in progress" can be trusted, ask again
         set((s) => ({ talks: Object.fromEntries(Object.entries(s.talks).map(([id, t]) => [id, { ...t, loaded: id === s.conversationId ? t.loaded : false, turns: t.turns.filter((x) => x.status === 'ended') }])) }));
       }
-      void loadTalk(get().conversationId, e.stale); void loadBrains(); void loadMissions(); void loadConversations();
-      void part('GET /api/brain/mode').then((talkMode) => set({ talkMode }), () => {}); void part('GET /api/screen').then((screen) => set({ screen }), () => {}); void api('GET /api/state').then((x) => set({ platform: x.platform, dataDir: x.dataDir, secrets: x.secrets }), () => {}); break;
+      void loadBrains(); void loadMissions();
+      if (has('providers')) { void loadTalk(get().conversationId, e.stale); void loadConversations(); void part('GET /api/brain/mode').then((talkMode) => set({ talkMode }), () => {}); }
+      if (has('screen')) void part('GET /api/screen').then((screen) => set({ screen }), () => {});
+      void api('GET /api/state').then((x) => set({ platform: x.platform, dataDir: x.dataDir, secrets: x.secrets }), () => {}); break;
     }
     case 'error': toast(e.message, 'error'); if (e.replyTo === 'chat.send') set((s) => ({ talks: Object.fromEntries(Object.entries(s.talks).map(([id, t]) => [id, { ...t, messages: t.messages.map((m) => (m.pending ? { ...m, failed: true } : m)) }])) })); break;
     case 'notice': toast(e.text, e.level); break;

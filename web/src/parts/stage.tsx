@@ -58,8 +58,8 @@ function ScreenStrip() {
     <div className="row">{s.state === 'owner-has-control' ? <button className="primary" onClick={() => say('resume')}>Let Jarvis go on</button> : s.state === 'running' ? <button onClick={() => say('pause')}>Pause</button> : null}<button onClick={() => say('stop')}>End screen control</button></div><p className="muted">Move the mouse to take over. Press Esc twice to stop.</p></div></section>;
 }
 export function Stage() {
-  const m = useStore(mood), cap = useStore((s) => s.caption), heard = useStore((s) => s.heard), v = useStore((s) => s.voice?.state), strip = useStore((s) => !!s.screen && ['running', 'owner-has-control', 'waiting-for-ok'].includes(s.screen.state));
+  const cap = useStore((s) => s.caption), heard = useStore((s) => s.heard), v = useStore((s) => s.voice?.state), strip = useStore((s) => !!s.screen && ['running', 'owner-has-control', 'waiting-for-ok'].includes(s.screen.state));
   const listening = v === 'listening' || v === 'hearing', text = cap?.text || (listening && heard ? heard.text : ''), who = cap?.who ?? 'owner', show = !!text && (listening || v === 'speaking' || v === 'thinking');
   const words = text.length > 160 ? '…' + text.slice(-150).replace(/^\S*\s/, '') : text;
-  return <div className="stage" data-foot={strip ? 300 : show ? 210 : 96}><Labels />{show && !strip ? <p className={'caption ' + who} aria-live="off">{words}</p> : null}<ScreenStrip />{strip ? null : <Telemetry />}{m === 'off' ? <p className="caption owner">Everything is off</p> : null}</div>;
+  return <div className="stage" data-foot={strip ? 300 : show ? 210 : 96}><Labels />{show && !strip ? <p className={'caption ' + who} aria-live="off">{words}</p> : null}<ScreenStrip />{strip ? null : <Telemetry />}</div>;
 }

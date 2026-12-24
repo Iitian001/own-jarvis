@@ -15,7 +15,10 @@ export type AuthStatus = { signedIn: boolean; account?: string; plan?: string; n
 /** `key` only ever goes from the page to the server. */
 export type ProviderDraft = { label: string; kind: ProviderKind; baseUrl?: string; key?: string; models?: ProviderModels; enabled?: boolean; order?: number };
 export type ProviderTest = { ok: boolean; /** plain English */ message: string; ms?: number; models?: string[]; /** one line per check */ steps?: { step: 'list' | 'chat' | 'tools' | 'vision'; ok: boolean; ms: number; detail: string }[] };
-export type VoiceChoice = { id: string; label: string; ready: boolean };
+export type VoiceChoice = { id: string; label: string; ready: boolean; /** download size of its files */ mb?: number; licence?: string };
+/** An OpenAI-compatible audio address the owner set. The key itself never comes back. */
+export type VoiceRemote = { baseURL: string; model: string; voice?: string; hasKey: boolean };
+export type VoiceInfo = { status: VoiceStatus; voices: VoiceChoice[]; /** speech-to-text choices for settings.voice.sttModel; '' = automatic */ hearing: VoiceChoice[]; using: { stt: string; tts: string } | null; /** still to download before voice works, and later for the better voice */ needMb: number; laterMb: number; micId: string; wakeWord: boolean; remote: { stt: VoiceRemote | null; tts: VoiceRemote | null } };
 export type McpServerInfo = { id: string; name: string; url?: string; command?: string; enabled: boolean; state: 'ready' | 'off' | 'error' | 'connecting'; note?: string; tools: number };
 
 export type PartApi = {
@@ -101,7 +104,11 @@ export type PartApi = {
   'PATCH /api/skills/:name': { body: { state: Extract<SkillState, 'active' | 'off'>; /** the version the owner looked at */ sha: string }; reply: { ok: boolean; why?: string } };
   'DELETE /api/skills/:name': { reply: { ok: boolean } };
   // VOICE
-  'GET /api/voice': { reply: { status: VoiceStatus; voices: VoiceChoice[] } };
+  'GET /api/voice': { reply: VoiceInfo };
+  /** Replies with a WAV file. Only for voices whose engine is loaded. */
+  'POST /api/voice/sample': { body: { voice: string }; reply: Blob };
+  /** null removes one; a missing key keeps the saved one when the address stays the same. */
+  'PUT /api/voice/remote': { body: { stt?: { baseURL: string; model: string; key?: string } | null; tts?: { baseURL: string; model: string; voice?: string; key?: string } | null }; reply: { ok: boolean } };
   /** Fetches the voice files. Progress comes as voice.status events. */
   'POST /api/voice/download': { reply: { ok: boolean; why?: string } };
   // SCREEN

@@ -46,7 +46,7 @@ export function isEcho(heard: string, spoken: string): boolean {
   let hit = 0; for (let i = 0; i < h.length - 1; i++) if (s.includes(` ${h[i]} ${h[i + 1]} `)) hit++;
   return hit / (h.length - 1) >= 0.6;
 }
-export const STOP = /^(?:(?:please|ok|okay|hey|no|jarvis)[\s,.]+)*(?:stop|quiet|be quiet|silence|shut up|enough|that's enough|that is enough|cancel|cancel that|never ?mind|pause|hold on|wait)(?:[\s,]+(?:talking|speaking|it|that|there|please|now|jarvis|sir|everything|all))*[\s.!]*$/i;
+export const STOP = /^(?:(?:please|ok|okay|hey|no|jarvis)[\s,.]+)*(?:stop|top talking|quiet|be quiet|silence|shut up|enough|that's enough|that is enough|cancel|cancel that|never ?mind|pause|hold on|wait)(?:[\s,]+(?:talking|speaking|it|that|there|please|now|jarvis|sir|everything|all))*[\s.!]*$/i;
 export const BACKCHANNEL = /^(?:(?:mm+|m+h+m+|uh[\s-]*huh|hmm+|ah+|oh|yeah|yep|yes|ok|okay|right|sure|cool|nice|wow|got it|i see)[\s,.!-]*)+$/i;
 /** The words themselves say more is coming ("remind me to", "and um"): wait a little longer whatever the turn model thinks. */
 export const UNFINISHED = /(?:^|[\s,])(?:and|or|but|because|so|if|when|that|which|to|the|a|an|my|your|of|for|with|in|on|at|from|by|about|than|um+|uh+|er+|erm)[\s,.…-]*$/i;

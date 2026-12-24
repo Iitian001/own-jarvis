@@ -4,7 +4,7 @@
  */
 import type { BrainService, Lane, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
-import { OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step } from '../screen/types.ts';
+import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step } from '../screen/types.ts';
 import { lookText } from '../screen/module.ts';
 import { appNames, type Act, type Contact } from './grammar.ts';
 import { recipe, RECIPES, type Args, type Final } from './recipes.ts';
@@ -55,14 +55,15 @@ export class Job {
   /** Finds a control by name and waits for it when the page is still loading. Exact name, one clear near name, or nothing: never a guess between two. */
   private async named(a: Extract<Step, { do: 'press' | 'type' }>, by: By, waitMs = by === 'owner' ? 1200 : 6000): Promise<void> {
     const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at)) { await this.step(a, by); return; }
+    let seen = '', still = Date.now(), moved = 0;
     for (const end = Date.now() + waitMs; ; ) {
-      const l = await this.d.control.look(this.lane, { signal: this.signal }), mark = () => this.d.control.labels(this.run, l);
+      const l = await this.d.control.look(this.lane, { signal: this.signal }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
       const can = l.controls.filter((c) => (a.do === 'type' ? /^(edit|combo|document|textbox|searchbox|spinner|textarea)/.test(c.role) : !/^(text|heading|status|image|window|pane)\b/.test(c.role)) && (!at.role || c.role.startsWith(at.role)));
       const m = pick(at.name, can.map((c) => ({ names: [c.name], c }))); let hit = m.kind === 'one' ? m.item.c : undefined;
       if (m.kind === 'none') { const w = at.name.toLowerCase(), starts = can.filter((c) => w.length > 2 && c.name.toLowerCase().startsWith(w + ' ')); if (starts.length === 1) hit = starts[0]; } // "Send" for "Send (Ctrl-Enter)"
-      if (hit) { mark(); await this.step(a.do === 'press' ? { ...a, at: { ref: hit.ref } } : { ...a, into: { ref: hit.ref } }, by); return; }
+      if (hit) { mark(); try { await this.step(a.do === 'press' ? { ...a, at: { ref: hit.ref } } : { ...a, into: { ref: hit.ref } }, by); return; } catch (e) { if (!(e instanceof Moved) || moved++ > 5) throw e; seen = ''; continue; } }
       if (m.kind === 'many') { mark(); throw new Unsure(`I see more than one "${at.name}" here. Which one do you mean: ${[...new Set(m.items.map((i) => i.c.name))].slice(0, 4).join(', ')}?`); }
-      if (Date.now() > end) { mark(); throw new Replan(`I cannot find "${at.name}" on the screen.`); } await sleep(40, this.signal); await this.d.control.clear(this.signal);
+      if (Date.now() > end || Date.now() - still > 1500) { mark(); throw new Replan(`I cannot find "${at.name}" on the screen.`); } await sleep(40, this.signal); await this.d.control.clear(this.signal);
     }
   }
   private async use(name: string, args: Args, by: By): Promise<void> {

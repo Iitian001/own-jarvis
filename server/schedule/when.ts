@@ -49,7 +49,7 @@ export function parseWhen(text: string, tz: string, now = Date.now()): Parsed {
   if (dated) { let at = wall(c.get('year')!, c.get('month')!, c.get('day')!, h, mi, tz); if (at <= now && /\btoday\b/.test(s) && h < 12) at = wall(c.get('year')!, c.get('month')!, c.get('day')!, h + 12, mi, tz); return done({ type: 'once', at }); }
   let at = wall(p.year!, p.month!, p.day!, h, mi, tz);
   // "at 9" said at 10 in the morning means this evening; without a day, the next time that clock face shows it.
-  if (at <= now && h < 12 && !/\b(am|a\.m\.|morning)\b/.test(s) && !/\b0\d/.test(s)) at = wall(p.year!, p.month!, p.day!, h + 12, mi, tz); if (at <= now) at = wall(p.year!, p.month!, p.day! + 1, h, mi, tz); return done({ type: 'once', at });
+  if (at <= now && h < 12 && !/\d\s*a\.?m\b|\bmorning\b/.test(s) && !/\b0\d/.test(s)) at = wall(p.year!, p.month!, p.day!, h + 12, mi, tz); if (at <= now) at = wall(p.year!, p.month!, p.day! + 1, h, mi, tz); return done({ type: 'once', at });
 }
 export const sayTime = (ms: number, tz: string, now = Date.now()): string => {
   const f = (o: Intl.DateTimeFormatOptions, t = ms) => new Date(t).toLocaleString('en-GB', { timeZone: tz, ...o }), d = { year: 'numeric', month: 'long', day: 'numeric' } as const, left = ms - now; if (left > 0 && left < 3600e3) return `${left < 90_000 ? `${Math.round(left / 1000)} seconds` : `${Math.round(left / 60_000)} minutes`} from now, at ${f({ hour: '2-digit', minute: '2-digit' })}`;

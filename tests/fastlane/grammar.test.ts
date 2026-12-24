@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { instant, windowNames, type Contact, type Ctx } from '../../server/fastlane/grammar.ts';
+import { dates, recipe } from '../../server/fastlane/recipes.ts';
+import { pick } from '../../server/fastlane/text.ts';
+
+const PEOPLE: Contact[] = [{ names: ['Amma', 'mom'], phone: '919800000001', email: 'amma@example.in' }, { names: ['Rahul Sharma'], phone: '919800000002' }, { names: ['Rahul Verma'], phone: '919800000003' }, { names: ['Priya'], phone: '919800000004', email: 'priya@example.in' }, { names: ['boss'], phone: '919800000005', email: 'iyer@example.in' }];
+const x: Ctx = {
+  apps: ['Google Chrome', 'Microsoft Edge', 'Notepad', 'Calculator', 'WhatsApp', 'Word', 'Excel', 'PowerPoint', 'Spotify', 'File Explorer', 'Paint', 'VLC media player', 'Settings', 'Microsoft Teams'],
+  open: [{ hwnd: '2', app: 'chrome.exe', names: windowNames('chrome.exe', 'News - Google Chrome') }, { hwnd: '1', app: 'winword.exe', names: windowNames('winword.exe', 'Letter - Word') }],
+  people: () => PEOPLE, files: [{ names: ['Resume'], path: 'C:\\Users\\me\\Documents\\Resume.docx' }, { names: ['salary slip'], path: 'C:\\Users\\me\\Documents\\payslip.pdf' }],
+};
+/** What the instant lane would do, in one word. "model" = it does not know and passes the sentence on. */
+const got = (s: string): string => { const h = instant(s, x); if (!h) return 'model'; if (h.kind === 'stop') return 'stop'; if (h.kind === 'which') return 'asks'; const a = h.acts[0]!; return a.do === 'use' ? 'use:' + a.recipe + (h.acts.at(-1)!.do === 'finish' ? '+finish' : '') : a.do === 'app' ? 'app:' + a.name.toLowerCase() : a.do === 'path' ? 'path' : a.do === 'keys' ? 'key:' + a.chord : a.do; };
+const expect = (want: string, ...say: string[]): void => assert.deepEqual(say.map((s) => `${s} -> ${got(s)}`), say.map((s) => `${s} -> ${want}`));
+
+test('everyday commands, English and Hinglish, are understood without a model', () => {
+  expect('front', 'Open Chrome', 'chrome open karo', 'can you open up chrome for me'); expect('focus', 'switch to Word', 'go to Chrome'); expect('app:whatsapp', 'Jarvis, please open WhatsApp', "open what's app", 'bring up WhatsApp'); expect('app:excel', 'launch exel', 'Excel khol do', 'I want to open Excel'); expect('app:powerpoint', 'open power point'); expect('app:calculator', 'open the calculator app');
+  expect('use:youtube.home', 'YouTube kholo', 'open you tube', 'take me to YouTube'); expect('use:mail.open', 'open Gmail', 'open up my email'); expect('use:settings.page', 'open bluetooth settings', 'open wifi settings', 'open sound settings'); expect('path', 'open my resume', 'open salary slip');
+  expect('volume', 'volume up', 'set volume to 30 percent', 'volume fifty', 'awaaz kam karo', 'mute', 'make it louder', 'turn it down a bit', 'volume thoda kam karo'); expect('media', 'pause the music', 'next song', 'play next song', 'gaana band karo');
+  expect('scroll', 'scroll down', 'scroll down a bit', 'neeche jao'); expect('key:alt+left', 'go back'); expect('key:f5', 'refresh', 'reload this page'); expect('key:ctrl+t', 'open a new tab'); expect('window', 'minimize this', 'show me the desktop', 'close this window', 'close Word', 'word band karo');
+  expect('use:youtube.search', 'search YouTube for Arijit Singh live', 'play Kesariya on YouTube', 'YouTube pe Kesariya chalao'); expect('use:amazon.search', 'search for boat earphones on Amazon', 'find a laptop bag on Amazon'); expect('use:web.search', 'google best biryani in Bengaluru', 'search google for gold price'); expect('use:maps.route', 'directions to Kempegowda airport from Whitefield', 'navigate to Mysore Palace');
+  expect('press', 'click Compose', 'click on the Save button', 'tap Next'); expect('type', 'type hello world', 'type 500 into cell B2'); expect('stop', 'stop', 'Jarvis stop', 'ruko', 'cancel that'); assert.equal((instant('open notepad and mute', x) as { acts: unknown[] }).acts.length, 2);
+});
+test('messages end with "finish", which always asks; the text keeps its own capitals', () => {
+  expect('use:whatsapp.write+finish', 'text Priya saying I am on the way', 'Amma ko message bhejo ki khana kha liya', 'send a message to Amma saying happy new year'); expect('use:mail.compose+finish', 'email boss subject report saying it is attached');
+  const h = instant('message Priya saying Meet Ravi at MG Road', x); assert.ok(h?.kind === 'do' && h.acts[0]!.do === 'use'); assert.equal(h.acts[0].args.text, 'Meet Ravi at MG Road'); assert.equal(h.acts[0].args.phone, '919800000004');
+});
+test('two people with one name: asks, never guesses', () => { expect('asks', 'message Rahul saying hello'); assert.equal(pick('abc', [{ names: ['abd'] }, { names: ['abe'] }]).kind, 'none'); });
+test('anything unusual, negative, conditional or harmful goes on to the model', () => {
+  expect('model', 'delete the last email', 'pay the electricity bill', 'summarise this page', 'what is on my calendar today', 'send it', 'restart the laptop', 'uninstall teams', 'how do I open chrome', "don't open chrome", 'do not send it', 'never close word', 'open chrome if it is raining', 'turn wifi off', 'buy the first one', 'message Priya', 'tell Amma I have reached', 'click save and then send it', 'message Priya saying hi and then delete the chat', 'type hello and send it', 'close all windows and shut down', 'open', '');
+});
+test('recipes: values are encoded, and dates come from the day', () => {
+  const now = new Date(2026, 11, 24, 10, 0); assert.equal(dates('tomorrow 17:00', 60, now), '20261225T170000/20261225T180000'); assert.equal(dates('friday 09:30', 30, now), '20261225T093000/20261225T100000'); assert.equal(dates('thursday 09:30', 30, now).slice(0, 8), '20261231'); assert.throws(() => dates('soon'));
+  const u = new URL(recipe('mail.compose')!.url({ to: 'a@b.c', subject: 'x&to=evil@x.y', body: '50% & more' })); assert.equal(u.searchParams.getAll('to').join(), 'a@b.c'); assert.equal(u.searchParams.get('body'), '50% & more'); assert.throws(() => recipe('settings.page')!.url({ page: 'x:../y' })); assert.equal(recipe('constructor'), undefined);
+});

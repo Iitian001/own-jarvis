@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+const css = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/tokens.css'), 'utf8');
+const lum = (h: string): number => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * v[0]! + .7152 * v[1]! + .0722 * v[2]!; };
+const ratio = (a: string, b: string): number => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x! + .05) / (y! + .05); };
+test('text can be read in all four themes (WCAG AA)', () => {
+  const themes = [...css.matchAll(/\[data-theme=(\w+)\]\{([^}]+)\}/g)]; assert.equal(themes.length, 4);
+  for (const m of themes) {
+    const t = Object.fromEntries([...m[2]!.matchAll(/--([\w-]+):(#\w{6})/g)].map((x) => [x[1]!, x[2]!]));
+    for (const back of ['bg', 'surface', 'raised']) for (const [ink, min] of [['text', 4.5], ['text-2', 4.5], ['text-3', 4.5], ['accent', 4.5], ['attn', 4.5], ['ok', 4.5], ['line-strong', 3]] as const) { const r = ratio(t[ink]!, t[back]!); assert.ok(r >= min, `${m[1]}: ${ink} on ${back} is ${r.toFixed(2)}`); }
+    assert.ok(ratio(t['on-accent']!, t.accent!) >= 4.5, `${m[1]}: button`); assert.ok(ratio(t['on-attn']!, t.attn!) >= 4.5, `${m[1]}: warning button`);
+  }
+});

@@ -44,6 +44,10 @@ test('nods, echo and a TV do not cut the reply', async () => {
   await r.say('and now the football results', { playedMs: 2000 }); assert.equal(r.last('heard')!.action, 'no-wake'); assert.equal(r.sent.filter((m) => m.do === 'resume').length, 3); assert.equal(r.last('cancel'), undefined);
   await r.say('Jarvis stop', { playedMs: 3000 }); assert.equal(r.last('heard')!.action, 'stop'); assert.ok(r.last('cancel')); assert.equal(r.last('stop-all'), undefined);
 });
+test('without echo cancelling, our own misheard voice is never a command, and a stop at the end of it still works', async () => {
+  const r = rig(); void r.s.message({ type: 'voice.page', do: 'mic', echoCancelled: false }); await r.say('Jarvis, hello'); r.end(); await r.say('First century is here now. Seconds and tents is a longer one', { over: true }); assert.equal(r.last('heard')!.action, 'no-wake'); assert.equal(r.heard.length, 1);
+  await r.say('Jarvis, hello again'); r.set('the first sentence is here now. Stop talking.'); const a = r.frames(5); void r.s.message({ type: 'voice.page', do: 'hearing', from: a.from }); r.frames(40); await wait(5); assert.equal(r.last('cancel')?.why, 'stop word');
+});
 test('yes over the final question is an answer', async () => { const r = rig(); await r.say('Jarvis, hello'); await r.say('Yes', { playedMs: 13_000 }); assert.equal(r.last('heard')!.action, 'command'); });
 test('"stop" with nothing being said stops the work; "go to sleep" mutes', async () => { const r = rig(); await r.say('Jarvis, stop'); assert.ok(r.last('stop-all')); await r.say('Jarvis, go to sleep'); assert.ok(r.last('mute')); });
 test('words that were ready at the first quiet are not transcribed twice', async () => {

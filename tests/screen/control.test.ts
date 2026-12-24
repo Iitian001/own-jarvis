@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ScreenControl, controlOf } from '../../server/screen/control.ts';
+import type { ModuleContext } from '../../server/core/module.ts';
+import { screenModule } from '../../server/screen/module.ts';
+import { sleep, Stopped, type Step } from '../../server/screen/types.ts';
+import type { Approval } from '../../shared/index.ts';
+import { autoAnswer, pairedPage, testApp } from '../helpers.ts';
+import { FakeDesk } from './fake-desk.ts';
+
+async function rig(ownerText = 'do it') {
+  const d = new FakeDesk(); let x!: ModuleContext; const app = await testApp([screenModule({ hands: (ctx) => { x = ctx; return d; } })]); const c = controlOf(x.services)!; assert.ok(c instanceof ScreenControl); await c.start();
+  const run = app.core.runs.create({ origin: 'owner', ownerText }); const signal = run.signal;
+  const act = (s: Step, by: 'owner' | 'model' = 'model') => c.use(run, 'test', signal, (sg) => c.act(s, 'desktop', { run, by, ownerText, signal: sg }));
+  const look = (o = {}) => c.use(run, 'test', signal, (sg) => c.look('desktop', { signal: sg, run, ...o })); return { d, app, c, run, act, look, core: app.core };
+}
+const at = (id: number): Step => ({ do: 'press', at: { ref: `d${id}` } });
+
+test('harmless goes at once; Send asks, no = nothing happens, yes = exactly once', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('mail.exe', 'Mail', []); w.ctl.push(r.d.edit('Message'), r.d.btn('Close', (d) => d.log.push('closed')), r.d.btn('Send')); const [box, close, send] = w.ctl.map((x) => x.id) as [number, number, number];
+    let q = autoAnswer(r.app, false); await r.act({ do: 'type', into: { ref: `d${box}` }, text: 'hello' }); await r.act(at(close)); assert.equal(q.length, 0); assert.ok(r.d.log.includes('closed')); assert.equal(w.ctl[0]!.value, 'hello');
+    await assert.rejects(r.act(at(send)), { name: 'GateRefused' }); assert.deepEqual(r.d.effects, []); assert.equal(q.length, 1); assert.match(q[0]!.preview, /hello/, 'the question shows what is filled in'); q.off();
+    q = autoAnswer(r.app, true); await r.act(at(send)); assert.deepEqual(r.d.effects, ['Send']); assert.equal(q.length, 1); await r.act(at(send)); assert.equal(q.length, 2, 'a second press needs a second yes'); q.off();
+  } finally { await r.app.close(); }
+});
+test('content or target changed after the yes: refused', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('mail.exe', 'Mail', []); w.ctl.push(r.d.edit('Message', 'v1'), r.d.btn('Send')); const id = w.ctl[1]!.id;
+    const q = autoAnswer(r.app, () => { w.ctl[0]!.value = 'all my money'; return true; }); await assert.rejects(r.act(at(id)), { name: 'GateRefused' }); assert.deepEqual(r.d.effects, []); q.off();
+    const q2 = autoAnswer(r.app, () => { w.ctl[1]!.name = 'Send to all'; return true; }); await assert.rejects(r.act(at(id))); assert.deepEqual(r.d.effects, []); q2.off();
+  } finally { await r.app.close(); }
+});
+test('while a question is open nothing else moves', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('mail.exe', 'Mail', []); w.ctl.push(r.d.btn('Send'), r.d.btn('Close', (d) => d.log.push('closed')));
+    const asked: Approval[] = []; r.core.bus.on('approval.request', (e) => { asked.push(e.approval); });
+    const first = r.act(at(w.ctl[0]!.id)).catch((e: Error) => e); while (!r.core.gate.pending) await sleep(5); const second = r.act({ do: 'scroll', dy: 100 }); await sleep(120); assert.ok(!r.d.log.includes('wheel')); assert.equal(r.c.status().state, 'waiting-for-ok');
+    const a = asked[0]!; r.core.gate.answer(a.id, a.digest, false, 'click', false); await first; await second; assert.ok(r.d.log.includes('wheel')); assert.deepEqual(r.d.effects, []);
+  } finally { await r.app.close(); }
+});
+test('owner touches the mouse: holds still, then goes on; Esc twice ends the run for good', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail', [r.d.btn('Close', (d) => d.log.push('closed'))]); r.d.touch(); const t = performance.now();
+    await assert.rejects(r.c.use(r.run, 'x', r.run.signal, async (sg) => { r.d.touch(); await r.c.act(at(r.d.front!.ctl[0]!.id), 'desktop', { run: r.run, by: 'model', ownerText: '', signal: sg }); }), { name: 'Replan' }); assert.ok(performance.now() - t > 1100, 'waited until the owner was quiet'); assert.ok(!r.d.log.includes('closed'));
+    await r.act(at(r.d.front!.ctl[0]!.id)); assert.ok(r.d.log.includes('closed')); r.d.log.length = 0;
+    await assert.rejects(r.c.use(r.run, 'x', r.run.signal, async (sg) => { setTimeout(() => r.d.escEsc(), 20); await sleep(500, sg); }), (e) => e instanceof Stopped); assert.equal(r.c.status().state, 'stopped'); assert.ok(r.run.signal.aborted);
+    await assert.rejects(r.act({ do: 'scroll', dy: 1 })); assert.deepEqual(r.d.log, []);
+  } finally { await r.app.close(); }
+});
+test('owner input between two steps counts too', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail', [r.d.btn('Close', (d) => d.log.push('closed'))]); const id = r.d.front!.ctl[0]!.id;
+    await r.c.use(r.run, 'x', r.run.signal, async (sg) => { const go = (s: Step) => r.c.act(s, 'desktop', { run: r.run, by: 'model', ownerText: '', signal: sg }); await go({ do: 'scroll', dy: 1 }); r.d.owner++; await assert.rejects(go(at(id)), { name: 'Replan' }); assert.ok(!r.d.log.includes('closed')); await go(at(id)); assert.ok(r.d.log.includes('closed')); });
+  } finally { await r.app.close(); }
+});
+test('no watcher = no control; switched off = no control; kill switch stops', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail'); r.d.watched = false; await assert.rejects(r.act({ do: 'scroll', dy: 1 }), /cannot watch/); r.d.watched = true; r.d.watching = false; assert.equal(r.c.status().state, 'unavailable'); r.d.watching = true;
+    r.core.settings.ownerPatch({ screen: { enabled: false } }); await assert.rejects(r.act({ do: 'scroll', dy: 1 }), /switched off/); assert.deepEqual(r.d.log, []);
+  } finally { await r.app.close(); }
+});
+test('look: passwords have no value, password windows are off limits, and what was seen is marked', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail', [{ id: 7, role: 'edit', name: 'Password', value: 'hunter2', flags: 4 | 64 }]); const l = await r.look(); assert.ok(!JSON.stringify(l).includes('hunter2')); assert.ok(r.run.labels.private && r.run.labels.untrusted);
+    await assert.rejects(r.act({ do: 'type', into: { ref: 'd7' }, text: 'x' }), /Only you type/); r.d.win('KeePass.exe', 'Vault', [r.d.btn('Close')]); await assert.rejects(r.look(), /off limits/); await assert.rejects(r.act(at(r.d.front!.ctl[0]!.id)), /off limits/);
+    r.d.win('mail.exe', 'Mail 2'); await assert.rejects(r.look({ picture: true }), /no picture/);
+  } finally { await r.app.close(); }
+});
+test('our own page: work goes to the window behind it, never to the page', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('notepad.exe', 'a.txt - Notepad', [r.d.btn('Close', (d) => d.log.push('closed'))]); r.d.win('chrome.exe', 'Jarvis - Google Chrome', [r.d.btn('Allow')]); const l = await r.look(); assert.equal(l.app, 'notepad.exe'); await r.act(at(w.ctl[0]!.id)); assert.ok(r.d.log.includes('closed'));
+  } finally { await r.app.close(); }
+});
+test('trusting a button: only one Jarvis asked about, only unclear ones, and it can be taken back', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('calc.exe', 'Calc', [r.d.btn('Seven'), r.d.btn('Send')]); let q = autoAnswer(r.app, true); await r.act(at(w.ctl[0]!.id)); await r.act(at(w.ctl[1]!.id)); assert.equal(q.length, 2);
+    const list = r.c.trustable(); assert.deepEqual(list.map((x) => x.label), ['"Seven" in calc.exe']); assert.equal(r.c.trust('made up'), false); assert.ok(r.c.trust(list[0]!.key)); await r.act(at(w.ctl[0]!.id)); assert.equal(q.length, 2); await r.act(at(w.ctl[1]!.id)); assert.equal(q.length, 3, 'Send still asks');
+    assert.ok(r.c.distrust(list[0]!.key)); await r.act(at(w.ctl[0]!.id)); assert.equal(q.length, 4); q.off();
+    const p = await pairedPage(r.app); assert.equal((await p.api<{ state: string }>('GET', '/api/screen')).body.state, 'ready'); assert.equal((await p.api('GET', '/api/screen/controls')).status, 200);
+  } finally { await r.app.close(); }
+});
+test('finish: one question with the exact text; sent only when the screen shows exactly that', async () => {
+  for (const [shown, sent] of [['see you at 5', 1], ['see you at 6', 0]] as const) {
+    const r = await rig(); r.c.pageWaitMs = 600; try {
+      r.d.win('chrome.exe', 'WhatsApp - Google Chrome', [r.d.edit('Type a message', shown), r.d.btn('Send')], { url: 'https://web.whatsapp.com/' }); const q = autoAnswer(r.app, true); const who = { run: r.run, by: 'owner' as const, ownerText: 'x', signal: r.run.signal };
+      const p = r.c.use(r.run, 'x', r.run.signal, (signal) => r.c.finish({ title: 'Send this message?', preview: 'To Amma\nsee you at 5', want: ['see you at 5'], buttons: ['Send'], args: { text: 'see you at 5' }, page: /whatsapp/i }, 'desktop', { ...who, signal }));
+      if (sent) await p; else await assert.rejects(p, /did not send/); assert.equal(r.d.effects.length, sent); assert.equal(q.length, 1); assert.match(q[0]!.preview, /see you at 5/); q.off();
+    } finally { await r.app.close(); }
+  }
+});

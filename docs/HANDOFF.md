@@ -1,6 +1,28 @@
 # Hand-off (24 Dec 2026)
 
-**State: research and separate prototypes. The Jarvis app itself is not built yet.** Nothing here has been run with a real ChatGPT login or on the owner's laptop.
+**State: the app is written, but not joined and tested as a whole.** The owner now continues on the Windows laptop; the cloud work has stopped. No real ChatGPT login and no real model has been used yet.
+Read `docs/ARCHITECTURE.md` for how it fits together and `docs/BUILD-REPORTS.md` for what each part tested, did not test, and needs from the others.
+
+| Part | State |
+|---|---|
+| Foundation, sign-in and providers, tools and memory, swarm and skills, voice, screen control | Written, with a report. Each part's own tests were run on Linux |
+| Interface (`web/`) | Mostly written. Its agent was cut off by the usage limit, so there is no report; its newest edits and tests are unchecked |
+| Joining the parts, licence notices | **Not done** |
+| Attacking the finished app | **Not done** |
+| Closing the helper's holes (section "MUST READ for screen control") | **Not started.** The fixes exist in `prototypes/speed-verify` for an older copy; `patch.py` there explains each one |
+
+Last check of the code pushed here: `npm run typecheck` gives 0 errors. The full tests were not run on this final version.
+Real Windows (GitHub's machine, versions of 24 Dec, about 08:45 UTC): the app started in 3.5 to 4.2 s; helper self-test 36 passed, 0 failed, 2 skipped. `tests/windows/picture.ts` failed, see "weak computers".
+
+## Next steps, in order
+1. On the laptop: `npm install`, `npm start`, `npm test`, then the scripts in `tests/windows`. Fix what fails.
+2. Close the helper's safety holes before the owner uses screen control for anything real. Every item needs a test that fails on the old code.
+3. Join the parts: go through "Needs from the other parts" in `docs/BUILD-REPORTS.md`. Two items there are already fixed: the crash in `server/providers/net.ts` and the double `tools/recheck` route.
+4. The owner signs in with ChatGPT. Check a plain answer, a tool, a web search, a picture and four answers at once. Time the first word.
+5. Check every ruling in `docs/research/challenge.md` against the code. `tests/windows/start-smoke.mjs` still uses a session cookie, which that report rules out.
+6. Fix the start sequence and animation on weak computers.
+7. Write `THIRD_PARTY_NOTICES.md` (the lists are in the build reports), then attack the whole app and fix what gets through.
+8. About 20 real tasks on the laptop: record success and time. Only then compare with Skydive.
 
 ## MUST READ: `docs/research/challenge.md` overrides the older reports
 Its rulings are requirements for the app, and integration and attack work must check every one:
@@ -30,7 +52,7 @@ Pictures: the "Windows picture" workflow (`tests/windows/picture.ts`).
 - The animation used so much processor that the helper failed to fill a box (`not_found` after 4.9 s). Lower the quality by itself when frames are slow, down to a still picture; pause drawing while the window is covered or hidden and while Jarvis uses the screen.
 - Done when `tests/windows/picture.ts` passes and its first picture shows the chat, not the start sequence.
 
-## Proven, and how
+## Proven with the prototypes, and how
 | Part | Result | Where |
 |---|---|---|
 | ChatGPT sign-in + streaming + tools | Full loop works against a FAKE server; OpenAI's real sign-in page accepted our request and we stopped there | `prototypes/chatgpt-signin`, `docs/research/chatgpt-auth.md` |
@@ -42,20 +64,8 @@ Pictures: the "Windows picture" workflow (`tests/windows/picture.ts`).
 | Real Windows machine | Real click and typing confirmed by the test window | `.github/workflows/windows-probe.yml`, `windows-ci.md` |
 | Open source: what to use, port, avoid | Decided | `open-source.md` |
 
-## Unfinished when this was written
-- **Voice**: `prototypes/voice` is partial; `voice.md` is a stub.
-- **Fast Windows helper**: `prototypes/windows-hands`, partial.
-- **Speed layer** (instant commands, planning during speech): `prototypes/fast-brain`, partial.
-- **Screen safety**: the word-list check was beaten; `screen-control.md` has the replacement design in progress.
-- **Final fact-check and build plan** (`SPEC.md`): not written yet.
-Check `git log` first: a cloud session may have pushed finished versions since.
-
-## Next steps, in order
-1. Finish the four items above, then write `docs/research/SPEC.md`.
-2. Build: approval gate and log, sign-in and streaming, interface, tools and memory, voice, Windows screen control, swarm.
-3. On the laptop: owner signs in; time the first word; run about 20 real tasks and record success and time.
-
 ## Notes
+- GitHub runs the Windows workflows when the files they watch change. Put `[skip ci]` in the commit message to avoid that.
 - Prototypes are Linux-era experiments: some contain absolute paths under `/tmp/claude-0/...` and expect npm installs. Reuse the code, do not run them blindly.
 - Reports mention lab paths; `prototypes/` holds the source. Models, recordings and third-party clones were left out; `open-source.md` lists where to download them, with checksums.
 - `voice/src/phonemize-upstream.mjs` comes from another project: check its licence before shipping.

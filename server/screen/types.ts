@@ -32,7 +32,9 @@ export interface Driver {
 export class Refused extends Error { readonly level: 'block' | 'handoff' | 'now'; constructor(level: Refused['level'], why: string) { super(why); this.name = 'Refused'; this.level = level; } }
 /** The screen is not as expected. Look again and plan again. */
 export class Replan extends Error { constructor(why: string) { super(why); this.name = 'Replan'; } }
-/** The owner took the mouse or keyboard. */
+/** The owner used the mouse or keyboard before this step began. Nothing was touched, so looking again and repeating the step is safe. */
+export class Moved extends Replan { constructor() { super('You used the mouse or keyboard, so I look again first.'); } }
+/** The owner took the mouse or keyboard in the middle of a step. */
 export class OwnerMoved extends Error { constructor() { super('You took over, so I paused.'); this.name = 'OwnerMoved'; } }
 export class Stopped extends Error { constructor(why = 'Stopped.') { super(why); this.name = 'Stopped'; } }
 export const nothing = (lane: Lane, app = '', title = ''): Found => ({ lane, app, title, role: 'none', name: '', labels: [], editable: false, multiline: false, secret: false, disabled: false, opaque: true, id: '', ticket: {} });

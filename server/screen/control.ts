@@ -4,7 +4,7 @@ import type { ModuleContext, ServiceMap } from '../core/module.ts';
 import type { HandsApi, Msg } from './hands.ts';
 import { Desktop } from './desktop.ts';
 import { BLOCKED, describe, gateAction, host, norm, review, type Policy } from './review.ts';
-import { OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Step, type Who } from './types.ts';
+import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Step, type Who } from './types.ts';
 
 export type BrowserLane = Driver & { close(): Promise<void>; readonly open: boolean };
 type Task = { run: RunHandle; label: string; ctl: AbortController };
@@ -15,6 +15,7 @@ const pageTitle = (t: string): string => t.replace(/ [-–—] (Google Chrome|Mo
 export class ScreenControl {
   readonly desktop: Desktop; readonly browser: BrowserLane; readonly hands: HandsApi; private x: ModuleContext;
   private task?: Task; private queue: Promise<unknown> = Promise.resolve(); private state: ScreenState = 'off'; private note?: string; private broken?: string; private held = false; private stoppedRuns = new WeakSet<RunHandle>();
+  /** How long a prepared page may take to show the message and its Send button. */ pageWaitMs = 15_000;
   private linger?: NodeJS.Timeout; private watchOff?: NodeJS.Timeout; private frontWin?: { app: string; title: string }; private asked = new Map<string, string>(); private halts = 0;
 
   constructor(x: ModuleContext, hands: HandsApi, browser: BrowserLane) {
@@ -38,6 +39,8 @@ export class ScreenControl {
     const why = this.broken ?? this.note ?? 'The watcher for your mouse and keyboard is not running.';
     return { state, ...(this.note || this.broken ? { note: this.note ?? this.broken } : {}), watchingOwner: w, lanes: { desktop: w ? 'works' : why, browser: w ? 'works' : why }, ...(this.task ? { task: this.task.label } : {}) };
   }
+  /** Owner input counted by the helper up to the last time we looked at it. More than this = the owner did something since. */
+  private inputs = 0;
   private last = '';
   publish(): void {
     const s = this.status(), j = JSON.stringify(s); if (j === this.last) return; this.last = j; this.x.bus.emit({ type: 'screen.status', status: s });
@@ -57,7 +60,7 @@ export class ScreenControl {
   async resume(): Promise<void> { this.held = false; if (!this.task) { await this.start(); return; } await this.hands.ask('resume'); this.set('running'); }
   /** The owner began to speak or type: have the control list of the front window ready. */
   warm(): void { if (!this.hands.watching) return; void this.hands.ask('watch', { on: true }); clearTimeout(this.watchOff); this.watchOff = setTimeout(() => { if (!this.task) void this.hands.ask('watch', { on: false }); }, 60_000); this.watchOff.unref(); }
-  close(): void { clearTimeout(this.linger); clearTimeout(this.watchOff); this.hands.close(); void this.browser.close(); }
+  async close(): Promise<void> { clearTimeout(this.linger); clearTimeout(this.watchOff); this.hands.close(); await this.browser.close(); }
 
   /* ---------- work ---------- */
   /** One piece of screen work at a time; others wait their turn. */
@@ -70,7 +73,7 @@ export class ScreenControl {
       if (!this.x.settings.get().screen.enabled) throw new Refused('now', 'Screen control is switched off in Settings.');
       if (!this.hands.watching && !(await this.start())) throw new Refused('now', this.broken ?? 'Screen control is not available.');
       clearTimeout(this.linger); const ctl = new AbortController(); this.task = { run, label, ctl }; this.held = false;
-      await this.hands.ask('task', { on: true }); this.warm(); this.set('running');
+      await this.hands.ask('task', { on: true }); const now = await this.hands.ask('status'); this.inputs = (now.owner ?? 0) + (now.foreign ?? 0); this.warm(); this.set('running');
       try { return await fn(AbortSignal.any([signal, ctl.signal, run.signal])); }
       finally {
         this.task = undefined; if (this.state === 'running' || this.state === 'owner-has-control') this.set('ready');
@@ -91,9 +94,9 @@ export class ScreenControl {
       if (!s.watched) throw new Refused('now', 'I cannot watch for your mouse and keyboard, so I do not touch anything.');
       if (this.x.gate.pending > 0) { waited ||= 'question'; this.publish(); await sleep(40, signal); continue; }
       if (this.held) { waited = 'owner'; await sleep(80, signal); continue; }
-      if (!s.paused) { if (this.state === 'owner-has-control' && this.task) this.set('running'); return waited; }
+      if (!s.paused && s.owner + s.foreign === this.inputs) { if (this.state === 'owner-has-control' && this.task) this.set('running'); return waited; }
       waited = 'owner'; if (this.state !== 'owner-has-control') this.set('owner-has-control', 'You have control. I go on when you stop moving.');
-      for (let n = s.owner + s.foreign, still = Date.now(); Date.now() - still < REST; ) { await sleep(60, signal); const t = await this.hands.ask('status'); if (t.stopped) throw new Stopped('Stopped.'); if (t.owner + t.foreign !== n) { n = t.owner + t.foreign; still = Date.now(); } }
+      for (let n = s.owner + s.foreign, still = Date.now(); Date.now() - still < REST; ) { await sleep(60, signal); const t = await this.hands.ask('status'); if (t.stopped) throw new Stopped('Stopped.'); if (t.owner + t.foreign !== n) { n = t.owner + t.foreign; still = Date.now(); } this.inputs = n; }
       if (!this.held) await this.hands.ask('resume');
     }
   }
@@ -112,7 +115,7 @@ export class ScreenControl {
     const t0 = performance.now(), d = this.driver(lane), signal = who.signal, run = who.run; s = structuredClone(s);
     // A recipe address made from the owner's words alone needs no second look. Once the run has seen anything private or from outside, the gate judges every address the owner did not dictate.
     if (s.do === 'open' && s.built && who.by !== 'owner' && (run.labels.untrusted || run.labels.private)) delete s.built;
-    if (await this.clear(signal) === 'owner') throw new Replan('You used the mouse or keyboard, so I look again first.');
+    if (await this.clear(signal) === 'owner' && ['press', 'type', 'keys'].includes(s.do)) throw new Moved(); // the others do not depend on what was seen before
     const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port };
     let f = await d.fact(s, signal); const build = (f: Found): GateAction => this.judge(s, f, policy, run);
     let ok = false, asked = false;
@@ -139,7 +142,7 @@ export class ScreenControl {
     const d = this.driver(lane), { run, signal } = who, t0 = performance.now(); let ok = false; const flat = (s: string) => norm(s).toLowerCase().replace(/[^\p{L}\p{N}@.+]+/gu, ' ');
     try {
       await this.x.gate.execute({ tool: 'screen_send', args: o.args, risk: 2, kind: 'send', reversible: false, preview: o.preview }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
-        const end = Date.now() + 15_000; let why = 'The page did not load in time.';
+        const end = Date.now() + this.pageWaitMs; let why = 'The page did not load in time.';
         for (;;) {
           await this.clear(signal);
           try {

@@ -29,7 +29,7 @@ export function people(ctx: ModuleContext, name: string): Contact[] {
   for (const m of mem.recall(`${name} phone number email`, 12)) {
     const at = m.text.toLowerCase().search(new RegExp(`(^|[^\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'u')); if (at < 0) continue;
     const phones = [...new Set((m.text.match(/\+?\d[\d ()-]{7,}\d/g) ?? []).map((p) => p.replace(/[^\d+]/g, '')))], mails = [...new Set(m.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? [])]; if (phones.length > 1 || mails.length > 1 || (!phones.length && !mails.length)) continue;
-    const full = m.text.slice(at).match(/\p{Lu}[\p{L}'-]*(?: \p{Lu}[\p{L}'-]*)*/u)?.[0] ?? name; const key = full.toLowerCase().includes(n) ? full : name, c = out.get(key) ?? { names: [...new Set([name, key])] };
+    const full = m.text.slice(at).match(/\p{Lu}[\p{L}-]*(?: (?!WhatsApp|E?[Mm]ail|Phone|Mobile|Number|Gmail)\p{Lu}[\p{L}-]*)*/u)?.[0] ?? name; const key = full.toLowerCase().includes(n) ? full : name, c = out.get(key) ?? { names: [...new Set([key, name])] };
     if (phones[0] && c.phone && c.phone !== phones[0]) { out.set(key + phones[0], { names: [key], phone: phones[0] }); continue; } if (phones[0]) c.phone = phones[0]; if (mails[0]) c.email ??= mails[0]; out.set(key, c);
   }
   return [...out.values()];
@@ -82,6 +82,7 @@ export default defineModule({
         if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
         else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }
       }
+      winsAt = 0; // our own step may have changed the windows
       run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return no;
       c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(say ? { say } : {}) };
     };

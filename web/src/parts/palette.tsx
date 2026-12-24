@@ -5,7 +5,7 @@ import { views } from '../lib/views.ts';
 import { go, kill, newConversation, openConversation, release, saveSettings, sendMessage, setMode, setStore, setTalkMode, stopAll, useStore } from '../lib/store.ts';
 import { micButton } from '../lib/voice.ts';
 
-const SECTIONS: [string, string][] = [['accounts', 'Models and accounts'], ['you', 'About you'], ['voice', 'Voice'], ['screen', 'Screen control'], ['safety', 'Safety'], ['background', 'Background work'], ['limits', 'Limits and use'], ['look', 'Look and sound'], ['skills', 'Skills'], ['tools', 'Tools'], ['status', 'Status and health']];
+const SECTIONS: [string, string][] = [['accounts', 'Models and accounts'], ['you', 'About you'], ['voice', 'Voice'], ['screen', 'Screen control'], ['safety', 'Safety'], ['background', 'Background work'], ['limits', 'Limits and use'], ['look', 'Look and sound'], ['connections', 'Calendar, home and other connections'], ['skills', 'Skills'], ['tools', 'Tools'], ['status', 'Status and health']];
 export function Palette() {
   const open = useStore((s) => s.palette), [q, setQ] = useState(''), voice = useStore((s) => s.voiceHere), v = useStore((s) => s.voice?.state), safety = useStore((s) => s.safety), talks = useStore((s) => s.conversations), tm = useStore((s) => s.talkMode);
   const close = () => { setStore({ palette: false }); setQ(''); }, run = (f: () => void) => () => { close(); f(); };
