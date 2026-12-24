@@ -69,7 +69,7 @@ jobs:
           $f.Controls.AddRange(@($x,$c)); [void]$f.ShowDialog()
           '@
           $app | Set-Content "$env:TEMP\app.ps1"
-          $p = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$env:TEMP\app.ps1" -WindowStyle Hidden -PassThru
+          $p = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$env:TEMP\app.ps1" -PassThru
           Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
           Add-Type 'using System.Runtime.InteropServices; public class M { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,System.UIntPtr e); public static void Click(int x,int y){ SetCursorPos(x,y); mouse_event(2,0,0,0,System.UIntPtr.Zero); mouse_event(4,0,0,0,System.UIntPtr.Zero);} }'
           $A = [Windows.Automation.AutomationElement]; $T = [Windows.Automation.TreeScope]
