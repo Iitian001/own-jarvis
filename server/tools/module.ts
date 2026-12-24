@@ -34,7 +34,6 @@ export default defineModule({
     }));
     ctx.http.route('GET /api/search-key', {}, () => ({ saved: !!searchKey(ctx) }));
     ctx.http.route('PUT /api/search-key', { body: z.object({ key: z.string().trim().max(200) }) }, (r) => { saveSearchKey(ctx, r.body.key); return { ok: true }; });
-    ctx.http.route('POST /api/tools/recheck', {}, async () => { await ctx.tools.recheck(); return ctx.tools.info(); });
     ctx.health.set({ part: 'tools', label: 'Laptop tools', status: 'starting' }); cals.state(); home.state();
   },
   async start(ctx) {

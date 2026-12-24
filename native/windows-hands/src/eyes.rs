@@ -48,7 +48,15 @@ pub fn dirty(h: isize) {
 }
 
 pub fn mta() { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } }
-pub fn new_uia() -> Result<Uia> { unsafe {
+/// Windows can refuse this for a moment, for example right after an earlier helper was killed. One thread at a time, and try again for up to 5 s:
+/// giving up after one refusal left the helper blind until its next start.
+pub fn new_uia() -> Result<Uia> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut n = 0u64;
+    loop { match make_uia() { Ok(u) => return Ok(u), Err(e) if n >= 25 => return Err(e), Err(_) => { n += 1; std::thread::sleep(Duration::from_millis((20 * n).min(250))) } } }
+}
+fn make_uia() -> Result<Uia> { unsafe {
     let a: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).or_else(|_| CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))?;
     if let Ok(a2) = a.cast::<IUIAutomation2>() { let _ = a2.SetConnectionTimeout(1000); let _ = a2.SetTransactionTimeout(2000); let _ = a2.SetAutoSetFocus(false); }
     if let Ok(a6) = a.cast::<IUIAutomation6>() { let _ = a6.SetCoalesceEvents(CoalesceEventsOptions_Enabled); let _ = a6.SetConnectionRecoveryBehavior(ConnectionRecoveryBehaviorOptions_Enabled); }
@@ -170,7 +178,7 @@ pub static UIA_EVENTS: AtomicU64 = AtomicU64::new(0);
 /// The watcher: subscribes to the front window, waits for quiet (15 ms, 60 ms at most), then refetches.
 pub fn start() {
     std::thread::spawn(|| { mta();
-        let u = match new_uia() { Ok(u) => u, Err(e) => { send(json!({"ev":"error","where":"uia","msg":e.to_string()})); return } };
+        let mut told = false; let u = loop { match new_uia() { Ok(u) => break u, Err(e) => { if !told { told = true; send(json!({"ev":"error","where":"uia","msg":e.to_string()})) } std::thread::sleep(Duration::from_secs(1)) } } };
         let s: IUIAutomationStructureChangedEventHandler = Sink.into(); let p: IUIAutomationPropertyChangedEventHandler = s.cast().unwrap(); let e: IUIAutomationEventHandler = s.cast().unwrap(); let f: IUIAutomationFocusChangedEventHandler = s.cast().unwrap();
         let (mut sub, mut cur, mut focus_on): (Option<IUIAutomationElement>, isize, bool) = (None, 0, false);
         loop {
