@@ -77,7 +77,13 @@ jobs:
           function Find($root, $prop, $val, $scope) { $root.FindFirst($scope, (New-Object Windows.Automation.PropertyCondition($prop, $val))) }
           $w = $null; for ($i=0; $i -lt 40 -and -not $w; $i++) { Start-Sleep -Milliseconds 250; $w = Find $A::RootElement $A::NameProperty 'JarvisTest' $T::Children }
           if (-not $w) { "RESULT window: not found"; exit 1 }
-          $box = Find $w $A::ControlTypeProperty ([Windows.Automation.ControlType]::Edit) $T::Descendants; $btn = Find $w $A::NameProperty 'Count' $T::Descendants
+          for ($i=0; $i -lt 20 -and -not ($box -and $btn); $i++) {
+            Start-Sleep -Milliseconds 250
+            foreach ($e in $w.FindAll($T::Descendants, [Windows.Automation.Condition]::TrueCondition)) {
+              if ($e.Current.ClassName -match '\.EDIT\.') { $box = $e }
+              if ($e.Current.ClassName -match '\.BUTTON\.') { $btn = $e }
+            }
+          }
           if (-not $box -or -not $btn) { 'RESULT controls: not found'; exit 1 }
           $r = $box.Current.BoundingRectangle; [M]::Click($r.X + 20, $r.Y + $r.Height/2); Start-Sleep -Milliseconds 200
           [Windows.Forms.SendKeys]::SendWait('hello from jarvis'); Start-Sleep -Milliseconds 300
