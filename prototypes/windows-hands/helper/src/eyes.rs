@@ -23,7 +23,7 @@ unsafe impl Send for Uia {} unsafe impl Sync for Uia {}
 pub const P_INVOKE: u32 = 1; pub const P_VALUE: u32 = 2; pub const P_TOGGLE: u32 = 4; pub const P_SELECT: u32 = 8; pub const P_EXPAND: u32 = 16; pub const P_REVEAL: u32 = 32; pub const P_READONLY: u32 = 64;
 
 #[derive(Clone)]
-pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub state: &'static str, pub el: El, pub gen: u64 }
+pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, pub state: &'static str, pub el: El, pub gen: u64 }
 #[derive(Default)]
 pub struct Model { pub hwnd: isize, pub title: String, pub app: String, pub items: Vec<Item>, pub gen: u64, pub base: u64, pub built: u64, pub build_us: u64, pub gone: Vec<(u64, u32)>, pub err: String }
 
@@ -58,7 +58,7 @@ pub fn new_uia() -> Result<Uia> { unsafe {
         UIA_IsInvokePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsScrollItemPatternAvailablePropertyId] { let _ = c.AddProperty(p); }
     let on = a.CreatePropertyCondition(UIA_IsControlElementPropertyId, &VARIANT::from(true))?;
     let vis = a.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
-    let both = a.CreateAndCondition(&on, &vis)?;
+    let both = a.CreateAndCondition(&on, &vis).or_else(|_| a.CreateTrueCondition())?; // Wine has no "and"; off-screen items are then dropped in item()
     Ok(Uia(a, c, both))
 } }
 
@@ -82,30 +82,31 @@ unsafe fn ints_sa(sa: *const SAFEARRAY) -> Vec<i32> {
     if SafeArrayAccessData(sa, &mut p).is_err() { return vec![] }
     let r = std::slice::from_raw_parts(p as *const i32, n).to_vec(); let _ = SafeArrayUnaccessData(sa); r
 }
-unsafe fn b(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> bool { e.GetCachedPropertyValueEx(p, true).ok().and_then(|v| bool::try_from(&v).ok()).unwrap_or(false) }
-unsafe fn n(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> i32 { e.GetCachedPropertyValueEx(p, true).ok().and_then(|v| i32::try_from(&v).ok()).unwrap_or(-1) }
+unsafe fn b(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> bool { e.GetCachedPropertyValueEx(p, true).is_ok_and(|v| { let a = &v.Anonymous.Anonymous; a.vt == VT_BOOL && a.Anonymous.boolVal.0 != 0 }) }
+unsafe fn n(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> i32 { e.GetCachedPropertyValueEx(p, true).map(|v| { let a = &v.Anonymous.Anonymous; if a.vt == VT_I4 { a.Anonymous.lVal } else { -1 } }).unwrap_or(-1) }
 fn clip(s: String, n: usize) -> String { let s = s.replace(['\r', '\n', '\t'], " "); if s.chars().count() > n { s.chars().take(n).collect::<String>() + "…" } else { s } }
 
 /// Turns a cached element into our record without any further cross-process call.
 pub unsafe fn item(e: IUIAutomationElement) -> Item {
     let role = role(e.CachedControlType().unwrap_or_default());
-    let password = e.CachedIsPassword().map(|x| x.as_bool()).unwrap_or(false);
+    // Unknown counts as a password field: a control that will not say must not be read or typed into.
+    let password = e.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId, false).map(|v| { let a = &v.Anonymous.Anonymous; a.vt != VT_BOOL || a.Anonymous.boolVal.0 != 0 }).unwrap_or(true);
     let mut p = 0;
     for (id, f) in [(UIA_IsInvokePatternAvailablePropertyId, P_INVOKE), (UIA_IsValuePatternAvailablePropertyId, P_VALUE), (UIA_IsTogglePatternAvailablePropertyId, P_TOGGLE), (UIA_IsSelectionItemPatternAvailablePropertyId, P_SELECT), (UIA_IsExpandCollapsePatternAvailablePropertyId, P_EXPAND), (UIA_IsScrollItemPatternAvailablePropertyId, P_REVEAL)] { if b(&e, id) { p |= f } }
     if p & P_VALUE != 0 && b(&e, UIA_ValueIsReadOnlyPropertyId) { p |= P_READONLY }
     let state = if p & P_TOGGLE != 0 { match n(&e, UIA_ToggleToggleStatePropertyId) { 1 => "on", 0 => "off", 2 => "mixed", _ => "" } }
         else if p & P_EXPAND != 0 { match n(&e, UIA_ExpandCollapseExpandCollapseStatePropertyId) { 0 => "closed", 1 | 2 => "open", _ => "" } }
         else if p & P_SELECT != 0 && b(&e, UIA_SelectionItemIsSelectedPropertyId) { "selected" } else { "" };
-    let value = if password { "(hidden)".into() } else if p & P_VALUE != 0 { e.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true).ok().and_then(|v| BSTR::try_from(&v).ok()).map(|s| clip(s.to_string(), 200)).unwrap_or_default() } else { String::new() };
+    let value = if password { "(hidden)".into() } else if p & P_VALUE != 0 { e.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true).ok().and_then(|v| vstr(&v)).map(|s| clip(s, 200)).unwrap_or_default() } else { String::new() };
     let rid = e.GetCachedPropertyValueEx(UIA_RuntimeIdPropertyId, true).map(|v| ints(&v)).unwrap_or_default();
     let rid = if rid.is_empty() { e.GetRuntimeId().map(|p| { let v = ints_sa(p); let _ = SafeArrayDestroy(p); v }).unwrap_or_default() } else { rid };
     let id = { let mut g = IDS.lock().unwrap(); let m = g.get_or_insert_with(HashMap::new); if m.len() > 50_000 { m.clear() }
         if rid.is_empty() { NEXT.fetch_add(1, Relaxed) as u32 } else { *m.entry(rid).or_insert_with(|| NEXT.fetch_add(1, Relaxed) as u32) } };
     Item { id, role, name: clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160), value, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
-        focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, state, el: El(e), gen: 0 }
+        focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, off: e.CachedIsOffscreen().map(|x| x.as_bool()).unwrap_or(false), state, el: El(e), gen: 0 }
 }
 fn useful(i: &Item) -> bool {
-    if i.rect.right <= i.rect.left || i.rect.bottom <= i.rect.top { return false }
+    if i.off || i.rect.right <= i.rect.left || i.rect.bottom <= i.rect.top { return false }
     match i.role { "pane" | "group" | "custom" | "other" | "separator" | "thumb" | "titlebar" | "scrollbar" | "image" | "header" | "window" => (i.pats & (P_INVOKE | P_TOGGLE | P_VALUE | P_SELECT) != 0 && i.role != "scrollbar") || (i.role == "image" && !i.name.is_empty()), "text" => !i.name.trim().is_empty(), _ => true }
 }
 /// One line per control: short, and stable while nothing changes, which also helps the model's prompt cache.
@@ -132,7 +133,7 @@ pub fn build(u: &Uia, h: isize) -> Model { unsafe {
     let t = Instant::now(); let started = now_ms(); let mut items = vec![]; let mut err = String::new();
     let mut ok = false;
     for r in roots(h) {
-        match u.0.ElementFromHandleBuildCache(HWND(r as _), &u.1).and_then(|e| e.FindAllBuildCache(TreeScope_Descendants, &u.2, &u.1)) {
+        match u.0.ElementFromHandle(HWND(r as _)).and_then(|e| e.FindAllBuildCache(TreeScope_Descendants, &u.2, &u.1)) {
             Ok(a) => { ok = true; for k in 0..a.Length().unwrap_or(0).min(3000) { if let Ok(e) = a.GetElement(k) { let i = item(e); if useful(&i) { items.push(i) } } } }
             // An empty result comes back as a null pointer, which the bindings report as an error with code 0.
             Err(e) if e.code().is_ok() => ok = true,
@@ -231,7 +232,9 @@ pub fn current() -> (isize, String, String) { MODEL.read().unwrap().as_ref().map
 
 /// What is really under this point right now, asked of Windows, never of our list.
 pub fn at(u: &Uia, x: i32, y: i32) -> Option<Item> { unsafe {
-    let e = u.0.ElementFromPointBuildCache(POINT { x, y }, &u.1).ok()?;
+    let e = u.0.ElementFromPointBuildCache(POINT { x, y }, &u.1).or_else(|_| { // second way: the innermost window under the point
+        let mut h = WindowFromPoint(POINT { x, y }); loop { let mut p = POINT { x, y }; let _ = windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut p); let c = RealChildWindowFromPoint(h, p); if c.0.is_null() || c == h { break } h = c }
+        u.0.ElementFromHandle(h).and_then(|e| e.BuildUpdatedCache(&u.1)) }).ok()?;
     let first = item(e.clone());
     if matches!(first.role, "text" | "image" | "group" | "pane" | "custom") && first.pats & (P_INVOKE | P_TOGGLE | P_SELECT | P_EXPAND) == 0 { // a label inside a button is the button
         let w = u.0.ControlViewWalker().ok()?; let mut c = e;
@@ -239,10 +242,20 @@ pub fn at(u: &Uia, x: i32, y: i32) -> Option<Item> { unsafe {
     }
     Some(first)
 } }
-pub fn focused(u: &Uia) -> Option<Item> { unsafe { u.0.GetFocusedElementBuildCache(&u.1).ok().map(|e| item(e)) } }
+pub fn focused(u: &Uia) -> Option<Item> { unsafe {
+    let i = u.0.GetFocusedElementBuildCache(&u.1).ok().map(|e| item(e));
+    if i.as_ref().is_some_and(|i| !matches!(i.role, "pane" | "window" | "other")) { return i }
+    // Nothing useful: ask for the window that has the keyboard inside the front thread.
+    let mut g = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() }; if GetGUIThreadInfo(0, &mut g).is_err() || g.hwndFocus.0.is_null() { return i }
+    u.0.ElementFromHandle(g.hwndFocus).and_then(|e| e.BuildUpdatedCache(&u.1)).ok().map(|e| item(e)).or(i)
+} }
 pub fn refetch(u: &Uia, i: &Item) -> Option<Item> { unsafe { i.el.0.BuildUpdatedCache(&u.1).ok().map(|e| item(e)) } }
 pub fn text(u: &Uia, i: &Item, max: i32) -> String { unsafe {
     let _ = u; if i.password { return "(hidden)".into() }
     i.el.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|p| p.DocumentRange()).and_then(|r| r.GetText(max)).map(|s| s.to_string())
         .or_else(|_| i.el.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CurrentValue()).map(|s| s.to_string())).unwrap_or_default()
+} }
+pub fn vstr(v: &VARIANT) -> Option<String> { unsafe {
+    if v.Anonymous.Anonymous.vt == VT_BSTR { return Some(v.Anonymous.Anonymous.Anonymous.bstrVal.to_string().trim_end_matches('\0').to_string()) }
+    let mut o = VARIANT::default(); VariantChangeType(&mut o, v, VAR_CHANGE_FLAGS(0), VT_BSTR).ok()?; if o.Anonymous.Anonymous.vt == VT_BSTR { Some(o.Anonymous.Anonymous.Anonymous.bstrVal.to_string().trim_end_matches('\0').to_string()) } else { None }
 } }

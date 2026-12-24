@@ -2,6 +2,17 @@
 
 **State: research and separate prototypes. The Jarvis app itself is not built yet.** Nothing here has been run with a real ChatGPT login or on the owner's laptop.
 
+## MUST READ: `docs/research/challenge.md` overrides the older reports
+Its rulings are requirements for the app, and integration and attack work must check every one:
+- Fix all 6 kernel and memory holes (section 5); port `prototypes/fact-check` fixed copies and keep `kernel-holes.ts` as a regression test. Taint labels are set BEFORE a tool runs and are stored per chat.
+- No session cookie: token in `sessionStorage`, sent as a header and as the first WebSocket message.
+- ChatGPT plan: tools in the `jarvis` namespace, prompt in `instructions`, allow-listed fields only, no SDK retries, own `plan-limit` state. Use `strict-siwc.mts` as the test server.
+- `web_search` is a Jarvis tool through the gate, never hosted search inside the reply.
+- Approvals by consequence (table in section 5). Sending asks unless the owner named that recipient in the request. Pay, permanent delete, shell, install, locks always ask.
+- Auto mode does not cover the screen until the 5 fixes in section 7 exist; screen control stays off until the Windows owner-input watcher works.
+- `node:sqlite` and Windows DPAPI for secrets are the recommended choices.
+- When switching provider, old turns go as JSON, never as free text that can pose as the owner.
+
 ## Proven, and how
 | Part | Result | Where |
 |---|---|---|

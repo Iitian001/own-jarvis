@@ -1,0 +1,41 @@
+
+jarvis-hands 0.1.0 on WINE, NOT WINDOWS; numbers are p50 / p95 as seen from Node
+
+ok   start helper                                   75.94 / 75.94 ms  inside helper 3.2 ms
+ok   message there and back                         0.12 / 0.19 ms  
+ok   bring window to front                          65.53 / 68.12 ms  between two windows
+ok   list windows                                   0.96 / 1.25 ms  
+ok   read window from scratch (UI Automation)       741.25 / 1098.38 ms  9 controls
+ok   read list already in memory                    0.15 / 0.42 ms  318 characters
+ok   read only what changed                         0.13 / 0.21 ms  
+ok   what is under this point                       44.28 / 48.8 ms  
+ok   SAFETY press without approval refused            
+ok   SAFETY approval for Save cannot press Send       
+ok   SAFETY click by position refused too             
+ok   SAFETY password field, Enter, risky targets refused   
+ok   ask ahead: 3 steps checked, nothing touched    67.23 / 73.28 ms  
+ok   fill a field                                   143.97 / 168.2 ms  until the app has it; via typed
+ok   press a button by name                         88.98 / 138.45 ms  until the app reacts; via mouse
+ok   click a button with the pointer                64.71 / 83.19 ms  until the app reacts
+ok   type 100 characters                            94.18 / 112.69 ms  accents intact
+ok   scroll                                         0.87 / 1.35 ms  
+ok   drag                                             
+ok   pointer lands exactly, every monitor             5 points, scales 1
+ok   wait for a control that appears later            seen 495 ms after the press (the app itself waits 150)
+ok   act and look in one round trip                 339.79 / 380.5 ms  2 changed lines
+ok   SAFETY other mouse input pauses mid-drag, button let go 0.34 / 0.77 ms  includes waking the other program
+ok   SAFETY other key pauses typing                 0.39 / 0.39 ms  
+ok   SAFETY Esc twice stops and cannot be resumed   122.5 / 122.5 ms  includes 120 ms between the two presses
+ok   SAFETY helper killed mid-drag: button let go   134.97 / 134.97 ms  
+ok   picture of the whole screen                    26.48 / 29.34 ms  gdi; grab 9.03, JPEG 18.23 ms, 51 KB, 1920x1080
+ok   picture of only what changed                   8.82 / 18.61 ms  gdi; about 1.9 KB
+ok   nothing changed costs                          6.3 / 16.99 ms  
+ok   screen has settled                               62 ms for a 60 ms quiet spell
+ok   highlight box: seen, clicks go through           
+SKIP Start menu app index                             not in Wine
+SKIP read volume (not changed)                        80070490 Element not found.
+SKIP what is playing                                  80040154 
+ok   COM call after approval                        5 / 5.46 ms  
+ok   hook still alive, no foreign surprises           229 own events, 0 UI Automation events since restart
+
+33 ok, 0 failed, 3 skipped. Saved selftest-result.json

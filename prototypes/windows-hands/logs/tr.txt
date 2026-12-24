@@ -1,0 +1,240 @@
+012c:fixme:win:create_window_handle DPI context 0x22 not implemented
+0130:trace:uiautomation:DllMain (00006F3183770000, 1, 0000000000000000)
+0138:trace:uiautomation:DllGetClassObject ({e22ad333-b25f-460c-83d0-0581107395c9}, {00000001-0000-0000-c000-000000000046}, 0000003DF281FB90)
+0138:trace:uiautomation:uia_cf_AddRef 0000003DF04EE170, refcount 2
+0138:trace:uiautomation:uia_cf_Release 0000003DF04EE170, refcount 1
+0138:trace:uiautomation:uia_cf_CreateInstance 0000003DF04EE170, 0000000000000000, {30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}, 0000003DF281FB98
+0138:trace:uiautomation:uia_iface_AddRef 0000003DF04EE1A0, refcount 2
+0138:trace:uiautomation:uia_iface_Release 0000003DF04EE1A0, refcount 1
+0138:trace:uiautomation:uia_cf_Release 0000003DF04EE170, refcount 0
+0138:trace:uiautomation:uia_iface_AddRef 0000003DF04EE1A0, refcount 2
+0138:fixme:uiautomation:uia_iface_put_ConnectionTimeout 0000003DF04EE1A0, 1000: stub
+0138:fixme:uiautomation:uia_iface_put_TransactionTimeout 0000003DF04EE1A0, 2000: stub
+0138:fixme:uiautomation:uia_iface_put_AutoSetFocus 0000003DF04EE1A0, 0: stub
+0138:trace:uiautomation:uia_iface_Release 0000003DF04EE1A0, refcount 1
+0138:trace:uiautomation:uia_iface_AddRef 0000003DF04EE1A0, refcount 2
+0138:fixme:uiautomation:uia_iface_put_CoalesceEvents 0000003DF04EE1A0, 0x1: stub
+0138:fixme:uiautomation:uia_iface_put_ConnectionRecoveryBehavior 0000003DF04EE1A0, 0x1: stub
+0138:trace:uiautomation:uia_iface_Release 0000003DF04EE1A0, refcount 1
+0138:trace:uiautomation:uia_iface_CreateCacheRequest 0000003DF04EE1A0, 0000003DF281FCE8
+0138:trace:uiautomation:uia_property_condition_AddRef 0000003DF04F76E0, refcount 2
+0130:trace:uiautomation:DllGetClassObject ({e22ad333-b25f-460c-83d0-0581107395c9}, {00000001-0000-0000-c000-000000000046}, 0000003DF21FFAA0)
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30000
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30000
+0130:trace:uiautomation:uia_cf_AddRef 0000003DF04C1530, refcount 2
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30005
+0130:trace:uiautomation:uia_cf_Release 0000003DF04C1530, refcount 1
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30003
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30001
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30010
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30008
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30019
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30022
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30045
+0130:trace:uiautomation:uia_cf_CreateInstance 0000003DF04C1530, 0000000000000000, {30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}, 0000003DF21FFAA8
+0130:trace:uiautomation:uia_iface_AddRef 0000003DF04C1560, refcount 2
+0130:trace:uiautomation:uia_iface_Release 0000003DF04C1560, refcount 1
+0130:trace:uiautomation:uia_cf_Release 0000003DF04C1530, refcount 0
+0130:trace:uiautomation:uia_iface_AddRef 0000003DF04C1560, refcount 2
+0130:fixme:uiautomation:uia_iface_put_ConnectionTimeout 0000003DF04C1560, 1000: stub
+0130:fixme:uiautomation:uia_iface_put_TransactionTimeout 0000003DF04C1560, 2000: stub
+0130:fixme:uiautomation:uia_iface_put_AutoSetFocus 0000003DF04C1560, 0: stub
+0130:trace:uiautomation:uia_iface_Release 0000003DF04C1560, refcount 1
+0130:trace:uiautomation:uia_iface_AddRef 0000003DF04C1560, refcount 2
+0130:fixme:uiautomation:uia_iface_put_CoalesceEvents 0000003DF04C1560, 0x1: stub
+0130:fixme:uiautomation:uia_iface_put_ConnectionRecoveryBehavior 0000003DF04C1560, 0x1: stub
+0130:trace:uiautomation:uia_iface_Release 0000003DF04C1560, refcount 1
+0130:trace:uiautomation:uia_iface_CreateCacheRequest 0000003DF04C1560, 0000003DF21FFBF8
+0130:trace:uiautomation:uia_property_condition_AddRef 0000003DF04C1930, refcount 2
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30000
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30000
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30005
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30003
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30001
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30010
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30008
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30019
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30022
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30045
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30046
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30086
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30079
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30070
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30031
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30043
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30041
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30036
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30028
+0130:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04F2A80, 30035
+0130:trace:uiautomation:uia_iface_CreatePropertyCondition 0000003DF04C1560, 30016, 0000003DF21FFBE0 {VT_BOOL: ffffffff}, 0000003DF21FFC10
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30046
+0130:trace:uiautomation:uia_iface_CreatePropertyCondition 0000003DF04C1560, 30022, 0000003DF21FFBE0 {VT_BOOL: 0}, 0000003DF21FFC10
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30086
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30079
+0130:fixme:uiautomation:uia_iface_CreateAndCondition 0000003DF04C1560, 0000003DF04C1970, 0000003DF04C19B0, 0000003DF21FFBF8: stub
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30070
+0130:trace:uiautomation:uia_iface_CreateTrueCondition 0000003DF04C1560, 0000003DF21FFBF8
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30031
+0130:trace:uiautomation:uia_property_condition_Release 0000003DF04C19B0, refcount 0
+0130:trace:uiautomation:uia_property_condition_Release 0000003DF04C1970, refcount 0
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30043
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30041
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30036
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30028
+0138:trace:uiautomation:uia_cache_request_AddProperty 0000003DF04C3BF0, 30035
+0138:trace:uiautomation:uia_iface_CreatePropertyCondition 0000003DF04EE1A0, 30016, 0000003DF281FCD0 {VT_BOOL: ffffffff}, 0000003DF281FD00
+0138:trace:uiautomation:uia_iface_CreatePropertyCondition 0000003DF04EE1A0, 30022, 0000003DF281FCD0 {VT_BOOL: 0}, 0000003DF281FD00
+0138:fixme:uiautomation:uia_iface_CreateAndCondition 0000003DF04EE1A0, 0000003DF04F7720, 0000003DF04F7760, 0000003DF281FCE8: stub
+0138:trace:uiautomation:uia_iface_CreateTrueCondition 0000003DF04EE1A0, 0000003DF281FCE8
+0138:trace:uiautomation:uia_property_condition_Release 0000003DF04F7760, refcount 0
+0138:trace:uiautomation:uia_property_condition_Release 0000003DF04F7720, refcount 0
+{"admin":true,"dpi_v2":true,"ev":"ready","monitors":[{"main":true,"rect":[0,0,1920,1080],"scale":1.0}],"pid":284,"start_ms":3.517,"version":"0.1.0"}
+013c:trace:uiautomation:DllGetClassObject ({e22ad333-b25f-460c-83d0-0581107395c9}, {00000001-0000-0000-c000-000000000046}, 0000003DF2B2FB90)
+013c:trace:uiautomation:uia_cf_AddRef 0000003DF04F7150, refcount 2
+013c:trace:uiautomation:uia_cf_Release 0000003DF04F7150, refcount 1
+013c:trace:uiautomation:uia_cf_CreateInstance 0000003DF04F7150, 0000000000000000, {30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}, 0000003DF2B2FB98
+013c:trace:uiautomation:uia_iface_AddRef 0000003DF04F7180, refcount 2
+013c:trace:uiautomation:uia_iface_Release 0000003DF04F7180, refcount 1
+013c:trace:uiautomation:uia_cf_Release 0000003DF04F7150, refcount 0
+013c:trace:uiautomation:uia_iface_AddRef 0000003DF04F7180, refcount 2
+013c:fixme:uiautomation:uia_iface_put_ConnectionTimeout 0000003DF04F7180, 1000: stub
+013c:fixme:uiautomation:uia_iface_put_TransactionTimeout 0000003DF04F7180, 2000: stub
+013c:fixme:uiautomation:uia_iface_put_AutoSetFocus 0000003DF04F7180, 0: stub
+013c:trace:uiautomation:uia_iface_Release 0000003DF04F7180, refcount 1
+013c:trace:uiautomation:uia_iface_AddRef 0000003DF04F7180, refcount 2
+013c:fixme:uiautomation:uia_iface_put_CoalesceEvents 0000003DF04F7180, 0x1: stub
+013c:fixme:uiautomation:uia_iface_put_ConnectionRecoveryBehavior 0000003DF04F7180, 0x1: stub
+013c:trace:uiautomation:uia_iface_Release 0000003DF04F7180, refcount 1
+013c:trace:uiautomation:uia_iface_CreateCacheRequest 0000003DF04F7180, 0000003DF2B2FCE8
+013c:trace:uiautomation:uia_property_condition_AddRef 0000003DF0503500, refcount 2
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30000
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30000
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30005
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30003
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30001
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30010
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30008
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30019
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30022
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30045
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30046
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30086
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30079
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30070
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30031
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30043
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30041
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30036
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30028
+013c:trace:uiautomation:uia_cache_request_AddProperty 0000003DF0503CC0, 30035
+013c:trace:uiautomation:uia_iface_CreatePropertyCondition 0000003DF04F7180, 30016, 0000003DF2B2FCD0 {VT_BOOL: ffffffff}, 0000003DF2B2FD00
+013c:trace:uiautomation:uia_iface_CreatePropertyCondition 0000003DF04F7180, 30022, 0000003DF2B2FCD0 {VT_BOOL: 0}, 0000003DF2B2FD00
+013c:fixme:uiautomation:uia_iface_CreateAndCondition 0000003DF04F7180, 0000003DF0503540, 0000003DF0503580, 0000003DF2B2FCE8: stub
+013c:trace:uiautomation:uia_iface_CreateTrueCondition 0000003DF04F7180, 0000003DF2B2FCE8
+013c:trace:uiautomation:uia_property_condition_Release 0000003DF0503580, refcount 0
+013c:trace:uiautomation:uia_property_condition_Release 0000003DF0503540, refcount 0
+0144:fixme:shell:ShellItem_BindToHandler Unsupported BHID {94f60519-2850-4924-aa5a-d15e84868039}.
+012c:fixme:win:SetWindowDisplayAffinity (000000000001008C, 17): stub
+012c:fixme:win:create_window_handle DPI context 0x22 not implemented
+012c:fixme:win:SetWindowDisplayAffinity (0000000000010092, 17): stub
+0120:fixme:dwmapi:DwmGetWindowAttribute attribute 14 not implemented.
+{"front":65622,"id":0,"us":1686,"windows":[{"admin":false,"app":"testapp.exe","class":"JarvisPractice","hwnd":65622,"min":false,"pid":32,"rect":[200,150,640,420],"title":"Jarvis practice window"}]}
+013c:trace:uiautomation:uia_iface_ElementFromHandle 0000003DF04F7180, 0000000000010056, 0000003DF2B2F938
+013c:trace:uiautomation:UiaNodeFromHandle (0000000000010056, 0000003DF2B2F7A8)
+0148:fixme:win:create_window_handle DPI context 0x22 not implemented
+0148:trace:uiautomation:uia_client_thread_proc Client thread started.
+0148:trace:uiautomation:uia_client_thread_proc Shutting down UI Automation client thread.
+013c:trace:uiautomation:msaa_provider_AddRef 0000003DF0507730, refcount 2
+013c:trace:uiautomation:msaa_provider_Release 0000003DF0507730, refcount 1
+013c:trace:uiautomation:msaa_provider_AddRef 0000003DF0507730, refcount 2
+013c:trace:uiautomation:msaa_provider_AddRef 0000003DF0507730, refcount 3
+013c:trace:uiautomation:msaa_provider_Release 0000003DF0507730, refcount 2
+013c:trace:uiautomation:msaa_provider_AddRef 0000003DF0507730, refcount 3
+013c:trace:uiautomation:msaa_provider_Release 0000003DF0507730, refcount 2
+013c:trace:uiautomation:msaa_provider_Release 0000003DF0507730, refcount 1
+013c:fixme:uiautomation:uia_get_providers_for_hwnd Override provider callback currently unimplemented.
+013c:fixme:uiautomation:default_uia_provider_callback Default ProviderType_NonClientArea provider unimplemented.
+013c:trace:uiautomation:base_hwnd_provider_AddRef 0000003DF04F72A0, refcount 2
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72A0, refcount 1
+013c:trace:uiautomation:base_hwnd_provider_AddRef 0000003DF04F72A0, refcount 2
+013c:trace:uiautomation:base_hwnd_provider_AddRef 0000003DF04F72A0, refcount 3
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72A0, refcount 2
+013c:trace:uiautomation:base_hwnd_provider_AddRef 0000003DF04F72A0, refcount 3
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72A0, refcount 2
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72A0, refcount 1
+013c:trace:uiautomation:uia_node_get_provider (0000003DF0507580, 0, 0000003DF2B2F658)
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF05035C0, refcount 2
+013c:trace:uiautomation:uia_provider_has_parent 0000003DF05035C0, 0000003DF2B2F6AC
+013c:trace:uiautomation:msaa_provider_AddRef 0000003DF0507730, refcount 2
+013c:trace:uiautomation:msaa_fragment_Navigate 0000003DF0507738, 0, 0000003DF2B2F608
+013c:trace:uiautomation:msaa_provider_Release 0000003DF0507730, refcount 1
+013c:trace:uiautomation:uia_provider_Release 0000003DF05035C0, refcount 1
+013c:trace:uiautomation:uia_node_get_provider (0000003DF0507580, 1, 0000003DF2B2F658)
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF0503600, refcount 2
+013c:trace:uiautomation:uia_provider_has_parent 0000003DF0503600, 0000003DF2B2F6AC
+013c:trace:uiautomation:base_hwnd_provider_AddRef 0000003DF04F72A0, refcount 2
+013c:trace:uiautomation:base_hwnd_fragment_Navigate 0000003DF04F72A8, 0, 0000003DF2B2F608
+013c:trace:uiautomation:base_hwnd_provider_AddRef 0000003DF04F72D0, refcount 2
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72D0, refcount 1
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72A0, refcount 1
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72D0, refcount 0
+013c:trace:uiautomation:uia_provider_Release 0000003DF0503600, refcount 1
+013c:trace:uiautomation:msaa_provider_get_ProviderOptions 0000003DF0507730, 0000003DF2B2F6AC
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF05035C0, refcount 2
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF05035C0, refcount 3
+013c:trace:uiautomation:uia_provider_Release 0000003DF05035C0, refcount 2
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF05035C0, refcount 3
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF05035C0, refcount 4
+013c:trace:uiautomation:base_hwnd_provider_get_ProviderOptions 0000003DF04F72A0, 0000003DF2B2F6AC
+013c:trace:uiautomation:uia_element_FindAllBuildCache 0000003DF05151B0, 0x4, 0000003DF04F71B0, 0000003DF0503CC0, 0000003DF2B2F938
+013c:trace:uiautomation:UiaFind (0000003DF0507580, 0000003DF2B2F770, 0000003DF0503CD8, 0000003DF2B2F748, 0000003DF2B2F758, 0000003DF2B2F750)
+013c:trace:uiautomation:UiaGetRuntimeId (0000003DF0507580, 0000003DF2B2F5C8)
+013c:trace:uiautomation:uia_node_AddRef 0000003DF0507580, refcount 2
+013c:trace:uiautomation:UiaGetPropertyValue (0000003DF0507580, 30016, 0000003DF2B2F370)
+013c:trace:uiautomation:UiaGetReservedNotSupportedValue (0000003DF2B2F378)
+013c:trace:uiautomation:uia_node_get_provider (0000003DF0507580, 0, 0000003DF2B2F228)
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF05035C0, refcount 5
+013c:trace:uiautomation:uia_provider_get_prop_val 0000003DF05035C0, 00006F318379C820, 0000003DF2B2F2D0
+013c:trace:uiautomation:msaa_provider_GetPropertyValue 0000003DF0507730, 30016, 0000003DF2B2F190
+013c:fixme:uiautomation:msaa_provider_GetPropertyValue Unimplemented propertyId 30016
+013c:trace:uiautomation:uia_provider_Release 0000003DF05035C0, refcount 4
+013c:trace:uiautomation:uia_node_get_provider (0000003DF0507580, 1, 0000003DF2B2F228)
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF0503600, refcount 2
+013c:trace:uiautomation:uia_provider_get_prop_val 0000003DF0503600, 00006F318379C820, 0000003DF2B2F2D0
+013c:trace:uiautomation:base_hwnd_provider_GetPropertyValue 0000003DF04F72A0, 30016, 0000003DF2B2F190
+013c:trace:uiautomation:uia_provider_Release 0000003DF0503600, refcount 1
+013c:trace:uiautomation:uia_node_get_provider (0000003DF0507580, 1, 0000003DF2B2F2C8)
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF0503600, refcount 2
+013c:trace:uiautomation:uia_provider_navigate 0000003DF0503600, 3, 0000003DF2B2F330
+013c:trace:uiautomation:base_hwnd_provider_AddRef 0000003DF04F72A0, refcount 2
+013c:trace:uiautomation:base_hwnd_fragment_Navigate 0000003DF04F72A8, 3, 0000003DF2B2F270
+013c:fixme:uiautomation:base_hwnd_fragment_Navigate Unimplemented NavigateDirection 3
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72A0, refcount 1
+013c:trace:uiautomation:uia_provider_Release 0000003DF0503600, refcount 1
+013c:trace:uiautomation:UiaHUiaNodeFromVariant (0000003DF2B2F330, 0000003DF2B2F328)
+013c:trace:uiautomation:uia_node_get_provider (0000003DF0507580, 0, 0000003DF2B2F2C8)
+013c:trace:uiautomation:uia_provider_AddRef 0000003DF05035C0, refcount 5
+013c:trace:uiautomation:uia_provider_navigate 0000003DF05035C0, 3, 0000003DF2B2F330
+013c:trace:uiautomation:msaa_provider_AddRef 0000003DF0507730, refcount 2
+013c:trace:uiautomation:msaa_fragment_Navigate 0000003DF0507738, 3, 0000003DF2B2F270
+013c:trace:uiautomation:msaa_provider_Release 0000003DF0507730, refcount 1
+013c:trace:uiautomation:uia_provider_Release 0000003DF05035C0, refcount 4
+013c:trace:uiautomation:UiaHUiaNodeFromVariant (0000003DF2B2F330, 0000003DF2B2F328)
+013c:trace:uiautomation:UiaGetPropertyValue (0000003DF0507580, 30000, 0000003DF2B2F3F0)
+013c:trace:uiautomation:UiaGetReservedNotSupportedValue (0000003DF2B2F3F8)
+013c:trace:uiautomation:UiaGetRuntimeId (0000003DF0507580, 0000003DF2B2F350)
+013c:trace:uiautomation:UiaNodeRelease (0000003DF0507580)
+013c:trace:uiautomation:uia_node_Release 0000003DF0507580, refcount 1
+013c:trace:uiautomation:uia_element_Release 0000003DF05151B0, refcount 0
+013c:trace:uiautomation:UiaNodeRelease (0000003DF0507580)
+013c:trace:uiautomation:uia_node_Release 0000003DF0507580, refcount 0
+013c:trace:uiautomation:uia_provider_Release 0000003DF05035C0, refcount 3
+013c:trace:uiautomation:uia_provider_Release 0000003DF05035C0, refcount 2
+013c:trace:uiautomation:uia_provider_Release 0000003DF05035C0, refcount 1
+013c:trace:uiautomation:uia_provider_Release 0000003DF05035C0, refcount 0
+013c:trace:uiautomation:msaa_provider_Release 0000003DF0507730, refcount 0
+013c:trace:uiautomation:uia_provider_Release 0000003DF0503600, refcount 0
+013c:trace:uiautomation:base_hwnd_provider_Release 0000003DF04F72A0, refcount 0
+{"app":"testapp.exe","build_ms":11.712,"err":"","id":1,"lines":[],"title":"Jarvis practice window","us":11790}
+{"ev":"stopped","t":3229,"why":"node left"}
+0120:trace:uiautomation:DllMain (00006F3183770000, 0, 0000000000000001)

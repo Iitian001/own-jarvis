@@ -52,8 +52,10 @@ pub fn front(h: isize) -> std::result::Result<(), String> { unsafe {
     let w = HWND(h as _); if !IsWindow(Some(w)).as_bool() { return Err("no_window".into()) }
     if IsIconic(w).as_bool() { let _ = ShowWindow(w, SW_RESTORE); }
     if GetForegroundWindow() == w { return Ok(()) }
-    crate::input::nudge()?; let _ = SetForegroundWindow(w);
-    let t = std::time::Instant::now(); while GetForegroundWindow() != w { if t.elapsed().as_millis() > 400 { return Err("not_activated".into()) } if t.elapsed().as_millis() == 100 { SwitchToThisWindow(w, true) } std::thread::sleep(std::time::Duration::from_millis(1)) }
+    crate::input::nudge(); let _ = SetForegroundWindow(w);
+    let t = std::time::Instant::now(); let mut tries = 0; while GetForegroundWindow() != w { let ms = t.elapsed().as_millis(); if ms > 400 { return Err("not_activated".into()) }
+        if ms >= 60 && tries == 0 { tries = 1; let me = GetCurrentThreadId(); let f = GetWindowThreadProcessId(GetForegroundWindow(), None); let on = f != 0 && f != me && windows::Win32::System::Threading::AttachThreadInput(me, f, true).as_bool(); let _ = BringWindowToTop(w); let _ = SetForegroundWindow(w); if on { let _ = windows::Win32::System::Threading::AttachThreadInput(me, f, false); } }
+        if ms >= 200 && tries == 1 { tries = 2; SwitchToThisWindow(w, true) } std::thread::sleep(std::time::Duration::from_millis(1)) }
     Ok(())
 } }
 pub fn monitors() -> Value { unsafe {

@@ -2,7 +2,7 @@
 import type { Desk } from "./desk.ts";
 import { Brain, type Ask } from "./brain.ts";
 import { bind, Gate } from "./gate.ts";
-import { control, instant, CLOSED, STOP, type Contact, type Ctx } from "./grammar.ts";
+import { control, instant, person, CLOSED, STOP, type Contact, type Ctx } from "./grammar.ts";
 import { Macros } from "./macros.ts";
 import { FINAL, RECIPES } from "./recipes.ts";
 import { command, pick, type Named } from "./text.ts";
@@ -62,15 +62,17 @@ class Job {
     for (let i = 0; ;) { if (i < q.length && (this.e.o.stream || end)) { const l = q[i++]; if (l === "done") break; await this.line(l, from); this.r.lines.push(l); continue; } if (end) break; if (this.e.halted) throw new End("stopped"); await new Promise<void>(r => wake = r); }
     await pump; if (err) throw new Replan(String(err));
   }
+  /** The card names the person behind the number, so a misheard name is visible before the yes. */
+  private card(key: string, f: Final): Card { const p = this.e.contacts.find(c => (f.want.head && "+" + c.phone === f.want.head) || (f.want.to && c.email === f.want.to)); return { key, title: f.title + (p ? ` to ${p.names[0]}` : ""), detail: Object.entries(f.want).map(([a, b]) => `${a}: ${b}`).join("\n") }; }
   private wantKey = (f: Final) => f.id + JSON.stringify(f.want);
   /** Early approval is allowed only for the known final button of a recipe, bound to the exact content shown on the card. */
-  private pre(x: { rec: string; want: Record<string, string> }) { const f = FINAL[x.rec]; if (!f) return; const k = this.wantKey({ ...f, want: x.want }); const card = { key: k, title: f.title, detail: Object.entries(x.want).map(([a, b]) => `${a}: ${b}`).join("\n") }; this.r.asks++; this.r.ready ??= performance.now() - this.t0; const p = this.e.approve([card]).then(([ok]) => { this.finals.set(k, ok ? "yes" : "no"); }); this.early = Promise.all([this.early, p]).then(() => { }); }
-  use(l: string) { const m = /^use ([\w.]+)(.*)$/.exec(l); if (!m || !Object.hasOwn(RECIPES, m[1])) return null; const a: Record<string, string> = {}; for (const k of m[2].matchAll(/(\w+)="([^"]*)"/g)) { let v = k[2]; if (v.startsWith("@")) { const p = pick(v.slice(1), this.e.contacts); if (p.kind !== "one") return null; v = (k[1] === "phone" ? p.item.phone : p.item.email) ?? ""; if (!v) return null; } a[k[1]] = v; } return { rec: m[1], acts: RECIPES[m[1]](a) }; }
+  private pre(x: { rec: string; want: Record<string, string> }) { const f = FINAL[x.rec]; if (!f) return; const k = this.wantKey({ ...f, want: x.want }); const card = this.card(k, { ...f, want: x.want }); this.r.asks++; this.r.ready ??= performance.now() - this.t0; const p = this.e.approve([card]).then(([ok]) => { this.finals.set(k, ok ? "yes" : "no"); }); this.early = Promise.all([this.early, p]).then(() => { }); }
+  use(l: string) { const m = /^use ([\w.]+)(.*)$/.exec(l); if (!m || !Object.hasOwn(RECIPES, m[1])) return null; const a: Record<string, string> = {}; for (const k of m[2].matchAll(/(\w+)="([^"]*)"/g)) { let v = k[2]; if (v.startsWith("@")) { const p = person(v.slice(1), this.e.contacts); if (p.kind !== "one") return null; v = (k[1] === "phone" ? p.item.c.phone : p.item.c.email) ?? ""; if (!v) return null; } a[k[1]] = v; } try { return { rec: m[1], acts: RECIPES[m[1]](a) }; } catch { return null; } }
   async line(l: string, from: From) {
     if (this.e.halted) throw new End("stopped"); let m: RegExpExecArray | null;
     if (l.startsWith("use ")) { const u = this.use(l); if (!u) throw new End("unsure", "Which contact?"); this.last = { rec: u.rec, want: this.form(u.acts) }; for (const a of u.acts) await this.act(a, from); return; }
     if (l === "finish") { const x = this.last; if (!x || !FINAL[x.rec]) throw new Replan("nothing to finish"); return this.finish({ ...FINAL[x.rec], want: x.want }); }
-    if ((m = /^app (.+)$/.exec(l))) { const { APPS } = await import("./desk.ts"); const a = pick(m[1], APPS); if (a.kind !== "one") throw new Replan("no such app"); return this.act({ do: "app", app: a.item.id }, from); }
+    if ((m = /^app (.+)$/.exec(l))) { const { APPS } = await import("./desk.ts"); const a = pick(m[1], APPS.map(x => ({ names: [x.id, ...x.names.filter(n => n.toLowerCase() !== x.id)], id: x.id }))); if (a.kind !== "one") throw new Replan("no such app"); return this.act({ do: "app", app: a.item.id }, from); }
     if ((m = /^open (\S+)$/.exec(l))) return this.act({ do: "url", url: m[1] }, from);
     if ((m = /^press (.+)$/.exec(l))) return this.act({ do: "press", target: m[1] }, from);
     if ((m = /^fill ([^=]+) = (.*)$/.exec(l))) return this.act({ do: "fill", target: m[1], text: m[2] }, from);
@@ -93,7 +95,7 @@ class Job {
     await d.run(a, el, used); this.r.first ??= performance.now() - this.t0;
   }
   async finish(f: Final) {
-    const k = this.wantKey(f); if (!this.early || !this.finals.size && !this.early) { this.r.asks++; this.r.ready ??= performance.now() - this.t0; const [ok] = await this.e.approve([{ key: k, title: f.title, detail: Object.entries(f.want).map(([a, b]) => `${a}: ${b}`).join("\n") }]); this.finals.set(k, ok ? "yes" : "no"); } else await this.early;
+    const k = this.wantKey(f); if (!this.early || !this.finals.size && !this.early) { this.r.asks++; this.r.ready ??= performance.now() - this.t0; const [ok] = await this.e.approve([this.card(k, f)]); this.finals.set(k, ok ? "yes" : "no"); } else await this.early;
     if (this.finals.get(k) !== "yes") throw new End("declined", f.title); this.finals.delete(k); if (this.e.halted) throw new End("stopped");
     const s = await this.e.desk.read(), el = s.controls.find(c => c.id === f.id), have = Object.fromEntries(s.controls.filter(c => c.value || c.id === "head").map(c => [c.id, c.id === "head" ? c.name : c.value!]));
     // What is on the screen must be exactly what the owner said yes to, nothing more and nothing less.

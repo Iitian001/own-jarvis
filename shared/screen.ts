@@ -1,0 +1,43 @@
+import type { ActionKind } from './tools.ts';
+
+export type Lane = 'browser' | 'desktop';
+/** `ref` comes from the newest look. Pixels are physical screen pixels (desktop) or viewport pixels (browser). */
+export type ScreenTarget = { ref: string } | { x: number; y: number };
+export type ScreenAction =
+  | { do: 'press'; at: ScreenTarget; button?: 'left' | 'right'; count?: 1 | 2 }
+  | { do: 'type'; into: ScreenTarget; text: string; replace?: boolean }
+  | { do: 'keys'; chord: string[] }
+  | { do: 'scroll'; at?: ScreenTarget; dy: number }
+  | { do: 'open'; url: string }
+  | { do: 'app'; name: string }
+  | { do: 'focus'; windowId: string };
+
+/** What code found at the target, read again at the moment of acting. Never written by the model. */
+export type Fact = {
+  lane: Lane; app: string; url?: string; title: string; role: string; name: string; labels: string[];
+  editable: boolean; multiline: boolean; secret: boolean; disabled: boolean; href?: string; expands?: boolean;
+  inForm?: boolean; search?: boolean; submits?: 'get' | 'post' | 'search'; content?: string;
+  /** Canvas, cross-site frame, or nothing found: we cannot tell what it is. */
+  opaque: boolean;
+  /** Same control in the same place gives the same id. */
+  id: string;
+};
+/** Maps onto the gate: go = risk 1 "local", ask = kind below, handoff = owner does it, block = refuse. */
+export type Verdict =
+  | { level: 'go' }
+  | { level: 'ask'; kind: ActionKind; why: string }
+  | { level: 'handoff'; why: string }
+  | { level: 'block'; why: string };
+
+export type Control = { ref: string; role: string; name: string; value?: string; secret?: boolean; focused?: boolean; box?: [number, number, number, number] };
+export type Look = { epoch: number; at: number; lane: Lane; app: string; title: string; url?: string; windowId?: string; controls: Control[]; text?: string; jpeg?: { data: string; width: number; height: number } };
+
+export type ScreenState = 'off' | 'ready' | 'running' | 'owner-has-control' | 'waiting-for-ok' | 'stopped' | 'unavailable';
+export type ScreenStatus = {
+  state: ScreenState; note?: string;
+  /** Screen control refuses to start unless this is true. */
+  watchingOwner: boolean;
+  lanes: Partial<Record<Lane, 'works' | string>>; task?: string;
+};
+/** Result of trying to answer without a model. */
+export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro'; say?: string; ok: boolean; ms: number };

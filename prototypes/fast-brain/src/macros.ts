@@ -3,11 +3,13 @@ import { clean, command } from "./text.ts";
 type Macro = { re: RegExp; slots: number; lines: string[]; said: string; uses: number; bad: number };
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const JOIN = /\b(and|then|after|unless|except|if|but|aur|not|dont|never)\b/;
+/** Words whose meaning changes with time. A plan made for them is only reusable if it kept the day symbolic (when="tomorrow 17:00"). */
+const STALE = /\b(latest|newest|last|first|today|tomorrow|tonight|yesterday|kal|aaj|now|next|this (week|month|morning|evening)|(mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december)\b/;
 export class Macros {
   list: Macro[] = [];
   /** Only call after every check in the run passed and the owner did not correct it. */
   learn(said: string, lines: string[]) {
-    let t = command(said); const vals = new Set<string>();
+    let t = command(said); if (STALE.test(t) && !(lines.some(l => / when="/.test(l)) && !lines.some(l => /\b20\d\d/.test(l)))) return false; const vals = new Set<string>();
     for (const l of lines) for (const m of l.matchAll(/="([^"]*)"/g)) vals.add(m[1]); for (const l of lines) { const m = /^fill [^=]+ = (.+)$/.exec(l); if (m) vals.add(m[1]); }
     const slots: string[] = []; let pat = t, out = lines.slice();
     for (const v of [...vals].sort((a, b) => b.length - a.length)) { const c = clean(v.replace(/^@/, "")); if (c.length < 3) continue; const at = pat.split(new RegExp(`(?<=^| )${esc(c)}(?= |$)`)); if (at.length !== 2) continue; const k = slots.push(c) - 1; pat = at.join(`\u0001${k}\u0002`); out = out.map(l => l.replace(new RegExp(`(?<![\\p{L}\\p{N}])${esc(c)}(?![\\p{L}\\p{N}])`, "giu"), `\u0001${k}\u0002`)); }

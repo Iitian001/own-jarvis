@@ -18,14 +18,16 @@ export class Brain {
   private open() { return sleep(this.net.connect).then(() => new Promise<WebSocket>((ok, no) => { const w = new WebSocket(`ws://127.0.0.1:${this.port}/v1/responses`); w.once("open", () => { w.send(JSON.stringify({ type: "response.create", generate: false, model: "luna-none", store: false, input: [{ role: "developer", content: this.prefix }] })); w.once("message", () => ok(w)); }); w.once("error", no); })); }
   private fill() { while (!this.closed && this.idle.length < this.pool) { const p = this.open(); p.catch(() => { }); this.idle.push(p); } }
   async ready() { await Promise.all(this.idle); }
+  /** A pooled socket may have died while waiting (the service closes long-lived ones), so check before use. */
+  private take(): Promise<WebSocket> { const p = this.warm ? this.idle.shift() : undefined; return p ? p.then(w => w.readyState === WebSocket.OPEN ? w : this.open(), () => this.open()) : this.open(); }
   ask(model: string, text: string): Ask {
-    this.calls++; const out = new LineQ(), sock = this.warm && this.idle.length ? this.idle.shift()! : this.open(); if (this.warm) this.fill(); let dead = false;
+    this.calls++; const out = new LineQ(), sock = this.take(); if (this.warm) this.fill(); let dead = false, over = false;
     sock.then(w => {
       if (dead) { w.terminate(); return; } const onClose = () => out.close(new Error("connection closed"));
-      const on = (m: WebSocket.RawData) => { const e = JSON.parse(m.toString()); if (e.type === "response.output_text.delta") out.push(e.delta); else if (e.type === "response.completed") { w.off("message", on); w.off("close", onClose); out.close(); if (this.warm && !this.closed && this.idle.length <= this.pool) this.idle.unshift(Promise.resolve(w)); else w.close(); } else if (/failed|incomplete|error/.test(e.type)) out.close(new Error(e.type)); };
+      const on = (m: WebSocket.RawData) => { const e = JSON.parse(m.toString()); if (e.type === "response.output_text.delta") out.push(e.delta); else if (e.type === "response.completed") { over = true; w.off("message", on); w.off("close", onClose); out.close(); if (this.warm && !this.closed && this.idle.length <= this.pool) this.idle.unshift(Promise.resolve(w)); else w.close(); } else if (/failed|incomplete|error/.test(e.type)) out.close(new Error(e.type)); };
       w.on("message", on); w.on("close", onClose); w.send(JSON.stringify({ type: "response.create", model, store: false, input: [{ role: "user", content: text }] }));
     }, e => out.close(e));
-    return { lines: out, cancel: () => { dead = true; out.close(new Error("cancelled")); sock.then(w => w.terminate()).catch(() => { }); } };
+    return { lines: out, cancel: () => { if (over) return; dead = true; out.close(new Error("cancelled")); sock.then(w => w.terminate()).catch(() => { }); } };
   }
   close() { this.closed = true; for (const p of this.idle) p.then(w => w.terminate()).catch(() => { }); }
 }

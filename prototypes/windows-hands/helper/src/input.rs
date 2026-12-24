@@ -69,7 +69,9 @@ pub fn drag(a: (i32, i32), b: (i32, i32), ms: u64) -> Result<(), String> {
     fire(&[mi(u, 0, 0, 0)])?; *HELD_BTN.lock().unwrap() = None; Ok(())
 }
 /// Unicode typing, any language, no keyboard layout involved. Newlines and tabs become real keys. Checks for a pause every 8 characters.
-pub fn type_text(s: &str) -> Result<usize, (usize, String)> {
+/// Stops too if another window comes to the front, so half a sentence never lands in the wrong program.
+pub fn type_text(s: &str, front: isize) -> Result<usize, (usize, String)> {
+    let bad = || if halted() { Some(halt_reason()) } else if unsafe { GetForegroundWindow().0 as isize } != front { Some("window_changed") } else { None };
     let mut v: Vec<INPUT> = Vec::with_capacity(40); let (mut done, mut pending) = (0, 0);
     for c in s.chars() {
         match c {
@@ -79,9 +81,9 @@ pub fn type_text(s: &str) -> Result<usize, (usize, String)> {
             c => { let mut b = [0u16; 2]; for u in c.encode_utf16(&mut b) { v.push(ki(0, *u, KEYEVENTF_UNICODE)); v.push(ki(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)); } }
         }
         pending += 1;
-        if pending >= 8 { if halted() { return Err((done, halt_reason().into())); } fire(&v).map_err(|e| (done, e))?; done += pending; pending = 0; v.clear(); }
+        if pending >= 8 { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; pending = 0; v.clear(); }
     }
-    if !v.is_empty() { if halted() { return Err((done, halt_reason().into())); } fire(&v).map_err(|e| (done, e))?; done += pending; }
+    if !v.is_empty() { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; }
     Ok(done)
 }
 pub fn vk(name: &str) -> Option<u16> {
@@ -111,4 +113,12 @@ pub fn release_all() {
     if !v.is_empty() { unsafe { SendInput(&v, std::mem::size_of::<INPUT>() as i32); } }
 }
 /// A harmless tagged event. Windows lets the process that sent the last input change the foreground window.
-pub fn nudge() -> Result<(), String> { fire(&[mi(MOUSEEVENTF_MOVE, 0, 0, 0)]) }
+/// A move by zero may never reach the hook, so it is not used as proof that the hook lives.
+pub fn nudge() { unsafe { SendInput(&[mi(MOUSEEVENTF_MOVE, 0, 0, 0)], std::mem::size_of::<INPUT>() as i32); } }
+/// After a crash or a kill, Windows still believes our button or modifier is down. Lift whatever is down.
+pub fn recover() { unsafe {
+    let down = |k: u16| GetAsyncKeyState(k as i32) < 0; let mut v = vec![];
+    if down(1) { v.push(mi(MOUSEEVENTF_LEFTUP, 0, 0, 0)) } if down(2) { v.push(mi(MOUSEEVENTF_RIGHTUP, 0, 0, 0)) }
+    for k in [0xA0u16, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C] { if down(k) { v.push(ki(k, 0, ext(k) | KEYEVENTF_KEYUP)) } }
+    if !v.is_empty() { SendInput(&v, std::mem::size_of::<INPUT>() as i32); }
+} }

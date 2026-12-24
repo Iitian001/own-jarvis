@@ -1,0 +1,4 @@
+:root { font: 15px/1.5 system-ui, "Segoe UI", sans-serif; background: #060b0d; color: #eef1ec; }
+body { margin: 0; } main { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem; }
+nav { display: flex; gap: .5rem; margin: 1rem 0; } button { font: inherit; color: inherit; background: #13201f; border: 1px solid #2b3d3b; border-radius: 6px; padding: .4rem .8rem; cursor: pointer; }
+button:focus-visible { outline: 2px solid #f0a945; outline-offset: 2px; } button[aria-current] { border-color: #f0a945; } dt { font-weight: 600; } dd { margin: 0 0 .75rem; color: #b9c4bf; } pre { white-space: pre-wrap; overflow-wrap: anywhere; }

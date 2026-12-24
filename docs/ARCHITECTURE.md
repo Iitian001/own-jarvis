@@ -1,0 +1,110 @@
+# Architecture
+
+One Node process, one SQLite file, one page. `npm start` builds the page if it changed, starts `server/main.ts` through `tsx`, and opens the browser with a one-time link. TypeScript everywhere; imports use the `.ts` ending. No build step for the server.
+
+```
+Browser page (web/)  --- HTTP /api/* + WebSocket /ws --->  server/core  (session, gate, runs, log, bus)
+                                                               |  loads every server/*/module.ts
+   brain  auth  providers | tools memory schedule mcp | swarm skills | voice | screen fastlane
+```
+
+## Who owns what
+| Part | Folders | WS messages it handles | Tables | Services |
+|---|---|---|---|---|
+| CORE (done) | `server/core`, `server/main.ts`, `shared/`, `scripts/`, `tests/core`, `tests/fake-model`, `tests/helpers.ts` | `hello`, `approval.answer`, `stop.all`, `kill`, `kill.release`, `mode.set` | kv, settings, secrets, auth_sessions, runs, tool_calls, approvals, grants, audit, artifacts, usage | |
+| BRAIN | `server/brain`, `server/auth`, `server/providers` | `chat.send`, `chat.stop` | conversations, messages, msg_fts, native_items, summaries, providers; writes usage | `brain`, `auth`, `providers` |
+| TOOLS | `server/tools`, `server/memory`, `server/schedule`, `server/mcp` | | memories, mem_fts, memory_tombstones, jobs, fires, nudges, mcp_servers, mcp_tools | `memory`, `schedule` |
+| SWARM | `server/swarm`, `server/skills` | `mission.start`, `mission.stop` | missions, agents, steps, skills | `swarm`, `skills` |
+| VOICE | `web/src/voice`, `server/voice` | `voice.control`, binary `mic` | speech_log | `voice` |
+| SCREEN | `server/screen`, `server/fastlane`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
+| UI | everything else in `web/` | | | |
+
+Put your tests in `tests/<your part>/`. Edit only your folders. `shared/` changes: small and additive, never rename.
+
+## Ports and data folders for parallel work
+The owner's app uses 47800. Always set `JARVIS_DATA` to your own folder and `JARVIS_PORT` to your own range:
+CORE 47800-47819, BRAIN 47820-47839, TOOLS 47840-47859, SWARM 47860-47879, VOICE 47880-47899, SCREEN 47900-47919, UI 47920-47939. Tests use port 0 (any free port).
+Other env: `JARVIS_NO_BROWSER=1`, `JARVIS_WEB_DIST` (your own page build folder), `JARVIS_MODELS`, `JARVIS_KEYSTORE=file`.
+
+## A part
+```ts
+// server/<folder>/module.ts     found and loaded by itself
+import { defineModule } from '../core/module.ts';
+export default defineModule({
+  id: 'memory',
+  migrations: [{ id: 'memory-1', sql: 'create table ...' }],     // only for tables not in core/schema.ts
+  register(ctx) { /* tools, routes, messages, ctx.services.provide(...). Quick. */ },
+  start(ctx) { /* everything is registered, server is listening. Slow work here. */ },
+});
+```
+- One failing part shows as "broken" on the Status page; the rest keep running.
+- Call others only through `ctx.services.get('memory')` or `tryGet` (types in `shared/services.ts`), and not inside `register`.
+- Clean up with `ctx.onStop(fn)`. Give child processes to `ctx.safety.track(child)` so the kill switch ends them.
+- Report your state with `ctx.health.set({ part, label, status, detail, fix })`. Say plainly what is missing.
+- Keys: `ctx.secrets.set('provider:x', key, 'https://origin')`. Read with the same binding. Never send one to the page, a log or a model.
+
+## A tool
+```ts
+ctx.tools.register(defineTool({
+  name: 'trash_file', title: 'Move to the bin?', description: 'For the model.',
+  input: z.object({ paths: z.array(z.string()).min(1) }),
+  risk: (a) => (a.paths.length > 20 ? 3 : 2), kind: 'delete', reversible: true,
+  flow: {},                                    // readsPrivate, returnsUntrusted, egress, persists: be honest
+  target: (a) => ({ url: a.url }),             // where data goes; default is args.url when flow.egress is set
+  bind: (a) => fingerprint(a),                 // optional: read again after the OK, a change refuses
+  preview: (a) => a.paths.join('\n'),          // complete and exact; written by code
+  run: async (a, c) => { c.report('Moving'); c.undoable({ ... }); return 'Done.'; },
+  undo: async (data) => { ... },
+}));
+```
+`c.signal` must stop your work. `c.mark({ private: true, sites: [host] })` when you find out while running that the content is private (a signed-in page). Return text, JSON, or `output([...blocks])` for pictures. Text over 24,000 characters becomes an artifact by itself; TOOLS provides `read_artifact`.
+
+## The one gate (`server/core/gate.ts`)
+Every action goes `run.exec(call)` -> `gate.execute(action, ctx, fn)`. Screen control calls `ctx.gate.execute` for each step and passes `recheck`. There is no other path; never call a tool's `run` yourself.
+
+`decide()` in order:
+1. Kill switch on, risk 4, missing or unknown risk or kind: **refuse**. Mode `locked`: refuse anything above risk 0.
+2. Risk 3, or kind `send`, `buy`, `delete`, `secret`, `shell`, `unclear`: **ask**, in every mode. No grant changes this. Use `unclear` whenever code cannot show that an action is harmless.
+3. Private data in context: a new address, an unknown destination, or another site than the data came from: **ask**.
+4. Outside text in context: risk 2, saving something lasting, or sending to an address nobody mentioned: **ask**.
+5. Risk 0 and 1: **run**. Risk 2: runs with a grant, or in `auto` when reversible; otherwise asks.
+
+An OK is tied to SHA-256 of tool + exact arguments + binding, is used up in one database update before running, ends after 10 minutes, and rules are checked again after it. While `ctx.gate.pending > 0`, screen control must not act. Answering, modes, grants, settings and releasing the kill switch exist only in `core/routes.ts`, for the paired page; `ctx` does not offer them. Text from any model, page or message can never approve.
+
+## Runs
+```ts
+const run = ctx.runs.create({ origin: 'owner', conversationId, ownerText, parent, tools, signal, maxToolCalls, maxMs });
+run.toolDefs(); await run.exec({ callId, name, input }); run.labels; run.stop(); run.finish('done');
+```
+One run per chat turn, agent, job or fast command. Call ids must be unique across the app. Reads (risk 0 + `parallel`) run together; everything else waits its turn, so labels from earlier reads count. Child runs get at most the parent's tools and labels, and pass their labels up on `finish`. Origins `schedule`, `watcher`, `proactive` throw until the owner turns background use on. `ownerText` must hold only words the owner typed or said: addresses in it count as allowed. When you put stored private or outside text in a prompt yourself, `run.mark(...)` it.
+
+## Chat turn (BRAIN)
+`chat.send` -> save message (origin `owner`; pasted text is `untrusted` and marks the run) -> `fastlane.tryHandle` -> if not handled: run, history + `memory.recall`, stream, `turn.*` events -> `memory.learn`. Voice sends the same `chat.send` with `source: 'voice'`. VOICE listens to `turn.text` and speaks.
+
+## Routes, messages, events
+```ts
+ctx.http.route('GET /api/memory/:id', { query: z.object({...}) }, (r) => ({ id: r.params.id }));  // JSON out; HANDLED if you wrote r.res yourself
+throw new HttpError(404, 'That memory is gone.');
+ctx.ws.on('chat.send', (m, conn) => {});              // messages in shared/ws.ts
+ctx.ws.onCustom('screen.trust', schemaWithType, fn);  // your own
+ctx.ws.onBinary(Channel.mic, (data, tag, conn) => {}); ctx.ws.broadcastBinary(Channel.speech, n, bytes);
+ctx.bus.emit({ type: 'notice', level: 'info', text });  // every bus event also reaches the page
+```
+Routes always need the owner's session, and changes need our own page's Origin. Never add a public route. Never change something on GET.
+
+## A view
+```tsx
+// web/src/views/<name>/view.tsx     found by itself
+export default defineView({ id: 'memory', title: 'Memory', order: 40, Component });   // from lib/define-view.ts
+```
+`web/src/lib/link.ts`: `link.on('turn.text', fn)`, `link.send({...})`, `api('GET /api/tools')`, `call('GET', '/api/yours')`. Voice: `web/src/voice/index.ts` exports `createVoice(link): VoiceControl` (`shared/voice.ts`); the UI loads it with `loadVoice()`. The page is cross-origin isolated (WASM threads work) and the CSP allows only our own files: no CDN, no inline script, no eval; WASM is allowed.
+
+## Tests
+- `npm test [part]`: files `tests/**/*.test.ts` with `node:test`. `npm run test:e2e [part]`: `*.e2e.ts` with a browser. `npm run typecheck` covers everything.
+- `tests/helpers.ts`: `testApp([yourModule])` starts a real app on a free port with its own folder; `pairedPage(app)` gives `api()` and `open()`; `autoAnswer(app, true)` plays the owner; `buildPage()` and `browser()` for e2e.
+- `tests/fake-model/server.ts`: `const f = await new FakeModel().start(); f.script([{ text: 'Hi' }, { toolCalls: [{ name: 'volume', args: { level: 3 } }] }, { error: { status: 429 } }])`. Speaks Responses (HTTP and WebSocket) and chat-completions at `f.url`; `f.requests` holds what it received. By hand: `npm run fake-model -- 47999`.
+- Windows: scripts in `tests/windows/` run from the repo root on GitHub's Windows machine and exit non-zero on failure. `start-smoke.mjs` starts the app as the owner would.
+
+## Dependencies
+Exact versions only: `npm install --save-exact <pkg>`, one agent at a time (take the lock you were given), and say why in your report. `.npmrc` turns install scripts off for everyone (without it, better-sqlite3 makes npm look for Python and a compiler), so a package that needs an install script does not fit. Already there: better-sqlite3, ws, zod, croner, chrono-node, the AI SDK (OpenAI, compatible, Anthropic, Google), MCP client, playwright-core, defuddle + linkedom (run in a killable worker), fast-xml-parser, systeminformation, trash, quickjs-emscripten, @napi-rs/keyring, sherpa-onnx-node, React, three, zustand, cmdk, Phosphor icons, fonts, vad-web, LiveKit wakeword, onnxruntime-web. Not there on purpose: screen-control packages (SCREEN chooses).
+Workers and child processes that load `.ts` need `execArgv: process.execArgv` (they inherit it by default) because the server runs under `tsx`.

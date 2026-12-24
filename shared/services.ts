@@ -1,0 +1,78 @@
+/**
+ * How parts call each other on the server. Provide with ctx.services.provide('memory', impl);
+ * use with ctx.services.get('memory') (throws a clear error) or tryGet (undefined when that part is absent).
+ */
+import type { Block, BrainEvent, Effort, ProviderInfo, Tier, TurnInput, Usage } from './brain.ts';
+import type { RunHandle } from './tools.ts';
+import type { Memory, NewMemory, SaveResult, StoredMessage } from './memory.ts';
+import type { Job, NewJob } from './schedule.ts';
+import type { Mission, Skill, StartMission } from './swarm.ts';
+import type { VoiceStatus } from './voice.ts';
+import type { FastResult, ScreenStatus } from './screen.ts';
+
+export type CompleteOptions = {
+  system: string; input: string | Block[]; tier?: Tier; effort?: Effort;
+  /** JSON Schema for the answer; `json` in the result is then parsed (not yet zod-checked). */
+  schema?: object; maxTokens?: number; signal: AbortSignal; onText?(delta: string): void;
+  /** Nobody asked for this right now. Refused until the owner turns background use on. */
+  background?: boolean;
+};
+export type CompleteResult = { text: string; json?: unknown; usage: Usage; providerId: string; model: string };
+
+/** BRAIN: server/brain */
+export interface BrainService {
+  /** The same path as typing a message. */
+  send(o: { conversationId: string; text: string; source: 'typed' | 'voice' | 'schedule'; images?: { mediaType: string; data: string }[] }): Promise<{ turnId: string }>;
+  /** One model call, no tools. */
+  complete(o: CompleteOptions): Promise<CompleteResult>;
+  /** Full tool loop on a run made by the caller (agents, jobs, screen tasks). The caller calls run.finish(). */
+  agent(o: Pick<TurnInput, 'instructions' | 'input' | 'context'> & { run: RunHandle; tier?: Tier; effort?: Effort; maxSteps?: number; maxTokens?: number; outputSchema?: object; tools?: (name: string) => boolean; onEvent?(e: BrainEvent): void }): Promise<{ status: 'done' | 'failed' | 'stopped' | 'budget'; text: string; usage: Usage; error?: string }>;
+  /** Raw stream of one step, for screen control that acts on each line as it arrives. */
+  stream(o: Omit<CompleteOptions, 'onText'>): AsyncIterable<BrainEvent>;
+  stop(conversationId: string): void;
+  /** Open the connection early (called when the owner starts speaking). */
+  warm(): void;
+}
+/** BRAIN: server/auth */
+export interface AuthService {
+  status(): { signedIn: boolean; account?: string; plan?: string; note?: string };
+  /** Server only. Never send it to the browser, a log or a tool. */
+  accessToken(signal?: AbortSignal): Promise<string>;
+}
+/** BRAIN: server/providers */
+export interface ProvidersService { list(): ProviderInfo[]; }
+/** TOOLS: server/memory */
+export interface MemoryService {
+  /** Short text about the owner, always in the prompt. */
+  profile(): string;
+  recall(text: string, max?: number): Memory[];
+  save(m: NewMemory): SaveResult;
+  forget(id: string): boolean;
+  /** After a reply: look for facts in the owner's own message. Never throws. */
+  learn(message: StoredMessage): void;
+}
+/** TOOLS: server/schedule */
+export interface ScheduleService { list(): Job[]; create(j: NewJob): Job; cancel(id: string): boolean; }
+/** SWARM: server/swarm */
+export interface SwarmService { start(o: StartMission): Promise<Mission>; stop(id: string, agentId?: string): boolean; list(): Mission[]; get(id: string): Mission | undefined; }
+/** SWARM: server/skills */
+export interface SkillsService {
+  /** Names and one-line descriptions of active skills, for the prompt. */
+  summary(): { name: string; description: string }[];
+  get(name: string): Skill | undefined; list(): Skill[];
+}
+/** VOICE: server/voice */
+export interface VoiceService { say(text: string, o?: { turnId?: string; interrupt?: boolean }): void; hush(): void; status(): VoiceStatus; }
+/** SCREEN: server/screen */
+export interface ScreenService { status(): ScreenStatus; stop(why: string): void; /** App in front, if known. For the prompt context. */ front(): { app: string; title: string } | undefined; }
+/** SCREEN: server/fastlane. Tried before the model for every message. */
+export interface FastLaneService {
+  /** Must answer { handled:false } within a few ms when it does not recognise the words. Uses its own RunHandle for actions. */
+  tryHandle(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult>;
+  /** Words so far while the owner is still speaking: prepare, never act. */
+  preview?(partial: string): void;
+}
+export interface Services {
+  brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService;
+}

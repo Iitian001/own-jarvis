@@ -1,0 +1,55 @@
+import * as z from 'zod';
+
+/** Every section has full defaults, so an empty database is a valid setup. Add keys with a default; never rename. */
+export const Settings = z.object({
+  owner: z.object({
+    name: z.string().max(60).default(''),
+    place: z.string().max(120).default(''),
+    timezone: z.string().max(60).default(''),
+    language: z.string().max(20).default('en'),
+    units: z.enum(['metric', 'imperial']).default('metric'),
+  }).prefault({}),
+  look: z.object({
+    theme: z.enum(['halcyon', 'vigil', 'crimson', 'daylight']).default('halcyon'),
+    quality: z.enum(['auto', 'low', 'medium', 'high']).default('auto'),
+    reducedMotion: z.boolean().default(false),
+    sounds: z.boolean().default(true),
+  }).prefault({}),
+  voice: z.object({
+    enabled: z.boolean().default(false),
+    wakeWord: z.boolean().default(true),
+    speakReplies: z.boolean().default(true),
+    voiceId: z.string().max(60).default(''),
+    speed: z.number().min(0.7).max(1.5).default(1),
+    sttModel: z.string().max(80).default(''),
+    micId: z.string().max(200).default(''),
+    /** Owner only. A spoken yes then works for risk 2, never for risk 3. */
+    approveByVoice: z.boolean().default(false),
+  }).prefault({}),
+  brain: z.object({
+    persona: z.string().max(4000).default(''),
+    effort: z.enum(['none', 'low', 'medium', 'high']).default('low'),
+    webSearch: z.boolean().default(true),
+    fallback: z.boolean().default(true),
+  }).prefault({}),
+  /** Owner only. Using the ChatGPT plan with nobody asking is OFF until the owner turns it on. */
+  background: z.object({
+    enabled: z.boolean().default(false),
+    proactive: z.boolean().default(false),
+    quietFrom: z.string().regex(/^\d\d:\d\d$/).default('22:00'),
+    quietTo: z.string().regex(/^\d\d:\d\d$/).default('07:30'),
+  }).prefault({}),
+  limits: z.object({
+    toolCallsPerTurn: z.number().int().min(1).max(200).default(40),
+    missionTokens: z.number().int().min(1000).max(5_000_000).default(300_000),
+    missionMinutes: z.number().int().min(1).max(240).default(20),
+    agentsAtOnce: z.number().int().min(1).max(8).default(4),
+  }).prefault({}),
+  files: z.object({ folders: z.array(z.string().max(400)).max(20).default([]) }).prefault({}),
+  screen: z.object({ enabled: z.boolean().default(true), browser: z.enum(['auto', 'chrome', 'msedge']).default('auto') }).prefault({}),
+});
+export type Settings = z.output<typeof Settings>;
+export type SettingsSection = keyof Settings;
+export type SettingsPatch = { [K in SettingsSection]?: Partial<Settings[K]> };
+/** Sections a module or voice command may change itself. Everything else needs the owner's own click. */
+export const SAFE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['look']);
