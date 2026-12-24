@@ -6,6 +6,7 @@ on:
     inputs:
       conversations: { description: "Also run the spoken conversations in the browser (slow)", type: boolean, default: false }
   push:
+    branches: ["**"] # a version tag would otherwise start this too: GitHub ignores "paths" for tags
     paths: ["server/voice/**", "tests/windows/voice-smoke.mjs", ".github/workflows/windows-voice.yml"]
 concurrency: { group: "windows-voice-${{ github.ref }}", cancel-in-progress: true }
 permissions:

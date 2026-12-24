@@ -71,4 +71,6 @@ export const coreMigrations: Migration[] = [
   { id: 'core-2', sql: 'delete from auth_sessions' },
   /* the steps and changes on a question card, so they are still there after the page is opened again */
   { id: 'core-3', sql: 'alter table approvals add column extra text' },
+  /* page and server now prove to each other that they know the session key; the old rows cannot do that */
+  { id: 'core-4', sql: 'delete from auth_sessions; alter table auth_sessions add column sealed text' },
 ];

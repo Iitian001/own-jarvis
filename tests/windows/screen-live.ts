@@ -1,6 +1,6 @@
 // From the repo root on Windows: node --import tsx tests/windows/screen-live.ts
 // The whole screen part for real: server, gate, helper, watcher, fast lane and Jarvis's own Edge or Chrome window. Ends with exit code 1 if anything fails.
-// It uses its own practice window, the Calculator and a local test page, answers Jarvis's questions by itself, and sends nothing. Keep your hands off the mouse for about 30 seconds.
+// It uses its own practice window, the Calculator and a local test page, answers Jarvis's questions by itself, and sends nothing. Keep your hands off the mouse for about a minute.
 // On Linux it runs the practice window part under Wine when JARVIS_WINE names the wine program. That is not a test of Windows.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -16,6 +16,7 @@ import { Hands } from '../../server/screen/hands.ts';
 import { screenModule } from '../../server/screen/module.ts';
 import { sleep, type Step } from '../../server/screen/types.ts';
 import { autoAnswer, testApp } from '../helpers.ts';
+import { practicePages } from '../screen/practice-pages.ts';
 
 const win = process.platform === 'win32', wine = process.env.JARVIS_WINE; if (!win && !wine) { console.error('This needs Windows (or JARVIS_WINE for a partial run on Linux).'); process.exit(1); }
 const bin = path.join(import.meta.dirname, '../../native/bin'), exe = path.join(bin, 'testapp.exe'); const start = (a: string[]) => (win ? spawn(exe, a, { stdio: ['pipe', 'pipe', 'ignore'] }) : spawn(wine!, [exe, ...a], { stdio: ['pipe', 'pipe', 'ignore'] }));
@@ -58,5 +59,22 @@ await check("Jarvis's own browser window: opens, harmless click goes, Send asks"
   const srv = http.createServer((_, r) => { r.setHeader('content-type', 'text/html'); r.end(fs.readFileSync(path.join(import.meta.dirname, '../screen/traps.html'))); }); await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); const run = ctx.runs.create({ origin: 'owner', ownerText: 'x' }), q = answer(false);
   try { await c.use(run, 'web', run.signal, async (signal) => { const act = (s: Step) => c.act(s, 'browser', { run, by: 'owner', ownerText: 'x', signal }); await act({ do: 'open', url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/` }); const l = await c.look('browser', { signal, run }), ref = (n: string) => l.controls.find((x) => x.name === n)!.ref; await act({ do: 'press', at: { ref: ref('Search') } }); assert.equal(q.length, 0); await assert.rejects(act({ do: 'press', at: { ref: ref('Senden') } })); assert.equal(q.length, 1); }); } finally { q.off(); run.finish('done'); srv.close(); srv.closeAllConnections(); }
 }, win);
+// Web versions: practice pages in a browser window of their own, with an empty profile. While these run Jarvis is shown only that window, and every page it opens goes there, so the owner's own tabs and accounts are never touched. No request leaves the computer.
+let web: import('playwright-core').BrowserContext | undefined; const now = { signedOut: false }, real = { windows: c.desktop.windows.bind(c.desktop), do: c.hands.do.bind(c.hands) }, profile = path.join(app.dir, 'practice-browser');
+await check('web versions: practice browser opens', async () => {
+  const before = new Set((await real.windows()).windows.map((w) => w.hwnd)), { chromium } = await import('playwright-core'); for (const channel of ['msedge', 'chrome']) { try { web = await chromium.launchPersistentContext(profile, { channel, headless: false, viewport: null, args: ['--no-first-run', '--no-default-browser-check', '--force-renderer-accessibility', '--window-size=1280,860', '--host-resolver-rules=MAP * ~NOTFOUND'] }); break; } catch { /* the other one */ } } if (!web) return 'SKIP no Edge or Chrome here';
+  const pages = web; try { await practicePages(pages, now); await pages.pages()[0]!.goto('https://news.example/'); let pid = 0; for (let i = 0; i < 50 && !pid; i++) { await sleep(100); pid = (await real.windows()).windows.find((w) => !before.has(w.hwnd) && /^(msedge|chrome)\.exe$/i.test(w.app))?.pid ?? 0; } assert.ok(pid, 'its window was not found');
+    c.desktop.windows = async () => { const w = await real.windows(), windows = w.windows.filter((x) => x.pid === pid); return { front: windows.some((x) => x.hwnd === w.front) ? w.front : 0, windows }; };
+    c.hands.do = async (steps) => { if (!steps.some((s) => s.do === 'open')) return real.do(steps); for (const s of steps) { assert.ok(s.do === 'open' && /^https:/.test(String(s.target)), 'only pages may open here'); void (await pages.newPage()).goto(String(s.target)).catch(() => {}); } return {}; }; await did('open whatsapp web'); await did('open telegram web'); assert.equal(pages.pages().length, 3); } catch (e) { await pages.close(); web = undefined; throw e; }
+}, win);
+const site = (host: string) => web!.pages().filter((p) => p.url().includes(host)), sentTo = async (host: string): Promise<unknown> => JSON.parse((await site(host)[0]!.evaluate('document.body.dataset.sent ?? "[]"')) as string);
+await check('web versions: "switch to whatsapp" uses the open tab, "close telegram" closes one tab', async () => { if (!web) return 'SKIP no practice browser'; await did('open whatsapp web'); assert.equal(site('whatsapp').length, 1); const r = await did('close telegram'); assert.equal(site('telegram').length, 0); assert.equal(web.pages().length, 2); return `${r.ms} ms inside`; }, win);
+for (const [s, host] of [['whatsapp', 'whatsapp'], ['telegram', 'telegram']] as const) await check(`web versions: a message by name on ${s} asks once and is sent once`, async () => {
+  if (!web) return 'SKIP no practice browser'; let q = answer(true); const two = (await say(`message Rahul on ${s} saying hello`)) as { ok?: boolean; say?: string }; assert.ok(!two.ok); assert.match(two.say ?? '', /Rahul Sharma, Rahul Verma/); assert.equal(q.length, 0); const r = await did(`message Asha on ${s} saying See you at 6`); assert.equal(q.length, 1, q.map((a) => a.preview).join('\n---\n')); assert.match(q[0]!.preview, /Person: Asha/); assert.deepEqual(await sentTo(host), [{ to: 'Asha', text: 'See you at 6' }]); q.off();
+  q = answer(false); assert.ok(!((await say(`message Asha on ${s} saying hi`)) as { ok?: boolean }).ok); q.off(); assert.equal(((await sentTo(host)) as unknown[]).length, 1); return `${r.ms} ms inside, question included`;
+}, win);
+await check('web versions: "play ... on youtube" starts the first real video, not an advertisement', async () => { if (!web) return 'SKIP no practice browser'; const q = answer(false), r = await did('play kesariya on youtube'); q.off(); assert.equal(q.length, 0); assert.ok(site('youtube.com/watch?v=realreal001').length, web.pages().map((p) => p.url()).join(' ')); return `${r.ms} ms inside`; }, win);
+await check('web versions: signed out is said, nothing is typed', async () => { if (!web) return 'SKIP no practice browser'; now.signedOut = true; await site('whatsapp')[0]!.reload(); const q = answer(true), r = (await say('message Asha on whatsapp saying hi')) as { ok?: boolean; say?: string }; q.off(); assert.ok(!r.ok); assert.match(r.say ?? '', /signed out/); assert.equal(q.length, 0); }, win);
+c.desktop.windows = real.windows; c.hands.do = real.do; await web?.close();
 await check('step times', async () => c.timings().map((t) => `${t.command}/${t.lane} ${t.p50} ms`).join(', '));
 mine.kill(); owner.kill(); await app.close(); console.log(`\n${bad ? bad + ' FAILED' : 'ALL PASSED'}${skipped ? `, ${skipped} skipped` : ''}${win ? '' : ' (Wine, not Windows)'}`); process.exit(bad ? 1 : 0);

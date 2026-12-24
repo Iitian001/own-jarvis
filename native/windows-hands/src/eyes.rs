@@ -340,6 +340,12 @@ pub fn items(max: usize) -> Value {
     let g = MODEL.read().unwrap(); let Some(m) = g.as_ref() else { return json!({"gen":0,"items":[]}) };
     json!({"gen":m.gen,"hwnd":m.hwnd,"title":m.title,"app":m.app,"age":now_ms()-m.built,"stale":DIRTY_AT.load(Relaxed)!=0,"total":m.items.len(),"items":m.items.iter().take(max).map(rec).collect::<Vec<_>>(),"err":m.err})
 }
+/// The address of the web page that holds this point, asked of the page itself now, because the list may be a moment old. Empty when there is none.
+pub fn address(u: &Uia, h: isize, at: (i32, i32)) -> String {
+    let area = |i: &Item| (i.rect.right - i.rect.left) as i64 * (i.rect.bottom - i.rect.top) as i64; let holds = |i: &Item| at.0 >= i.rect.left && at.0 < i.rect.right && at.1 >= i.rect.top && at.1 < i.rect.bottom;
+    let doc = { let g = MODEL.read().unwrap(); g.as_ref().filter(|m| m.hwnd == h).and_then(|m| m.items.iter().filter(|i| i.role == "document" && holds(i)).max_by_key(|i| area(i)).cloned()) };
+    doc.and_then(|d| refetch(u, &d)).filter(|d| d.role == "document" && holds(d)).map(|d| if d.full.is_empty() { d.value } else { d.full }).unwrap_or_default()
+}
 /// The web page or document that holds a point (its value is the address in Chromium browsers), and the filled-in fields, from the list in memory. A question to the owner uses `form` instead.
 pub fn around(h: isize, at: Option<(i32, i32)>, me: Option<u32>) -> (Value, Value) {
     let g = MODEL.read().unwrap(); let Some(m) = g.as_ref().filter(|m| m.hwnd == h) else { return (Value::Null, json!([])) };

@@ -42,7 +42,7 @@ const xml = new XMLParser({ ignoreAttributes: false, isArray: (n) => n === 'item
 /** RSS and Atom. */
 export function parseFeed(s: string): News[] {
   type Raw = Record<string, unknown>; const d = xml.parse(s) as { rss?: { channel?: { item?: Raw[]; title?: string } }; feed?: { entry?: Raw[]; title?: unknown }; 'rdf:RDF'?: { item?: Raw[] } };
-  const text = (v: unknown): string => (v && typeof v === 'object' ? String((v as Raw)['#text'] ?? '') : String(v ?? '')).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const text = (v: unknown): string => (v && typeof v === 'object' ? String((v as Raw)['#text'] ?? '') : String(v ?? '')).slice(0, 5000).replace(/<[^<>]+>/g, '').replace(/\s+/g, ' ').trim();
   return (d.rss?.channel?.item ?? d['rdf:RDF']?.item ?? d.feed?.entry ?? []).map((i) => {
     const l = i.link, url = Array.isArray(l) ? String(((l as Raw[]).find((x) => x['@_rel'] === 'alternate') ?? l[0] as Raw)['@_href'] ?? '') : l && typeof l === 'object' ? String((l as Raw)['@_href'] ?? '') : String(l ?? ''), src = text(i.source), ms = Date.parse(text(i.pubDate ?? i.published ?? i.updated ?? i['dc:date']));
     let title = text(i.title); if (src && title.endsWith(` - ${src}`)) title = title.slice(0, -src.length - 3); return { title, url, ...(src ? { source: src } : {}), ...(Number.isFinite(ms) ? { when: new Date(ms).toISOString() } : {}) };

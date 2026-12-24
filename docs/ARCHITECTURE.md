@@ -17,9 +17,15 @@ Browser page (web/)  --- HTTP /api/* + WebSocket /ws --->  server/core  (session
 | SWARM | `server/swarm`, `server/skills` | `mission.start`, `mission.stop` | missions, agents, steps, skills | `swarm`, `skills` |
 | VOICE | `web/src/voice`, `server/voice` | `voice.control`, binary `mic` | speech_log | `voice` |
 | SCREEN | `server/screen`, `server/fastlane`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
+| MAIL | `server/mail`, `web/src/views/settings/mail.tsx` | | mail_accounts, mail_out | `mail` |
+| IMPROVE | `server/improve`, `web/src/views/improve`, `scripts/start.mjs`, `scripts/changeable.mjs` | | none, it keeps files in `<data>/versions` | `improve` |
 | UI | everything else in `web/` | | | |
 
 Put your tests in `tests/<your part>/`. Edit only your folders. `shared/` changes: small and additive, never rename.
+
+## Jarvis changes its own code (`server/improve`)
+An idea becomes a change on a separate copy, the owner sees it and says yes once, all tests run in the copy, then the starter opens the new version from `<data>/versions`. If it does not start, the starter goes back by itself. `npm start -- --previous` and `npm start -- --original` go back by hand.
+Every file that is not listed in `scripts/changeable.mjs` is protected. A changed page may differ only in what it shows (`server/improve/page.ts`): buttons, inputs, requests and automatic actions stay word for word the same. After the yes, the new code runs with the owner's normal Windows rights; there is no closed box around it.
 
 ## Ports and data folders for parallel work
 The owner's app uses 47800. Always set `JARVIS_DATA` to your own folder and `JARVIS_PORT` to your own range:

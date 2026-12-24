@@ -28,7 +28,11 @@ export default defineModule({
       input: z.object({ goal: z.string().min(3).max(8000), finish_test: z.string().max(2000).optional().describe('How to tell it is finished'), helpers: z.number().int().min(3).max(8).optional() }),
       risk: 1, kind: 'local', reversible: true, flow: { persists: true },
       preview: (a) => `${a.goal}${a.finish_test ? `\nFinished when: ${a.finish_test}` : ''}`,
-      run: async (a, c) => { const parent = ctx.runs.get(c.runId); const m = await swarm.launch({ goal: a.goal, finishTest: a.finish_test, width: a.helpers, conversationId: c.conversationId, by: 'model', parent }); return `Mission started. Id: ${m.id}. Tell the owner it is running and that the report will appear when it is ready. Do not wait for it.`; },
+      run: async (a, c) => {
+        const parent = ctx.runs.get(c.runId), go = () => swarm.launch({ goal: a.goal, finishTest: a.finish_test, width: a.helpers, conversationId: c.conversationId, by: 'model', parent });
+        // A private chat leaves no words behind, but a mission keeps its goal, its steps and its report. So here it is his choice.
+        const m = parent?.quiet ? await ctx.gate.execute({ tool: 'start_mission', args: a, risk: 2, kind: 'write', reversible: false, preview: `This is a private chat, but a mission is saved on this computer: the goal, the steps and the report. You can delete it on the Missions page.\n\n${a.goal}` }, { runId: parent.id, origin: parent.origin, labels: parent.labels, signal: c.signal, quiet: true }, go, { title: 'Save this mission?' }) : await go();
+        return `Mission started. Id: ${m.id}. Tell the owner it is running and that the report will appear when it is ready. Do not wait for it.`; },
     }));
     ctx.tools.register(defineTool({
       name: 'mission_report', title: 'Read a mission', description: 'State and report of a mission. Without an id: the newest one.',

@@ -13,3 +13,6 @@ export * from './ws.ts';
 export * from './http.ts';
 export * from './services.ts';
 export * from './part-api.ts';
+export * from './prove.ts';
+export * from './improve.ts';
+export * from './mail.ts';

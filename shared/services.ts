@@ -5,6 +5,7 @@
 import type { Block, BrainEvent, Effort, ProviderInfo, Tier, TurnInput, Usage } from './brain.ts';
 import type { RunHandle } from './tools.ts';
 import type { Memory, NewMemory, SaveResult, StoredMessage } from './memory.ts';
+import type { MailService } from './mail.ts';
 import type { Job, NewJob } from './schedule.ts';
 import type { Mission, Skill, StartMission } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
@@ -90,7 +91,12 @@ export interface FastLaneService {
   /** Words so far while the owner is still speaking: prepare, never act. */
   preview?(partial: string): void;
 }
+/** server/improve: Jarvis's own code and its versions */
+export interface ImproveService {
+  /** "Go back to yesterday's version", understood without a model. Undefined = these words are about something else. */
+  heard(text: string): { ok: boolean; say: string } | undefined;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService;
 }

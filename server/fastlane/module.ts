@@ -11,6 +11,7 @@ import { OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
 import { instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
 import { Job, planLines, Unsure } from './plan.ts';
+import { isApp, siteById, SITES, type Choice } from './sites.ts';
 import { command } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
@@ -26,13 +27,20 @@ class Files {
     this.list = [...out.values()]; this.busy = false;
   }
 }
+/** Words with a capital that can stand between a name and its number without being another person. */
+const LABEL = /^(whats ?app|telegram|phone|mobile|cell|numbers?|no|contact|gmail|e-?mail|mail|home|office|work|personal|new|old|primary|main|private|business|jio|airtel|is|the|her|his|address|id|नंबर|नम्बर|फोन|मोबाइल|व्हाट्सएप|ईमेल)$/iu;
+/** Is this the number or address of the person called `full`, who stands at `at`? Not of "Priya's mother", and not of somebody else who is named in between. */
+const belongs = (text: string, at: number, full: string, value: string): boolean => {
+  const end = at + full.length, v = text.indexOf(value), of = /^(?:['\u2019]s?|\s+(?:ki|ka|ke|की|का|के)(?=\s))\s*([\p{L}\p{M}-]+)/iu.exec(text.slice(end)); if (of && !LABEL.test(of[1]!)) return false;
+  return (text.slice(v > at ? end : v + value.length, v > at ? v : at).match(/\p{Lu}[\p{L}-]*/gu) ?? []).every((w) => LABEL.test(w));
+};
 /** A person's number or address from what the owner told Jarvis to remember. Used only when exactly one fits; the owner sees it before anything is sent. */
 export function people(ctx: ModuleContext, name: string): Contact[] {
   const n = name.toLowerCase().trim(), mem = ctx.services.tryGet('memory'); if (!mem || n.length < 2) return []; const out = new Map<string, Contact>();
   for (const m of mem.recall(`${name} phone number email`, 12)) {
-    const at = m.text.toLowerCase().search(new RegExp(`(^|[^\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}])`, 'u')); if (at < 0) continue;
-    const phones = [...new Set((m.text.match(/\+?\d[\d ()-]{7,}\d/g) ?? []).map((p) => p.replace(/[^\d+]/g, '')))], mails = [...new Set(m.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? [])]; if (phones.length > 1 || mails.length > 1 || (!phones.length && !mails.length)) continue;
-    const full = m.text.slice(at).match(/\p{Lu}[\p{L}-]*(?: (?!WhatsApp|E?[Mm]ail|Phone|Mobile|Number|Gmail)\p{Lu}[\p{L}-]*)*/u)?.[0] ?? name; const key = full.toLowerCase().includes(n) ? full : name, c = out.get(key) ?? { names: [...new Set([key, name])] };
+    const at = m.text.toLowerCase().search(new RegExp(`(?<!\\p{L})${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'u')); if (at < 0) continue;
+    const phones = [...new Set((m.text.match(/\+?\d[\d ()-]{7,}\d/g) ?? []).map((p) => p.replace(/[^\d+]/g, '')))], raw = /\+?\d[\d ()-]{7,}\d/.exec(m.text)?.[0], mails = [...new Set(m.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? [])]; if (phones.length > 1 || mails.length > 1 || (!phones.length && !mails.length)) continue;
+    const full = m.text.slice(at).match(/\p{Lu}[\p{L}-]*(?: (?!WhatsApp|E?[Mm]ail|Phone|Mobile|Number|Gmail)\p{Lu}[\p{L}-]*)*/u)?.[0] ?? name; const key = full.toLowerCase().includes(n) ? full : name; if ([raw, mails[0]].some((v) => v && !belongs(m.text, at, key, v))) continue; const c = out.get(key) ?? { names: [...new Set([key, name])] };
     if (phones[0] && c.phone && c.phone !== phones[0]) { out.set(key + phones[0], { names: [key], phone: phones[0] }); continue; } if (phones[0]) c.phone = phones[0]; if (mails[0]) c.email ??= mails[0]; out.set(key, c);
   }
   return [...out.values()];
@@ -41,12 +49,20 @@ type Spec = { key: string; lines: AsyncIterable<string>; ctl: AbortController };
 
 export default defineModule({
   id: 'fastlane',
+  migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }],
   register(ctx) {
     const macros = new Macros(ctx.db), files = new Files(); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
     const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c && c.hands.watching && c.status().state !== 'off' ? c : undefined; };
+    /** The owner's choice per service: its program or its web version. Nothing saved means automatic. */
+    const chosen = new Map((ctx.db.prepare('select id, how from web_choice').all() as { id: string; how: Choice }[]).map((r) => [r.id, r.how])), prefer = (id: string): Choice | undefined => chosen.get(id);
+    const setChoice = (id: string, how: Choice | 'auto'): void => { if (!siteById(id)) throw new Error('I do not know that service.'); if (how === 'auto') { ctx.db.prepare('delete from web_choice where id=?').run(id); chosen.delete(id); } else { ctx.db.prepare('insert or replace into web_choice(id,how) values(?,?)').run(id, how); chosen.set(id, how); } };
+    const choose = async (id: string, how: Choice | 'auto', run: RunHandle): Promise<string> => {
+      const n = siteById(id)!.name, say = how === 'auto' ? `Okay. For ${n} I use the program when it is installed, and otherwise its web version.` : `Okay. From now on I open ${how === 'web' ? 'the web version' : 'the program'} of ${n}.`;
+      await ctx.gate.execute({ tool: 'web_choice', args: { id, how }, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: say }, { runId: run.id, origin: run.origin, labels: run.labels, signal: run.signal }, () => setChoice(id, how)); return say;
+    };
     let wins: Ctx['open'] = [], winsAt = 0;
     const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = [...w.windows].sort((a, b) => Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title) })).filter((x) => x.names.length); };
-    const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get() });
+    const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
     ctx.onStop(() => { clearTimeout(timer); drop(); });
@@ -59,11 +75,14 @@ export default defineModule({
       await ctx.gate.execute(a, { runId: run.id, origin: run.origin, labels: made, signal: run.signal }, () => macros.save(m));
     };
 
+    /** With a mail account connected, the mail tools write and send, not the web page of Gmail. */
+    const mails = (key: string) => /^(?:(?:send|write|draft|compose) (?:an? |the )?)?(?:e-?mail|mail) (?!kholo|khol|band)\S/.test(key) && !!ctx.services.tryGet('mail')?.accounts().length;
     const handle = async (o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }; clearTimeout(timer); const key = command(o.text);
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
-      if (!key || key.length > 300 || ctx.safety.state.halted) { drop(); return no; }
+      const back = ctx.services.tryGet('improve')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
+      if (!key || key.length > 300 || ctx.safety.state.halted || mails(key)) { drop(); return no; }
       if (c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
       o.signal.throwIfAborted(); if (!ready()) { drop(); return no; }
       if (Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
@@ -74,14 +93,14 @@ export default defineModule({
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
       let ok = false, say: string | undefined, pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
-        const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i) }, { run, text: o.text, signal });
-        const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); say = job.saidBack; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum'].includes(hit.tag)) throw e; await plan(); } return; }
-        if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
+        const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), prefer, choose }, { run, text: o.text, signal });
+        const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
+        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); say = job.saidBack ?? hit.say; saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum'].includes(hit.tag)) throw e; await plan(); } return; }
+        if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
       try {
-        const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media'); // these need no hands
+        const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media' || a.do === 'prefer'); // these need no hands
         if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
       } catch (e) {
         if (e instanceof Unsure || e instanceof Replan) saw = run.labels.untrusted;
@@ -98,7 +117,7 @@ export default defineModule({
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
       preview(partial) {
         const c = control(); if (!c) return; if ((STOP.test(partial.trim()) || STOP.test(command(partial))) && c.busy) { c.stop('You said stop.'); return; } c.warm(); if (Date.now() - winsAt > 1500) { winsAt = Date.now(); void windows(); }
-        const key = command(partial); if (key === heard) return; heard = key; if (spec && spec.key !== key) drop(); clearTimeout(timer); if (!ready() || key.split(' ').length < 3 || !PLANISH.test(key) || notPlan(key)) return;
+        const key = command(partial); if (key === heard) return; heard = key; if (spec && spec.key !== key) drop(); clearTimeout(timer); if (!ready() || key.split(' ').length < 3 || !PLANISH.test(key) || notPlan(key) || mails(key)) return;
         timer = setTimeout(() => {
           const brain = ctx.services.tryGet('brain'); if (!brain || spec?.key === key || ctx.safety.state.halted || instant(partial, context()) || macros.match(partial)) return;
           const ctl = new AbortController(), q: string[] = []; let end = false, err: unknown, wake = () => {};
@@ -110,14 +129,16 @@ export default defineModule({
     });
     /** The chat brain can hand over a whole screen job; the fast planner then streams it. */
     ctx.tools.register(defineTool({
-      name: 'screen_task', title: 'Do a job on the screen', core: true, description: 'Give a whole job for the owner\'s screen in plain words (open programs, fill, click, search, prepare a message). Fastest way for several steps. It plans, acts and checks by itself and asks the owner where needed. Put every name, text and address it needs into the goal.',
+      name: 'screen_task', title: 'Do a job on the screen', core: true, description: 'Give a whole job for the owner\'s screen in plain words (open programs, fill, click, search, prepare a message). Fastest way for several steps. It plans, acts and checks by itself and asks the owner where needed. Put every name, text and address it needs into the goal. For mail use the mail tools when they are there.',
       input: z.object({ goal: z.string().min(3).max(4000), lane: z.enum(['desktop', 'browser']).default('desktop') }), risk: 1, kind: 'local', reversible: false, flow: { returnsUntrusted: true }, timeoutMs: 15 * 60_000,
       available: () => (process.platform === 'win32' || (control()?.hands.watching ?? false) ? true : 'Screen control works on Windows only.'), preview: (a) => a.goal,
       run: async (a, t) => {
         const c = control(), run = ctx.runs.get(t.runId); if (!c || !run) throw new Error('Screen control is not running.');
-        return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i) }, { run, text: a.goal, ownerText: ownerWords(ctx, run), signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); return r.status === 'pass' ? 'This is not a screen job. Use another tool.' : `Done. Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return `Not finished: ${e.message}`; throw e; } });
+        return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), prefer }, { run, text: a.goal, ownerText: ownerWords(ctx, run), signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); return r.status === 'pass' ? 'This is not a screen job. Use another tool.' : `Done. Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return `Not finished: ${e.message}`; throw e; } });
       },
     }));
+    ctx.http.route('GET /api/web-versions', {}, () => { const apps = control()?.desktop.knownApps ?? []; return { sites: SITES.map((s) => ({ id: s.id, name: s.name, how: chosen.get(s.id) ?? 'auto', installed: apps.some((a) => isApp(s, a.name)) })) }; });
+    ctx.http.route('PUT /api/web-versions', { body: z.object({ id: z.string().max(40).refine((i) => !!siteById(i), 'I do not know that service.'), how: z.enum(['auto', 'app', 'web']) }) }, (r) => { setChoice(r.body.id, r.body.how); ctx.audit.add('owner', 'web.choice', r.body); return { ok: true }; });
     ctx.http.route('GET /api/macros', {}, () => ({ macros: macros.all() }));
     ctx.http.route('DELETE /api/macros/:name', {}, (r) => ({ ok: macros.forget(r.params.name!) }));
   },

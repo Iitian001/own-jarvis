@@ -33,11 +33,11 @@ fn harmless(act: &str, i: Option<&Item>, text: &str, app: &str) -> bool {
     }
 }
 /// Needs a yes from the owner whatever the server's rules say.
-fn must(act: &str, i: Option<&Item>, text: &str) -> Option<&'static str> {
+fn must(u: &Uia, act: &str, i: Option<&Item>, text: &str, h: isize) -> Option<&'static str> {
     if i.is_some_and(|i| i.password) && matches!(act, "type" | "set" | "key") { return Some("types into a password field") }
     let k = text.to_lowercase().replace(' ', ""); let has = |x: &str| k.split('+').any(|p| p == x);
     match act { "key" if has("win") || has("meta") || (has("alt") && (has("f4") || has("ctrl"))) || (has("shift") && (has("delete") || has("del"))) => Some("is a shortcut for Windows itself"), "key" if !matches!(k.as_str(), "enter" | "return" | "space") => None,
-        "click" if !text.starts_with("left") => None, "press" | "click" | "key" => i.and_then(tickets::grave), _ => None }
+        "click" if !text.starts_with("left") => None, "press" | "click" => i.and_then(|i| tickets::grave(i, &eyes::address(u, h, center(i)))), "key" => i.and_then(|i| tickets::grave(i, "")), _ => None }
 }
 fn hash(t: &str) -> String { format!("text #{:016x}", t.bytes().fold(0xcbf29ce484222325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100000001b3))) }
 /// The act in words for the approval. Text to type is told only as a number, so that a password is never echoed; the ticket itself keeps all of it.
@@ -50,7 +50,7 @@ fn click_what(s: &Value, x: i32, y: i32) -> String {
 fn gate(u: &Uia, s: &Value, dry: bool, act: &str, i: Option<&Item>, h: isize, text: &str) -> R<f64> {
     let w = win::info(h); if win::off_limits(&w) { return Err(e("off_limits")) }
     if harmless(act, i, text, &w.app) { return Ok(0.0) }
-    let ms = need(s, dry, &print(act, i, h, &w, &if act == "click" || act == "drag" { text.to_string() } else { what(act, text) }), text, must(act, i, text), Some(&|| eyes::form(u, h, i.map(center))))?;
+    let ms = need(s, dry, &print(act, i, h, &w, &if act == "click" || act == "drag" { text.to_string() } else { what(act, text) }), text, must(u, act, i, text, h), Some(&|| eyes::form(u, h, i.map(center))))?;
     // Reading the form took a moment. The control must still be what it was.
     if ms > 0.0 { if let Some(i) = i { if !eyes::refetch(u, i).is_some_and(|f| f.name == i.name && f.role == i.role && f.enabled) { return Err(e("changed")) } if act == "click" && win::at(center(i).0, center(i).1) != h && !s["x"].is_i64() { return Err(e("covered")) } } }
     Ok(ms)
@@ -215,6 +215,6 @@ pub fn fact(u: &Uia, m: &Value) -> Value {
     let (path, pkg) = if i2.is_some() { (show["path"].clone(), show["pkg"].clone()) } else { let p = win::behind(&w, i.as_ref().map(|i| i.pid).unwrap_or(0)); (json!(p.0), json!(p.1)) };
     let free = if act == "win" { s["what"] != "close" } else { harmless(act, i2, text, &w.app) };
     let mut v = json!({"app":w.app,"path":path,"pkg":pkg,"title":w.title,"class":w.class,"hwnd":h,"item":i.as_ref().map(eyes::rec),"doc":doc,"fields":fields,"blind":blind,"form_ms":ms,"fp":show,"free":free});
-    if win::off_limits(&w) && act != "win" { v["off_limits"] = json!(true) } else if !free { let p = pass(&show, if act == "win" { "" } else { text }, if act == "win" { None } else { must(act, i2, text) }, fresh, if act == "win" { None } else { form }); for (k, x) in p.as_object().unwrap() { v[k] = x.clone() } }
+    if win::off_limits(&w) && act != "win" { v["off_limits"] = json!(true) } else if !free { let p = pass(&show, if act == "win" { "" } else { text }, if act == "win" { None } else { must(u, act, i2, text, h) }, fresh, if act == "win" { None } else { form }); for (k, x) in p.as_object().unwrap() { v[k] = x.clone() } }
     v
 }

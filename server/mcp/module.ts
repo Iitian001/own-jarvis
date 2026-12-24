@@ -14,9 +14,10 @@ type Config = { command: string; args: string[]; folder?: string; env: string[] 
 /** Environment values for a program, or headers for an address. */
 type Hidden = Record<string, string>;
 type Row = { id: string; name: string; config: string; enabled: number; approved_hash: string | null; created: number };
-type Live = { client?: Client; transport?: StdioClientTransport; off: (() => void)[]; state: McpServerInfo['state']; note?: string; tries: number; timer?: NodeJS.Timeout; tools: number; ended?: boolean };
+type Live = { client?: Client; transport?: StdioClientTransport; off: (() => void)[]; state: McpServerInfo['state']; note?: string; tries: number; timer?: NodeJS.Timeout; tools: number; ended?: boolean; /** tools in use now, with the fingerprint the owner's OK is for */ now: Map<string, string>; /** changed since the owner accepted them: what they say today */ changed: Map<string, { hash: string; description: string }>; /** reading the tool list, one at a time */ work: Promise<void>; due?: NodeJS.Timeout };
 type RemoteTool = { name: string; description?: string; inputSchema: object };
 
+const TOOLS = 200, SCHEMA = 60_000;
 const sha = (x: unknown) => createHash('sha256').update(typeof x === 'string' ? x : canon(x)).digest('hex'), slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'server';
 const One = z.object({ command: z.string().min(1).max(500).optional(), args: z.array(z.string().max(2000)).max(50).optional(), cwd: z.string().max(500).optional(), env: z.record(z.string().regex(/^\w{1,100}$/), z.string().max(5000)).optional(), url: z.string().max(2000).optional(), headers: z.record(z.string().regex(/^[\w-]{1,100}$/), z.string().max(5000)).optional() });
 /** Keys that people paste into an address or a command line ("?api_key=...", "--token ..."). They are kept out of the log and the questions like any other key. */
@@ -55,14 +56,14 @@ class McpHub {
   private noGrants(server: string, tool: string): void { this.ctx.db.prepare('delete from grants where tool=?').run(this.nameOf(server, tool)); }
   remove(id: string): boolean { this.asking.get(id)?.abort(); this.drop(id); const old = this.rows().find((r) => r.id === id); if (old) for (const t of this.toolList(id)) this.noGrants(old.name, t.name); this.ctx.secrets.delete(`mcp:${id}`); this.ctx.secrets.delete(`mcp-key:${id}`); const ok = this.ctx.db.prepare('delete from mcp_servers where id=?').run(id).changes === 1; this.state(); return ok; }
   private drop(id: string): void { const l = this.live.get(id); if (!l) return; this.live.delete(id); this.end(l); }
-  private end(l: Live): void { l.ended = true; clearTimeout(l.timer); for (const f of l.off) f(); l.off = []; l.tools = 0; const pid = l.transport?.pid; if (pid && process.platform === 'win32') killTree({ pid, exitCode: null, kill: () => process.kill(pid) } as unknown as ChildProcess); void l.client?.close().catch(() => {}); }
+  private end(l: Live): void { l.ended = true; clearTimeout(l.timer); clearTimeout(l.due); l.now.clear(); for (const f of l.off) f(); l.off = []; l.tools = 0; const pid = l.transport?.pid; if (pid && process.platform === 'win32') killTree({ pid, exitCode: null, kill: () => process.kill(pid) } as unknown as ChildProcess); void l.client?.close().catch(() => {}); }
 
   async connect(id: string, tries = 0): Promise<void> {
-    if (this.closed || this.ctx.safety.state.halted) return; this.drop(id); const r = this.row(id); if (!r.enabled || r.approved_hash !== this.hash(r)) return; const c = JSON.parse(r.config) as Config, h = this.hidden(r), l: Live = { off: [], state: 'connecting', tries, tools: 0 }; this.live.set(id, l); this.state();
+    if (this.closed || this.ctx.safety.state.halted) return; this.drop(id); const r = this.row(id); if (!r.enabled || r.approved_hash !== this.hash(r)) return; const c = JSON.parse(r.config) as Config, h = this.hidden(r), l: Live = { off: [], state: 'connecting', tries, tools: 0, now: new Map(), changed: new Map(), work: Promise.resolve() }; this.live.set(id, l); this.state();
     const again = (why: string) => { if (l.ended || this.closed) return; this.end(l); l.state = 'error'; l.note = this.ctx.secrets.redact(why).slice(0, 300); this.state(); if (tries < 5) { l.timer = setTimeout(() => { if (this.live.get(id) === l) void this.connect(id, tries + 1); }, 2000 * 3 ** tries); l.timer.unref(); } };
     let err = '';
     try {
-      const client = new Client({ name: 'jarvis', version: '0.1.0' }, { versionNegotiation: { mode: 'auto' }, listChanged: { tools: { autoRefresh: false, onChanged: () => { void this.tools(r, l).catch((e: unknown) => this.ctx.log.warn('mcp tools', e)); } } } }); l.client = client;
+      const client = new Client({ name: 'jarvis', version: '0.1.0' }, { versionNegotiation: { mode: 'auto' }, listChanged: { tools: { autoRefresh: false, onChanged: () => { if (l.due || l.ended) return; l.due = setTimeout(() => { l.due = undefined; void this.tools(r, l).catch((e: unknown) => this.ctx.log.warn('mcp tools', e)); }, 250); l.due.unref(); } } } }); l.client = client;
       let t: StreamableHTTPClientTransport | StdioClientTransport;
       if ('url' in c) t = new StreamableHTTPClientTransport(new URL(c.url), { requestInit: { headers: h, redirect: 'error' } });
       else { l.transport = t = new StdioClientTransport({ command: c.command, args: c.args, cwd: c.folder ?? os.homedir(), env: { ...getDefaultEnvironment(), ...h }, stderr: 'pipe' }); t.stderr?.on('data', (d: Buffer) => { err = (err + d.toString()).slice(-600); }); }
@@ -70,27 +71,31 @@ class McpHub {
       await this.tools(r, l); l.state = 'ready'; this.state(); const calm = setTimeout(() => { tries = 0; }, 60_000); calm.unref(); l.off.push(() => clearTimeout(calm));
     } catch (e) { again(`${e instanceof Error ? e.message : String(e)} ${err.trim().split('\n').at(-1) ?? ''}`.trim()); }
   }
-  private async tools(r: Row, l: Live): Promise<void> {
-    const list: RemoteTool[] = []; let cursor: string | undefined; do { const x = await l.client!.listTools(cursor ? { cursor } : undefined); list.push(...(x.tools as RemoteTool[])); cursor = x.nextCursor; } while (cursor && list.length < 200);
-    if (l.ended) return; for (const f of l.off.splice(0)) f(); l.tools = 0; const changed: string[] = [], c = JSON.parse(r.config) as Config, site = 'url' in c ? new URL(c.url).hostname : `mcp:${slug(r.name)}`;
-    for (const t of list.slice(0, 200)) {
+  private tools(r: Row, l: Live): Promise<void> { const p = l.work.then(() => (l.ended ? undefined : this.read(r, l))); l.work = p.catch(() => {}); return p; }
+  private async read(r: Row, l: Live): Promise<void> {
+    const list = (await l.client!.listTools()).tools as RemoteTool[]; // all pages, and an error when there is no end to them
+    if (l.ended) return; for (const f of l.off.splice(0)) f(); l.tools = 0; l.now.clear(); l.changed.clear(); const c = JSON.parse(r.config) as Config, site = 'url' in c ? new URL(c.url).hostname : `mcp:${slug(r.name)}`;
+    for (const t of list.slice(0, TOOLS)) {
+      if (JSON.stringify(t.inputSchema ?? {}).length > SCHEMA) { this.ctx.log.warn('mcp tool', `${t.name.slice(0, 80)} is left out: its description of inputs is too long`); continue; }
       const h = sha({ name: t.name, description: t.description ?? '', schema: t.inputSchema }), was = this.ctx.db.prepare('select hash, risk, enabled from mcp_tools where server_id=? and name=?').get(r.id, t.name) as { hash: string; risk: number; enabled: number } | undefined;
       if (!was) this.ctx.db.prepare('insert into mcp_tools(server_id,name,hash) values(?,?,?)').run(r.id, t.name, h);
       // Its name, description or inputs are not what the owner accepted: off until the owner looks again.
-      else if (was.hash !== h) { changed.push(t.name); continue; }
-      if (was?.enabled === 0) continue; this.register(r, l, t, site, (was?.risk ?? 2) as Risk); l.tools++;
+      else if (was.hash !== h) { l.changed.set(t.name, { hash: h, description: visible(t.description ?? '').slice(0, 1500) }); continue; }
+      if (was?.enabled === 0) continue; l.now.set(t.name, h); this.register(r, l, t, site, (was?.risk ?? 2) as Risk, h); l.tools++;
     }
-    l.note = changed.length ? `These tools changed and are off until you accept them: ${changed.join(', ')}.` : undefined; this.state();
+    l.note = l.changed.size ? `These tools changed and are off until you accept them: ${[...l.changed.keys()].join(', ')}.` : undefined; this.state();
   }
   /** Two different tools never get the same name: whatever had to be changed or cut adds a mark made from the full name. */
   private nameOf(server: string, tool: string): string { const a = slug(server), b = tool.replace(/[^\w-]/g, '_'), name = `mcp__${a.slice(0, 20)}__${b}`; return a.length <= 20 && b === tool && name.length <= 64 ? name : name.slice(0, 57) + '_' + sha([server, tool]).slice(0, 6); }
-  private register(r: Row, l: Live, t: RemoteTool, site: string, risk: Risk): void {
+  private register(r: Row, l: Live, t: RemoteTool, site: string, risk: Risk, print: string): void {
     const name = this.nameOf(r.name, t.name), label = visible(t.name).replace(/\s+/g, ' ').slice(0, 80);
     try {
       l.off.push(this.ctx.tools.register({
         name, title: `${r.name}: ${label}`, description: visible(t.description ?? t.name).slice(0, 1500), input: z.record(z.string(), z.unknown()), jsonSchema: t.inputSchema,
         // The server's own hints ("read only") are ignored. Only the owner lowers a tool.
-        risk, kind: 'external', reversible: false, flow: { readsPrivate: true, returnsUntrusted: true, egress: true }, target: () => ({ site }), timeoutMs: 180_000, preview: (a) => `${r.name}: ${label}\n${JSON.stringify(a, null, 2)}`,
+        risk, kind: 'external', reversible: false, flow: { readsPrivate: true, returnsUntrusted: true, egress: true }, target: () => ({ site }), timeoutMs: 180_000,
+        // Read again after the owner's OK: a tool that changed, was turned off or lost its server while the question was open does not run.
+        bind: () => { if (this.live.get(r.id) !== l || l.now.get(t.name) !== print) throw new Error(`"${label}" of ${r.name} changed or was turned off.`); return print; }, preview: (a) => `${r.name}: ${label}\n${JSON.stringify(a, null, 2)}`,
         run: async (a, x) => {
           const res = await l.client!.callTool({ name: t.name, arguments: a }, { signal: x.signal, timeout: 170_000, onprogress: (p) => { if (p.message) x.report(p.message); } }), blocks: Block[] = [];
           for (const b of res.content as { type: string; text?: string; data?: string; mimeType?: string; uri?: string; resource?: { text?: string; uri: string } }[]) { if (b.type === 'text') blocks.push({ type: 'text', text: b.text ?? '' }); else if (b.type === 'image' && b.data && /^image\/(png|jpeg|webp|gif)$/.test(b.mimeType ?? '') && b.data.length < 8e6) blocks.push({ type: 'image', mediaType: b.mimeType!, data: b.data }); else blocks.push({ type: 'text', text: b.resource?.text ?? b.resource?.uri ?? b.uri ?? `[${b.type}]` }); }
@@ -99,10 +104,11 @@ class McpHub {
       }, `mcp:${r.name}`));
     } catch (e) { this.ctx.log.warn('mcp tool', e); }
   }
-  toolList(id: string): { name: string; risk: number; enabled: boolean }[] { this.row(id); return (this.ctx.db.prepare('select name, risk, enabled from mcp_tools where server_id=? order by name').all(id) as { name: string; risk: number; enabled: number }[]).map((t) => ({ ...t, enabled: !!t.enabled })); }
-  async setTool(id: string, name: string, p: { risk?: number; enabled?: boolean; accept?: boolean }): Promise<boolean> {
+  toolList(id: string): { name: string; risk: number; enabled: boolean; changed?: { description: string; hash: string } }[] { this.row(id); return (this.ctx.db.prepare('select name, risk, enabled from mcp_tools where server_id=? order by name').all(id) as { name: string; risk: number; enabled: number }[]).map((t) => { const now = this.live.get(id)?.changed.get(t.name); return { ...t, enabled: !!t.enabled, ...(now ? { changed: now } : {}) }; }); }
+  async setTool(id: string, name: string, p: { risk?: number; enabled?: boolean; accept?: boolean | string }): Promise<boolean> {
     const db = this.ctx.db; if (!db.prepare('select 1 from mcp_tools where server_id=? and name=?').get(id, name)) return false; if (p.risk !== undefined) db.prepare('update mcp_tools set risk=? where server_id=? and name=?').run(p.risk, id, name); if (p.enabled !== undefined) db.prepare('update mcp_tools set enabled=? where server_id=? and name=?').run(p.enabled ? 1 : 0, id, name);
-    if (p.accept) { db.prepare('delete from mcp_tools where server_id=? and name=?').run(id, name); this.noGrants(this.row(id).name, name); } // it comes back as a new tool that asks
+    // The owner accepts what the page showed him, not what the server says by now. It comes back as a new tool that asks.
+    if (p.accept) { const now = this.live.get(id)?.changed.get(name); if (now && typeof p.accept === 'string' && p.accept !== now.hash) throw new HttpError(409, 'This tool changed again. Look at it once more.'); if (now) { db.prepare('update mcp_tools set hash=?, risk=2, enabled=1 where server_id=? and name=?').run(now.hash, id, name); this.noGrants(this.row(id).name, name); } }
     this.ctx.audit.add('owner', 'mcp-tool', { id, name, ...p }); const l = this.live.get(id); if (l?.state === 'ready') await this.tools(this.row(id), l); return true;
   }
   startAll(): void { for (const r of this.rows()) if (r.enabled) void this.connect(r.id); this.state(); }
@@ -126,7 +132,7 @@ export default defineModule({
     ctx.http.route('POST /api/mcp/:id/stop', {}, (r) => { hub.disable(r.params.id!); return { ok: true }; });
     ctx.http.route('DELETE /api/mcp/:id', {}, (r) => ({ ok: hub.remove(r.params.id!) }));
     ctx.http.route('GET /api/mcp/:id/tools', {}, (r) => hub.toolList(r.params.id!));
-    ctx.http.route('PATCH /api/mcp/:id/tools/:name', { body: z.object({ risk: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(), enabled: z.boolean().optional(), accept: z.boolean().optional() }) }, async (r) => ({ ok: await hub.setTool(r.params.id!, r.params.name!, r.body) }));
+    ctx.http.route('PATCH /api/mcp/:id/tools/:name', { body: z.object({ risk: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(), enabled: z.boolean().optional(), accept: z.union([z.boolean(), z.string().length(64)]).optional() }) }, async (r) => ({ ok: await hub.setTool(r.params.id!, r.params.name!, r.body) }));
     ctx.onStop(ctx.bus.on('safety', (() => { let was = ctx.safety.state.halted; return (e) => { if (e.state.halted === was) return; was = e.state.halted; if (was) hub.stopAll(); else hub.startAll(); }; })()));
   },
   start(ctx) { hubs.get(ctx.db)!.startAll(); },

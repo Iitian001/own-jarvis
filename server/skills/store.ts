@@ -75,7 +75,7 @@ export class Skills implements SkillsService {
     else tests.push(...d.tests);
     const m: Manifest = { body: d.body, tools: d.tools, params: d.params, tests, warnings: warningsFor(d) }, version = (this.rows(d.name)[0]?.version ?? 0) + 1, state: SkillState = problems.length ? 'draft' : 'waiting';
     const base = { name: d.name, version, kind: d.kind, description: d.description, source: o.source, untrusted: o.untrusted ? 1 : 0 }, sha = hash(base, m);
-    this.c.db.prepare("update skills set state='off' where name=? and state in ('draft','waiting')").run(d.name);
+    this.c.db.prepare("update skills set state='off' where name=? and state='waiting'").run(d.name); // a draft stays a draft: it did not pass
     this.c.db.prepare('insert into skills(name,version,kind,description,source,state,sha,manifest,untrusted,created) values(@name,@version,@kind,@description,@source,@state,@sha,@manifest,@untrusted,@created)').run({ ...base, state, sha, manifest: JSON.stringify(m), created: Date.now() });
     this.c.audit.add(o.source === 'owner' ? 'owner' : 'jarvis', 'skill.new', { name: d.name, version, kind: d.kind, sha, state, problems }); this.c.bus.emit({ type: 'skill.changed', name: d.name });
     return { skill: this.version(d.name, version)!, ok: !problems.length, problems };
@@ -99,6 +99,7 @@ export class Skills implements SkillsService {
   /** Only reached by the owner's click: the page's route, or a gate approval that showed this exact text. */
   activate(name: string, sha: string, how: string): FullSkill {
     const s = this.verified(name, sha); if (s.state === 'draft') throw new Error('This version did not pass its tests.'); if (s.state === 'changed') throw new Error('This version was changed after it was made.');
+    if ((s.kind === 'code' && !s.tests?.length) || s.tests?.some((t) => t.ok !== true) || s.tools.some((t) => NOT_FOR_AGENTS.has(t))) throw new Error('This version did not pass its tests.'); // older data can have it as "off"
     this.c.db.transaction(() => { this.c.db.prepare("update skills set state='off' where name=? and state='active'").run(name); this.c.db.prepare("update skills set state='active', approved_at=? where name=? and version=?").run(Date.now(), name, s.version); }).immediate();
     this.c.audit.add('owner', 'skill.on', { name, version: s.version, sha, how }); this.c.bus.emit({ type: 'skill.changed', name }); return this.version(name, s.version)!;
   }

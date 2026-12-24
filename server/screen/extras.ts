@@ -14,8 +14,9 @@ export type Extra = { label: string; value: string };
 export function extras(l: Look, f: Found, o: { want: string[]; normal?: RegExp; whole?: boolean }): Extra[] {
   const want = o.want.map(flat), all = want.join(' \n '), out: Extra[] = [], add = (label: string, value: string): void => { if (!out.some((x) => x.label === label && x.value === value)) out.push({ label, value }); }, has = (v: string): boolean => out.some((x) => `${x.label} ${x.value}`.toLowerCase().includes(v.toLowerCase()));
   const expected = (name: string, value: string): boolean => { const v = flat(value); return !v || v === 'false' || v === 'off' || want.includes(v) || v === flat(name) || (v === 'chosen' && !o.whole) /* the line that is open in a list */ || AROUND.test(name) || !!o.normal?.test(name); };
-  for (const [name, value] of fields(f.content)) if (!expected(name, value)) add(name || 'Field', value);
-  for (const c of l.controls) if (/^(edit|textbox|combo|textarea)/.test(c.role) && !c.secret && c.value && !expected(c.name, c.value) && !has(`${c.name || 'field'} ${c.value.slice(0, 80)}`)) add(c.name || 'Field', c.value);
+  const whole = fields(f.content), shown = (v: string): boolean => /…$/.test(v) && v.length > 180 && whole.some(([, x]) => flat(x).startsWith(flat(v.slice(0, -1)))); // the control list shortens long texts; the whole one is judged as a field
+  for (const [name, value] of whole) if (!expected(name, value)) add(name || 'Field', value);
+  for (const c of l.controls) if (/^(edit|textbox|combo|textarea)/.test(c.role) && !c.secret && c.value && !expected(c.name, c.value) && !shown(c.value) && !has(`${c.name || 'field'} ${c.value.slice(0, 80)}`)) add(c.name || 'Field', c.value);
   for (const c of l.controls) if (/^(remove|delete) (attachment|file|photo|image)\b|^attachment\b.*\S/i.test(c.name)) add('Attached', c.name);
   if (o.whole) {
     const own = new Set(`${l.title} ${l.controls.filter((c) => /^google account:/i.test(c.name)).map((c) => c.name).join(' ')}`.toLowerCase().match(MAIL) ?? []), text = [...l.controls.map((c) => `${c.name} ${c.value ?? ''}`), l.text ?? ''].join('\n');

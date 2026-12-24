@@ -89,6 +89,8 @@ export type ServerEvent =
   | { type: 'mission'; mission: Mission }
   | { type: 'agent'; agent: Agent }
   | { type: 'skill.changed'; name: string }
+  /** Ideas, updates or versions of Jarvis's own code changed: read GET /api/improve again. */
+  | { type: 'improve.changed' }
   | { type: 'voice.status'; status: VoiceStatus }
   | { type: 'voice.transcript'; transcript: Transcript }
   | { type: 'voice.speech'; item: SpeechItem }

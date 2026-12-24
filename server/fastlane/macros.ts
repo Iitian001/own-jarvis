@@ -25,7 +25,7 @@ export class Macros {
   make(said: string, lines: string[]): { name: string; phrase: string; steps: string } | null {
     const t = command(said); if (!lines.length || t.length > 300 || (STALE.test(t) && !(lines.some((l) => / when="/.test(l)) && !lines.some((l) => /\b20\d\d/.test(l))))) return null;
     if (this.list.some((m) => m.said === t)) return null; const vals = new Set<string>();
-    for (const l of lines) { for (const m of l.matchAll(/="([^"]*)"/g)) vals.add(m[1]!); const m = /^fill [^=]+ = (.+)$/.exec(l); if (m) vals.add(m[1]!); }
+    for (const l of lines) { for (const m of l.matchAll(/="([^"]*)"/g)) vals.add(m[1]!); const m = /^(?:fill|site) [^=]+ = (.+)$/.exec(l) ?? /^play (.+)$/.exec(l); if (m) vals.add(m[1]!); }
     let n = 0, pat = t, out = lines.slice();
     for (const v of [...vals].sort((a, b) => b.length - a.length)) { const c = clean(v.replace(/^@/, '')); if (c.length < 3) continue; const at = pat.split(new RegExp(`(?<=^| )${esc(c)}(?= |$)`)); if (at.length !== 2) continue; const k = n++; pat = at.join(A + k + Z); out = out.map((l) => l.replace(new RegExp(`(?<![\\p{L}\\p{N}])${esc(c)}(?![\\p{L}\\p{N}])`, 'giu'), A + k + Z)); }
     if (/\u0002 ?\u0001/.test(pat)) return null; // two replaceable parts side by side cannot be told apart later

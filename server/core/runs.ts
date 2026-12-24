@@ -5,12 +5,14 @@ import type { Audit } from './audit.ts';
 import { awake } from './awake.ts';
 import type { Bus } from './bus.ts';
 import type { Db } from './db.ts';
-import { frontPageOf, GateRefused, normalUrl, urlsIn, urlsSaid, type Gate } from './gate.ts';
+import { digest, frontPageOf, GateRefused, normalUrl, urlsIn, urlsSaid, type Gate } from './gate.ts';
 import type { Safety } from './safety.ts';
 import type { SettingsStore } from './settings.ts';
 import type { ToolRegistry } from './tools.ts';
 
-const MAX_TEXT = 24_000, KEEP = 9_000;
+const MAX_TEXT = 24_000, KEEP = 9_000, MAX_OPEN = 5, MAX_NO = 5;
+/** What the owner was asked in one piece of work, helpers included. A confused model must not ask for the same thing until he gives in, or cover the screen with questions. */
+type Asked = { no: Map<string, number>; noTo: Map<string, number>; open: number; line: (() => void)[] };
 const text = (t: string): Block => ({ type: 'text', text: t });
 const isShort = (s: string, n = 160) => { const one = visible(s).replace(/\s+/g, ' ').trim(); return one.length > n ? one.slice(0, n - 1) + '…' : one; };
 
@@ -38,9 +40,10 @@ class Clock {
 class Run implements RunHandle {
   readonly id = randomUUID(); readonly origin; readonly signal: AbortSignal; readonly conversationId?: string; readonly missionId?: string; readonly agentId?: string;
   private d: Deps; private o: RunOptions; private ctl = new AbortController(); private clocks = new Set<Clock>(); private asks = 0; private askedAt = 0; private waited = 0; private onEnd: () => void;
-  /** A private chat: its words are not written to the database. */ private quiet: boolean;
+  /** A private chat: its words are not written to the database. */ readonly quiet: boolean;
   /** Addresses the model wrote before anybody else did. Reading them back from a tool does not make them known, or it could pack private words into one and wave it through. Shared with helpers. */
   private made: Set<string>;
+  private asked: Asked;
   private l: Labels = { untrusted: false, private: false, urls: [], sites: [] };
   private allowed?: Set<string>; private calls = 0; private max: number; private finished = false;
   private reads = new Set<Promise<unknown>>(); private writes: Promise<unknown> = Promise.resolve();
@@ -50,7 +53,7 @@ class Run implements RunHandle {
     this.d = d; this.o = o; this.onEnd = onEnd; this.origin = o.origin; this.agentId = o.agentId;
     this.conversationId = o.conversationId ?? o.parent?.conversationId; this.missionId = o.missionId ?? o.parent?.missionId;
     const p = o.parent as Run | undefined;
-    this.made = p?.made ?? new Set(); this.quiet = !!p?.quiet || (!!this.conversationId && !!d.quiet?.(this.conversationId));
+    this.made = p?.made ?? new Set(); this.asked = p?.asked ?? { no: new Map(), noTo: new Map(), open: 0, line: [] }; this.quiet = !!p?.quiet || (!!this.conversationId && !!d.quiet?.(this.conversationId));
     if (o.tools || p?.allowed) this.allowed = new Set((o.tools ?? [...p!.allowed!]).filter((t) => !p?.allowed || p.allowed.has(t)));
     this.max = o.maxToolCalls ?? d.settings.get().limits.toolCallsPerTurn;
     this.signal = AbortSignal.any([this.ctl.signal, d.safety.signal, ...(o.signal ? [o.signal] : []), ...(p ? [p.signal] : [])]);
@@ -72,6 +75,12 @@ class Run implements RunHandle {
   hold(): () => void {
     const up = (this.o.parent as Run | undefined)?.hold(); if (!this.asks++) { this.askedAt = awake(); for (const c of this.clocks) c.hold(); }
     return () => { if (!--this.asks) { this.waited += awake() - this.askedAt; if (!this.finished) for (const c of this.clocks) c.go(); } up?.(); };
+  }
+  /** One of the few places for an open question. Waiting for one does not use up time. Returns the function that frees it. */
+  private async place(): Promise<() => void> {
+    const a = this.asked; if (a.open < MAX_OPEN) a.open++;
+    else { const go = this.hold(); try { await new Promise<void>((ok) => { const next = () => { this.signal.removeEventListener('abort', out); ok(); }, out = () => { const i = a.line.indexOf(next); if (i >= 0) { a.line.splice(i, 1); a.open++; ok(); } }; if (this.signal.aborted) { a.open++; return ok(); } a.line.push(next); this.signal.addEventListener('abort', out, { once: true }); }); } finally { go(); } }
+    let mine = true; return () => { if (!mine) return; mine = false; const next = a.line.shift(); if (next) next(); else a.open--; }; // the place goes straight to the next one
   }
   stop(why = 'stopped'): void { this.ctl.abort(new Error(why)); }
   finish(status: 'done' | 'failed' | 'stopped', note?: string): void {
@@ -111,6 +120,11 @@ class Run implements RunHandle {
     const to = (a: GateAction): string | undefined => (a.flow?.egress && a.target?.url ? normalUrl(a.target.url) ?? undefined : undefined);
     try { action = await build(); const u = to(action); if (u && this.o.ownerText && frontPageOf(u, this.o.ownerText)) { this.mark({ urls: [u] }); if (seen !== this.l) seen.urls.push(u); } } catch (e) { return fail(`Could not check this action, so nothing was done: ${e instanceof Error ? e.message : String(e)}`, 'rule'); }
 
+    // He said no to exactly this twice (once can be a slip), or to this sort of thing again and again. His next message starts a new run, so he can still change his mind.
+    const print = digest(action.tool, action.args, action.binding), ask = () => this.d.gate.decide(action, seen).do === 'ask';
+    const enough = () => ((this.asked.no.get(print) ?? 0) >= 2 ? 'The owner already said no to exactly this. Do not try it again.' : (this.asked.noTo.get(t.name) ?? 0) >= MAX_NO && ask() ? `The owner said no to "${t.title}" ${MAX_NO} times. Do not ask again. Say in words what you need.` : undefined);
+    let free: (() => void) | undefined; if (ask()) free = await this.place(); const why = enough(); if (why) { free?.(); return fail(why, 'owner'); }
+
     const site = action.target?.site ?? (action.target?.url && URL.canParse(action.target.url) ? new URL(action.target.url).hostname : undefined);
     const started = performance.now(); let begun = false, undo: Json | undefined;
     const end = (ok: boolean, summary: string, refused?: string) => {
@@ -127,7 +141,7 @@ class Run implements RunHandle {
     };
     try {
       const raw = await this.d.gate.execute(action, { runId: this.id, origin: this.origin, labels: seen, signal: this.signal, agentId: this.agentId, ...(this.quiet ? { quiet: true } : {}) }, async () => {
-        begun = true;
+        begun = true; free?.(); // answered: the next question may come
         // Labels before the work: an error text, a tool that runs out of time or a stop halfway can carry the same words as a good answer.
         if (t.flow?.returnsUntrusted) this.mark({ untrusted: true });
         if (t.flow?.readsPrivate) this.mark({ private: true, sites: [site ?? 'laptop'] });
@@ -149,11 +163,11 @@ class Run implements RunHandle {
       return { ok: true, content: blocks, ...(outside ? { untrusted: true } : {}) };
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (e instanceof GateRefused) { const r = ({ rule: 'rule', owner: 'owner', expired: 'expired', stopped: 'stopped', changed: 'rule' } as const)[e.code]; end(false, msg, r); return fail(msg, r); }
+      if (e instanceof GateRefused) { if (e.code === 'owner') { this.asked.no.set(print, (this.asked.no.get(print) ?? 0) + 1); this.asked.noTo.set(t.name, (this.asked.noTo.get(t.name) ?? 0) + 1); } const r = ({ rule: 'rule', owner: 'owner', expired: 'expired', stopped: 'stopped', changed: 'rule' } as const)[e.code]; end(false, msg, r); return fail(msg, r); }
       end(false, msg); 
       if (t.flow?.returnsUntrusted) return { ok: false, untrusted: true, content: [text(wrapOutside(this.d.redact(msg).slice(0, 2000), t.title))] };
       return fail(`It did not work: ${msg}`.slice(0, 2000), this.signal.aborted ? 'stopped' : undefined);
-    }
+    } finally { free?.(); }
   }
 }
 

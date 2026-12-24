@@ -15,8 +15,9 @@ export class GateRefused extends Error {
 export const digest = (tool: string, args: unknown, binding = ''): string => createHash('sha256').update(tool + '\0' + canon(args) + '\0' + binding).digest('hex');
 
 export const normalUrl = (u: string): string | null => { try { const x = new URL(u); x.hash = ''; return x.href; } catch { return null; } };
-/** Addresses written word for word in a text. */
-export const urlsIn = (s: string): string[] => [...new Set((s.match(/https?:\/\/[^\s"'<>\\)\]}]+/g) ?? []).map((u) => normalUrl(u.replace(/[.,;:!?]+$/, ''))).filter((u): u is string => !!u))];
+const MANY = 2000;
+/** Addresses written word for word in a text: the first 2000, so a page made of nothing else cannot keep Jarvis busy. */
+export const urlsIn = (s: string): string[] => { const out = new Set<string>(); let n = 0; for (const [u] of s.matchAll(/https?:\/\/[^\s"'<>\\)\]}]+/g)) { if (++n > MANY) break; const x = normalUrl(u.replace(/[.,;:!?]+$/, '')); if (x) out.add(x); } return [...out]; };
 /** Addresses the owner named, also without https: "open bbc.com" means both spellings of its front page, and nothing longer than what was said. */
 export const urlsSaid = (s: string): string[] => [...new Set([...urlsIn(s), ...(s.match(/(?<![\w@./-])(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:\/[^\s"'<>\\)\]}]*)?(?![\w@-])/gi) ?? []).slice(0, 40).flatMap((d) => { const x = d.replace(/^www\./i, '').replace(/[.,;:!?]+$/, ''); return [`https://${x}`, `https://www.${x}`, `http://${x}`, `http://www.${x}`]; }).map(normalUrl).filter((u): u is string => !!u)])];
 /** "Open whatsapp": the bare front page of the site with exactly that name. It carries nothing, so it is fine whoever wrote it. */
@@ -133,7 +134,7 @@ export class Gate {
     const ap: Approval = { id, runId: ctx.runId, agentId: ctx.agentId, origin: ctx.origin, tool: a.tool, title: show(o.title ?? a.tool), preview: show(a.preview), reason, kind: a.kind, risk: a.risk, reversible: a.reversible, digest: dig, args: JSON.parse(cleanJson(a.args, this.redact)) as unknown, created: now, expires: now + ttl, status: 'pending',
       ...(a.steps ? { steps: a.steps.map((x) => ({ text: show(x.text), ...(x.detail === undefined ? {} : { detail: show(x.detail) }) })) } : {}), ...(a.changes ? { changes: a.changes.map((x) => ({ label: show(x.label), before: show(x.before), after: show(x.after) })) } : {}) };
     this.db.prepare('insert into approvals(id,run_id,agent_id,origin,tool,title,args,digest,preview,kind,risk,reversible,reason,status,created,expires,extra) values(@id,@runId,@agentId,@origin,@tool,@title,@args,@digest,@preview,@kind,@risk,@reversible,@reason,@status,@created,@expires,@extra)').run({ id, runId: ap.runId, agentId: ap.agentId ?? null, origin: ap.origin, tool: ap.tool, title: ap.title, args: JSON.stringify(ap.args), digest: dig, preview: ap.preview, kind: ap.kind, risk: ap.risk, reversible: ap.reversible ? 1 : 0, reason, status: 'pending', created: ap.created, expires: ap.expires, extra: ap.steps || ap.changes ? JSON.stringify({ steps: ap.steps, changes: ap.changes }) : null });
-    this.audit.add(ctx.agentId ?? ctx.origin, 'ask', { id, preview: ap.preview, reason, digest: dig }, { runId: ctx.runId, tool: a.tool });
+    this.audit.add(ctx.agentId ?? ctx.origin, 'ask', { id, preview: ctx.quiet ? '(private chat)' : ap.preview, reason, digest: dig }, { runId: ctx.runId, tool: a.tool });
     const status = await new Promise<ApprovalStatus>((resolve) => {
       const go = this.hold(ctx.runId);
       const end = (s: ApprovalStatus) => { go(); clearTimeout(timer); ctx.signal.removeEventListener('abort', stop); this.safety.signal.removeEventListener('abort', stop); this.waiting.delete(id); this.bus.emit({ type: 'approval.resolved', id, status: s }); resolve(s); };
@@ -143,6 +144,8 @@ export class Gate {
       ctx.signal.addEventListener('abort', stop, { once: true }); this.safety.signal.addEventListener('abort', stop, { once: true });
       this.bus.emit({ type: 'approval.request', approval: ap });
     });
+    // A private chat leaves its words behind only when the owner said yes to them.
+    if (ctx.quiet && status !== 'approved') this.db.prepare("update approvals set preview='(private chat)', args='{}', extra=null where id=?").run(id);
     return { id, status };
   }
 

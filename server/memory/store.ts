@@ -23,11 +23,17 @@ const hiddenCard = (x: string): boolean => (plain(x).replace(/\boh\b/g, '0').rep
 const card = (x: string): boolean => (x.match(/\d[\d -]{11,}\d/g) ?? []).some((c) => { const d = c.replace(/\D/g, ''); if (d.length < 13 || d.length > 19) return false; let n = 0; [...d].reverse().forEach((ch, i) => { let v = +ch; if (i % 2 && (v *= 2) > 9) v -= 9; n += v; }); return n % 10 === 0; });
 export const secretish = (x: string): boolean => SECRET.test(x) || SECRET.test(plain(x)) || card(x) || hiddenCard(x);
 /** Web addresses, mail addresses, names of sites and @names, each as one whole. */
-const LINKS = /https?:\/\/[^\s"'<>]+|[\p{L}\p{N}_.+-]+@[\p{L}\p{N}_.-]+[\p{L}\p{N}]|@[\p{L}\p{N}_.]{2,}|(?<![\p{L}\p{N}@.-])(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?:\/[^\s"'<>]*)?/gu;
+const LINKS = /https?:\/\/[^\s"'<>]+|(?<![\p{L}\p{N}_.+-])[\p{L}\p{N}_.+-]+@[\p{L}\p{N}_.-]+[\p{L}\p{N}]|@[\p{L}\p{N}_.]{2,}|(?<![\p{L}\p{N}@.-])(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?:\/[^\s"'<>]*)?/gu;
 const links = (x: string): string[] => (plain(x).match(LINKS) ?? []).map((l) => l.replace(/^https?:\/\/(www\.)?|^www\./, '').replace(/[.,;:!?)\]}/]+$/, ''));
 /** Numbers as groups: "555 0199" is one number with two groups, and "1,450" or "3:30" is one group. */
 const numbers = (x: string): string[][] => (plain(x).replace(LINKS, ' ').match(/\d(?:[\d ().,:/-]*\d)?/g) ?? []).map((n) => n.replace(/[.,](?=\d{3}(?!\d))/g, '').match(/\d+(?:[.,:]\d+)*/g)!);
 const spoken = (x: string): number[] => (plain(x).match(/\p{L}+/gu) ?? []).flatMap((w) => (Object.hasOwn(SAID, w) ? [SAID[w]!] : []));
+const NOT = /(^| )(not|never|no|cannot|without|\p{L}+n t|can t)( |$)/u;
+/** "I am not allergic to nuts" does not say "allergic to nuts": true when a "not" stands right before the quote, everywhere it was said, and the memory leaves it out. */
+export const flipped = (text: string, quote: string, said: string): boolean => {
+  const q = norm(quote); if (NOT.test(q) || NOT.test(norm(text))) return false;
+  const places = said.split(/[.!?;:,\n]+/).map(norm).filter((p) => ` ${p} `.includes(` ${q} `)); return places.length > 0 && places.every((p) => NOT.test(` ${p} `.slice(0, ` ${p} `.indexOf(` ${q} `)).trim().split(' ').slice(-3).join(' ')));
+};
 /** A memory may only contain addresses and numbers that the owner wrote, each as a whole: "5" is not proven by "555", nor "eve@x.com" by "steve@x.com". */
 export function proven(text: string, said: string): boolean {
   const known = new Set(links(said)); for (const l of [...known]) if (!l.includes('@')) known.add(l.split(/[/:?#]/)[0]!); if (links(text).some((l) => !known.has(l))) return false;
@@ -56,6 +62,7 @@ export class MemoryStore {
       if (!s || s.role !== 'user' || s.origin !== 'owner') return { ok: false, why: 'Only something the owner said can be remembered.' };
       if (this.db.prepare('select incognito from conversations where id=?').pluck().get(s.c) === 1) return { ok: false, why: 'Nothing is remembered from a private chat.' };
       const q = norm(m.quote); if (q.length < 3 || !norm(s.text).includes(q)) return { ok: false, why: 'The quote is not in the owner\'s message.' };
+      if (flipped(text, m.quote, s.text)) return { ok: false, why: 'The owner said "not" right before these words. Quote the whole sentence.' };
       if (!proven(text, this.owner(s.c))) return { ok: false, why: 'An address or number in it did not come from the owner.' };
       if (this.db.prepare('select 1 from memory_tombstones where source_msg=? and quote_hash in (?,?)').get(m.sourceMessageId, this.hash(m.quote), this.hash(text))) return { ok: false, why: 'The owner asked to forget this.' };
     }

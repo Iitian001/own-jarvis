@@ -3,6 +3,7 @@ name: Windows picture
 on:
   workflow_dispatch:
   push:
+    branches: ["**"] # a version tag would otherwise start this too: GitHub ignores "paths" for tags
     paths: ["tests/windows/picture.ts", ".github/workflows/windows-picture.yml"]
 concurrency: { group: "windows-picture-${{ github.ref }}", cancel-in-progress: true }
 permissions:

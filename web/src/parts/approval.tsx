@@ -30,7 +30,7 @@ function Card({ a, more }: { a: Question; more: number }) {
   const always = (a.args as { always?: { key: string; label: string } } | null)?.always;
   const canGrant = a.risk === 2 && ['write', 'external', 'local'].includes(a.kind);
   return <section ref={box} tabIndex={-1} role="alertdialog" aria-labelledby="ap-t" aria-describedby="ap-d" className={'approval risk-' + a.risk}>
-    <p className="ap-kind">{WHAT[a.kind]}{a.reversible ? ', can be undone' : ''}{more ? <span>{more} more after this</span> : null}</p>
+    <p className="ap-kind">{a.tool === 'apply_update' ? 'Changes the code of Jarvis' : WHAT[a.kind]}{a.reversible ? ', can be undone' : ''}{more ? <span>{more} more after this</span> : null}</p>
     <h2 id="ap-t">{a.title}</h2>
     <div ref={pre} id="ap-d" className="ap-what" tabIndex={0} onScroll={look}><What a={a} /></div>{rest ? <p className="ap-more">There is more. Scroll down inside the box to read all of it.</p> : null}
     <p className="by">{a.reason} Asked for by {agent ? `the agent ${agent}` : WHO[a.origin]}. The question ends at {clock(a.expires)}.</p>

@@ -8,6 +8,8 @@ type Item = [id: number, role: string, name: string, value: string, state: strin
 const F = { focus: 1, disabled: 2, password: 4, opens: 8, press: 16, readonly: 32, text: 64 };
 /** How long the owner's hands must rest before a step they interrupted is tried again. */
 const REST = 1200;
+/** More than any browser window shows at once: the tabs must not be cut off by a long page. */
+const MANY = 3000;
 const EDITORS = /^(notepad|wordpad|winword|onenote|testapp)\.exe$/i;
 /** Plain words for the helper's short codes. Codes that mean "look again" become Replan. */
 export function trouble(m: Msg): Error {
@@ -25,6 +27,13 @@ export type Win = { hwnd: number; title: string; app: string; class: string; pid
 export const isOwnPage = (w: { title: string; app: string }): boolean => BROWSERS.test(w.app) && OWN_TITLE.test(w.title);
 /** One tab of one browser window. The number stays the same for as long as the tab lives. */
 export type Tab = { hwnd: number; id: number };
+/** The browser window in front: its own tabs, and the address of the page it shows. */
+export type Strip = { hwnd: number; app: string; title: string; tabs: { id: number; name: string; on: boolean }[]; url?: string };
+const area = (i: Item): number => i[8] * i[9];
+/** The page itself. Frames inside it are documents too, but never larger. */
+const pageOf = (items: Item[]): Item | undefined => items.filter((i) => i[1] === 'document').sort((a, b) => area(b) - area(a))[0];
+/** The browser's own tabs. A page can call anything a tab, but it can only draw inside itself. */
+const ownTabs = (items: Item[]): Item[] => { const p = pageOf(items); return items.filter((i) => { if (i[1] !== 'tab') return false; const x = i[6] + i[8] / 2, y = i[7] + i[9] / 2; return !p || x < p[6] || x > p[6] + p[8] || y < p[7] || y > p[7] + p[9]; }); };
 export type AppEntry = { name: string; target: string };
 
 export class Desktop implements Driver {
@@ -65,7 +74,7 @@ export class Desktop implements Driver {
     const shows = async (h: number) => { for (let n = 0; n < 60; n++) { const t = await this.windows(); if (o.title.test(t.windows.find((x) => x.hwnd === h)?.title ?? '')) return true; await sleep(25, signal); } return false; };
     if (o.tab) { // this one and no other: an older tab can have the same name and the same words in it
       const { hwnd, id } = o.tab; if ((await this.windows()).front !== hwnd) await this.run([{ do: 'front', hwnd }], signal);
-      const tabs = (await this.items(signal)).items.filter((i) => i[1] === 'tab'), like = tabs.filter((i) => o.title.test(i[2])), t = tabs.find((i) => i[0] === id) ?? (like.length === 1 ? like[0]! : undefined);
+      const all = (await this.items(signal, MANY)).items, tabs = all.filter((i) => i[1] === 'tab' && (i[0] === id || ownTabs(all).includes(i))), like = tabs.filter((i) => o.title.test(i[2])), t = tabs.find((i) => i[0] === id) ?? (like.length === 1 ? like[0]! : undefined);
       if (!t) throw new Replan(like.length ? 'More than one tab looks like the page I opened.' : 'The page I opened is gone.'); if (!/selected|chosen/.test(t[4])) await this.tap(t[0], signal); if (!(await shows(hwnd))) throw new Replan('The page I opened shows something else now.'); return;
     }
     const w = await this.windows(), hit = w.windows.find((x) => !isOwnPage(x) && o.title.test(x.title) && (!o.windowId || String(x.hwnd) === o.windowId)) ?? w.windows.find((x) => String(x.hwnd) === o.windowId);
@@ -80,7 +89,21 @@ export class Desktop implements Driver {
 
   private async tap(id: number, signal: AbortSignal): Promise<void> { const step = { do: 'press', id }, k = await this.h.ask('fact', { step }); if (k.err) throw trouble(k); await this.run([this.with(step, { pass: k.ticket })], signal); }
   /** The browser tab that is open in the front window, if it shows its tabs. */
-  async tab(signal: AbortSignal): Promise<Tab | undefined> { const r = await this.items(signal), t = r.items.find((i) => i[1] === 'tab' && /selected|chosen/.test(i[4])); return t && { hwnd: r.hwnd as number, id: t[0] }; }
+  async tab(signal: AbortSignal): Promise<Tab | undefined> { const r = await this.strip(signal), t = r.tabs.find((i) => i.on); return t && { hwnd: r.hwnd, id: t.id }; }
+  async strip(signal: AbortSignal): Promise<Strip> {
+    const r = await this.items(signal, MANY), url = pageOf(r.items)?.[3];
+    return { hwnd: r.hwnd as number, app: r.app as string, title: r.title as string, tabs: ownTabs(r.items).map((i) => ({ id: i[0], name: i[2], on: /selected|chosen/.test(i[4]) })), ...(url && /^https?:/.test(url) ? { url } : {}) };
+  }
+  async raise(hwnd: number, signal: AbortSignal): Promise<void> { if ((await this.windows()).front !== hwnd) await this.run([{ do: 'front', hwnd }], signal); }
+  /** Goes to a tab and waits until its page tells its address. While the page changes, the old address can still be there, so one that does not fit has to stay for a moment before it counts. */
+  async showTab(id: number, fits: (url: string) => boolean, signal: AbortSignal, ms = 3000): Promise<string | undefined> {
+    await this.tap(id, signal); let last: string | undefined, since = Date.now();
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(30, signal)) {
+      const s = await this.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); const t = s?.tabs.find((x) => x.id === id); if (!s || !t?.on) { since = Date.now(); continue; }
+      if (s.url && fits(s.url)) return s.url; if (s.url !== last) { last = s.url; since = Date.now(); } if (last && Date.now() - since > 700) break;
+    }
+    return last;
+  }
 
   /** The newest control list of the front window. Normally already in memory; waits only while it is being read. */
   private async items(signal: AbortSignal, max = 400): Promise<Msg & { items: Item[] }> {
@@ -96,7 +119,7 @@ export class Desktop implements Driver {
   async look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look> {
     await this.aside(o.signal); const r = await this.items(o.signal);
     const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));
-    const url = r.items.find((i) => i[1] === 'document' && /^https?:/.test(i[3]))?.[3];
+    const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) ? page : undefined;
     const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls };
     if (o.picture) { const s = await this.h.ask('shot', { full: true, half: true, q: 60 }); if (s.jpeg) look.jpeg = { data: s.jpeg as string, width: s.w as number, height: s.h as number }; }
     return look;

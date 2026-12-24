@@ -3,7 +3,9 @@ name: Windows packages
 on:
   workflow_dispatch:
   push:
+    branches: ["**"] # a version tag would otherwise start this too: GitHub ignores "paths" for tags
     paths: ["prototypes/fact-check/windows-check/**", ".github/workflows/windows-packages.yml"]
+concurrency: { group: "windows-packages-${{ github.ref }}", cancel-in-progress: true }
 permissions:
   contents: read
 jobs:

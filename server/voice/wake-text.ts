@@ -12,6 +12,9 @@ const LEAD = /^(?:hey|hi|ok|okay|yo|hello|a|hay|he|good|morning|evening|afternoo
 
 export const hasDecoy = (text: string) => words(text).some(w => DECOY.test(w));
 
+/** Does this text say our name anywhere? */
+export const names = (text: string, name = 'jarvis') => words(text).some((w) => (ALIAS[name] ?? [name]).includes(w.replace(/'s$/, '')));
+
 export interface Wake { hit: boolean; command: string }
 /** `acoustic`: the browser's "Hey Jarvis" model fired during this utterance, so a mangled spelling is accepted. */
 export function wake(text: string, name = 'jarvis', acoustic = false): Wake {

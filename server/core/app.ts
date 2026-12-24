@@ -6,7 +6,7 @@ import { Audit } from './audit.ts';
 import { Sessions } from './auth-session.ts';
 import { Bus } from './bus.ts';
 import { loadConfig, VERSION, type Config } from './config.ts';
-import { backupDaily, lockFolder, migrate, openDb, type Db } from './db.ts';
+import { backupDaily, lockFolder, migrate, openOrRestore, type Db } from './db.ts';
 import { Gate } from './gate.ts';
 import { HealthBoard, startTelemetry } from './health.ts';
 import { HttpServer, type ServerDeps } from './http.ts';
@@ -40,17 +40,17 @@ export async function createApp(over: Partial<Config> = {}, o: { modules?: Jarvi
   const config = loadConfig(over), unlock = lockFolder(config.dataDir); let app: App; try { app = await build(config, o, unlock); } catch (e) { unlock(); throw e; } return app;
 }
 async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, unlock: () => void): Promise<App> {
-  const db = openDb(config.dbFile);
+  const { db, note: lost } = openOrRestore(config.dbFile, config.dataDir);
   const secrets = new Secrets(db, config), redact = (s: string) => secrets.redact(s), logs = makeLog(config, redact), log = logs.log('core');
   const onError = (e: unknown, where: string) => log.error(where, e);
   const bus = new Bus((e) => onError(e, 'bus')), audit = new Audit(db, secrets.derive('audit'), redact), settings = new SettingsStore(db, bus, audit), safety = new Safety(db, bus, audit);
   const gate = new Gate({ db, bus, audit, safety, redact }), tools = new ToolRegistry(), artifacts = new Artifacts(db, config.artifactsDir), health = new HealthBoard(bus);
-  const runs = new Runs({ db, bus, audit, safety, gate, tools, settings, artifacts, redact }), sessions = new Sessions(db), launchKey = randomBytes(32).toString('base64url');
+  const runs = new Runs({ db, bus, audit, safety, gate, tools, settings, artifacts, redact }), sessions: Sessions = new Sessions(db, secrets.derive('sessions'), () => http.port), launchKey = randomBytes(32).toString('base64url');
   const http = new HttpServer({ config, sessions, launchKey, onError, devMiddleware: o.devMiddleware }), services = new ServiceMap();
   const ws = new WsHub({ bus, http, valid: (key) => sessions.valid(key), onError, hello: (stale, seq) => ({ type: 'hello', version: VERSION, seq, stale, safety: safety.state, settings: settings.get(), health: health.list(), approvals: gate.open() }) });
   coreRoutes({ config, sessions, http, ws, gate, safety, runs, audit, settings, tools, health, secrets, artifacts });
 
-  health.set({ part: 'storage', label: 'Memory and settings', status: 'ok', detail: secrets.note });
+  health.set({ part: 'storage', label: 'Memory and settings', status: lost ? 'broken' : 'ok', detail: lost ?? secrets.note }); if (lost) log.error(lost);
   const check = audit.verify(); health.set({ part: 'log', label: 'Activity log', status: check.ok ? 'ok' : 'broken', detail: check.ok ? 'Checked at the start, all intact.' : `The log was changed: ${check.why} (entry ${check.at}).` });
 
   const stops: (() => void | Promise<void>)[] = [];
@@ -65,7 +65,7 @@ async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, un
   const port = await http.listen(), url = `http://127.0.0.1:${port}`;
   for (const g of good) { if (g.mod.start) void Promise.resolve().then(() => g.mod.start!(g.ctx)).catch((e: unknown) => broken(g.mod.id, e)); }
   stops.push(startTelemetry(bus, config.dataDir, () => ws.pages > 0));
-  const backup = () => { backupDaily(db, config.dataDir).catch((e: unknown) => onError(e, 'backup')); };
+  const backup = () => { backupDaily(db, config.dataDir).catch((e: unknown) => { onError(e, 'backup'); health.set({ part: 'storage', label: 'Memory and settings', status: 'broken', detail: `The daily copy did not work: ${e instanceof Error ? e.message : String(e)}` }); }); };
   const t1 = setTimeout(backup, 60_000), t2 = setInterval(backup, 6 * 3600e3); t1.unref(); t2.unref();
 
   let stopping: Promise<void> | undefined;
