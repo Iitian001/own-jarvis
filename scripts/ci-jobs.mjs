@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = /^(package(-lock)?\.json|\.npmrc|tsconfig\.json|shared\/|server\/(core\/|main\.ts)|scripts\/|tests\/helpers\.ts|\.github\/workflows\/windows-app\.yml)/, ANY = /^(server|shared|web|native|tests|scripts)\/|^(package(-lock)?\.json|\.npmrc|tsconfig\.json|THIRD_PARTY_NOTICES\.md|\.github\/workflows\/windows-app\.yml)$/;
 const JOBS = [
-  { name: 'unit', run: 'npm test', when: ANY },
+  { name: 'unit', run: 'npm test -- --not=/improve/ --not=/mail/ --not=/attack/', when: ANY },
+  { name: 'unit2', run: 'npm test -- /improve/ /mail/ /attack/', when: ANY }, // the slow half, so that both end in time
   { name: 'browser', run: 'npm run test:e2e -- core/ screen/ attack/ ui/setup', when: /^(server|web|tests\/(core|ui|screen|fake-model|attack))\// },
   // GitHub's Windows has no graphics chip, so pages with the moving picture take minutes there. Only by hand; the same tests run on Linux for every change.
   { name: 'drawing', run: 'npm run test:e2e -- ui/joined ui/page ui/views', byHand: true, when: /^$/ },
