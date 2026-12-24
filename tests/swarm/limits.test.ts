@@ -45,6 +45,13 @@ test('with background work on, a waiting mission goes on by itself as soon as th
     await x.set({ background: { enabled: true } }); let out = true; x.plan.script(story((_, role) => (role === 'scout' && out ? LIMIT : undefined))); const id = await x.run(); assert.equal((await ended(() => x.sw.get(id))).state, 'needs-owner'); out = false; await x.ask('Hi'); await until(() => x.sw.get(id)!.state === 'done');
   } finally { await x.end(); }
 });
+for (const background of [false, true]) test(`a late answer clears the limit before the mission has paused: ${background ? 'it goes on by itself' : 'the owner is told'}`, async () => {
+  const x = await start(); try {
+    if (background) await x.set({ background: { enabled: true } }); let out = true; x.plan.script(story((r, role) => (role === 'scout' && /beta/.test(r.text) && out ? { ...LIMIT } : role === 'scout' && r.toolOutputs.length && out ? { ...story()(r), firstMs: 700 } : undefined)));
+    const off = x.app.ctx.bus.on('providers', (e) => { if (!e.providers.some((y) => y.limit)) return; off(); setImmediate(() => { out = false; void x.ask('Hi'); }); });
+    const note = background ? undefined : x.s.waitFor('notice', (e) => /can be used again.*press Continue/.test(e.text)), id = await x.run(); if (background) return void (await until(() => x.sw.get(id)!.state === 'done')); await note; assert.equal(x.sw.get(id)!.state, 'needs-owner'); x.sw.resume(id); assert.equal((await ended(() => x.sw.get(id))).state, 'done');
+  } finally { await x.end(); }
+});
 test('Continue looks at once, without waiting for the half hour', async () => {
   const x = await start(); try { let out = true; x.plan.script(story(() => (out ? LIMIT : undefined))); const id = await x.run(); assert.equal((await ended(() => x.sw.get(id))).state, 'needs-owner'); out = false; x.sw.resume(id); assert.equal((await ended(() => x.sw.get(id))).state, 'done'); } finally { await x.end(); }
 });

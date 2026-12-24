@@ -16,7 +16,7 @@ type Evidence = { url?: string; tool: string; text: string };
 export type LaunchOptions = StartMission & { by: Setup['by']; parent?: RunHandle };
 
 /** Work that must wait for the owner: a usage limit, or an action that may already have happened. */
-class Pause extends Error { unsure?: string; constructor(message: string, unsure?: string) { super(message); this.name = 'Pause'; this.unsure = unsure; } }
+class Pause extends Error { unsure?: string; /** a usage limit is the reason */ full = false; constructor(message: string, unsure?: string) { super(message); this.name = 'Pause'; this.unsure = unsure; } }
 
 const CLOSING = 'Jarvis is closing', NO_LABELS: Labels = { untrusted: false, private: false, urls: [], sites: [] };
 /** Never given to an agent: tools that start more agents, change skills, or talk to the owner directly. */
@@ -42,7 +42,7 @@ export class Swarm implements SwarmService {
     });
     // A plan or credit that was used up answers again: missions that wait for it go on, or the owner hears that they can.
     const used = new Set<string>();
-    c.onStop(c.bus.on('providers', (e) => { const back = e.providers.filter((p) => !p.limit && p.enabled && p.state !== 'signed-out' && used.has(p.id)); used.clear(); for (const p of e.providers) if (p.limit) used.add(p.id); if (back.length) setImmediate(() => { try { this.wake(back); } catch (x) { c.log.warn('wake', x); } }); }));
+    c.onStop(c.bus.on('providers', (e) => { const back = e.providers.filter((p) => !p.limit && p.enabled && p.state !== 'signed-out' && used.has(p.id)); used.clear(); for (const p of e.providers) if (p.limit) { used.add(p.id); this.lately.set(p.id, Date.now()); } if (back.length) setImmediate(() => { try { this.wake(back); } catch (x) { c.log.warn('wake', x); } }); }));
     // What an agent is doing comes from its real tool calls, not from what it says.
     const call = new Map<string, string>();
     c.onStop(c.bus.on('tool.start', (e) => { if (!e.agentId || !this.agentOf.has(e.agentId)) return; call.set(e.callId, e.agentId); this.doing(e.agentId, /https?:\/\//.test(e.preview) ? `${e.title}: ${hostOf(e.preview.match(/https?:\/\/\S+/)![0])}` : cut(`${e.title}: ${e.preview.split('\n')[0]}`, 120)); this.emitAgent(e.agentId); }));
@@ -95,6 +95,8 @@ export class Swarm implements SwarmService {
     this.c.audit.add('owner', 'mission.resume', { id, unsure }); this.go(id); return this.get(id)!;
   }
 
+  /** When each provider was last seen at its limit, and when a mission last went on at once. */
+  private lately = new Map<string, number>(); private atOnce = new Map<string, number>();
   private wake(back: { id: string; label: string }[]): void {
     const c = this.c, rows = (c.db.prepare("select id, plan from missions where state='needs-owner' order by created").all() as { id: string; plan: string | null }[]).filter((r) => (JSON.parse(r.plan ?? '{}') as Setup).waitFor?.some((w) => back.some((b) => b.id === w))); let left = 0;
     for (const r of rows) { if (this.live.has(r.id)) continue; if (c.settings.get().background.enabled && !c.safety.state.halted && this.live.size < 2) { try { this.resume(r.id); continue; } catch (e) { c.log.warn('mission not resumed', e); } } left++; this.waitFor(r.id, undefined); }
@@ -156,10 +158,16 @@ export class Swarm implements SwarmService {
       try { const body = (this.step(id, 'draft-2') ?? this.step(id, 'draft')) as string | undefined; this.finish(l, { partial, body }); agents('stopped'); l.root.finish('done', 'partial'); last(); this.show(id, true); return; } catch (x) { c.log.error('partial report', x); }
     }
     agents(pause ? 'queued' : stopped ? 'stopped' : 'failed'); l.root.finish(pause || stopped ? 'stopped' : 'failed', errorText(why)); last();
-    if (pause && !pause.unsure) { const used = c.services.tryGet('providers')?.list().filter((p) => p.limit).map((p) => p.id); if (used?.length) this.waitFor(id, used); }
+    let again: { id: string; label: string }[] = [];
+    if (pause && !pause.unsure) {
+      const all = c.services.tryGet('providers')?.list() ?? [], used = all.filter((p) => p.limit).map((p) => p.id); if (used.length) this.waitFor(id, used);
+      // The last helper got an answer after another one had met the limit: it is over already, and nobody will say so later. Once in ten minutes, so it cannot go round and round.
+      else if (pause.full && Date.now() - (this.atOnce.get(id) ?? 0) > 600_000) { again = all.filter((p) => p.enabled && p.state !== 'signed-out' && Date.now() - (this.lately.get(p.id) ?? 0) < 600_000); if (again.length) { this.atOnce.set(id, Date.now()); this.waitFor(id, again.map((p) => p.id)); } }
+    }
     this.set(id, pause ? 'needs-owner' : stopped ? 'stopped' : 'failed', { error: pause ? pause.message : stopped ? (c.safety.state.halted ? 'Stopped by the kill switch.' : 'Stopped by you.') : errorText(why) === 'time is up' ? 'The time budget is used up.' : errorText(e) });
     c.audit.add('jarvis', 'mission.end', { id, state: pause ? 'needs-owner' : stopped ? 'stopped' : 'failed', why: errorText(why) });
     if (!stopped) c.bus.emit({ type: 'notice', level: 'warn', text: `Mission "${cut(l.title, 60)}": ${pause ? pause.message : errorText(e)}` });
+    if (again.length) setImmediate(() => { try { this.wake(again); } catch (x) { c.log.warn('wake', x); } });
   }
 
   private async flow(l: Live): Promise<void> {
@@ -334,7 +342,7 @@ export class Swarm implements SwarmService {
     r = await this.call(l, id, { ...o, schema, input: `${o.input}\n\nYour last answer could not be read. Answer with one JSON object that fits this schema and nothing else:\n${JSON.stringify(schema)}` }); v = readJson(o.schema, r.text, r.json);
     if (!v) throw new Error('The model did not give an answer in the right form.'); return v as Out<S>;
   }
-  private limit(e: unknown): Pause { return new Pause(/^(plan-limit|quota)$/.test(kindOf(e)) && /limit|credit/i.test(errorText(e)) ? `${errorText(e)} This mission goes on where it stopped when you press Continue.` : `The model's usage limit is reached (${cut(errorText(e), 140)}). Continue when it is available again.`); }
+  private limit(e: unknown): Pause { return Object.assign(new Pause(/^(plan-limit|quota)$/.test(kindOf(e)) && /limit|credit/i.test(errorText(e)) ? `${errorText(e)} This mission goes on where it stopped when you press Continue.` : `The model's usage limit is reached (${cut(errorText(e), 140)}). Continue when it is available again.`), { full: true }); }
   /** Complete text of a tool result, also when the model got a shortened one. */
   private whole(r: ToolResult, run: RunHandle): string {
     const t = textOf(r), id = t.match(/Use read_artifact with id "([\w-]{8,40})"/)?.[1], a = id ? this.c.artifacts.info(id) : undefined;
