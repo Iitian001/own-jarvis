@@ -1,0 +1,19 @@
+{
+  "name": "proto",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "^0.0.84",
+    "@openai/codex": "^0.180.0",
+    "deno": "^2.9.10",
+    "quickjs-emscripten": "^0.32.0",
+    "ws": "^8.23.4"
+  }
+}

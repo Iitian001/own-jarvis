@@ -1,0 +1,25 @@
+{
+ "name": "npm-info",
+ "version": 1,
+ "description": "Look up a package",
+ "net": [
+  "registry.npmjs.org"
+ ],
+ "input": {},
+ "tests": [
+  {
+   "args": {
+    "pkg": "zod"
+   },
+   "expect": {
+    "name": "zod",
+    "license": "MIT"
+   }
+  }
+ ],
+ "author": "jarvis",
+ "caps": {
+  "A": true,
+  "C": true
+ }
+}

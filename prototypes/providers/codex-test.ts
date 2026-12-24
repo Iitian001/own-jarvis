@@ -1,0 +1,14 @@
+import { CodexBrain } from './codex-brain.ts'; import { start, log, closes } from './fake.ts'; import { mkdirSync } from 'node:fs';
+const s = await start(); const L = '/tmp/claude-0/s/764899734250/scratchpad/lab/providers/codex'; mkdirSync(L + '/work', { recursive: true });
+const mk = (model: string) => new CodexBrain({ bin: L + '/node_modules/.bin/codex', cwd: L + '/work', model, modelProvider: 'fake', env: { PATH: process.env.PATH, HOME: L + '/home', CODEX_HOME: L + '/home', FAKE_KEY: 'k', NO_PROXY: '*' },
+  args: ['-c', 'model_providers.fake.name="fake"', '-c', `model_providers.fake.base_url="http://127.0.0.1:${s.port}/v1"`, '-c', 'model_providers.fake.wire_api="responses"', '-c', 'model_providers.fake.env_key="FAKE_KEY"', '-c', 'model_providers.fake.request_max_retries=0', '-c', 'model_providers.fake.stream_max_retries=0'] });
+async function go(label: string, model: string, abortMs?: number, brain = mk(model)) { const n = log.length; const ac = new AbortController(); if (abortMs) setTimeout(() => ac.abort(), abortMs); const t0 = Date.now(); const out: string[] = [];
+  const to = setTimeout(() => { console.log(label, 'TIMEOUT', out.join(' '), brain.stderr.slice(-600)); process.exit(1); }, 40000);
+  try { for await (const e of brain.run({ conversationId: 'c1', instructions: 'You are Jarvis.', input: [{ type: 'text', text: 'hi' }], signal: ac.signal, approve: async () => false, tools: [{ name: 'weather', description: 'w', risk: 'safe', inputSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] } }], runTool: async c => ({ ok: true, content: [{ type: 'text', text: 'sunny ' + JSON.stringify(c.input) }] }) })) out.push(JSON.stringify(e)); } catch (e: any) { out.push('THROW ' + e.message); }
+  clearTimeout(to); console.log(`== ${label} ${Date.now() - t0}ms reqs=${log.slice(n).map(l => l.url).join(',')}\n   ` + out.join('\n   ')); return brain; }
+const b = await go('dynamic tools', 'resp'); const rq = log.find(l => l.url.endsWith('/responses'))!;
+console.log('first request: tools=', JSON.stringify(rq.body.tools?.map((t: any) => t.name ?? t.type)), 'instr=', JSON.stringify(String(rq.body.instructions).slice(0, 60)), 'store=', rq.body.store, 'auth=', rq.headers.authorization, 'input roles=', JSON.stringify(rq.body.input.map((i: any) => i.role ?? i.type)), 'bytes', JSON.stringify(rq.body).length);
+await go('second turn same thread', 'resp', undefined, b); await b.dispose();
+await (await go('failure', 'respfail')).dispose(); 
+console.log('model/list', await (async () => { const x = mk('resp'); await x.start(); const r = await x.call('model/list', { modelProvider: 'openai' }).catch(e => e.message); const a = await x.call('account/read', {}).catch(e => e.message); await x.dispose(); return JSON.stringify({ models: r.data?.map?.((m: any) => [m.id, m.inputModalities, m.isDefault]) ?? r, a }); })());
+s.close(); process.exit(0);

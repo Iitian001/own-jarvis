@@ -1,0 +1,33 @@
+{
+  "name": "sdk",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.128",
+    "@ai-sdk/deepseek": "^3.0.105",
+    "@ai-sdk/google": "^4.0.149",
+    "@ai-sdk/groq": "^4.0.102",
+    "@ai-sdk/mistral": "^4.0.107",
+    "@ai-sdk/openai": "^4.0.144",
+    "@ai-sdk/openai-compatible": "^3.0.112",
+    "@ai-sdk/togetherai": "^3.0.115",
+    "@ai-sdk/xai": "^5.0.70",
+    "@napi-rs/keyring": "^2.1.3",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
+    "@types/node": "^26.6.12",
+    "ai": "^7.1.20",
+    "ipaddr.js": "^2.5.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "undici": "^8.14.1",
+    "zod": "^4.6.7"
+  },
+  "type": "module"
+}

@@ -1,0 +1,1 @@
+export PATH=/tmp/claude-0/s/764899734250/scratchpad/lab/win-hands/w12/opt/wine-devel/bin:$PATH WINEPREFIX=/tmp/claude-0/s/764899734250/scratchpad/lab/win-hands/prefix WINEDEBUG=-all DISPLAY=:77 WINEARCH=win64 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 CARGO_TARGET_DIR=/tmp/claude-0/s/764899734250/scratchpad/lab/win-hands/target

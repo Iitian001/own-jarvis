@@ -1,0 +1,10 @@
+import { start, log } from './fake.ts'; import { ApiBrain, type ProviderConfig } from './providers.ts';
+const s = await start(); const b = `http://127.0.0.1:${s.port}/v1`; const P = (id: string, dialect: any, baseURL = b): ProviderConfig => ({ id, label: id, dialect, baseURL, net: 'loopback', keyRef: null }); const h: any[] = []; const H = () => h;
+const run = async (br: any, effort?: any) => { let o = ''; for await (const e of br.run({ conversationId: 'x', instructions: 'J', input: [{ type: 'text', text: 'hi' }], effort, signal: new AbortController().signal, tools: [{ name: 'weather', description: 'w', risk: 'safe', inputSchema: { type: 'object', properties: {} } }], runTool: async () => ({ ok: true, content: [{ type: 'text', text: 'sunny' }] }), approve: async () => true })) if (e.type === 'end') o = e.reason + (e.error?.message ?? ''); return o; };
+const strip = (b: any) => { const { tools, messages, input, ...r } = b; return JSON.stringify(r); };
+console.log(await run(new ApiBrain(P('c', 'openai-chat'), 'deepseek', () => 'k', H), 'low'), strip(log.at(-1).body));
+console.log(await run(new ApiBrain(P('a', 'anthropic'), 'claude-opus-5-6', () => 'k', H), 'low'), strip(log.at(-1).body)); console.log(JSON.stringify(log.at(-1).body.messages).slice(0, 700));
+console.log(await run(new ApiBrain(P('a', 'anthropic'), 'claude-haiku-4-5', () => 'k', H), 'low'), strip(log.at(-1).body));
+console.log(await run(new ApiBrain(P('o', 'openai-responses'), 'gpt-6.2-astra', () => 'k', H), 'low'), strip(log.at(-1).body));
+console.log(await run(new ApiBrain(P('c', 'openai-chat'), 'deepseek', () => 'k', H)), JSON.stringify(log.at(-1).body.messages.filter((m: any) => m.role === 'assistant')).slice(0, 800));
+s.close(); process.exit(0);

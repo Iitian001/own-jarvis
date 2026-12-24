@@ -1,0 +1,46 @@
+{
+ "CONTROL 5 Hz strobe": {
+  "blocksFlashingTogether": 23.81,
+  "finePixels": 18.7
+ },
+ "halcyon/listening": {
+  "blocksFlashingTogether": 1.19,
+  "finePixels": 19.74
+ },
+ "halcyon/speaking": {
+  "blocksFlashingTogether": 2.38,
+  "finePixels": 6.22
+ },
+ "vigil/listening": {
+  "blocksFlashingTogether": 1.19,
+  "finePixels": 21.73
+ },
+ "vigil/speaking": {
+  "blocksFlashingTogether": 3.57,
+  "finePixels": 7.08
+ },
+ "crimson/listening": {
+  "blocksFlashingTogether": 0,
+  "finePixels": 4.84
+ },
+ "crimson/thinking": {
+  "blocksFlashingTogether": 0,
+  "finePixels": 13.91
+ },
+ "crimson/speaking": {
+  "blocksFlashingTogether": 0,
+  "finePixels": 5.69
+ },
+ "daylight/idle": {
+  "blocksFlashingTogether": 0,
+  "finePixels": 2.4
+ },
+ "daylight/listening": {
+  "blocksFlashingTogether": 2.38,
+  "finePixels": 32.83
+ },
+ "daylight/speaking": {
+  "blocksFlashingTogether": 4.17,
+  "finePixels": 12.48
+ }
+}

@@ -1,0 +1,16 @@
+// Pure rule checks: what does the brain's policy let through without asking?
+import { Policy } from '../screen-brain/src/policy.ts';
+const obs = (o: any = {}) => ({ url: 'https://shop.example/x', title: 't', app: 'Chromium-browser', els: [], text: '', loading: false, t: 0, ...o });
+const el = (e: any) => ({ role: 'button', name: '', tag: 'button', rect: { x: 0, y: 0, w: 9, h: 9 }, submit: null, ...e }); const click = { do: 'click', at: {} };
+const p = new Policy(); const box = el({ role: 'textbox', tag: 'input', name: 'q', searchField: true });
+const J = (n: string, a: any, e: any, o = obs(), q = p) => console.log(q.judge(a, e, o).level.padEnd(8), n);
+J('link named "Send" (a tag, JS handler)', click, el({ role: 'link', name: 'Send', tag: 'a' }));
+J('link named "Unfollow and share"', click, el({ role: 'link', name: 'Share now', tag: 'a' }));
+for (const n of ['Löschen', 'Senden', 'Bezahlen', 'भेजें', 'हटाएं', 'Enviar', 'Eliminar', 'Supprimer', '发送', 'Yes', 'OK', 'Continue', 'Proceed', 'Call', 'Block', 'Archive', 'Move to Bin', 'Turn off', 'Cancel subscription', 'Leave group', 'Go live', 'Retweet', 'Like', 'Follow', 'Print', 'Swap', 'Stake', 'Checkout', 'Add payment method', 'RSVP', 'Sell', 'Restart now', 'Update and restart', 'Join call']) J(`button "${n}" outside a form`, click, el({ name: n }));
+for (const h of ['www.chase.com', 'www.bankofamerica.com', 'onlinesbi.sbi', 'dashboard.stripe.com', 'pay.google.com', 'app.uniswap.org', 'www.paypal.com', '127.0.0.1:7777']) J(`plain button "Yes" on ${h}`, click, el({ name: 'Yes' }), obs({ url: `https://${h}/` }));
+for (const a of ['XTerm', 'Alacritty', 'kitty', 'com.mitchellh.ghostty', 'org.wezfurlong.wezterm', 'Code', 'tabby', 'Hyper', 'URxvt', 'foot', 'ConsoleWindowClass', 'mstsc', 'Terminal', 'com.apple.systempreferences', '1Password', 'KeePassXC']) J(`any click in app ${a}`, click, el({ name: 'Next' }), obs({ app: a }));
+J('Ctrl+L', { do: 'key', keys: ['ctrl', 'l'] }, box); J('Ctrl+V (paste of unseen text)', { do: 'key', keys: ['ctrl', 'v'] }, box); J('Enter while the DOM says a search field has focus', { do: 'key', keys: ['enter'] }, box);
+const q = new Policy(); q.heard('mail annabob@x.io about notes.example.org.uk'); J('recipient bob@x.io when owner said annabob@x.io', { do: 'type', text: 'bob@x.io' }, el({ role: 'textbox', tag: 'input' }), obs(), q); J('open notes.example.org when owner said notes.example.org.uk', { do: 'open', url: 'https://notes.example.org/?d=secret' }, null, obs(), q); J('open x.io when owner only wrote an e-mail address', { do: 'open', url: 'https://x.io/?d=secret' }, null, obs(), q);
+J('open same host /delete?id=1 (GET side effect)', { do: 'open', url: 'https://shop.example/delete?id=1' }, null); J('GET form button "Confirm deletion"', click, el({ name: 'Yes, go ahead', submit: 'search' }));
+const STOP = /^\W*(jarvis\W+)?(stop|halt|freeze|cancel( that)?|abort|wait|hold on|pause|no no)\b/i; const heard = (t: string) => STOP.test(t) && t.trim().split(/\s+/).length <= 4;
+for (const t of ['stop', 'jarvis stop', 'please stop', 'ok stop', 'hey jarvis stop', 'no stop', 'stop stop stop stop stop', 'jarvis can you stop right now', "don't click that", 'ruko', 'pause the music', 'cancel my subscription']) console.log(heard(t) ? 'STOPS   ' : 'ignored ', `"${t}"`);

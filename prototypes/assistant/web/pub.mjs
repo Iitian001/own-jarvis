@@ -1,0 +1,1 @@
+import {get} from './fetch.mjs'; for(const u of ['https://example.com/','http://github.com/']) console.log(u,await get(u).then(r=>r.status+' '+r.url+' '+r.text.length,e=>e.message+' '+(e.cause?.message??'')));process.exit(0)

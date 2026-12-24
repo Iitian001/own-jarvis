@@ -1,0 +1,9 @@
+import { stream, type Msg } from './own.ts'; import { start, log, closes } from './fake.ts';
+const s = await start(); const baseURL = `http://127.0.0.1:${s.port}/v1`; const o = { type: 'object', properties: {} };
+async function run(d: any, model: string, signal?: AbortSignal) { const msgs: Msg[] = [{ role: 'user', parts: [{ type: 'text', text: 'hi' }] }]; const n = log.length; let text = '', reason = '', errs = ''; const calls: any[] = [];
+  for (let i = 0; i < 3; i++) { const res: any[] = []; let done: any; for await (const e of stream(d, { baseURL, key: 'k', model, messages: msgs, signal, tools: [{ name: 'weather', schema: o }, { name: 'now', schema: o }] })) { if (e.t === 'text') text += e.d; if (e.t === 'reasoning') reason += e.d; if (e.t === 'error') errs += `${e.message} [${e.status} retry=${e.retry}]`; if (e.t === 'call') { calls.push(e.bad ? 'BAD ' + e.bad : e.args); res.push({ type: 'result', id: e.id, text: e.bad ? 'bad json' : 'sunny' }); } if (e.t === 'done') done = e; }
+    if (!done || !res.length) break; msgs.push(done.msg, { role: 'tool', parts: res }); }
+  console.log(`${(d + '/' + model).padEnd(20)} reqs=${log.length - n} calls=${JSON.stringify(calls)} text=${JSON.stringify(text.slice(0, 40))} reason=${JSON.stringify(reason)} ${errs && 'ERR ' + errs}`); }
+for (const m of ['interleaved', 'noindex', 'sameindex', 'repeatname', 'objargs', 'noid', 'finishstop', 'emptyargs', 'truncargs', 'spaceargs', 'deepseek', 'openrouter', 'gemini', 'thinktags', 'mistral', 'errmid', 'e401html', 'e401text', 'e401xai', 'e401mistral', 'e429', 'plainjson', 'drop', 'cleaneof', 'crlf']) await run('chat', m);
+for (const m of ['resp', 'respfail']) await run('responses', m); for (const m of ['claude', 'claude-err', 'claude-529']) await run('messages', m);
+const ac = new AbortController(); setTimeout(() => ac.abort(), 200); await run('chat', 'slow', ac.signal); process.exit(0);
