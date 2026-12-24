@@ -5,6 +5,8 @@
  * `body` and `reply` are types only. All routes need the owner's session, like every /api route.
  */
 import type { BrainMode, ProviderInfo, ProviderKind, ProviderModels, Usage } from './brain.ts';
+import type { ImproveQuestion, ImproveStatus } from './improve.ts';
+import type { MailAccountInfo, NewMailAccount } from './mail.ts';
 import type { Conversation, Memory, MemoryArea, StoredMessage } from './memory.ts';
 import type { Job, JobRun, NewJob } from './schedule.ts';
 import type { ScreenStatus } from './screen.ts';
@@ -60,9 +62,9 @@ export type PartApi = {
   'POST /api/mcp/:id/start': { reply: { ok: boolean } };
   'POST /api/mcp/:id/stop': { reply: { ok: boolean } };
   'DELETE /api/mcp/:id': { reply: { ok: boolean } };
-  'GET /api/mcp/:id/tools': { reply: { name: string; risk: number; enabled: boolean }[] };
-  /** accept: the owner looked at a changed tool; it comes back as a new one that asks. */
-  'PATCH /api/mcp/:id/tools/:name': { body: { risk?: 0 | 1 | 2 | 3; enabled?: boolean; accept?: boolean }; reply: { ok: boolean } };
+  'GET /api/mcp/:id/tools': { reply: { name: string; risk: number; enabled: boolean; /** what the tool says about itself now, when that is not what the owner accepted */ changed?: { description: string; hash: string } }[] };
+  /** accept: the owner looked at a changed tool; it comes back as a new one that asks. Send the `hash` that was shown: then a tool that changed once more stays off. */
+  'PATCH /api/mcp/:id/tools/:name': { body: { risk?: 0 | 1 | 2 | 3; enabled?: boolean; accept?: boolean | string }; reply: { ok: boolean } };
   /** Brings back what was just deleted. Works for ten minutes. */
   'POST /api/memory/:id/restore': { reply: { ok: boolean } };
   /** Undo of a fresh save: takes it away again and brings back what it replaced. */
@@ -80,6 +82,12 @@ export type PartApi = {
   'GET /api/calendars': { reply: { id: string; name: string; host: string }[] };
   'POST /api/calendars': { body: { name: string; url: string }; reply: { id: string; name: string; host: string } };
   'DELETE /api/calendars/:id': { reply: { ok: boolean } };
+  // MAIL: the password only ever goes from the page to the server.
+  'GET /api/mail/accounts': { reply: MailAccountInfo[] };
+  /** Signs in to both servers first; nothing is saved when that fails. */
+  'POST /api/mail/accounts': { body: NewMailAccount; reply: MailAccountInfo };
+  'POST /api/mail/accounts/:id/test': { reply: { ok: boolean; message: string } };
+  'DELETE /api/mail/accounts/:id': { reply: { ok: boolean } };
   'GET /api/home': { reply: { connected: boolean; url?: string } };
   'POST /api/home': { body: { url: string; token: string }; reply: { ok: boolean } };
   'DELETE /api/home': { reply: { ok: boolean } };
@@ -105,6 +113,19 @@ export type PartApi = {
   'POST /api/skills': { body: Pick<Skill, 'name' | 'kind' | 'description' | 'tests'> & { body: string; tools?: string[]; params?: Record<string, string> }; reply: { skill: Skill; ok: boolean; problems: string[] } };
   'PATCH /api/skills/:name': { body: { state: Extract<SkillState, 'active' | 'off'>; /** the version the owner looked at */ sha: string }; reply: { ok: boolean; why?: string } };
   'DELETE /api/skills/:name': { reply: { ok: boolean } };
+  // IMPROVE
+  'GET /api/improve': { reply: ImproveStatus };
+  /** The change itself: what the question shows, with old and new text of every file. */
+  'GET /api/improve/updates/:id': { reply: ImproveQuestion };
+  /** Start an update from an idea, or from the owner's own words. */
+  'POST /api/improve/updates': { body: { idea: string } | { words: string }; reply: { id: string } };
+  /** ask = show the question. go = continue. again = start over on the version in use. */
+  'POST /api/improve/updates/:id': { body: { do: 'ask' | 'go' | 'stop' | 'drop' | 'again' | 'restart' }; reply: { ok: boolean; why?: string } };
+  'POST /api/improve/ideas/:id': { body: { do: 'drop' | 'skill' }; reply: { ok: boolean; /** the owner's own sentence, for the skill */ words?: string } };
+  'POST /api/improve/review': { reply: { found: number } };
+  /** 0 = the original: the owner's own download. */
+  'POST /api/improve/version': { body: { n: number }; reply: { ok: boolean; say: string } };
+  'POST /api/improve/seen': { reply: { ok: boolean } };
   // VOICE
   'GET /api/voice': { reply: VoiceInfo };
   /** Replies with a WAV file. Only for voices whose engine is loaded. */
@@ -119,6 +140,9 @@ export type PartApi = {
   'GET /api/screen/controls': { reply: { trusted: { key: string; label: string; created: number; last_used: number | null }[]; trustable: { key: string; label: string }[]; timings: { command: string; lane: string; n: number; p50: number; p95: number }[] } };
   'POST /api/screen/trust': { body: { key: string }; reply: { ok: boolean } };
   'POST /api/screen/distrust': { body: { key: string }; reply: { ok: boolean } };
+  /** Services with a web version, and whether the owner wants the program or the web version. auto: the program when it is installed. */
+  'GET /api/web-versions': { reply: { sites: { id: string; name: string; how: 'auto' | 'app' | 'web'; installed: boolean }[] } };
+  'PUT /api/web-versions': { body: { id: string; how: 'auto' | 'app' | 'web' }; reply: { ok: boolean } };
   /** Shortcuts learned from finished screen jobs. */
   'GET /api/macros': { reply: { macros: { name: string; phrase: string; lines: string[]; uses: number; paused: boolean }[] } };
   'DELETE /api/macros/:name': { params: { name: string }; reply: { ok: boolean } };

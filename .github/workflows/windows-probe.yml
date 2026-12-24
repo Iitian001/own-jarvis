@@ -4,7 +4,9 @@ name: Windows probe
 on:
   workflow_dispatch:
   push:
+    branches: ["**"] # a version tag would otherwise start this too: GitHub ignores "paths" for tags
     paths: [".github/workflows/windows-probe.yml"]
+concurrency: { group: "windows-probe-${{ github.ref }}", cancel-in-progress: true }
 permissions:
   contents: read
 jobs:

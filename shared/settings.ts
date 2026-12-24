@@ -51,6 +51,25 @@ export const Settings = z.object({
     missionMinutes: z.number().int().min(1).max(240).default(20),
     agentsAtOnce: z.number().int().min(1).max(8).default(4),
   }).prefault({}),
+  /** Owner only. Jarvis working on its own code. */
+  improve: z.object({
+    /** All of it on one day together. */
+    tokensPerDay: z.number().int().min(0).max(50_000_000).default(600_000),
+    /** Keep notes for ideas: slow commands and sentences that needed the slow planner. They stay on this laptop and go after 30 days. */
+    learn: z.boolean().default(true),
+    /** Look through the notes once a week. No model is used for it. */
+    weekly: z.boolean().default(true),
+    /** Prepare one update by itself. Works only while background.enabled is on too. */
+    prepare: z.boolean().default(false),
+  }).prefault({}),
+  /** Owner only. Mail accounts themselves are not in here. */
+  mail: z.object({
+    /** New important mail in the briefing. */
+    briefing: z.boolean().default(false),
+    /** Look for new mail by itself and show a quiet notice. Works only while background.proactive is on too. */
+    check: z.boolean().default(false),
+    everyMinutes: z.number().int().min(5).max(1440).default(15),
+  }).prefault({}),
   files: z.object({ folders: z.array(z.string().max(400)).max(20).default([]) }).prefault({}),
   screen: z.object({ enabled: z.boolean().default(true), browser: z.enum(['auto', 'chrome', 'msedge']).default('auto') }).prefault({}),
 });

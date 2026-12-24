@@ -6,14 +6,14 @@ import type { HttpServer } from './http.ts';
 
 export type Conn = { id: number; send(e: ServerEvent): void; sendBinary(channel: number, tag: number, data: Uint8Array): void };
 type Handler = { schema: z.ZodType; fns: Set<(m: never, c: Conn) => unknown> };
-const KEEP = 1500, MAX_BUFFER = 8 << 20, KEY_MS = 5000, MAX_STRANGERS = 16;
+const KEEP = 1500, KEEP_CHARS = 8 << 20, MAX_BUFFER = 8 << 20, KEY_MS = 5000, MAX_STRANGERS = 16;
 /** The page closes for good on this code: its session key is not valid. */
 export const SIGNED_OUT = 4401;
 
 /** Sends every bus event to the owner's pages, and hands checked messages to the parts. */
 export class WsHub {
   private wss = new WebSocketServer({ noServer: true, maxPayload: 24 << 20 }); private conns = new Map<Conn, WebSocket>(); private handlers = new Map<string, Handler>();
-  private binary = new Map<number, Set<(data: Uint8Array, tag: number, c: Conn) => void>>(); private ring: { seq: number; json: string }[] = []; private seq = 0; private n = 0; private beat: NodeJS.Timeout;
+  private binary = new Map<number, Set<(data: Uint8Array, tag: number, c: Conn) => void>>(); private ring: { seq: number; json: string }[] = []; private held = 0; private seq = 0; private n = 0; private beat: NodeJS.Timeout;
   private closers = new Set<(c: Conn) => void>(); private strangers = new Set<WebSocket>(); private valid: (key: string) => boolean; private onError: (e: unknown, where: string) => void;
   constructor(d: { bus: Bus; http: HttpServer; valid: (key: string) => boolean; onError: (e: unknown, where: string) => void; hello: (stale: boolean, seq: number) => Extract<ServerEvent, { type: 'hello' }> }) {
     this.onError = d.onError; this.valid = d.valid;
@@ -22,7 +22,7 @@ export class WsHub {
       const ws = this.conns.get(c), since = m.since; const stale = since !== undefined && since !== this.seq && (since > this.seq || !this.ring.length || since < this.ring[0]!.seq - 1);
       c.send(d.hello(stale, this.seq)); if (since !== undefined && !stale) for (const e of this.ring) if (e.seq > since) ws?.send(e.json);
     });
-    d.bus.onAny((e) => { const json = JSON.stringify({ ...e, seq: ++this.seq }); if (e.type !== 'telemetry') { this.ring.push({ seq: this.seq, json }); if (this.ring.length > KEEP) this.ring.shift(); } for (const ws of this.conns.values()) if (ws.readyState === 1) ws.send(json); });
+    d.bus.onAny((e) => { const json = JSON.stringify({ ...e, seq: ++this.seq }); if (e.type !== 'telemetry') { this.ring.push({ seq: this.seq, json }); this.held += json.length; while (this.ring.length > KEEP || (this.held > KEEP_CHARS && this.ring.length)) this.held -= this.ring.shift()!.json.length; } for (const ws of this.conns.values()) if (ws.readyState === 1) ws.send(json); });
     d.http.onSocket = (q, sock, head) => this.wss.handleUpgrade(q, sock, head, (ws) => this.greet(ws));
     this.beat = setInterval(() => { for (const ws of this.wss.clients) { const x = ws as WebSocket & { alive?: boolean }; if (x.alive === false) { ws.terminate(); continue; } x.alive = false; ws.ping(); } }, 30_000); this.beat.unref();
   }

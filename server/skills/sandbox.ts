@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Safety } from '../core/safety.ts';
 import { killTree } from '../core/safety.ts';
@@ -13,7 +14,7 @@ export type SandboxOptions = {
 const CHILD = path.join(ROOT, 'server', 'skills', 'sandbox-child.mjs'), MB = 1024 * 1024;
 
 /** Second wall around the sandbox process: it may only read its own program, and may not start processes, workers or native code. */
-export const sandboxFlags = (): string[] => ['--max-old-space-size=128', '--permission', `--allow-fs-read=${path.join(ROOT, 'node_modules')}${path.sep}*`, `--allow-fs-read=${path.join(ROOT, 'package.json')}`, `--allow-fs-read=${path.dirname(CHILD)}${path.sep}*`];
+export const sandboxFlags = (): string[] => ['--max-old-space-size=128', '--permission', `--allow-fs-read=${path.join(ROOT, 'node_modules')}${path.sep}*`, /* the same folder at its real place: a version of Jarvis only has a link to it */ `--allow-fs-read=${fs.realpathSync(path.join(ROOT, 'node_modules'))}${path.sep}*`, `--allow-fs-read=${path.join(ROOT, 'package.json')}`, `--allow-fs-read=${path.dirname(CHILD)}${path.sep}*`];
 
 /**
  * Two walls. Inside: QuickJS in WebAssembly, which has no files, network or process to reach.
@@ -44,7 +45,7 @@ export function runSandboxed(track: Pick<Safety, 'track'>, o: SandboxOptions): P
       const run = async () => { if (!o.onCall) throw new Error('This skill may not call anything.'); return o.onCall(m.tool, JSON.parse(m.args)); };
       run().then((v) => reply({ id: m.id, ok: true, json: JSON.stringify(v ?? null) }), (e: unknown) => reply({ id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) })).finally(() => { if (--open === 0 && !done) go(); });
     };
-    p.stdout!.on('data', (d: Buffer) => { total += d.length; if (total > 4 * MB) return end(new Error('It produced too much output.')); buf += d.toString(); let i; while ((i = buf.indexOf('\n')) >= 0 && !done) { const s = buf.slice(0, i); buf = buf.slice(i + 1); line(s); } });
+    p.stdout!.setEncoding('utf8').on('data', (d: string) => { total += d.length; if (total > 4 * MB) return end(new Error('It produced too much output.')); buf += d; let i; while ((i = buf.indexOf('\n')) >= 0 && !done) { const s = buf.slice(0, i); buf = buf.slice(i + 1); line(s); } });
     p.stdin!.on('error', () => {}); reply({ code: o.code, args: o.args, cpuMs: o.cpuMs ?? 2000, memory: 32 * MB });
   });
 }

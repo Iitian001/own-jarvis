@@ -2,7 +2,7 @@
 
 A personal AI assistant for one person's Windows laptop: chat, voice, memory, reminders, a team of agents, and fast control of the screen. It runs on your own ChatGPT subscription, and you can add other AI providers by address and key.
 
-**Status: first complete code, not finished.** All parts are written, but they have not been tested together as one app, and no real AI has answered through it yet. Read "Be careful" below before you use screen control.
+**Status: all planned parts are built.** What was really tested, what only ran with a practice AI, and what to try on your laptop is in `docs/TESTED.md`.
 
 ## Install on Windows
 1. Install [Git](https://git-scm.com/download/win) and [Node.js 24 LTS](https://nodejs.org). Then open a **new** Command Prompt (`cmd`; PowerShell may block `npm`).
@@ -18,9 +18,12 @@ A personal AI assistant for one person's Windows laptop: chat, voice, memory, re
 
 Stop it with `Ctrl+C`. Your data is in `%LOCALAPPDATA%\Jarvis`, not in this folder. Voice downloads about 125 MB the first time you switch it on.
 
-## Be careful
-- **Do not use screen control for payments, messages or anything important yet.** Known safety holes in the Windows helper are still open: see `docs/HANDOFF.md`. You can switch it off under Settings, Screen.
-- Moving the mouse should pause Jarvis, and pressing Esc twice should stop it.
+## Good to know
+- Sending, paying, deleting, passwords and commands always ask you first. Start with small things until you trust it.
+- Move the mouse to pause Jarvis. Press Esc twice to stop it.
+- **Update:** `git pull`, `npm install`, `npm start`.
+- **Jarvis can improve its own code** (page Improve). It asks once, tests the change and restarts. Go back on that page, or with `npm start -- --previous` or `npm start -- --original` if the page does not open.
+- **Email** works with an app password for Gmail, Yahoo, iCloud and some Zoho accounts. Paste it only in Settings, Mail. Outlook does not work yet.
 - Windows may block `native/bin/jarvis-hands.exe`, because it is not signed. Screen control of other apps is then unavailable.
 
 ## Continue the work with Claude Code

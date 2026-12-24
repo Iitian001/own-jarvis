@@ -9,7 +9,7 @@ export class SettingsStore {
     this.db = db; this.bus = bus; this.audit = audit; const raw: Record<string, unknown> = {};
     for (const r of db.prepare('select * from settings').all() as { section: string; value: string }[]) {
       const shape = Settings.shape[r.section as SettingsSection]; if (!shape) continue;
-      const p = shape.safeParse(JSON.parse(r.value)); if (p.success) raw[r.section] = p.data; // a damaged section falls back to safe defaults
+      let v: unknown; try { v = JSON.parse(r.value); } catch { continue; } const p = shape.safeParse(v); if (p.success) raw[r.section] = p.data; // a damaged section falls back to safe defaults
     }
     this.now = Settings.parse(raw);
   }

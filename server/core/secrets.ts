@@ -9,9 +9,15 @@ type Backend = 'windows-credential-manager' | 'mac-keychain' | 'file';
 /** Common key and token shapes, for text that never went through set(). */
 const SHAPES: [RegExp, string][] = [
   [/\b(sk-[A-Za-z0-9_-]{4})[A-Za-z0-9_-]{8,}/g, '$1[hidden]'], [/\b(gh[pousr]_)\w{20,}/g, '$1[hidden]'], [/\bAKIA[0-9A-Z]{16}\b/g, '[hidden]'],
-  [/\b(xox[abprs]-)[\w-]{8,}/g, '$1[hidden]'], [/(Bearer\s+)[\w.~+/-]{12,}=*/gi, '$1[hidden]'], [/\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/g, '[hidden]'],
+  [/\b(xox[abprs]-)[\w-]{8,}/g, '$1[hidden]'], [/(Bearer\s+)[\w.~+/-]{12,}=*/gi, '$1[hidden]'],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[hidden]'],
 ];
+
+/** Signed tokens: three long parts with dots, the first one starts with eyJ. Read part by part, because one pattern for all of it takes minutes on a page full of "eyJ-eyJ-eyJ". */
+const tokens = (s: string): string => (!s.includes('eyJ') ? s : s.replace(/[\w.-]{29,}/g, (w) => {
+  if (!w.includes('eyJ')) return w; const p = w.split('.'), out: string[] = [];
+  for (let i = 0; i < p.length; i++) { const at = i + 2 < p.length && p[i + 1]!.length >= 8 && p[i + 2]!.length >= 8 ? p[i]!.search(/\beyJ[\w-]{8}/) : -1; if (at < 0) out.push(p[i]!); else { out.push(p[i]!.slice(0, at) + '[hidden]'); i += 2; } } return out.join('.');
+}));
 
 /** JSON text without secrets. Each text is cleaned by itself first: cleaned as one piece, a key with a quote in it stays, and a cut-off key can take the closing quotes with it. */
 export function cleanJson(v: unknown, redact: (s: string) => string): string {
@@ -81,6 +87,6 @@ export class Secrets {
   redact(s: string): string {
     for (const k of this.known) if (s.includes(k)) s = s.replaceAll(k, '[hidden]');
     for (const [re, to] of SHAPES) s = s.replace(re, to);
-    return s;
+    return tokens(s);
   }
 }

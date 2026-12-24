@@ -4,7 +4,8 @@ import type { Msg } from './hands.ts';
 /** A place on screen: from the newest look, by pixel, or by its name (bound when it appears). */
 export type At = ScreenTarget | { name: string; role?: string };
 export type Step =
-  | { do: 'press'; at: At; button?: 'left' | 'right'; count?: 1 | 2 }
+  /** shows: our own code chose this line because pressing it only shows something, a chat in the list or a video in the results. review.ts still checks that by its address. is: what it must still be called and lead to when it is pressed, because pages put other content into the same line. No tool input or plan line can set them. */
+  | { do: 'press'; at: At; button?: 'left' | 'right'; count?: 1 | 2; shows?: boolean; is?: { name: string; href?: string } }
   | { do: 'type'; into?: At; text: string; replace?: boolean }
   | { do: 'keys'; chord: string }
   | { do: 'scroll'; dy: number }
@@ -46,3 +47,5 @@ export class OwnerMoved extends Error { constructor() { super('You took over, so
 export class Stopped extends Error { constructor(why = 'Stopped.') { super(why); this.name = 'Stopped'; } }
 export const nothing = (lane: Lane, app = '', title = ''): Found => ({ lane, app, title, role: 'none', name: '', labels: [], editable: false, multiline: false, secret: false, disabled: false, opaque: true, id: '', ticket: {} });
 export const sleep = (ms: number, s?: AbortSignal): Promise<void> => new Promise((ok, no) => { if (s?.aborted) return no(new Stopped()); const t = setTimeout(() => { s?.removeEventListener('abort', ab); ok(); }, ms); const ab = () => { clearTimeout(t); no(new Stopped()); }; s?.addEventListener('abort', ab, { once: true }); });
+/** Program names of browsers. Kept here because this file loads nothing else. */
+export const BROWSERS = /^(chrome|chromium|msedge|firefox|librewolf|waterfox|palemoon|basilisk|seamonkey|floorp|zen|mullvadbrowser|tor|brave|opera(_\w+|gx)?|vivaldi|arc|dia|comet|atlas|chatgpt ?atlas|helium|thorium|supermium|ungoogled-?chromium|cent(browser)?|slimjet|iridium|epic|yandex|whale|naver ?whale|maxthon|sidekick|sigmaos|wavebox|shift|avastbrowser|avgbrowser|ccleanerbrowser|securebrowser|ucbrowser|360(se|chrome)x?|qqbrowser|sogouexplorer|duckduckgo|iexplore|falkon|midori|konqueror|browser)(\.exe)?$/i;

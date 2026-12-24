@@ -1,8 +1,16 @@
 /** Text helpers for the instant lane: clean-up of spoken text and a strict fuzzy matcher. */
-const FILLER = /^(hey |ok |okay |hi )?(jarvis )?(please |can you |could you |will you |would you |just |kindly |quickly |now )*/;
-const TAIL = /( please| now| for me| jarvis| na| yaar| zara)+$/;
+const FILLER = /^(hey |ok |okay |hi )?(jarvis )?(please |can you |could you |will you |would you |just |kindly |quickly |now |zara |bhai |bro )*/;
+const TAIL = /( please| now| for me| jarvis| na| yaar| zara| bhai| bro)+$/;
 export const clean = (s: string) => s.toLowerCase().normalize("NFKC").replace(/[’']/g, "").replace(/[.,!?;:]+(?=\s|$)/g, "").replace(/\s+/g, " ").trim();
 export const command = (s: string) => clean(clean(s).replace(FILLER, '').replace(TAIL, ''));
+/** A part of a cleaned sentence the way the owner wrote it, with capitals and apostrophes. `rest`: it runs to the end of the sentence. */
+export function asSaid(raw: string, part: string, rest = false): string {
+  const w = [...raw.matchAll(/\S+/g)]; for (const [i, a] of w.entries()) {
+    const from = raw.slice(a.index).trim(); if (rest) { const c = clean(from); if (c === part || c.replace(TAIL, '') === part) return from; continue; }
+    for (const b of w.slice(i, i + 60)) { const s = raw.slice(a.index, b.index + b[0].length); if (clean(s) === part) return s.replace(/[.,!?;:]+$/, ''); }
+  }
+  return part;
+}
 /** Damerau-Levenshtein (adjacent swap counts once). */
 export function dist(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);

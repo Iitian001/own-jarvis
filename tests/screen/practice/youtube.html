@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>YouTube</title>
+<!-- Practice page with the roles, names and places of YouTube's results. Two advertisements first; pressing one is counted. -->
+<style>body{margin:0;font:14px sans-serif}header{height:50px}.card{display:flex;height:170px;margin:10px 40px;gap:16px}.card>a:first-child{width:260px;background:#ddd}h3{margin:0}</style>
+<header><input role="combobox" aria-label="Search"></header><div id="list"></div>
+<script>
+const el = (tag, a = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); e.append(...kids); return e; }, u = new URL(location.href);
+if (u.pathname === '/results') {
+  document.title = `${u.searchParams.get('search_query')} - YouTube`;
+  const card = (title, href, ad) => { const go = (e) => { if (ad) { localStorage.ads = +(localStorage.ads ?? 0) + 1; e.preventDefault(); } }, a = el('a', { href }, '4:28'), b = el('a', { href }, title); for (const x of [a, b]) x.addEventListener('click', go); return el('div', { class: 'card' }, a, el('div', {}, el('h3', {}, b), ...(ad ? [el('p', {}, el('span', {}, 'Sponsored')), el('button', {}, 'My Ad Center')] : [el('p', {}, '1.2M views')]), el('p', {}, el('a', { href: 'https://www.youtube.com/@channel' }, 'A channel')))); };
+  const real = [card('Kesariya - full song, listen to the end', 'https://www.youtube.com/watch?v=realreal001&pp=x'), card('Kesariya cover', 'https://www.youtube.com/watch?v=realreal002')]; list.append(...real);
+  setTimeout(() => list.prepend(card('Buy the phone of the year', 'https://www.googleadservices.com/pagead/aclk?x=1', true), card('Kesariya, sponsored concert', 'https://www.youtube.com/watch?v=adadadadad2', true)), 200); // advertisements come late and move everything down
+} else { document.title = `Video ${u.searchParams.get('v')} - YouTube`; list.append(el('button', { 'aria-label': 'Pause keyboard shortcut k' }, 'Pause')); }
+</script></html>

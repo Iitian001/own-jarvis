@@ -7,10 +7,30 @@ export type Db = Database.Database;
 
 export function openDb(file: string): Db {
   const db = new Database(file);
-  db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); db.pragma('busy_timeout = 5000');
-  db.pragma('foreign_keys = ON'); db.pragma('secure_delete = ON');
-  migrate(db, coreMigrations);
-  return db;
+  try {
+    db.pragma('journal_mode = WAL'); db.pragma('synchronous = NORMAL'); db.pragma('busy_timeout = 5000');
+    db.pragma('foreign_keys = ON'); db.pragma('secure_delete = ON');
+    migrate(db, coreMigrations); return db;
+  } catch (e) { db.close(); throw e; }
+}
+
+const BACKUP = /^jarvis-\d{4}-\d\d-\d\d\.sqlite$/, broken = (e: unknown): boolean => /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: string } | null)?.code ?? '');
+/** Is the file whole? A few thousandths of a second for a normal one. */
+const whole = (db: Db): boolean => db.pragma('quick_check(1)', { simple: true }) === 'ok';
+const tried = (file: string): Db | undefined => { let db: Db | undefined; try { db = openDb(file); if (whole(db)) return db; db.close(); return undefined; } catch (e) { db?.close(); if (broken(e)) return undefined; throw e; } };
+/**
+ * Opens the database. A damaged one (the disk failed, or another program wrote into it) is put aside, never deleted, and the newest good daily copy takes its place.
+ * "Always allow" does not come back with an old copy: the owner may have taken it away since.
+ */
+export function openOrRestore(file: string, dataDir: string): { db: Db; /** for the owner, when something was lost */ note?: string } {
+  const dir = path.join(dataDir, 'backups'), copies = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => BACKUP.test(f)).sort().reverse() : [], size = fs.statSync(file, { throwIfNoEntry: false })?.size, empty = size === 0 && copies.length > 0;
+  const good = empty ? undefined : tried(file); if (good) return { db: good };
+  const aside = `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}`; for (const x of ['', '-wal', '-shm']) if (fs.existsSync(file + x)) fs.renameSync(file + x, aside + x);
+  for (const c of copies) {
+    fs.copyFileSync(path.join(dir, c), file); const db = tried(file); if (db) { db.exec('delete from grants'); return { db, note: `The database was damaged. I put back the copy of ${c.slice(7, 17)}; what came after that day is missing. The damaged file is kept: ${aside}` }; }
+    for (const x of ['', '-wal', '-shm']) fs.rmSync(file + x, { force: true });
+  }
+  return { db: openDb(file), note: `The database was damaged and there was no good copy, so Jarvis starts empty. The damaged file is kept: ${aside}` };
 }
 
 export class AlreadyRunning extends Error { constructor() { super('Jarvis is already running with this data folder.'); this.name = 'AlreadyRunning'; } }
@@ -44,7 +64,9 @@ export async function backupDaily(db: Db, dataDir: string): Promise<string | nul
   const dir = path.join(dataDir, 'backups'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, `jarvis-${new Date().toISOString().slice(0, 10)}.sqlite`);
   if (fs.existsSync(file)) return null;
-  await db.backup(file);
-  for (const f of fs.readdirSync(dir).filter((f) => /^jarvis-\d{4}-\d\d-\d\d\.sqlite$/.test(f)).sort().slice(0, -7)) fs.rmSync(path.join(dir, f), { force: true });
+  // Under another name until it is complete and checked: a crash half-way must not leave something that looks like a good copy, and a damaged one must not push out the good ones.
+  const part = `${file}.part`; fs.rmSync(part, { force: true }); await db.backup(part);
+  const c = new Database(part); let ok = false; try { c.pragma('journal_mode = delete'); ok = whole(c); } finally { c.close(); } if (!ok) { fs.rmSync(part, { force: true }); throw new Error('The daily copy of the database is damaged, so I did not keep it.'); } fs.renameSync(part, file);
+  for (const f of fs.readdirSync(dir).filter((f) => BACKUP.test(f)).sort().slice(0, -7)) fs.rmSync(path.join(dir, f), { force: true });
   return file;
 }

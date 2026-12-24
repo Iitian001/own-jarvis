@@ -21,3 +21,10 @@ export function whenWords(w: JobWhen): string {
   if (m[3] !== '*') return `Day ${m[3]} of every month ${at}`; if (d === '*') return `Every day ${at}`; if (d === '1-5') return `Weekdays ${at}`; if (d === '0,6' || d === '6,0') return `Weekends ${at}`;
   return `${names} ${at}`;
 }
+/** Where a link really goes, when its words name another place ("www.mybank.com" that leads to evil.example). Undefined: the words are honest, or name no place. */
+export function realPlace(words: string, href: string): string | undefined {
+  let u: URL; try { u = new URL(href); } catch { return undefined; } const w = words.normalize('NFKC').toLowerCase();
+  if (u.protocol === 'mailto:') { let to = u.pathname.toLowerCase(); try { to = decodeURIComponent(to); } catch { /* shown as it is */ } const said = w.match(/[^\s<>()@]+@[^\s<>()]+/g) ?? []; return said.some((x) => !to.split(',').includes(x.replace(/[.,;:]$/, ''))) ? to : undefined; }
+  const host = u.hostname.replace(/^www\./, ''), said = w.match(/(?:[\p{L}\p{N}-]+\.)+\p{L}{2,24}(?![\p{L}\p{N}])/gu) ?? [];
+  return said.some((x) => { if (/\.(js|ts|tsx|json|html?|css|csv|txt|pdf|docx?|xlsx?|pptx?|png|jpe?g|exe)$/.test(x)) return false; const h = x.replace(/^www\./, ''); return h !== host && !host.endsWith('.' + h); }) ? host : undefined;
+}

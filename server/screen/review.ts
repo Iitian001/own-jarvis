@@ -2,7 +2,7 @@
 import type { ActionKind, Fact, GateAction, Verdict } from '../../shared/index.ts';
 import { appNames } from '../fastlane/grammar.ts';
 import { harmlessProgram, programId } from './programs.ts';
-import type { By, Program, Step } from './types.ts';
+import { BROWSERS, type By, type Program, type Step } from './types.ts';
 
 export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number };
 /** Programs Jarvis never operates: password stores, permission prompts, security tools, other computers, shells. */
@@ -27,7 +27,7 @@ const PLAIN_APPS = /^(calculator|character map|notepad|paint|google chrome|micro
 const ENDING = /( (workplace|desktop|app|client|player|reader|launcher|browser|x64|64-bit|v?\d[\d.]*|\([^)]*\)))+$/i;
 /** Programs that keep what is typed on this computer. */
 const LOCAL = /^(notepad|wordpad|winword|excel|powerpnt|mspaint|testapp)$/i;
-export const BROWSERS = /^(chrome|chromium|msedge|firefox|librewolf|waterfox|palemoon|basilisk|seamonkey|floorp|zen|mullvadbrowser|tor|brave|opera(_\w+|gx)?|vivaldi|arc|dia|comet|atlas|chatgpt ?atlas|helium|thorium|supermium|ungoogled-?chromium|cent(browser)?|slimjet|iridium|epic|yandex|whale|naver ?whale|maxthon|sidekick|sigmaos|wavebox|shift|avastbrowser|avgbrowser|ccleanerbrowser|securebrowser|ucbrowser|360(se|chrome)x?|qqbrowser|sogouexplorer|duckduckgo|iexplore|falkon|midori|konqueror|browser)(\.exe)?$/i;
+export { BROWSERS };
 /** Window title of our own page in the usual browsers. The address decides when it is known; this covers the rest. */
 export const OWN_TITLE = /^Jarvis( and \d+ more pages?)?( [-–—|] .*)?$/i;
 type Red = 'buy' | 'delete' | 'send' | 'system';
@@ -75,6 +75,13 @@ const ALIAS: Record<string, string> = { control: 'ctrl', cmd: 'win', command: 'w
 export const chord = (s: string): string => { const k = s.trim().toLowerCase().replace(/(^|\+)\+$/, '$1plus').split('+').map((x) => x.trim() || 'plus').map((x) => ALIAS[x] ?? x); const mods = ['ctrl', 'alt', 'shift', 'win']; return [...mods.filter((m) => k.includes(m)), ...k.filter((x) => !mods.includes(x))].join('+'); };
 
 type Seen = Fact & { program?: Program };
+/** A line that only shows something, whatever words a stranger put into its name: a video in YouTube's results, a chat in the list of WhatsApp Web or Telegram Web. Page and link are judged by their real addresses. */
+const shows = (f: Seen): boolean => {
+  if (f.lane !== 'desktop' || !/^https:/.test(f.url ?? '')) return false; const h = host(f.url);
+  if (h === 'www.youtube.com') return f.role === 'link' && /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,20}(&|$)/.test(f.href ?? '');
+  if (h === 'web.telegram.org') return f.role === 'link' && /^https:\/\/web\.telegram\.org\/[ak]\/#(-?\d+(_\d+)?|@\w+)$/.test(f.href ?? '');
+  return h === 'web.whatsapp.com' && (f.role === 'row' || (f.role === 'button' && norm(f.name) === 'Use here')); // "WhatsApp is open in another window"
+};
 /** What pressing this control would do. Same answer whether it is reached by name, by pixel, by Enter or by Space. */
 export function pressing(f: Seen): Verdict {
   const desk = f.lane === 'desktop', app = f.app.replace(/\.exe$/i, ''), web = !desk || !!f.url;
@@ -137,7 +144,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (a.do === 'press') {
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
     if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
-    return pressing(f);
+    return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);
   }
   const k = chord(a.chord);
   if (desk && CODE.test(app) && !CODE_KEYS.test(k)) return k === 'space' && f.editable ? GO : ask('shell', `${k} here may run something`);

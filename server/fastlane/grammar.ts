@@ -4,21 +4,27 @@
  */
 import type { Step } from '../screen/types.ts';
 import type { Args } from './recipes.ts';
-import { clean, command, pick, type Named } from './text.ts';
+import { BROWSERS } from '../screen/types.ts';
+import { address, asked, choose, flat, isApp, searchUrl, siteNamed, SITES, type Choice } from './sites.ts';
+import { asSaid, clean, command, pick, type Named } from './text.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
-export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string };
+export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
+  | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
+  | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: Service; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' };
+export type Service = 'whatsapp' | 'telegram';
 export type Contact = Named & { phone?: string; email?: string };
 export type Ctx = {
   /** Start menu names */ apps: string[];
   /** open windows, front first */ open: { hwnd: string; app: string; names: string[] }[];
   /** what the owner saved about a person; asked only when a sentence needs it */ people(name: string): Contact[];
   files: (Named & { path: string })[];
+  /** what the owner chose in Settings for a service, if anything */ prefer?(id: string): Choice | undefined;
 };
 export type Hit = { kind: 'do'; lane: 'instant' | 'recipe'; acts: Act[]; tag: string; say?: string } | { kind: 'which'; choices: string[] } | { kind: 'stop' } | null;
 
 const PLACES: (Named & { r: string; a?: Args })[] = [
-  { names: ['gmail', 'my mail', 'my email', 'mail', 'email', 'inbox'], r: 'mail.open' }, { names: ['whatsapp web'], r: 'whatsapp.open' }, { names: ['youtube', 'you tube'], r: 'youtube.home' }, { names: ['a new document', 'new document', 'a new google doc', 'new google doc'], r: 'docs.new' }, { names: ['new google sheet', 'a new google sheet'], r: 'sheets.new' },
+  { names: ['a new document', 'new document', 'a new google doc', 'new google doc'], r: 'docs.new' }, { names: ['new google sheet', 'a new google sheet'], r: 'sheets.new' },
   ...Object.entries({ bluetooth: ['bluetooth settings', 'bluetooth'], 'network-wifi': ['wifi settings', 'wi-fi settings', 'wifi'], display: ['display settings', 'brightness settings'], sound: ['sound settings'], windowsupdate: ['windows update', 'windows updates', 'for windows updates', 'for updates', 'update settings'], printers: ['printer settings', 'printers'], batterysaver: ['battery settings'], appsfeatures: ['installed apps', 'apps settings'], nightlight: ['night light settings'] }).map(([page, names]) => ({ names, r: 'settings.page', a: { page } })),
 ];
 /** Everyday names for programs whose Start menu name is longer. Used only when that program is installed. */
@@ -54,9 +60,21 @@ function sum(s: string): Act | null {
 }
 /** Words that mean the sentence is longer than one literal command. Content that holds them goes to the model. */
 const JOIN = /\b(and then|then|and (send|open|delete|play|close|buy|pay|reply|search|click|email|message|tell)|after that|unless|except|if|aur)\b/;
+/** A second order hidden in the words of a search: "play kesariya and turn the volume up". */
+const MORE = /\band (?:then )?(turn|set|mute|unmute|pause|resume|start|switch|type|press|write|share|post|order|add|scroll|subscribe|like|comment|call|make it|put|lower|raise|increase|decrease|minimi[sz]e|maximi[sz]e)\b/;
 const ASK_BRAIN = /^(how|why|what|when|where|who|which|should|is|are|do not|dont|never|did|does|was|kaise|kyu|kya|mat)\b|\b(dont|do not|never|mat)\b/;
 
-function opening(what: string, x: Ctx): Hit {
+/** A service from the list of web versions, unless the owner has another program or file with exactly that name. */
+function service(what: string, x: Ctx): Hit {
+  const w = asked(what), s = siteNamed(w.name); if (s && !siteNamed(w.name, true) && (x.files.some((f) => f.names.some((n) => flat(n) === flat(w.name))) || x.apps.some((a) => appNames(a).some((n) => flat(n) === flat(w.name))))) return null; // a name that is only close to a service gives way to something the owner really has
+  if (!s || (w.name !== what && x.apps.some((a) => !isApp(s, a) && flat(a) === flat(what)))) return null; // "GitHub Desktop" is a program, not a way to open GitHub
+  const sure = !!siteNamed(w.name, true);
+  const other = x.apps.some((a) => !isApp(s, a) && appNames(a).some((n) => (sure ? flat(n) === flat(w.name) : pick(w.name, [{ names: [n] }]).kind === 'one'))); if (other && w.how !== 'web') return null;
+  const c = choose(s, x, w.how); return one([c.act], 'open', 'instant', c.say);
+}
+function opening(what: string, x: Ctx, sites = true): Hit {
+  const web = sites && service(what, x); if (web) return web;
+  const own = [...x.apps, ...x.files.flatMap((f) => [...f.names, f.path.split(/[\\/]/).pop()!])].some((n) => flat(n) === flat(what)), at = sites && !own ? address(what) : undefined; if (at) return one([ 'site' in at ? { do: 'site', id: at.site.id } : { do: 'open', url: `https://${at.host}/` }], 'open');
   what = what.replace(/^(the|my|a|an) (?!document|new)/, ''); type Row = Named & { act?: Act; hit?: Hit };
   const open = x.open.map((w): Row => ({ names: w.names, act: { do: 'front', app: w.app, name: w.names[0]! } })), seen = new Set(open.flatMap((o) => o.names.map((n) => n.toLowerCase())));
   const apps = x.apps.map((a): Row => ({ names: appNames(a), act: { do: 'app', name: a } })).filter((a) => !a.names.some((n) => seen.has(n.toLowerCase())));
@@ -65,12 +83,45 @@ function opening(what: string, x: Ctx): Hit {
   const places = PLACES.map((p): Row => ({ names: p.names.filter((n) => !taken.has(n)), hit: rec(p.r, p.a ?? {}) })).filter((p) => p.names.length);
   const files = x.files.map((f): Row => ({ names: f.names, act: { do: 'path', path: f.path } })).filter((f) => !f.names.some((n) => taken.has(n.toLowerCase())));
   const m = pick(what, [...uniq, ...apps, ...places, ...files]);
-  if (m.kind === 'none') { const short = what.replace(/ (app|application|website|site|window|file)$/, ''); return short !== what ? opening(short, x) : null; }
+  if (m.kind === 'none') { const short = what.replace(/ (app|application|website|site|window|file)$/, ''); return short !== what ? opening(short, x, sites && !/ (window|file)$/.test(what)) : null; }
   if (m.kind === 'many') return { kind: 'which', choices: [...new Set(m.items.map((i) => i.names[0]!))].slice(0, 5) };
   return m.item.hit ?? one([m.item.act!], 'open');
 }
 /** People by full name, nickname or first name. A first name shared by two people is never guessed. */
 const who = (n: string, x: Ctx) => { const list = x.people(n.replace(/^(my|to) /, '')); return pick(n.replace(/^(my|to) /, ''), list.map((c) => ({ names: [...new Set(c.names.flatMap((y) => [y, y.split(' ')[0]!]))], c })), 0.8); };
+
+/** "message Rahul on telegram saying hi", "telegram pe Rahul ko message karo ki hi". WhatsApp when no service is named. */
+function message(t: string): { service: Service; to: string; text: string } | null {
+  const S = '(whatsapp|telegram)(?: web)?', ON = `(?: (?:on|in|via|over|through) ${S})?`, K = '(?:karo|kar do|kardo|karna|bhejo|bhej do|bhejna|likho)', SAY = 'saying(?: that(?= (?:i|im|ive|ill|we|were|he|she|they|you|my|our|the)\\b))?'; let m: RegExpExecArray | null;
+  const of = (to: string, text: string, ...s: (string | undefined)[]) => / (?:on|via|over|through|pe|par) /.test(` ${to} `) ? null : ({ to, text, service: (s.find(Boolean) ?? 'whatsapp') as Service });
+  if ((m = new RegExp(`^(?:${S} (?:pe|par|me|mein) )?(.+?) ko (?:${S} (?:pe|par|me|mein) )?(?:(whatsapp|telegram)(?: message| msg)?|message|msg|text) ${K} (?:ki|ke|that) (.+)$`).exec(t))) return of(m[2]!, m[5]!, m[1], m[3], m[4]);
+  if ((m = new RegExp(`^(?:(?:message|msg|text)|(whatsapp|telegram)) (.+?)${ON} (?:${SAY}|that|ki|:) (.+)$`).exec(t))) return of(m[2]!, m[4]!, m[3], m[1]);
+  if ((m = new RegExp(`^send (?:an? )?(?:(whatsapp|telegram) )?(?:message|msg|text) to (.+?)${ON} (?:${SAY}|that) (.+)$`).exec(t))) return of(m[2]!, m[4]!, m[3], m[1]);
+  if ((m = new RegExp(`^send (.+?) an? (?:(whatsapp|telegram)(?: message| msg)?|message|msg|text)${ON} (?:${SAY}|that) (.+)$`).exec(t))) return of(m[1]!, m[4]!, m[3], m[2]);
+  if ((m = new RegExp(`^tell (.+?) (?:on|in|via|over) ${S} (?:that )(.+)$`).exec(t))) return of(m[1]!, m[3]!, m[2]);
+  return null;
+}
+const RECIPE: Record<string, string> = { youtube: 'youtube.search', amazon: 'amazon.search', google: 'web.search', gmail: 'mail.search' }, SOUND = new Set(['spotify', 'youtubemusic', 'jiosaavn', 'gaana', 'primevideo', 'zee5']);
+/** Searching and playing on one of the services. undefined: this is another kind of sentence. null: it is one, but more than an address can do. */
+function seek(t: string, raw: string, x: Ctx): Hit | undefined {
+  let m: RegExpExecArray | null = null, at = '', q = '', play = false; const R = (re: RegExp, site: number, what: number, p: boolean): boolean => { const k = re.exec(t); if (!k || !siteNamed(asked(k[site]!).name, true)) return false; m = k; at = k[site]!; q = k[what]!; play = p; return true; };
+  const inWeb = / (?:on|in) (?:the |my |a )?(?:web ?)?browser$/; const web = inWeb.test(t); t = t.replace(inWeb, '');
+  const FIND = '(?:search|look|find)(?: for| up)?', OPEN = '(?:open|go to|launch|start)(?: up)?', AND = '(?:and then|and|then|&)', DO = '(?:search karo|search kar do|search karna|dhundo|dhoondo|khojo|dikhao|dikha do)', RUN = '(?:chalao|chala do|play karo|lagao|laga do|bajao)', KHOL = '(?:kholo|khol do|open karo|khol ke|kholkar)(?: aur| and)?';
+  if (!(R(new RegExp(`^${OPEN} (.+?) ${AND} ${FIND} (.+)$`), 1, 2, false) || R(new RegExp(`^${OPEN} (.+?) ${AND} play (.+)$`), 1, 2, true) || R(new RegExp(`^(.+?) ${KHOL} (.+?) ${DO}$`), 1, 2, false) || R(new RegExp(`^(.+?) ${KHOL} (.+?) ${RUN}$`), 1, 2, true)
+    || R(/^(?:search|look|find) (?:on|in) (.+?) for (.+)$/, 1, 2, false) || R(new RegExp(`^${FIND} (.+) (?:on|in) (.+?)$`), 2, 1, false) || R(/^search (.+?) for (.+)$/, 1, 2, false) || R(/^(.+?) (?:pe|par|me|mein) (?:search|find) (?:karo|kar do|kar) (.+)$/, 1, 2, false) || R(new RegExp(`^(.+?) (?:pe|par|me|mein) (.+?) ${DO}$`), 1, 2, false)
+    || R(/^(?:play|chalao|put on) (.+) (?:on|in) (.+?)$/, 2, 1, true) || R(new RegExp(`^(.+?) (?:pe|par|me|mein) (.+?) ${RUN}$`), 1, 2, true)) || !m) return undefined;
+  if (JOIN.test(q) || (MORE.test(q) && !/^(how|what|why|where|when) /.test(q))) return null; const skip = play && /^(?:the |a |my )?(next|previous)(?: (?:song|video|track|one))?$/.exec(q); if (skip) return one([{ do: 'media', what: skip[1] === 'next' ? 'next' : 'prev' }], 'media');
+  if (play && /^(it|this|that|(?:some |a |the )?(?:music|songs?|videos?|something))$/.test(q)) return null; const w = asked(at), s = siteNamed(w.name, true)!; q = asSaid(raw, q);
+  if (s.id === 'youtube' && play) return { kind: 'do', lane: 'recipe', acts: [{ do: 'use', recipe: 'youtube.search', args: { q } }, { do: 'play', q }], tag: 'youtube.play' };
+  if (RECIPE[s.id]) return rec(RECIPE[s.id]!, { q }); if (choose(s, x, web ? 'web' : w.how).act.do !== 'site' || !searchUrl(s, q)) return null; // its program has a search box of its own
+  if (play && !SOUND.has(s.id)) return null; return one([{ do: 'site', id: s.id, q }], 'search', 'instant', play ? `I opened the search for "${q}" on ${s.name}. Press play on the one you want.` : undefined);
+}
+/** "always use the web version of whatsapp", "whatsapp hamesha browser me kholo", "open spotify automatically". */
+function choice(t: string): Hit {
+  let m = /^(?:from now on )?(?:always|hamesha) (?:use|open|prefer|start) (.+)$/.exec(t) ?? /^(?:use|open|prefer|start) (.+?) (?:always|from now on|every time|by default)$/.exec(t) ?? /^(?:hamesha )?(.+?) (?:use karo|kholo|khola karo)(?: hamesha)?$/.exec(/\bhamesha\b/.test(t) ? t.replace(/ hamesha /, ' ') : '');
+  if (m) { const w = asked(m[1]!), s = siteNamed(w.name, true); return s && w.how ? one([{ do: 'prefer', id: s.id, how: w.how }], 'choice') : null; }
+  m = /^(?:open|use|start) (.+?) automatically$/.exec(t) ?? /^(?:choose|decide|pick) (?:by yourself|yourself|automatically) (?:for|with) (.+)$/.exec(t) ?? /^(?:forget|reset|clear) (?:my |the )?(?:choice|preference|setting) (?:for|of|about) (.+)$/.exec(t); const s = m && siteNamed(asked(m[1]!).name, true); return s ? one([{ do: 'prefer', id: s.id, how: 'auto' }], 'choice') : null;
+}
 
 function single(t: string, raw: string, x: Ctx): Hit {
   let m!: RegExpMatchArray; const R = (re: RegExp): boolean => { const k = t.match(re); if (k) m = k; return !!k; };
@@ -89,34 +140,48 @@ function single(t: string, raw: string, x: Ctx): Hit {
   if (R(/^(minimi[sz]e|maximi[sz]e)(?: (?:this|the window|window|it))?$/)) return one([{ do: 'window', what: m[1]!.startsWith('min') ? 'min' : 'max' }], 'window');
   if (R(/^(?:show|go to) (?:the |me the )?desktop$/)) return one([{ do: 'window', what: 'desktop' }], 'window');
   if (R(/^close (?:this |the |current )?(window|this|it)$/)) return one([{ do: 'window', what: 'close' }], 'close');
-  if (R(/^close (.+)$/) || R(/^(.+?) band (?:karo|kar do)$/)) { const p = pick(m[1]!.replace(/^the /, ''), x.open); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; return p.kind === 'one' && p.score >= 0.85 ? one([{ do: 'window', what: 'close', windowId: p.item.hwnd }], 'close') : null; }
-  if (R(/^(?:switch|change|go) to (.+)$/)) { const p = pick(m[1]!, x.open); if (p.kind === 'one') return one([{ do: 'focus', windowId: p.item.hwnd }], 'switch'); const same = p.kind === 'many' && p.items.every((i) => i.app === p.items[0]!.app); return same ? one([{ do: 'focus', windowId: (p as { items: { hwnd: string }[] }).items[0]!.hwnd }], 'switch') : opening(m[1]!, x); }
-  if (R(/^(?:message|whatsapp|text) (.+?) (?:on whatsapp )?(?:saying|that|ki|:) (.+)$/) || R(/^send (?:a )?(?:whatsapp )?message to (.+?) (?:on whatsapp )?(?:saying|that) (.+)$/) || R(/^send (.+?) an? (?:whatsapp|message)(?: message)? (?:saying|that) (.+)$/) || R(/^(.+?) ko (?:whatsapp|message) (?:karo|bhejo) ki (.+)$/)) {
-    const text = m[2]!; if (JOIN.test(text)) return null; const p = who(m[1]!, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind !== 'one' || !p.item.c.phone) return null;
-    const w = text.split(' '), i = raw.toLowerCase().lastIndexOf(w.slice(0, 2).join(' ')); return rec('whatsapp.write', { phone: p.item.c.phone, name: p.item.c.names[0]!, text: (i >= 0 ? raw.slice(i) : text).trim() }, true); }
+  if (R(/^close (.+)$/) || R(/^(.+?) band (?:karo|kar do)$/)) {
+    // What a browser window shows is one tab of many, so the window itself answers only to the browser's own name.
+    const said = m[1]!.replace(/^the /, ''), w = asked(said), wins = x.open.map((o) => ({ ...o, names: BROWSERS.test(o.app) ? windowNames(o.app, '') : o.names })), shut = (id: string): Hit => one([{ do: 'window', what: 'close', windowId: id }], 'close');
+    const s = siteNamed(w.name, true) ?? (w.how ? siteNamed(w.name) : undefined), c = s && choose(s, x, w.how).act; if (c?.do === 'front') return shut(x.open.find((o) => o.app === c.app)!.hwnd);
+    const p = pick(said, s ? wins.filter((o) => !/^explorer\.exe$/i.test(o.app)) : wins); if (s && !(p.kind === 'one' && p.exact && w.how !== 'web')) return wins.some((o) => BROWSERS.test(o.app)) ? one([{ do: 'closeSite', id: s.id }], 'close') : null;
+    if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; return p.kind === 'one' && p.score >= 0.85 ? shut(p.item.hwnd) : null; }
+  if (R(/^(?:switch|change|go)(?: back)? to (.+)$/) || (R(/^(?:wapas )?(.+?) (?:pe|par) (?:wapas )?(?:jao|chalo|wapas jao)$/) && !!siteNamed(asked(m[1]!).name, true))) { const p = pick(m[1]!, x.open), web = p.kind === 'one' && p.exact && !asked(m[1]!).how ? null : service(m[1]!, x); if (web) return web; if (p.kind === 'one') return one([{ do: 'focus', windowId: p.item.hwnd }], 'switch'); const same = p.kind === 'many' && p.items.every((i) => i.app === p.items[0]!.app); return same ? one([{ do: 'focus', windowId: (p as { items: { hwnd: string }[] }).items[0]!.hwnd }], 'switch') : opening(m[1]!, x); }
+  const msg = message(t); if (msg) {
+    const { service, text } = msg; if (JOIN.test(text)) return null; const body = asSaid(raw, text, true).replace(/^(["“'‘])(.+)(["”'’])$/s, (all, a: string, b: string, c: string) => ('"“\'‘'.indexOf(a) === '"”\'’'.indexOf(c) && !/["“”]/.test(b) ? b : all));
+    // A saved number is the surest way, and only WhatsApp has an address for it. Otherwise the name in the chat list decides.
+    if (service === 'whatsapp') { const p = who(msg.to, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind === 'one' && p.item.c.phone) return rec('whatsapp.write', { phone: p.item.c.phone, name: p.item.c.names[0]!, text: body }, true); }
+    return one([{ do: 'chat', service, name: asSaid(raw, msg.to.replace(/^(my|to) /, '')), text: body }], 'chat'); }
   if (R(/^(?:send an? )?(?:email|mail) (?:to )?(.+?) (?:with )?subject (.+?) (?:saying|body|message) (.+)$/)) { if (JOIN.test(m[3]!)) return null; const p = who(m[1]!, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind !== 'one' || !p.item.c.email) return null; return rec('mail.compose', { to: p.item.c.email, name: p.item.c.names[0]!, subject: m[2]!, body: m[3]! }, true); }
-  if (R(/^(?:play|chalao) (.+?) on youtube$/) || R(/^youtube (?:pe|par) (.+?) (?:chalao|play karo|lagao)$/)) return JOIN.test(m[1]!) ? null : rec('youtube.search', { q: m[1]! });
-  if (R(/^(?:search|find|look)(?: for)? (.+?) (?:on|in) (youtube|amazon|google|gmail|my mail)$/) || R(/^search (youtube|amazon|google|gmail) for (.+)$/) || R(/^(youtube|amazon|google) (?:pe|par) (.+?) (?:search karo|dhundo|khojo)$/)) { const f = /^(youtube|amazon|google|gmail|my mail)$/, [site, q] = f.test(m[1]!) ? [m[1]!, m[2]!] : [m[2]!, m[1]!]; if (JOIN.test(q)) return null; return rec({ youtube: 'youtube.search', amazon: 'amazon.search', google: 'web.search' }[site] ?? 'mail.search', { q }); }
+  const f = seek(t, raw, x); if (f !== undefined) return f;
+  const always = choice(t); if (always) return always;
   if (R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });
   if (R(/^(?:directions|navigate|route|rasta) (?:to )?(.+?)(?: from (.+))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]!, ...(m[2] ? { from: m[2] } : {}) });
   if (R(/^(?:click|press|tap)(?: on)? (?:the )?(enter|escape|tab)(?: key)?$/)) return one([{ do: 'keys', chord: m[1]! }], 'key');
   if (R(/^(?:click|press|tap|select)(?: on)? (.+)$/)) return JOIN.test(m[1]!) || / and /.test(m[1]!) ? null : one([{ do: 'press', at: { name: m[1]!.replace(/^the /, '').replace(/ (button|link|tab|icon|menu|option)$/, '') } }], 'click');
   if (R(/^type (.+) in(?:to)? (?:the )?(?:cell |field |box )?(.+?)(?: field| box)?$/) && !JOIN.test(t)) { const i = raw.toLowerCase().indexOf('type ') + 5; return one([{ do: 'type', into: { name: m[2]! }, text: raw.slice(i, i + m[1]!.length) }], 'type'); }
   if (R(/^type (.+)$/)) return JOIN.test(m[1]!) ? null : one([{ do: 'type', text: raw.slice(raw.toLowerCase().indexOf('type ') + 5).trim() }], 'type');
-  if (R(/^(?:i want to |i need to )?(?:open|launch|start|run|bring|fire|take me to) (?:up )?(.+)$/) || R(/^(.+?) (?:kholo|kholna|khol do|open karo|start karo|dikhao|chalu karo)$/)) return opening(m[1]!, x);
+  if (R(/^(?:i want to |i need to )?(?:open|launch|start|run|bring|fire|take me to) (?:up )?(.+)$/) || R(/^(.+?) (?:kholo|kholna|khol do|khol|khol dena|open karo|open kar|open kar do|open kardo|open karna|start karo|dikhao|dikha do|chalu karo|chalu kar do)$/)) return opening(m[1]!, x);
+  if (R(/^(.+?) (?:chalao|chala do|lagao|laga do)$/)) { const s = siteNamed(asked(m[1]!).name, true); return s && s.id !== 'gaana' ? service(m[1]!, x) : null; } // "gaana chalao" asks for a song
   if (R(/^(?:create|show(?: me)?) (.+)$/)) { const h = opening(m[1]!, x); return h?.kind === 'do' ? h : null; }
   return null;
 }
 export function instant(raw: string, x: Ctx): Hit {
   if (STOP.test(raw.trim())) return { kind: 'stop' };
-  const t = command(raw), full = clean(clean(raw).replace(/^((hey|ok|okay|hi) )?jarvis /, '').replace(/^(please|can you|could you) /, '')); if (!t || t.length > 300 || ASK_BRAIN.test(t)) return null;
+  const bare = /^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+(.+?)\W*$/i.exec(raw)?.[1]; if (bare && siteNamed(bare, true)) return service(clean(bare), x); // "Jarvis, YouTube"
+  const t = command(raw), full = clean(clean(raw).replace(/^((hey|ok|okay|hi) )?jarvis /, '').replace(/^(please|can you|could you) /, '')); if (!t || t.length > 300 || notPlan(t)) return null;
   // The exact words first ("click buy now"), then without polite endings ("open chrome please").
   const h = single(t, raw.trim(), x) ?? (full !== t ? single(full, raw.trim(), x) : null); if (h) return h;
   // "open notepad and mute": only when every part is a complete instant command by itself.
-  const verb = /^(open|launch|start) /.exec(t)?.[0], parts = t.split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 4) return null;
+  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && raw.includes(',') ? command(raw.replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, parts = chain.split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 4) return null;
   const hs = parts.map((p) => (/^(click|press|tap|select|type|close)/.test(p) ? null : single(p, p, x))); // parts that depend on the screen need a fresh look first
   if (hs.some((y) => y?.kind !== 'do' || y.acts.some((a) => a.do === 'finish'))) return null; return one(hs.flatMap((y) => (y as { acts: Act[] }).acts), 'chain');
 }
 /** Sentences worth a screen plan. Everything else belongs to the normal chat brain. */
-export const PLANISH = /^(open|launch|click|press|tap|type|scroll|switch|close|play|fill|select|minimi[sz]e|maximi[sz]e|go (back|to)|message|whatsapp|text|email|mail|reply to)\b|\b(on|in) (the screen|this (page|window|form|app)|youtube|amazon|whatsapp|gmail|chrome|edge|excel|word|notepad|powerpoint|google (docs|sheets|calendar))\b|\b(kholo|khol do|karo|bhejo|likho)$/;
-export const notPlan = (t: string): boolean => ASK_BRAIN.test(t);
+const PLAN = /^(open|launch|click|press|tap|type|scroll|switch|close|play|fill|select|minimi[sz]e|maximi[sz]e|go (back|to)|message|whatsapp|text|email|mail|reply to)\b|\b(on|in) (the screen|this (page|window|form|app)|youtube|amazon|whatsapp|gmail|chrome|edge|excel|word|notepad|powerpoint|google (docs|sheets|calendar))\b|\b(kholo|khol do|karo|bhejo|likho|chala do|bajao|baja do|laga do|kar do|dikhao)$/;
+/** Services whose name is not also an everyday word. */
+const TALK = SITES.flatMap((s) => s.names).filter((n) => /^[a-z][a-z ]{3,}$/.test(n) && !/^(mail|email|inbox|my .*|meet|keep|docs|forms|maps|sheets|slides|drive|photos|calendar|google|claude|threads|classroom|translate|messenger|contacts)$/.test(n)).join('|');
+const ASK_SITE = new RegExp(`^(?:search|find|look|show|check|see|read|send|tell|like|post|upload|reply|order|watch|play|write|chat|call)\\b.*\\b(?:on|in|from|via|pe|par) (?:the |my )?(?:${TALK})\\b|^send (?:an? )?(?:${TALK}) (?:message|msg)\\b`);
+export const PLANISH = { test: (t: string): boolean => PLAN.test(t) || ASK_SITE.test(t) };
+/** A "don't" inside the words of a message belongs to the message, not to the order: "message Rahul saying don't be late". */
+export const notPlan = (t: string): boolean => { const m = message(t); return ASK_BRAIN.test(m ? `${t.slice(0, t.length - m.text.length)}` : t); };

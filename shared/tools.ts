@@ -127,6 +127,8 @@ export interface RunHandle {
   readonly waitedMs?: number;
   /** The owner's own words this run was started with. */
   readonly ownerText?: string;
+  /** Part of a private chat: its words must not be saved without the owner's OK. */
+  readonly quiet?: boolean;
   toolDefs(filter?: (name: string) => boolean): ToolDef[];
   exec(call: ToolCall): Promise<ToolResult>;
   mark(l: Partial<Labels>): void;

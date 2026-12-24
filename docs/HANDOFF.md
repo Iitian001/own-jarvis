@@ -1,53 +1,39 @@
-# Hand-off (24 Dec 2026, evening, after testing on the owner's laptop)
+# Hand-off (24 Dec 2026, night)
 
-**State: the parts work together on the owner's real Windows laptop, with the owner's real ChatGPT plan.** The owner's own small edits are in. Work continues in the cloud.
-Read `docs/ARCHITECTURE.md` for how it fits together and `docs/BUILD-REPORTS.md` for what each part does. Where those two disagree with this page, this page is newer.
+**State: all planned parts are built and joined.** Chat, voice, memory, reminders, agents, screen control, web versions, email, and Jarvis improving its own code. `docs/TESTED.md` says exactly what was tested, how, and what the owner still has to try on the laptop. `docs/ARCHITECTURE.md` says how it fits together. `docs/BUILD-REPORTS.md` holds the first reports of each part; where they disagree with this page, this page is newer.
 
-## Tested on the laptop (Windows 11, 12 cores, 125% screen scale)
-| What | Result |
-|---|---|
-| Type check, all unit tests, voice loop with real speech engines | Pass |
-| Browser tests | Each one passed during the day. **The last rerun on the final code was not finished** (battery empty, computer overloaded): `core/page`, `ui/views` and `voice/approve` ran into the time limit, `ui/setup`, `ui/page`, `ui/weak`, `screen/browser` were not reached. Run them all first |
-| `tests/windows`: start, tools, voice, helper self-test (38 passed, 1 skipped: no music was playing), `screen-live.ts` | Pass |
-| Real ChatGPT plan: plain answer, calculator tool, web search, four answers at once | 8 of 8 right. First word 1.3 to 1.8 s when quick, 5.6 s for the first one after a start, 6.6 s with a web search |
-| Real model working the screen: "open the calculator app and then work out 12 plus 30 in it" | All steps done, 8.7 s, each button asked first |
+## What the owner must do after updating
+`git pull`, then `npm install` (packages changed), then `npm start` once and use the new link: old sign-ins end.
 
-Not tested: `tests/windows/picture.ts` (weak computers), a real WhatsApp, mail or calendar message, pictures as input, other providers with a real key, a second monitor.
+## Rules that are easy to break
+- The page never calls `/api` with `fetch`, `<img>` or `<a>` directly; everything goes through `web/src/lib/link.ts`. The key is only in `sessionStorage`. The page and Jarvis prove to each other that they know the key (`shared/prove.ts`), so another program on the same port gets nothing. A second tab gets in through `POST /api/ticket`.
+- A damaged database is put aside as `jarvis.sqlite.damaged-<time>` and the newest daily copy is used.
+- One setting, `limits.agentsAtOnce`, decides how many agents work at the same time. A provider on this computer or home network always gets one job at a time. `brain.spreadAgents` spreads work over several providers; private data goes only to `brain.privateProviders`.
+- The helper (`native/bin`) is checked against `SHA256SUMS`. After any change in `native/windows-hands` run `node native/build.mjs`. Every action that needs a yes uses a one-use ticket and a task number.
+- A button without a real press command gets a checked mouse click. "Default action" can say "done" and do nothing (seen on real Windows).
+- With a mail account connected, mail goes through `server/mail`; without one, the Gmail page is used.
+- Every file that is not in `scripts/changeable.mjs` is protected from Jarvis's own updates. `tests/improve/tricks.test.ts` looks for exact pieces of some files; if it says "the file changed, so this trick needs a new place", move the trick, do not remove it.
 
-## Found and fixed here, each with a test that failed before
-- **After opening a program Jarvis typed into the window that was still in front.** It now waits for the new window, and touches nothing if it does not come (`arrived()` in `server/screen/control.ts`).
-- A plan with no steps counted as "done", so nothing happened and nothing was said. The chat now gets the sentence.
-- The question before "Send" cut texts at 200 letters, left out ticked boxes, and could miss the newest text. It now reads every field again from the window (`fresh` in the helper's `fact`).
-- Stop or Esc twice between two steps did not end the work. "please stop" and "hey jarvis stop" did not stop it either.
-- Work that came in between could make the next words land in the wrong window. After a yes, Jarvis took the window while the owner was still typing.
-- The final Send or Save button is pressed only on the right site, and the question names the site.
-- A plan asks before it opens an address with a query or a long path, a program that runs commands, or a file on another computer. A pay or delete button that claims to be a text field asks.
-- Words spoken in a private chat were kept on disk for 30 days.
-- The program in front was unknown when its window got its title late. One line colour in the `vigil` theme was too faint. Tests left files behind and hung on Windows.
-
-## Next steps, in order
-1. **Too many questions in harmless programs.** Calculator asks for every single digit. The rule "default to asking" is right, but the owner will not use it like this. Idea: one question for a whole plan in one program, showing all its steps.
-2. Rulings in `docs/research/challenge.md` that the code does not follow yet: the session is a cookie (it must be a token in `sessionStorage`); no own `plan-limit` state (it uses `quota` and guesses 10 minutes); keys use `@napi-rs/keyring`, not DPAPI; the database is `better-sqlite3`, not `node:sqlite`. `tests/windows/start-smoke.mjs` uses the cookie too.
-3. In the helper itself (Rust): task numbers, one-use tickets, one-use approval for `com` (nothing calls `com` today), and refusing `\\host` paths. The server covers these today; the helper should not have to trust it. `prototypes/speed-verify/patch.py` explains each one.
-4. `finish()` checks that the expected text is on the page, not that nothing was added (an extra Cc, for example).
-5. Right after a start, until the list of programs is loaded (about 1 s), "open calculator" goes to the slower planner.
-6. Run `tests/windows/picture.ts` and finish "weak computers" below.
-7. Write `THIRD_PARTY_NOTICES.md` (the lists are in the build reports), remove the unused `ai` and `@ai-sdk/*` packages, let the Windows workflow run the full tests. Then attack the whole app and fix what gets through.
-8. About 20 real tasks on the laptop: record success and time. Only then compare with Skydive.
+## Next steps
+1. The owner tries the steps in `docs/TESTED.md` on the laptop. Fix what comes up there first.
+2. A race against Skydive on the same tasks. Only then say which is faster.
+3. A closed box around new code after the yes (today it runs with the owner's normal Windows rights).
+4. Microsoft sign-in for Outlook mail. A quoted older mail in replies.
+5. Not built: phone access, camera, coding helper, council, world map.
 
 ## MUST READ: `docs/research/challenge.md` overrides the older reports
 Its rulings are requirements for the app, and integration and attack work must check every one:
 - Fix all 6 kernel and memory holes (section 5); port `prototypes/fact-check` fixed copies and keep `kernel-holes.ts` as a regression test. Taint labels are set BEFORE a tool runs and are stored per chat.
-- No session cookie: token in `sessionStorage`, sent as a header and as the first WebSocket message.
+- No session cookie (done).
 - ChatGPT plan: tools in the `jarvis` namespace, prompt in `instructions`, allow-listed fields only, no SDK retries, own `plan-limit` state. Use `strict-siwc.mts` as the test server.
 - `web_search` is a Jarvis tool through the gate, never hosted search inside the reply.
 - Approvals by consequence (table in section 5). Sending asks unless the owner named that recipient in the request. Pay, permanent delete, shell, install, locks always ask.
 - Auto mode does not cover the screen until the 5 fixes in section 7 exist; screen control stays off until the Windows owner-input watcher works.
-- `node:sqlite` and Windows DPAPI for secrets are the recommended choices.
+- Decided differently: `better-sqlite3` and `@napi-rs/keyring` stay, because the owner's data already uses them.
 - When switching provider, old turns go as JSON, never as free text that can pose as the owner.
 
 ## MUST READ for screen control: `docs/research/speed-windows.md`, sections 3 and 6
-Holes found by attacking the prototypes. On 24 Dec most were closed in `server/screen` and `server/fastlane` (see "Found and fixed here"); what is left is in "Next steps", 3 and 4. The full list:
+Holes found by attacking the prototypes. They were closed on 24 Dec in `server/screen`, `server/fastlane` and the helper; attack tests guard them (`tests/windows/hands-attack.ts`, `tests/screen`, `tests/attack`). The full list:
 - An approval works once, expires, and covers everything filled in on that window ("pay Priya 100" must not approve "pay Mallory 90000").
 - A stopped or replaced task never acts again (task numbers in Node and in the helper). Two tasks never share the hands.
 - Owner mouse or keys pause for the whole task, also between two messages. Slow movement adds up.
@@ -57,11 +43,8 @@ Holes found by attacking the prototypes. On 24 Dec most were closed in `server/s
 - Office automation (`com`) uses the same one-use approvals.
 Speed facts for honest wording: real-Windows helper numbers are in the "Windows app" runs; do not claim "faster than Skydive" until it is raced.
 
-## Must fix: weak computers (seen on real Windows without a graphics chip, 24 Dec)
-Pictures: the "Windows picture" workflow (`tests/windows/picture.ts`).
-- The start sequence was still showing lines more than 60 s after opening. It must follow the clock, end within 3 s whatever the frame rate, and never hold back the chat box.
-- The animation used so much processor that the helper failed to fill a box (`not_found` after 4.9 s). Lower the quality by itself when frames are slow, down to a still picture; pause drawing while the window is covered or hidden and while Jarvis uses the screen.
-- Done when `tests/windows/picture.ts` passes and its first picture shows the chat, not the start sequence.
+## Weak computers
+The start lines follow the clock, the picture gets simpler by itself when frames are slow, and nothing is drawn while the page is hidden or Jarvis uses the screen. Tested on Linux without a graphics chip. GitHub's Windows machines have none either and need minutes for the moving picture, so those browser tests run there only by hand ("Run workflow").
 
 ## Proven with the prototypes, and how
 | Part | Result | Where |

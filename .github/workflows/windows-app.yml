@@ -4,6 +4,7 @@ name: Windows app
 on:
   workflow_dispatch:
   push:
+    branches: ["**"] # a version tag would otherwise start this too: GitHub ignores "paths" for tags
     paths:
       - "server/**"
       - "shared/**"
@@ -37,7 +38,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$good" ] && git merge-base --is-ancestor "$good" HEAD; then
             list=$(git diff --name-only --no-renames "$good" HEAD | node scripts/ci-jobs.mjs)
           else
-            list=$(node scripts/ci-jobs.mjs all)
+            list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"

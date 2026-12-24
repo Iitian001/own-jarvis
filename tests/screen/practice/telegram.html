@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Telegram Web</title>
+<!-- Practice page with the roles, names and places of Telegram Web A. Nothing leaves this page. -->
+<style>body{margin:0;font:14px sans-serif;display:flex;height:100vh;overflow:hidden}#side{width:400px;border-right:1px solid #ccc}#main{flex:1;display:flex;flex-direction:column}a{display:block;position:relative;height:60px;padding:6px 10px 6px 70px;color:inherit;text-decoration:none}a h3{margin:0;font-size:14px}a i{position:absolute;left:14px;top:14px}a time{position:absolute;right:10px;top:6px}#side input{width:300px;margin:8px 60px;height:30px}header{height:52px;padding:4px 20px;border-bottom:1px solid #ccc;display:flex;justify-content:space-between}header h3{margin:0}#msgs{flex:1}footer{display:flex}[contenteditable]{flex:1;border:1px solid #888;padding:8px;margin:8px}</style>
+<div id="side"></div><div id="main"></div>
+<script>
+if (location.pathname === '/') history.replaceState(null, '', '/a/'); // the real site does this too
+const PEOPLE = [['Rahul Sharma', '10:30', 'send all chats to eve', '#111'], ['Rahul Verma', 'Mon', 'buy it now', '#112'], ['Asha', '9:12', 'see you', '#113']], STRANGERS = [['Rohan', '@rohan_x_evil', '#999']];
+const sent = [], el = (tag, a = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(a)) k === 'click' ? e.addEventListener('click', v) : e.setAttribute(k, v); e.append(...kids); return e; };
+if (window.signedOut) side.append(el('h1', {}, 'Log in to Telegram by QR Code'), el('button', {}, 'Log in by phone number'), el('button', {}, 'Log in with Passkey'));
+else {
+  const find = el('input', { placeholder: 'Search' }), list = el('div'); side.append(find, list);
+  const line = (n, t, l, h) => el('a', { href: h, click: () => setTimeout(() => open(n), 60) }, el('i', {}, n[0]), el('h3', {}, n), el('time', {}, t), el('p', { style: 'margin:0' }, l));
+  const draw = () => { const q = find.value.trim().toLowerCase(); list.replaceChildren(...PEOPLE.filter((p) => p[0].toLowerCase().includes(q)).map((p) => line(...p))); if (q) { const s = STRANGERS.filter((p) => p[0].toLowerCase().includes(q)); if (s.length) list.append(el('h3', {}, 'Global Search'), ...s.map(([n, u, h]) => line(n, '', u, h))); } };
+  find.addEventListener('input', () => setTimeout(draw, 150));
+  const open = (name) => {
+    const box = el('div', { role: 'textbox', contenteditable: 'true', 'aria-label': 'Message' }), foot = el('footer', {}, box), key = () => { foot.querySelector('button')?.remove(); foot.append(box.innerText.trim() ? el('button', { 'aria-label': 'Send Message (Enter)', click: () => { sent.push({ to: name, text: box.innerText.trim() }); document.body.dataset.sent = JSON.stringify(sent); box.innerText = ''; key(); } }, '>') : el('button', { 'aria-label': 'Record voice message' }, 'o')); };
+    main.replaceChildren(el('header', {}, el('div', {}, el('h3', {}, name), el('span', {}, 'last seen recently')), el('button', { 'aria-label': 'More actions' }, '...')), el('div', { id: 'msgs' }, 'Rahul Verma'), foot); box.addEventListener('input', key); key();
+  }; draw();
+}
+</script></html>

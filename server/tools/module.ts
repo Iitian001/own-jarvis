@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { defineTool, type Card } from '../../shared/index.ts';
+import { normalUrl } from '../core/gate.ts';
 import { defineModule } from '../core/module.ts';
 import { briefingTool } from './briefing.ts';
 import { Calendars, calendarTools } from './calendar.ts';
@@ -33,7 +34,11 @@ export default defineModule({
     const cell = z.union([z.string().max(500), z.number()]);
     ctx.tools.register(defineTool({
       name: 'show_card', title: 'Show on the desk', risk: 0, kind: 'local', reversible: true, description: 'Show the owner a text, a table or a link as a card.', input: z.object({ title: z.string().min(1).max(120), text: z.string().max(8000).optional(), table: z.object({ columns: z.array(z.string().max(100)).max(12), rows: z.array(z.array(cell).max(12)).max(100) }).optional(), url: z.string().url().max(2000).refine((u) => /^https?:/.test(u)).optional() }), preview: (a) => `Show "${a.title}"`,
-      run: async (a, c) => { const card: Card = { kind: a.table ? 'table' : a.url ? 'link' : 'text', title: a.title, text: a.text, data: a.table ?? (a.url ? { url: a.url } : undefined) }; c.card(card); return 'Shown.'; },
+      run: async (a, c) => {
+        // A link on a card shows only the name of the site. An address nobody mentioned could carry private words there with one click, so then it is shown in full and is no link.
+        const l = ctx.runs.get(c.runId)?.labels, odd = !!a.url && !!l?.private && l.untrusted && !l.urls.includes(normalUrl(a.url) ?? ''), text = odd ? `${a.text ? `${a.text}\n\n` : ''}Address (not a link, because it was made up here and may hold private words): ${a.url}` : a.text;
+        const card: Card = { kind: a.table ? 'table' : a.url && !odd ? 'link' : 'text', title: a.title, text, data: a.table ?? (a.url && !odd ? { url: a.url } : undefined) }; c.card(card); return 'Shown.';
+      },
     }));
     ctx.http.route('GET /api/search-key', {}, () => ({ saved: !!searchKey(ctx) }));
     ctx.http.route('PUT /api/search-key', { body: z.object({ key: z.string().trim().max(200) }) }, (r) => { saveSearchKey(ctx, r.body.key); return { ok: true }; });

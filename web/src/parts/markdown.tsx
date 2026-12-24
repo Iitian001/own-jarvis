@@ -2,6 +2,7 @@
 import { marked, type Token, type Tokens } from 'marked';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import { Check, Copy } from '@phosphor-icons/react';
+import { realPlace } from '../lib/format.ts';
 
 const plain = (s: string): string => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, k: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" })[k]!);
 const safe = (href: string): string | null => { try { const u = new URL(href); return ['http:', 'https:', 'mailto:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
@@ -11,8 +12,10 @@ export function Code({ text, lang }: { text: string; lang?: string }) {
   const [done, setDone] = useState(false);
   return <div className="code"><div className="code-top"><span>{lang || 'text'}</span><button className="quiet" onClick={() => { void navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? <Check size={14} /> : <Copy size={14} />}{done ? 'Copied' : 'Copy'}</button></div><pre tabIndex={0}>{text}</pre></div>;
 }
-function A({ href, children }: { href: string; children: ReactNode }) { const u = safe(href); return u ? <a href={u} target="_blank" rel="noreferrer noopener" title={u}>{children}</a> : <>{children}</>; }
+function A({ href, words = '', children }: { href: string; words?: string; children: ReactNode }) { const u = safe(href), real = u && realPlace(words, u); return u ? <a href={u} target="_blank" rel="noreferrer noopener" title={u}>{children}{real ? <b className="real"> (goes to {real})</b> : null}</a> : <>{children}</>; }
 
+/** The words of a link, also when parts of them are bold. */
+const said = (ts: Token[] | undefined): string => (ts ?? []).map((t) => ('tokens' in t && t.tokens ? said(t.tokens) : plain('text' in t ? String(t.text) : ''))).join('');
 const inline = (ts: Token[] | undefined): ReactNode => ts?.map((t, i) => {
   switch (t.type) {
     case 'strong': return <strong key={i}>{inline((t as Tokens.Strong).tokens)}</strong>;
@@ -20,9 +23,9 @@ const inline = (ts: Token[] | undefined): ReactNode => ts?.map((t, i) => {
     case 'del': return <del key={i}>{inline((t as Tokens.Del).tokens)}</del>;
     case 'codespan': return <code key={i}>{plain((t as Tokens.Codespan).text)}</code>;
     case 'br': return <br key={i} />;
-    case 'link': return <A key={i} href={(t as Tokens.Link).href}>{inline((t as Tokens.Link).tokens)}</A>;
+    case 'link': return <A key={i} href={(t as Tokens.Link).href} words={said((t as Tokens.Link).tokens)}>{inline((t as Tokens.Link).tokens)}</A>;
     // Pictures from the web are never fetched by themselves: loading one would tell that site something.
-    case 'image': return <A key={i} href={(t as Tokens.Image).href}>Picture: {(t as Tokens.Image).text || host((t as Tokens.Image).href)}</A>;
+    case 'image': return <A key={i} href={(t as Tokens.Image).href} words={plain((t as Tokens.Image).text)}>Picture: {(t as Tokens.Image).text || host((t as Tokens.Image).href)}</A>;
     case 'text': case 'escape': return 'tokens' in t && t.tokens ? <span key={i}>{inline(t.tokens)}</span> : plain((t as Tokens.Text).text);
     default: return (t as { raw: string }).raw;
   }

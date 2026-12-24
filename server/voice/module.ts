@@ -119,7 +119,7 @@ class Voice implements VoiceService {
     const mine = this.session?.conn === conn;
     if (action === 'start') { try { await this.prepare(); this.begin(conn); } catch (e) { conn.send({ type: 'voice.turn', do: 'error', message: (e as Error).message }); } this.push(); }
     else if (action === 'stop') { if (mine) this.end(); }
-    else if (action === 'mute' || action === 'unmute') { this.muted = action === 'mute'; this.push(); }
+    else if (action === 'mute' || action === 'unmute') { this.muted = action === 'mute'; if (this.muted) this.session?.s.muted(); this.push(); }
     else if (action === 'hush') this.hush();
   }
   page(m: VoicePageMessage, conn: Conn): Promise<void> | void {

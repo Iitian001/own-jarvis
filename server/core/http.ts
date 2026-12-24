@@ -95,6 +95,11 @@ export class HttpServer {
       const r = this.d.sessions.pair(t); if ('error' in r) return this.end(s, r.error === 'slow down' ? 429 : 401, { error: r.error });
       return this.end(s, 200, { key: r.key });
     }
+    // The page asks this before it says anything: see shared/prove.ts.
+    if (u.pathname === '/prove' && method === 'POST') {
+      let id = '', nonce = ''; try { const b = JSON.parse((await this.body(q, 1024)).toString()) as { id?: unknown; nonce?: unknown }; id = String(b.id ?? ''); nonce = String(b.nonce ?? ''); } catch { /* handled below */ }
+      const r = this.d.sessions.prove(id, nonce); return r ? this.end(s, 200, r) : this.end(s, 401, { error: 'not signed in' });
+    }
     if (!u.pathname.startsWith('/api/')) { if (!reading) return this.end(s, 405, { error: 'not allowed' }); return this.page(q, s, u.pathname); }
 
     const site = q.headers['sec-fetch-site']; if (site === 'cross-site' || site === 'same-site') return this.end(s, 403, { error: 'cross-site' });

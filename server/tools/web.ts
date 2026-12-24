@@ -7,7 +7,7 @@ import { checkUrl, firstThatWorks, getJson, pageText, safeGet } from './net.ts';
 
 export type Hit = { title: string; url: string; text: string; date?: string };
 const EXA = 'https://mcp.exa.ai/mcp', BRAVE = 'https://api.search.brave.com';
-const strip = (h: string) => h.replace(/<[^>]+>/g, '').replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const strip = (h: string) => h.replace(/<[^<>]+>/g, '').replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
 /** Exa's public search server. It works without a key; light use only. */
 class Exa {
@@ -23,7 +23,7 @@ export function parseExa(t: string): Hit[] {
 }
 export function parseDuck(html: string): Hit[] {
   const out: Hit[] = [];
-  for (const m of html.matchAll(/<a[^>]*?href="([^"]+)"[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>([\s\S]*?)(?=class=['"]result-link['"]|$)/g)) {
+  for (const m of html.slice(0, 300_000).matchAll(/<a[^<>]*?href="([^"<>]+)"[^<>]*class=['"]result-link['"][^<>]*>([\s\S]*?)<\/a>([\s\S]*?)(?=class=['"]result-link['"]|$)/g)) {
     let url = strip(m[1]!); const to = /[?&]uddg=([^&]+)/.exec(url)?.[1]; if (to) url = decodeURIComponent(to); if (url.startsWith('//')) url = 'https:' + url; if (!/^https?:/.test(url) || /duckduckgo\.com\/y\.js/.test(url)) continue;
     out.push({ title: strip(m[2]!), url, text: strip(/class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/.exec(m[3]!)?.[1] ?? '') });
   }

@@ -11,7 +11,7 @@ const CRATES = {
   ...Object.fromEntries(['windows', 'windows-collections', 'windows-core', 'windows-future', 'windows-implement', 'windows-interface', 'windows-link', 'windows-numerics', 'windows-result', 'windows-strings', 'windows-threading'].map((n) => [n, ['MIT OR Apache-2.0', 'microsoft/windows-rs']])),
 };
 /** Licences that ask for nothing more than keeping their text. Any other one must be explained by hand under "Needs care". */
-const EASY = new Set(['MIT', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'CC0-1.0', 'OFL-1.1', '(BSD-2-Clause AND MIT)', '(MIT OR Apache-2.0)', 'MIT OR Apache-2.0']);
+const EASY = new Set(['MIT', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'CC0-1.0', 'OFL-1.1', '(BSD-2-Clause AND MIT)', '(MIT OR Apache-2.0)', 'MIT OR Apache-2.0', 'MIT-0', '(MIT OR EUPL-1.1+)']);
 const read = (f) => fs.readFileSync(at(f), 'utf8'), byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.version < b.version ? -1 : 1);
 
 export function npm(lock = JSON.parse(read('package-lock.json'))) {

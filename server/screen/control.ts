@@ -1,9 +1,9 @@
 /** The one way to the mouse, the keyboard and Jarvis's browser: fact -> review -> gate -> act. Nothing outside this file calls a driver's emit(). */
-import { ALWAYS_ASK, type GateAction, type Lane, type Look, type RunHandle, type ScreenState, type ScreenStatus } from '../../shared/index.ts';
+import { ALWAYS_ASK, type Control, type GateAction, type Lane, type Look, type RunHandle, type ScreenState, type ScreenStatus } from '../../shared/index.ts';
 import { normalUrl } from '../core/gate.ts';
 import type { ModuleContext, ServiceMap } from '../core/module.ts';
 import type { HandsApi, Msg } from './hands.ts';
-import { Desktop, isOwnPage, type Tab } from './desktop.ts';
+import { Desktop, isOwnPage, type Strip, type Tab, type Win } from './desktop.ts';
 import { extras } from './extras.ts';
 import { findControl } from './find.ts';
 import { programId } from './programs.ts';
@@ -144,6 +144,51 @@ export class ScreenControl {
     for (let n = -1, since = Date.now(); ; await sleep(40, signal)) { const s = await this.hands.ask('status'); if (s.stopped) throw new Stopped('Stopped.'); if (s.err) return; const k = (s.owner ?? 0) + (s.foreign ?? 0); if (k !== n) { if (n >= 0) since = Date.now(); n = k; } if (Date.now() - since >= ms) { this.inputs = n; if (s.paused && !this.held) await this.hands.ask('resume'); return; } }
   }
 
+  /* ---------- web versions in the owner's own browser ---------- */
+  /** Goes to a tab that is already open, so there is never a second copy. The title only says where to look; the address decides. undefined: no such tab, or the browser does not tell. */
+  async visit(o: { name: string; titled(tab: string): boolean; fits(url: string): boolean }, who: Who): Promise<(Strip & { /** it was the tab the owner had before their eyes */ shown: boolean; /** windows of browsers behind it that also seem to show this service */ others: number }) | undefined> {
+    const { run, signal } = who, d = this.desktop;
+    return this.x.gate.execute({ tool: 'screen', args: { step: { do: 'tab', name: o.name }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview: `Go to the open ${o.name} tab` }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
+      await this.clear(signal); this.cover = undefined; await this.arrived(signal, this.openWaitMs); const w = await d.windows(), others = (h: number): number => w.windows.filter((x) => x.hwnd !== h && x.hwnd !== w.front && BROWSERS.test(x.app) && !x.admin && o.titled(x.title) && !isOwnPage(x)).length, hint = (x: Win): number => (x.hwnd === w.front ? 4 : 0) + (o.titled(x.title) ? 2 : 0) + (x.min ? 0 : 1);
+      for (const b of w.windows.filter((x) => BROWSERS.test(x.app) && !x.admin).sort((a, b) => hint(b) - hint(a)).slice(0, 6)) {
+        try {
+          await d.raise(b.hwnd, signal); const s = await d.strip(signal); if (s.hwnd !== b.hwnd) continue; if (s.url && o.fits(s.url)) return { ...s, shown: b.hwnd === w.front, others: others(b.hwnd) };
+          const from = s.tabs.find((t) => t.on), may = s.tabs.filter((t) => !t.on && o.titled(t.name)).slice(0, 4); if (!s.tabs.length) continue;
+          for (const t of may) { const url = await d.showTab(t.id, o.fits, signal); if (url && o.fits(url)) return { ...(await d.strip(signal)), shown: false, others: others(b.hwnd) }; }
+          if (may.length && from) await d.showTab(from.id, () => true, signal, 600); // none of them was it
+        } catch (e) { if (!(e instanceof Replan)) throw e; }
+      }
+      return undefined;
+    });
+  }
+  /** Closes the one tab that shows this service, and only when its address says so at the last moment. Never the last tab of a window: a new one is opened first. A number: so many are open, and one of them is in front now; asked again, that one is closed. */
+  async closeTab(o: { name: string; titled(tab: string): boolean; fits(url: string): boolean }, who: Who): Promise<'closed' | 'none' | 'unsure' | 'open' | number> {
+    if (who.by !== 'owner') throw new Refused('block', 'Only you can ask me to close a tab.'); const { run, signal } = who, d = this.desktop, at = await this.visit(o, who); if (!at) return 'none';
+    const mine = at.tabs.find((t) => t.on);
+    if (!mine) { // a web app in a window of its own has no tabs and no browser name in its title
+      if (at.tabs.length || pageTitle(at.title) !== at.title || !/^(chrome|msedge|brave)\.exe$/i.test(at.app)) return 'unsure'; await this.act({ do: 'window', what: 'close', windowId: String(at.hwnd) }, 'desktop', who); return 'closed';
+    }
+    const before = this.offered; this.offered = undefined;
+    if (!at.shown && !(before && before.hwnd === at.hwnd && before.id === mine.id && Date.now() < before.until)) { // not what the owner had before their eyes: then it must be the only one
+      const n = await this.x.gate.execute({ tool: 'screen', args: { step: { do: 'tab', name: o.name }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview: `Look for other ${o.name} tabs` }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
+        let n = 1 + at.others; for (const t of at.tabs.filter((t) => t.id !== mine.id && o.titled(t.name)).slice(0, 6)) { await this.clear(signal); const url = await d.showTab(t.id, o.fits, signal, 1500); if (url && o.fits(url)) n++; } if (at.tabs.some((t) => t.id !== mine.id && o.titled(t.name))) await d.showTab(mine.id, o.fits, signal); return n; });
+      if (n > 1) { this.offered = { hwnd: at.hwnd, id: mine.id, until: Date.now() + 2 * 60_000 }; return n; }
+    }
+    if (at.tabs.length === 1) { await this.act({ do: 'keys', chord: 'ctrl+t' }, 'desktop', who); for (const end = Date.now() + 2500; (await d.strip(signal).catch(() => at)).tabs.length < 2; await sleep(40, signal)) if (Date.now() > end) return 'unsure'; const url = await d.showTab(mine.id, o.fits, signal); if (!url || !o.fits(url)) return 'unsure'; }
+    return this.x.gate.execute({ tool: 'screen', args: { step: { do: 'close tab', name: o.name }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview: `Close the ${o.name} tab` }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
+      await this.clear(signal); const s: Step = { do: 'keys', chord: 'ctrl+w' }, f = await d.fact(s, signal), now = await d.strip(signal); // the ticket is for this window with this title; the address is read after it
+      if (now.hwnd !== at.hwnd || now.tabs.length < 2 || !now.tabs.some((t) => t.on && t.id === mine.id) || !now.url || !o.fits(now.url) || f.ticket.windowId !== String(at.hwnd)) return 'unsure'; await d.emit(s, f, { approved: false, signal });
+      for (const end = Date.now() + 2000; Date.now() < end; await sleep(40, signal)) { const t = await d.strip(signal).catch(() => undefined); if (t && !t.tabs.some((x) => x.id === mine.id)) return 'closed'; } return 'open';
+    });
+  }
+
+  private offered?: Tab & { until: number };
+  /** Does something in one tab and then gives the owner back the tab and window they were in. */
+  async inTab<T>(tab: Tab, who: Who, fn: () => Promise<T>): Promise<T> {
+    const { run, signal } = who, d = this.desktop, go = <R>(preview: string, f: () => Promise<R>) => this.x.gate.execute({ tool: 'screen', args: { step: { do: 'tab' }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, f);
+    const was = await go('Go back to the tab I worked in', async () => { await this.quiet(signal); await this.clear(signal); const w = await d.strip(signal).catch(() => undefined); await d.bring({ title: /./, tab }, signal); return w; }), on = was?.tabs.find((t) => t.on);
+    try { return await fn(); } finally { if (was && (was.hwnd !== tab.hwnd || (on && on.id !== tab.id))) await go('Go back to your tab', async () => { await this.clear(signal); await d.raise(was.hwnd, signal); if (on && was.hwnd === tab.hwnd) await d.showTab(on.id, () => true, signal, 300); }).catch(() => {}); }
+  }
   /** Waits until what was just opened is really in front. False: it did not come. */
   private async arrived(signal: AbortSignal, ms: number, /** only something new counts, not what was in front before */ sure = false): Promise<boolean> {
     const t0 = Date.now(), o = this.opening, name = o?.what.toLowerCase() ?? '';
@@ -176,7 +221,7 @@ export class ScreenControl {
     if (this.stale.has(run)) { if (['press', 'type', 'keys'].includes(s.do)) throw new Replan('Other work used the screen in between, so I look again first.'); this.stale.delete(run); }
     if (lane === 'desktop' && ['press', 'type', 'keys', 'scroll', 'window'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
     const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0) };
-    const fact = async (fresh = false): Promise<Found> => this.identify(await d.fact(s, signal, fresh));
+    const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await d.fact(s, signal, fresh)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
     let f = await fact().catch((e: unknown) => { this.cover = undefined; throw e; }), covered = this.covers(run, s, f); const build = (f: Found, again = false): GateAction => this.judge(s, f, policy, run, covered, again);
     let ok = false, asked = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels).do === 'ask';
     try {
@@ -253,11 +298,11 @@ export class ScreenControl {
    * For the final button of a prepared message: asks once with the exact content, then checks the screen shows exactly that and presses.
    * Anything more on the form than the owner said yes to (another recipient, a file, other text) is shown in a second question.
    */
-  async finish(o: { title: string; preview: string; want: string[]; buttons: string[]; args: unknown; /** Title of the page or tab */ page: RegExp; /** Host the page must be on. */ site?: string; /** Fields that always hold something here, such as the date of an event. */ normal?: RegExp; /** The page holds only this message, so an address or file anywhere on it belongs to it. */ whole?: boolean }, lane: Lane, who: Who): Promise<void> {
+  async finish(o: { title: string; preview: string; want: string[]; buttons: string[]; args: unknown; /** Title of the page or tab */ page: RegExp; /** Host the page must be on. */ site?: string; /** Fields that always hold something here, such as the date of an event. */ normal?: RegExp; /** The page holds only this message, so an address or file anywhere on it belongs to it. */ whole?: boolean; /** the tab it stands in, when it was not just opened */ tab?: Tab; /** A reason to wait: this is not (or no longer) exactly what the owner sees in the question. Asked again right before pressing. */ check?(l: Look): string | undefined; /** A reason to give up at once, such as a page that wants a sign-in. */ stop?(l: Look): string | undefined; /** Can this button be the one? By its place on the page. */ only?(c: Control, l: Look): boolean }, lane: Lane, who: Who): Promise<void> {
     const d = this.driver(lane), { run, signal } = who, t0 = performance.now(); let ok = false; const flat = (s: string) => norm(s).toLowerCase().replace(/[^\p{L}\p{N}@.+]+/gu, ' ');
     const ctx = { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, preview = o.site ? `${o.preview}\nOn: ${o.site}` : o.preview;
     // Which page is the one just opened is settled while it opens. Later an older one could look the same: same site, same words in the box, another person.
-    const landed: Promise<{ tab?: Tab } | Error> = lane === 'desktop' && this.opening ? this.arrived(signal, this.openWaitMs, true).then(async (ok) => (ok ? { tab: await this.desktop.tab(signal) } : new Refused('now', 'The page did not come to the front. I did not send it.'))).catch((e: unknown) => e as Error) : Promise.resolve({});
+    const landed: Promise<{ tab?: Tab } | Error> = lane === 'desktop' && this.opening ? this.arrived(signal, this.openWaitMs, true).then(async (ok) => (ok ? { tab: await this.desktop.tab(signal) } : new Refused('now', 'The page did not come to the front. I did not send it.'))).catch((e: unknown) => e as Error) : Promise.resolve({ tab: o.tab });
     try {
       await this.x.gate.execute({ tool: 'screen_send', args: o.args, risk: 2, kind: 'send', reversible: false, preview }, ctx, async () => {
         const place = await landed; if (place instanceof Error) throw place;
@@ -265,11 +310,12 @@ export class ScreenControl {
         for (;;) {
           await this.clear(signal);
           try {
-            if (lane === 'desktop') await this.desktop.bring({ title: o.page, tab: place.tab }, signal); const l = await d.look({ signal }); this.labels(run, l); if (o.site && host(l.url) !== o.site) throw new Replan(`This page is not ${o.site}.`); const seen = flat(l.controls.map((c) => `${c.name} ${c.value ?? ''}`).join(' ') + ' ' + (l.text ?? ''));
-            const hits = l.controls.filter((c) => /button/.test(c.role) && o.buttons.some((b) => norm(c.name).toLowerCase() === b.toLowerCase() || norm(c.name).toLowerCase().startsWith(b.toLowerCase() + ' ('))), missing = o.want.find((w) => !seen.includes(flat(w).trim()));
-            if (hits.length === 1 && !missing) {
-              const s: Step = { do: 'press', at: { ref: hits[0]!.ref } }, f = await d.fact(s, signal, true); const v = review(s, f, { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port }); if (v.level === 'block' || v.level === 'handoff') throw new Refused(v.level, v.why); if (norm(f.name) !== norm(hits[0]!.name)) throw new Replan('The button changed.');
-              const more = extras(l, f, o), sum = more.map((x) => `${x.label}: ${x.value}`).join('\n'); if (!more.length || sum === agreed) { await d.emit(s, f, { approved: true, signal }); ok = true; return; }
+            if (lane === 'desktop') await this.desktop.bring({ title: o.page, tab: place.tab }, signal); const l = await d.look({ signal }); this.labels(run, l); if (o.site && host(l.url) !== o.site) throw new Replan(`This page is not ${o.site}.`); const halt = o.stop?.(l); if (halt) throw new Refused('now', halt); const not = o.check?.(l); if (not) throw new Replan(not); const seen = flat(l.controls.map((c) => `${c.name} ${c.value ?? ''}`).join(' ') + ' ' + (l.text ?? ''));
+            const hits = l.controls.filter((c) => /button/.test(c.role) && o.buttons.some((b) => norm(c.name).toLowerCase() === b.toLowerCase() || norm(c.name).toLowerCase().startsWith(b.toLowerCase() + ' (')) && (!o.only || o.only(c, l))), s: Step | undefined = hits.length === 1 ? { do: 'press', at: { ref: hits[0]!.ref } } : undefined, lacks = (t: string) => o.want.find((w) => !t.includes(flat(w).trim()));
+            let missing = lacks(seen); const whole = s && missing ? await d.fact(s, signal, true) : undefined; if (whole) missing = lacks(`${seen} ${flat(whole.content ?? '')}`); // the list shortens long texts, the filled-in fields are whole
+            if (s && !missing) {
+              const f = whole ?? (await d.fact(s, signal, true)); const v = review(s, f, { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port }); if (v.level === 'block' || v.level === 'handoff') throw new Refused(v.level, v.why); if (norm(f.name) !== norm(hits[0]!.name)) throw new Replan('The button changed.');
+              const more = extras(l, f, o), sum = more.map((x) => `${x.label}: ${x.value}`).join('\n'); if (!more.length || sum === agreed) { if (o.check) { const again = await d.look({ signal }), bad = (o.site && host(again.url) !== o.site) || o.check(again); if (bad) throw new Replan(bad === true ? `This page is not ${o.site}.` : bad); } await d.emit(s, f, { approved: true, signal }); ok = true; return; }
               if (sum === before) { // seen twice, so it is not just the page being built
                 await this.x.gate.execute({ tool: 'screen_send', args: { ...(o.args as object), more }, risk: 2, kind: 'send', reversible: false, preview: `${preview}\n\nThis is also filled in. You have not said yes to it:\n${sum}`, changes: more.map((x) => ({ label: x.label, before: '', after: x.value })) }, ctx, () => {}, { title: 'There is more in it than I showed you. Send it with this?', ttlMs: this.askMs });
                 agreed = sum; await this.quiet(signal); end = Date.now() + this.pageWaitMs;
