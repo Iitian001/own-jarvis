@@ -13,6 +13,17 @@ Its rulings are requirements for the app, and integration and attack work must c
 - `node:sqlite` and Windows DPAPI for secrets are the recommended choices.
 - When switching provider, old turns go as JSON, never as free text that can pose as the owner.
 
+## MUST READ for screen control: `docs/research/speed-windows.md`, sections 3 and 6
+Holes found by attacking the prototypes. The app was copied from the unfixed versions, so check that each is closed in `native/`, `server/screen` and `server/fastlane`, with a test:
+- An approval works once, expires, and covers everything filled in on that window ("pay Priya 100" must not approve "pay Mallory 90000").
+- A stopped or replaced task never acts again (task numbers in Node and in the helper). Two tasks never share the hands.
+- Owner mouse or keys pause for the whole task, also between two messages. Slow movement adds up.
+- "please stop", "ok stop", "hey jarvis stop" stop. "volume up" runs once.
+- The site is checked again at the final button. Web pages cannot disguise a button as a text field or tab.
+- Only plain local paths open. Start menu: only an exact match of the app the owner named, never uninstallers. Addresses made by the model with a query or long path ask.
+- Office automation (`com`) uses the same one-use approvals.
+Speed facts for honest wording: real-Windows helper numbers are in the "Windows app" runs; do not claim "faster than Skydive" until it is raced.
+
 ## Proven, and how
 | Part | Result | Where |
 |---|---|---|

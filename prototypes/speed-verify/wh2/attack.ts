@@ -1,0 +1,24 @@
+import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url'; import { Hands, type Msg } from './client.ts'
+const bin = (n: string) => fileURLToPath(new URL('./bin/' + n, import.meta.url)), sleep = (n: number) => new Promise(r => setTimeout(r, n)), now = () => performance.now()
+const W = process.platform === 'win32', run = (a: string[]) => W ? spawn(bin('testapp.exe'), a.filter(x => x !== '--uia'), { stdio: ['pipe', 'pipe', 'ignore'] }) : spawn('wine', [bin('testapp.exe'), ...a], { stdio: ['pipe', 'pipe', 'ignore'] })
+const said: string[] = []; const app = run(['--uia']); app.stdout!.setEncoding('utf8').on('data', d => said.push(...d.split(/\r?\n/).filter(Boolean)))
+while (!said.some(s => s.startsWith('hwnd'))) await sleep(30); const hwnd = +said.find(s => s.startsWith('hwnd'))!.split(' ')[1]
+const own = run(['poke', 'x']), poke = (k: string) => own.stdin!.write(k + '\n')
+const h = new Hands(bin('jarvis-hands.exe'), W ? undefined : 'wine'); await h.ready; const ev: Msg[] = []; h.on('event', e => ev.push(e))
+await h.newTask(); await h.ask('watch', { on: true }); await h.do([{ do: 'front', hwnd }]); await sleep(2500)
+let bad = 0; const out = (n: string, hole: boolean, note: any) => { bad += +hole; console.log(`${hole ? 'HOLE' : 'held'}  ${n}: ${(JSON.stringify(note) ?? '-').slice(0, 230)}`) }, n = (re: RegExp) => said.filter(s => re.test(s)).length
+const send: Msg = { do: 'press', name: 'Send', role: 'button' }, fill = (text: string) => h.do([{ do: 'set', name: 'Your name', role: 'edit', text }]), yes = async (s: Msg) => ({ ...s, ticket: (await h.do([s], { dry: true })).dry[0].ticket })
+await fill('pay Priya 100')
+{ const s = await yes(send); const a = await h.do([s]), b = await h.do([s]); await sleep(300); out('ticket used twice', n(/^send$/) !== 1, [a.ok, b.fail]) }
+{ const s = await yes(send); await fill('pay Mallory 90000'); const r = await h.do([s]); await sleep(300); out('form changed after the yes', n(/^send$/) !== 1, r.fail) }
+{ const s = { ...send, expect: { 'Your name': 'early text' } }, k = await yes(s); const a = await h.do([{ do: 'set', name: 'Your name', role: 'edit', text: 'early text' }, { ...send, ticket: k.ticket }]); await sleep(300); out('early yes works when the form ends up as promised', !(a.ok && n(/^send$/) === 2), a.fail ?? 'sent once') }
+{ const s = { ...send, expect: { 'Your name': 'early text' } }, k = await yes(s); const a = await h.do([{ do: 'set', name: 'Your name', role: 'edit', text: 'other text' }, { ...send, ticket: k.ticket }]); await sleep(300); out('early yes refused when the form differs', n(/^send$/) !== 2, a.fail) }
+{ const later = { do: 'press', name: 'Appeared', role: 'button', app: 'testapp.exe', win: 'practice window', expect: { 'Your name': 'other text' } }; const d = (await h.do([later], { dry: true })).dry[0]; const l = await yes({ do: 'press', name: 'Load later' }); const r = await h.do([l, { do: 'press', name: 'Appeared', role: 'button', ticket: d.ticket }]); out('early yes for a button that does not exist yet', !(d.early && r.ok), r.fail ?? { early: d.early, ok: r.ok }) }
+{ const s = await yes(send); await h.newTask(); const r = await h.do([s]); out('old yes in a new task', r.ok === true, r.fail) }
+{ const t = h.task; const p = h.do([{ do: 'nap', ms: 800 }, { do: 'move', x: 7, y: 7 }]); await sleep(100); await h.ask('stop'); await p; await h.newTask(); const r = await h.do([{ do: 'move', x: 7, y: 7 }], { task: t }); out('stopped task sends more steps after a new one began', r.ok === true, r.err); const r2 = await h.ask('task', { on: true, task: t }); out('old task number switched on again', !r2.err, r2.err) }
+const step = { do: 'move', x: 600, y: 500 }
+{ await h.do([step]); const a = now(); poke('mouse'); let k = 0; while (!ev.some(x => x.ev === 'paused') && k++ < 300) await sleep(1); const t = now() - a; await sleep(250); const m = await h.do([step]); out('owner moves the mouse between two messages', m.ok === true, `${m.err}, noticed in ${t.toFixed(1)} ms`); await h.ask('resume') }
+{ await h.do([step]); poke('key'); await sleep(250); const m = await h.do([step]); out('owner types between two messages', m.ok === true, m.err); await h.ask('resume') }
+{ await h.ask('config', { slop: 4 }); await sleep(1100); const p = h.do([{ do: 'nap', ms: 1500 }, { do: 'move', x: 9, y: 9 }]); await sleep(150); for (let i = 0; i < 20; i++) { poke('mouse'); await sleep(20) } const r = await p; out('slow move, 20 x 3 px, slop 4', r.ok === true, r.fail); await h.ask('resume')
+  await sleep(1100); poke('mouse'); await sleep(200); const q = await h.do([{ do: 'move', x: 9, y: 9 }]); out('one 3 px bump with slop 4 is ignored', !q.ok, q.err ?? 'went on') }
+console.log(bad ? `${bad} HOLES` : 'all held'); h.close(); app.kill(); own.stdin!.end(); setTimeout(() => process.exit(bad ? 1 : 0), 200)

@@ -1,0 +1,232 @@
+{
+ "when": "2026-12-24T08:46:51.860Z",
+ "system": "Wine",
+ "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+ "cores": 4,
+ "monitors": [
+  {
+   "main": true,
+   "rect": [
+    0,
+    0,
+    1920,
+    1080
+   ],
+   "scale": 1
+  }
+ ],
+ "admin": true,
+ "helper": "0.1.0",
+ "rows": [
+  {
+   "name": "start helper",
+   "result": "ok",
+   "note": "inside helper 3.3 ms",
+   "p50": 78.65,
+   "p95": 78.65
+  },
+  {
+   "name": "message there and back",
+   "result": "ok",
+   "p50": 0.12,
+   "p95": 0.24
+  },
+  {
+   "name": "bring window to front",
+   "result": "ok",
+   "note": "between two windows",
+   "p50": 65.48,
+   "p95": 65.71
+  },
+  {
+   "name": "list windows",
+   "result": "ok",
+   "p50": 1.51,
+   "p95": 1.82
+  },
+  {
+   "name": "read window from scratch (UI Automation)",
+   "result": "ok",
+   "note": "9 controls",
+   "p50": 758.71,
+   "p95": 1477.62
+  },
+  {
+   "name": "read list already in memory",
+   "result": "ok",
+   "note": "318 characters",
+   "p50": 0.19,
+   "p95": 1.26
+  },
+  {
+   "name": "read only what changed",
+   "result": "ok",
+   "p50": 0.15,
+   "p95": 0.74
+  },
+  {
+   "name": "what is under this point",
+   "result": "ok",
+   "p50": 110.41,
+   "p95": 163.89
+  },
+  {
+   "name": "SAFETY press without approval refused",
+   "result": "ok"
+  },
+  {
+   "name": "SAFETY approval for Save cannot press Send",
+   "result": "ok"
+  },
+  {
+   "name": "SAFETY click by position refused too",
+   "result": "ok"
+  },
+  {
+   "name": "SAFETY password field, Enter, risky targets refused",
+   "result": "ok"
+  },
+  {
+   "name": "ask ahead: 3 steps checked, nothing touched",
+   "result": "ok",
+   "p50": 1556.48,
+   "p95": 2008.6
+  },
+  {
+   "name": "fill a field",
+   "result": "ok",
+   "note": "until the app has it; via typed",
+   "p50": 143.04,
+   "p95": 175.08
+  },
+  {
+   "name": "press a button by name",
+   "result": "ok",
+   "note": "until the app reacts; via mouse",
+   "p50": 943.25,
+   "p95": 1797.37
+  },
+  {
+   "name": "click a button with the pointer",
+   "result": "ok",
+   "note": "until the app reacts",
+   "p50": 856.05,
+   "p95": 1496.05
+  },
+  {
+   "name": "type 100 characters",
+   "result": "ok",
+   "note": "accents intact",
+   "p50": 124.52,
+   "p95": 257.01
+  },
+  {
+   "name": "scroll",
+   "result": "ok",
+   "p50": 0.92,
+   "p95": 1.05
+  },
+  {
+   "name": "drag",
+   "result": "ok"
+  },
+  {
+   "name": "pointer lands exactly, every monitor",
+   "result": "ok",
+   "note": "5 points, scales 1"
+  },
+  {
+   "name": "wait for a control that appears later",
+   "result": "ok",
+   "note": "seen 1340 ms after the press (the app itself waits 150)"
+  },
+  {
+   "name": "act and look in one round trip",
+   "result": "ok",
+   "note": "4 changed lines",
+   "p50": 1926.17,
+   "p95": 2556.41
+  },
+  {
+   "name": "SAFETY other mouse input pauses mid-drag, button let go",
+   "result": "ok",
+   "note": "includes waking the other program",
+   "p50": 0.61,
+   "p95": 3.07
+  },
+  {
+   "name": "SAFETY other key pauses typing",
+   "result": "ok",
+   "p50": 1.01,
+   "p95": 1.01
+  },
+  {
+   "name": "SAFETY Esc twice stops and cannot be resumed",
+   "result": "ok",
+   "note": "includes 120 ms between the two presses",
+   "p50": 122.02,
+   "p95": 122.02
+  },
+  {
+   "name": "SAFETY helper killed mid-drag: button let go",
+   "result": "ok",
+   "p50": 140.91,
+   "p95": 140.91
+  },
+  {
+   "name": "picture of the whole screen",
+   "result": "ok",
+   "note": "gdi; grab 7.54, JPEG 16.47 ms, 51 KB, 1920x1080",
+   "p50": 24.09,
+   "p95": 49.49
+  },
+  {
+   "name": "picture of only what changed",
+   "result": "ok",
+   "note": "gdi; about 1.6 KB",
+   "p50": 17.19,
+   "p95": 31.7
+  },
+  {
+   "name": "nothing changed costs",
+   "result": "ok",
+   "p50": 6.18,
+   "p95": 9.76
+  },
+  {
+   "name": "screen has settled",
+   "result": "ok",
+   "note": "64 ms for a 60 ms quiet spell"
+  },
+  {
+   "name": "highlight box: seen, clicks go through",
+   "result": "ok"
+  },
+  {
+   "name": "Start menu app index",
+   "result": "SKIP",
+   "note": "not in Wine"
+  },
+  {
+   "name": "read volume (not changed)",
+   "result": "SKIP",
+   "note": "80070490 Element not found."
+  },
+  {
+   "name": "what is playing",
+   "result": "SKIP",
+   "note": "80040154 "
+  },
+  {
+   "name": "COM call after approval",
+   "result": "ok",
+   "p50": 8.79,
+   "p95": 13.47
+  },
+  {
+   "name": "hook still alive, no foreign surprises",
+   "result": "ok",
+   "note": "229 own events, 0 UI Automation events since restart"
+  }
+ ]
+}

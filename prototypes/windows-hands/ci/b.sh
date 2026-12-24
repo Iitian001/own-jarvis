@@ -1,0 +1,1 @@
+cd /tmp/claude-0/s/764899734250/scratchpad/lab/win-hands/helper; . ../env.sh; cargo build --release --target x86_64-pc-windows-gnu > ../logs/build.log 2>&1; grep -E -A9 "^(error|warning)" ../logs/build.log | head -${1:-120}; tail -1 ../logs/build.log
