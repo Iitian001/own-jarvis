@@ -1,0 +1,27 @@
+name: Windows app
+# The real app and the screen helper on real Windows.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["native/**", "server/screen/**", "tests/windows/**", "scripts/**", "package-lock.json", ".github/workflows/windows-app.yml"]
+concurrency: { group: "windows-app-${{ github.ref }}", cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: start, run: "node tests/windows/start-smoke.mjs" }
+          - { name: hands, run: "node --import tsx tests/windows/hands-selftest.ts" }
+    name: ${{ matrix.name }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: ${{ matrix.run }}
