@@ -3,24 +3,38 @@ import { ALWAYS_ASK, type GateAction, type Lane, type Look, type RunHandle, type
 import { normalUrl } from '../core/gate.ts';
 import type { ModuleContext, ServiceMap } from '../core/module.ts';
 import type { HandsApi, Msg } from './hands.ts';
-import { Desktop } from './desktop.ts';
-import { BLOCKED, BROWSERS, describe, gateAction, host, norm, review, type Policy } from './review.ts';
-import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Step, type Who } from './types.ts';
+import { Desktop, isOwnPage, type Tab } from './desktop.ts';
+import { extras } from './extras.ts';
+import { findControl } from './find.ts';
+import { programId } from './programs.ts';
+import { block, BROWSERS, describe, gateAction, host, norm, offLimits, one, review, type Policy } from './review.ts';
+import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
 
 export type BrowserLane = Driver & { close(): Promise<void>; readonly open: boolean };
 type Task = { run: RunHandle; label: string; ctl: AbortController };
 const REST = 1200;
 /** A tab shows the page title without the browser's name. */
 const pageTitle = (t: string): string => t.replace(/ [-–—] (Google Chrome|Mozilla Firefox|Brave|Opera|Vivaldi|(\w+ [-–—] )?Microsoft\S* Edge)$/, '').replace(/ and \d+ more pages?$/, '');
+/** The window's title without a number of new messages or a "changed" star in front. */
+const calmTitle = (t: string): string => t.replace(/^[*•]?\s*(\(\d+\+?\)\s*)?/, '');
+/** The same control in the same place of the same window. */
+const spot = (f: Found): string => JSON.stringify([f.lane, f.app, f.program?.pkg ?? '', f.program?.path ?? '', f.ticket.windowId ?? '', f.url ?? '', f.id, f.role, f.labels, f.href ?? '', f.secret, f.editable, f.opaque]);
+/** What a step does, apart from where. */
+const deed = (s: Step): string => { switch (s.do) { case 'press': return `press ${s.button ?? 'left'} ${s.count ?? 1}`; case 'type': return `type ${s.replace !== false && !!s.into} ${s.text}`; case 'keys': return `keys ${s.chord}`; case 'scroll': return `scroll ${s.dy}`; default: return JSON.stringify(s); } };
+const lines = (c = ''): string[] => c.split('\n').filter(Boolean);
+/** One yes for several steps: exactly these, in this order, in this window, once. */
+type Cover = { run: RunHandle; list: { s: Step; f: Found }[]; i: number; until: number; seen: Set<string>; title: string; typed: { name: string; text: string; whole: boolean }[] };
 
 export class ScreenControl {
   readonly desktop: Desktop; readonly browser: BrowserLane; readonly hands: HandsApi; private x: ModuleContext;
   private task?: Task; private queue: Promise<unknown> = Promise.resolve(); private state: ScreenState = 'off'; private note?: string; private broken?: string; private held = false; private stoppedRuns = new WeakSet<RunHandle>();
   /** How long a prepared page may take to show the message and its Send button. */ pageWaitMs = 15_000;
   /** How long a program may take to come to the front after it was opened. */ openWaitMs = 10_000;
+  /** How long the owner has to answer a question about the screen, and how long a yes for several steps lasts. */ askMs = 2 * 60_000;
+  private cover?: Cover;
   /** Something was just opened from this window. Until the new window is in front, nothing may be pressed or typed: it would land in the old one. */
   private opening?: { what: string; web: boolean; path: boolean; hwnd: number; title: string };
-  private linger?: NodeJS.Timeout; private watchOff?: NodeJS.Timeout; private frontWin?: { app: string; title: string }; private asked = new Map<string, string>(); private halts = 0;
+  private linger?: NodeJS.Timeout; private watchOff?: NodeJS.Timeout; private frontWin?: { app: string; title: string }; private asked = new Map<string, string>(); private halts = 0; /** letters of the owner's own words a run has typed */ private typed = new WeakMap<RunHandle, number>();
   /** The run that used the hands last, until it ends; and runs whose picture of the screen is out of date because other work came in between. */
   private lately?: RunHandle; private stale = new WeakSet<RunHandle>(); private used = new WeakSet<RunHandle>(); private fronts = 0;
 
@@ -52,6 +66,11 @@ export class ScreenControl {
     const s = this.status(), j = JSON.stringify(s); if (j === this.last) return; this.last = j; this.x.bus.emit({ type: 'screen.status', status: s });
     this.x.health.set({ part: 'screen', label: 'Screen control', status: s.state === 'off' ? 'off' : s.state === 'unavailable' ? 'needs-setup' : 'ok', detail: s.state === 'unavailable' || s.state === 'off' ? s.note : 'Your mouse or keyboard pauses it. Esc twice stops it.' });
   }
+  /** Right after a start the list of programs is still being read. Waits for it, but never longer than `ms`. False: it is not there yet. */
+  async programs(ms: number): Promise<boolean> {
+    if (this.desktop.knownApps.length) return true; if (!this.x.settings.get().screen.enabled) return false; let t: NodeJS.Timeout | undefined;
+    const load = (async () => { if (!this.hands.watching && !(await this.start())) return; await this.desktop.apps(); })().catch(() => {}); await Promise.race([load, new Promise((r) => { t = setTimeout(r, ms); t.unref(); })]); clearTimeout(t); return this.desktop.knownApps.length > 0;
+  }
   /** A window that just opened often has no title yet, and Windows then leaves it out of the list. So look again for a moment. */
   private async readFront(): Promise<void> {
     const mine = ++this.fronts;
@@ -66,12 +85,14 @@ export class ScreenControl {
   get heldByOwner(): boolean { return this.held; }
   /** Owner's Stop, Esc twice, kill switch. Ends the running work, also the chat turn that asked for it. */
   stop(why: string): void {
-    this.halts++; void this.hands.ask('stop'); const t = this.task ?? (this.lately && { run: this.lately, ctl: undefined }); this.held = false; this.lately = undefined;
+    this.halts++; void this.hands.ask('stop'); const t = this.task ?? (this.lately && { run: this.lately, ctl: undefined }); this.held = false; this.lately = undefined; this.cover = undefined;
     if (t) { this.stoppedRuns.add(t.run); t.ctl?.abort(new Stopped(why)); t.run.stop(why); this.x.audit.add('owner', 'screen.stop', { why }, { runId: t.run.id }); }
     this.set('stopped', why);
   }
+  /** The switch in Settings works at once, also in the middle of something and while a question is open. */
+  switched(on: boolean): void { if (on === (this.state !== 'off')) return; if (on) { void this.start(); return; } if (this.task) this.stop('Screen control was switched off.'); this.set('off', 'Screen control is switched off in Settings.'); }
   /** Owner's Pause: hold still until Resume. */
-  pause(): void { this.held = true; void this.hands.ask('pause'); this.set('owner-has-control', 'Paused. Press Resume when you are ready.'); }
+  pause(): void { this.held = true; this.cover = undefined; void this.hands.ask('pause'); this.set('owner-has-control', 'Paused. Press Resume when you are ready.'); }
   async resume(): Promise<void> { this.held = false; if (!this.task) { await this.start(); return; } await this.hands.ask('resume'); this.set('running'); }
   /** The owner began to speak or type: have the control list of the front window ready. */
   warm(): void { if (!this.hands.watching) return; void this.hands.ask('watch', { on: true }); clearTimeout(this.watchOff); this.watchOff = setTimeout(() => { if (!this.task) void this.hands.ask('watch', { on: false }); }, 60_000); this.watchOff.unref(); }
@@ -87,7 +108,7 @@ export class ScreenControl {
       if (this.stoppedRuns.has(run)) throw new Stopped('You stopped this. Ask again to start over.');
       if (!this.x.settings.get().screen.enabled) throw new Refused('now', 'Screen control is switched off in Settings.');
       if (!this.hands.watching && !(await this.start())) throw new Refused('now', this.broken ?? 'Screen control is not available.');
-      clearTimeout(this.linger); const ctl = new AbortController(); this.task = { run, label, ctl }; this.held = false; if (this.lately !== run) this.opening = undefined;
+      clearTimeout(this.linger); const ctl = new AbortController(); this.task = { run, label, ctl }; this.held = false; if (this.lately !== run) this.opening = this.cover = undefined;
       if (this.lately && this.lately !== run) this.stale.add(this.lately); if (!this.used.has(run)) { this.used.add(run); run.signal.addEventListener('abort', () => { if (this.lately === run) this.lately = undefined; }, { once: true }); } this.lately = run;
       await this.hands.ask('task', { on: true }); const now = await this.hands.ask('status'); this.inputs = (now.owner ?? 0) + (now.foreign ?? 0); this.warm(); this.set('running');
       try { return await fn(AbortSignal.any([signal, ctl.signal, run.signal])); }
@@ -124,22 +145,22 @@ export class ScreenControl {
   }
 
   /** Waits until what was just opened is really in front. False: it did not come. */
-  private async arrived(signal: AbortSignal, ms: number): Promise<boolean> {
+  private async arrived(signal: AbortSignal, ms: number, /** only something new counts, not what was in front before */ sure = false): Promise<boolean> {
     const t0 = Date.now(), o = this.opening, name = o?.what.toLowerCase() ?? '';
     for (const end = t0 + ms; o && this.opening === o; await sleep(25, signal)) {
-      const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front && x.title);
+      const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front && x.title && !(o.web && isOwnPage(x))); // our own page changes its title when it asks something
       if (f && (o.web ? BROWSERS.test(f.app) && (f.hwnd !== o.hwnd || f.title !== o.title) : f.hwnd !== o.hwnd || (o.path && f.title !== o.title))) { this.opening = undefined; return true; }
       // It was in front already (the same program, or a page with the same title), so nothing changes.
-      if (f && Date.now() - t0 > (o.web ? 3000 : 700) && (o.web ? BROWSERS.test(f.app) : !o.path && (f.title.toLowerCase().endsWith(name) || f.app.toLowerCase() === name + '.exe'))) { this.opening = undefined; return true; }
+      if (f && !sure && Date.now() - t0 > (o.web ? 3000 : 700) && (o.web ? BROWSERS.test(f.app) : !o.path && (f.title.toLowerCase().endsWith(name) || f.app.toLowerCase() === name + '.exe'))) { this.opening = undefined; return true; }
       if (Date.now() > end) { this.opening = undefined; return false; }
     }
     return true;
   }
 
   async look(lane: Lane, o: { picture?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
-    if (o.picture && lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && BLOCKED.test(w.app))) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
+    if (o.picture && lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && offLimits({ ...w, program: w as Program }))) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
     if (lane === 'desktop') await this.arrived(o.signal, Math.min(2500, this.openWaitMs)); // still not there: then the look shows what is
-    const l = await this.driver(lane).look(o); if (lane === 'desktop' && BLOCKED.test(l.app)) throw new Refused('block', `${l.app} is off limits.`); this.labels(o.run, l); if (o.run) this.stale.delete(o.run);
+    const l = await this.driver(lane).look(o); if (lane === 'desktop' && offLimits(l)) throw new Refused('block', `${l.app} is off limits.`); this.labels(o.run, l); if (o.run) this.stale.delete(o.run);
     if (l.jpeg) this.x.ws.broadcastBinary(3, l.epoch, Buffer.from(l.jpeg.data, 'base64'));
     return l;
   }
@@ -151,46 +172,110 @@ export class ScreenControl {
     const t0 = performance.now(), d = this.driver(lane), signal = who.signal, run = who.run; s = structuredClone(s);
     // A recipe address made from the owner's words alone needs no second look. Once the run has seen anything private or from outside, the gate judges every address the owner did not dictate.
     if (s.do === 'open' && s.built && who.by !== 'owner' && (run.labels.untrusted || run.labels.private)) delete s.built;
-    if (await this.clear(signal) === 'owner' && ['press', 'type', 'keys'].includes(s.do)) throw new Moved(); // the others do not depend on what was seen before
+    if (await this.clear(signal) === 'owner') { this.cover = undefined; if (['press', 'type', 'keys'].includes(s.do)) throw new Moved(); } // the others do not depend on what was seen before
     if (this.stale.has(run)) { if (['press', 'type', 'keys'].includes(s.do)) throw new Replan('Other work used the screen in between, so I look again first.'); this.stale.delete(run); }
     if (lane === 'desktop' && ['press', 'type', 'keys', 'scroll', 'window'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
-    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port };
-    let f = await d.fact(s, signal); const build = (f: Found): GateAction => this.judge(s, f, policy, run);
-    let ok = false, asked = false;
+    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0) };
+    const fact = async (fresh = false): Promise<Found> => this.identify(await d.fact(s, signal, fresh));
+    let f = await fact().catch((e: unknown) => { this.cover = undefined; throw e; }), covered = this.covers(run, s, f); const build = (f: Found, again = false): GateAction => this.judge(s, f, policy, run, covered, again);
+    let ok = false, asked = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels).do === 'ask';
     try {
-      let a = build(f); asked = this.x.gate.decide(a, run.labels).do === 'ask';
-      if (asked) { f = await d.fact(s, signal, true); a = build(f); if (s.do === 'press' && a.kind === 'unclear') this.remember(f); this.publish(); }
+      let a = build(f); asked = asks(a);
+      if (asked && !covered && who.ahead && (await this.askTogether(s, f, lane, who, policy))) { f = await fact(true); covered = this.covers(run, s, f); a = build(f); asked = asks(a); }
+      if (asked) { f = await fact(true); a = build(f); this.publish(); }
       await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
         if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(); this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? 'The file' : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '' }; } else if (s.do === 'focus') this.opening = undefined;
         await d.emit(s, f, { approved: asked, signal });
-      }, { title: describe(s, f), ttlMs: 2 * 60_000, ...(asked ? { recheck: async () => { await this.quiet(signal); if (lane === 'desktop' && f.ticket.windowId) await this.desktop.bring({ windowId: f.ticket.windowId, title: new RegExp('^' + pageTitle(f.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }, signal); f = await d.fact(s, signal, true); return build(f); } } : {}) });
-      ok = true; return f;
+      }, { title: describe(s, f), ttlMs: this.askMs, ...(asked ? { recheck: async () => { await this.back(lane, f, signal); f = await fact(true); return build(f, true); } } : {}) });
+      if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; return f;
     } catch (e) { if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.'); throw e; }
-    finally { if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
+    finally { if (!ok) this.cover = undefined; if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
   }
-  private judge(s: Step, f: Found, p: Policy, run: RunHandle): GateAction {
+  /** After an answer: wait until the owner's hands rest, then bring back the window the question was about. */
+  private async back(lane: Lane, f: Found, signal: AbortSignal): Promise<void> { await this.quiet(signal); if (lane === 'desktop' && f.ticket.windowId) await this.desktop.bring({ windowId: f.ticket.windowId, title: new RegExp('^' + pageTitle(f.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }, signal); }
+  /** Which program it really is. Unknown stays unknown, and then nothing there counts as harmless. */
+  private async identify(f: Found): Promise<Found> {
+    if (f.lane !== 'desktop' || f.program || !f.ticket.windowId) return f;
+    const w = (await this.desktop.windows()).windows.find((x) => String(x.hwnd) === f.ticket.windowId) as Program | undefined; return w?.pkg || w?.path ? { ...f, program: { ...(w.path ? { path: w.path } : {}), ...(w.pkg ? { pkg: w.pkg } : {}) } } : f;
+  }
+
+  /* ---------- one question for several steps ---------- */
+  /** Is this the next step the owner said yes to? Uses that step up. Anything different ends the whole yes. */
+  private covers(run: RunHandle, s: Step, f: Found): boolean {
+    const c = this.cover; if (!c) return false; const n = c.list[c.i];
+    const typed = (line: string) => c.typed.some((t) => { const [one = '', ...rest] = lines(t.text), at = `  ${t.name || 'field'}: `; return (line.startsWith(at) && (t.whole ? line === at + one : line.endsWith(one))) || rest.includes(line.replace(/^ {4}/, '')); });
+    const ticked = (line: string) => c.list.slice(0, c.i).some((x) => x.s.do === 'press' && line === `  ${x.f.name}: ticked`); // what our own step just ticked
+    const title = calmTitle(f.title) === c.title || c.typed.some((t) => { const x = (lines(t.text)[0] ?? '').trim().slice(0, 20); return x.length > 3 && f.title.includes(x); }); // editors show the first words in the title
+    if (c.run !== run || !n || Date.now() > c.until || deed(n.s) !== deed(s) || spot(n.f) !== spot(f) || !title || !lines(f.content).every((l) => c.seen.has(l) || typed(l) || ticked(l))) { this.cover = undefined; return false; }
+    if (s.do === 'type') c.typed.push({ name: f.name, text: s.text, whole: !!s.into && s.replace !== false }); if (++c.i >= c.list.length) this.cover = undefined; return true;
+  }
+  /** Looks which of the coming steps are already clear: same window, control on screen, nothing that sends, pays, deletes, runs or changes the computer. Asks once for all of them. */
+  private async askTogether(s: Step, f0: Found, lane: Lane, who: Who, p: Policy): Promise<boolean> {
+    const { run, signal } = who, d = this.driver(lane), first = review(s, f0, p); if (f0.mustAsk) return false; if (first.level === 'ask' ? !first.group : first.level !== 'go' || s.do !== 'type') return false;
+    const next = await who.ahead!(); if (!next.length) return false; signal.throwIfAborted();
+    const l = await d.look({ signal }); this.labels(run, l); const list = [{ s, f: f0 }]; let asks = 1, last = 1, focus: Found | 'unknown' = f0.editable ? f0 : 'unknown';
+    for (const raw of next.slice(0, 40)) {
+      if (!['press', 'type', 'keys', 'scroll'].includes(raw.do)) break; const at = raw.do === 'press' ? raw.at : raw.do === 'type' ? raw.into : undefined; let t = raw, f: Found;
+      if (at && 'name' in at) { const c = findControl(l, at.name, { type: raw.do === 'type', role: at.role }).hit; if (!c) break; t = raw.do === 'press' ? { ...raw, at: { ref: c.ref } } : { ...(raw as Extract<Step, { do: 'type' }>), into: { ref: c.ref } }; }
+      if (!at && (t.do === 'type' || t.do === 'keys')) { if (focus === 'unknown') break; f = focus; } else try { f = await this.identify(await d.fact(t, signal)); } catch (e) { if (e instanceof Replan) break; throw e; }
+      if (f.disabled || f.mustAsk || f.ticket.windowId !== f0.ticket.windowId || f.url !== f0.url || f.app !== f0.app) break;
+      const v = review(t, f, p); if (v.level !== 'go' && !(v.level === 'ask' && v.group)) break; const say = this.x.gate.decide(gateAction(t, f, { level: 'go' }, p), run.labels).do; if (say === 'refuse' || (say === 'ask' && t.do !== 'type')) break; // the question shows the text and where it goes, so it can cover typing
+      list.push({ s: t, f }); if (say === 'ask' || (v.level === 'ask' && !(v.trust && this.trusted(f)))) { asks++; last = list.length; }
+      if (t.do === 'press' || (t.do === 'type' && at)) focus = f.editable ? f : 'unknown'; else if (t.do === 'keys' && /tab|esc|ctrl/.test(t.chord.toLowerCase())) focus = 'unknown';
+    }
+    if (asks < 2) return false; list.length = last; // what comes after the last unclear step needs no question
+    for (const x of list) { const v = review(x.s, x.f, p); if (v.level === 'ask' && v.trust) this.remember(x.f); }
+    const quick = lines(f0.content); list[0]!.f = await this.identify(await d.fact(s, signal, true)); // the full reading of the form: what the question shows and what is compared after it
+    const name = calmTitle(f0.title) || f0.app, make = (): GateAction => {
+      const g = gateAction(s, list[0]!.f, { level: 'go' }, p), why = [...new Set(list.filter((x) => review(x.s, x.f, p).level === 'ask').map((x) => `"${norm(x.f.name)}"`))];
+      return { ...g, args: { plan: list.map((x) => ({ step: x.s, on: x.f.name })), lane, app: f0.app }, kind: 'unclear', risk: 2, reversible: false, flow: undefined, target: undefined, steps: list.map((x) => ({ text: describe(x.s, x.f), ...(x.s.do === 'type' ? { detail: block(x.s.text) } : {}) })), binding: JSON.stringify([list.map((x) => [deed(x.s), spot(x.f)]), calmTitle(list[0]!.f.title), list[0]!.f.content ?? '']),
+        preview: [`In: ${[f0.url ?? one(f0.title), one(f0.app)].filter(Boolean).join(' · ')}`, ...list.map((x, i) => `${i + 1}. ${describe(x.s, x.f)}${x.s.do === 'type' ? `: ${block(x.s.text)}` : ''}`), why.length > 0 && `Why I ask: I do not know what ${why.length === 1 ? 'this button does' : 'these buttons do'}: ${why.join(', ')}`, list[0]!.f.content && `Filled in now:\n${list[0]!.f.content}`, 'Your yes covers exactly these steps, in this order, in this window. Anything different asks again.'].filter(Boolean).join('\n') };
+    };
+    this.publish(); await this.x.gate.execute(make(), { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, () => {
+      this.cover = { run, list, i: 0, until: Date.now() + this.askMs, seen: new Set([...quick, ...lines(list[0]!.f.content)]), title: calmTitle(list[0]!.f.title), typed: [] };
+    }, { title: `Do these ${list.length} steps in ${name.slice(0, 80)}?`, ttlMs: this.askMs, recheck: async () => { await this.back(lane, f0, signal); for (const x of list) { if (!('at' in x.s || ('into' in x.s && x.s.into)) && x !== list[0]) continue; x.f = await this.identify(await d.fact(x.s, signal, x === list[0])); } return make(); } });
+    return true;
+  }
+  private judge(s: Step, f: Found, p: Policy, run: RunHandle, covered = false, again = false): GateAction {
     if (f.disabled) throw new Replan(`"${f.name}" is switched off right now.`);
     let v = review(s, f, p);
-    // A new address made by the model, with room in it to carry something out. Plain site addresses, addresses the owner gave and links already seen do not ask.
-    if (v.level === 'go' && s.do === 'open' && !s.built && p.by !== 'owner' && /^https?:/i.test(s.url)) { const u = new URL(s.url); if ((u.search || u.hash.length > 1 || u.pathname.length > 60) && !run.labels.urls.includes(normalUrl(s.url)!)) v = { level: 'ask', kind: 'external', why: 'nobody gave me this exact address, and it carries extra text' }; }
+    // A new address made by the model, with room in it to carry something out. Plain site addresses, addresses the owner gave and links already seen do not ask. "unclear" and not "external": it can never be allowed for 30 days.
+    if (v.level === 'go' && s.do === 'open' && !s.built && p.by !== 'owner' && /^https?:/i.test(s.url)) { const u = new URL(s.url); if ((u.search || u.hash.length > 1 || u.pathname.length > 60) && !run.labels.urls.includes(normalUrl(s.url)!)) v = { level: 'ask', kind: 'unclear', why: 'nobody gave me this exact address, and it carries extra text' }; }
     if (v.level === 'block' || v.level === 'handoff') { this.x.audit.add(run.agentId ?? run.origin, 'refused', { why: v.why, step: describe(s, f) }, { runId: run.id, tool: 'screen' }); throw new Refused(v.level, v.why); }
-    if (v.level === 'ask' && v.kind === 'unclear' && s.do === 'press' && !f.opaque && f.name && this.trusted(f)) v = { level: 'go' };
-    return gateAction(s, f, v, p);
+    if (f.mustAsk && (v.level === 'go' || covered || (v.level === 'ask' && v.kind === 'unclear'))) { v = { level: 'ask', kind: /pay/.test(f.mustAsk) ? 'buy' : /delete/.test(f.mustAsk) ? 'delete' : /password/.test(f.mustAsk) ? 'secret' : 'unclear', why: `it ${f.mustAsk}` }; covered = false; } // the helper has the last word
+    let always: string | undefined;
+    if (v.level === 'ask' && v.trust && !f.mustAsk && s.do === 'press' && s.count !== 2 && s.button !== 'right') { if (again) always = this.key(f); /* the owner may have chosen "always" together with this yes */ else if (this.trusted(f)) v = { level: 'go' }; else if (!covered) always = this.remember(f); }
+    if (v.level === 'ask' && v.group && covered) v = { level: 'go' };
+    const g = gateAction(s, f, v, p); if (covered && s.do === 'type') delete g.flow; /* the owner saw this text and this place */ return always ? { ...g, args: { ...(g.args as object), always: { key: always, label: `Always allow "${norm(f.name)}" in ${host(f.url) || f.app}` } } } : g;
   }
-  /** For the final button of a prepared message: asks once with the exact content, then checks the screen shows exactly that and presses. */
-  async finish(o: { title: string; preview: string; want: string[]; buttons: string[]; args: unknown; /** Title of the page or tab */ page: RegExp; /** Host the page must be on. */ site?: string }, lane: Lane, who: Who): Promise<void> {
+  /**
+   * For the final button of a prepared message: asks once with the exact content, then checks the screen shows exactly that and presses.
+   * Anything more on the form than the owner said yes to (another recipient, a file, other text) is shown in a second question.
+   */
+  async finish(o: { title: string; preview: string; want: string[]; buttons: string[]; args: unknown; /** Title of the page or tab */ page: RegExp; /** Host the page must be on. */ site?: string; /** Fields that always hold something here, such as the date of an event. */ normal?: RegExp; /** The page holds only this message, so an address or file anywhere on it belongs to it. */ whole?: boolean }, lane: Lane, who: Who): Promise<void> {
     const d = this.driver(lane), { run, signal } = who, t0 = performance.now(); let ok = false; const flat = (s: string) => norm(s).toLowerCase().replace(/[^\p{L}\p{N}@.+]+/gu, ' ');
+    const ctx = { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, preview = o.site ? `${o.preview}\nOn: ${o.site}` : o.preview;
+    // Which page is the one just opened is settled while it opens. Later an older one could look the same: same site, same words in the box, another person.
+    const landed: Promise<{ tab?: Tab } | Error> = lane === 'desktop' && this.opening ? this.arrived(signal, this.openWaitMs, true).then(async (ok) => (ok ? { tab: await this.desktop.tab(signal) } : new Refused('now', 'The page did not come to the front. I did not send it.'))).catch((e: unknown) => e as Error) : Promise.resolve({});
     try {
-      await this.x.gate.execute({ tool: 'screen_send', args: o.args, risk: 2, kind: 'send', reversible: false, preview: o.site ? `${o.preview}\nOn: ${o.site}` : o.preview }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
-        const end = Date.now() + this.pageWaitMs; let why = 'The page did not load in time.';
+      await this.x.gate.execute({ tool: 'screen_send', args: o.args, risk: 2, kind: 'send', reversible: false, preview }, ctx, async () => {
+        const place = await landed; if (place instanceof Error) throw place;
+        let end = Date.now() + this.pageWaitMs, why = 'The page did not load in time.', before: string | undefined, agreed = '';
         for (;;) {
           await this.clear(signal);
           try {
-            if (lane === 'desktop') await this.desktop.bring({ title: o.page }, signal); const l = await d.look({ signal }); this.labels(run, l); if (o.site && host(l.url) !== o.site) throw new Replan(`This page is not ${o.site}.`); const seen = flat(l.controls.map((c) => `${c.name} ${c.value ?? ''}`).join(' ') + ' ' + (l.text ?? ''));
+            if (lane === 'desktop') await this.desktop.bring({ title: o.page, tab: place.tab }, signal); const l = await d.look({ signal }); this.labels(run, l); if (o.site && host(l.url) !== o.site) throw new Replan(`This page is not ${o.site}.`); const seen = flat(l.controls.map((c) => `${c.name} ${c.value ?? ''}`).join(' ') + ' ' + (l.text ?? ''));
             const hits = l.controls.filter((c) => /button/.test(c.role) && o.buttons.some((b) => norm(c.name).toLowerCase() === b.toLowerCase() || norm(c.name).toLowerCase().startsWith(b.toLowerCase() + ' ('))), missing = o.want.find((w) => !seen.includes(flat(w).trim()));
-            if (hits.length === 1 && !missing) { const s: Step = { do: 'press', at: { ref: hits[0]!.ref } }, f = await d.fact(s, signal); const v = review(s, f, { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port }); if (v.level === 'block' || v.level === 'handoff') throw new Refused(v.level, v.why); if (norm(f.name) !== norm(hits[0]!.name)) throw new Replan('The button changed.'); await d.emit(s, f, { approved: true, signal }); ok = true; return; }
-            why = hits.length > 1 ? 'I see more than one Send button.' : hits.length ? `I could not see "${missing!.slice(0, 60)}" on the page.` : 'I could not find the Send button.';
+            if (hits.length === 1 && !missing) {
+              const s: Step = { do: 'press', at: { ref: hits[0]!.ref } }, f = await d.fact(s, signal, true); const v = review(s, f, { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port }); if (v.level === 'block' || v.level === 'handoff') throw new Refused(v.level, v.why); if (norm(f.name) !== norm(hits[0]!.name)) throw new Replan('The button changed.');
+              const more = extras(l, f, o), sum = more.map((x) => `${x.label}: ${x.value}`).join('\n'); if (!more.length || sum === agreed) { await d.emit(s, f, { approved: true, signal }); ok = true; return; }
+              if (sum === before) { // seen twice, so it is not just the page being built
+                await this.x.gate.execute({ tool: 'screen_send', args: { ...(o.args as object), more }, risk: 2, kind: 'send', reversible: false, preview: `${preview}\n\nThis is also filled in. You have not said yes to it:\n${sum}`, changes: more.map((x) => ({ label: x.label, before: '', after: x.value })) }, ctx, () => {}, { title: 'There is more in it than I showed you. Send it with this?', ttlMs: this.askMs });
+                agreed = sum; await this.quiet(signal); end = Date.now() + this.pageWaitMs;
+              }
+              before = sum; why = 'What is filled in keeps changing.';
+            } else why = hits.length > 1 ? 'I see more than one Send button.' : hits.length ? `I could not see "${missing!.slice(0, 60)}" on the page.` : 'I could not find the Send button.';
           } catch (e) { if (!(e instanceof Replan || e instanceof OwnerMoved)) throw e; why = e.message; }
           if (Date.now() > end) throw new Refused('now', `${why} I did not send it. It is open for you to check.`); await sleep(120, signal);
         }
@@ -199,9 +284,9 @@ export class ScreenControl {
   }
 
   /* ---------- controls the owner chose to trust ---------- */
-  private key(f: Found): string { return JSON.stringify([f.lane, f.app.toLowerCase(), host(f.url), f.role, norm(f.name)]); }
+  private key(f: Found): string { return JSON.stringify([f.lane, f.app.toLowerCase(), programId(f.program), host(f.url), f.role, norm(f.name)]); }
   private trusted(f: Found): boolean { return this.x.db.prepare('update trusted_controls set last_used=? where key=?').run(Date.now(), this.key(f)).changes === 1; }
-  private remember(f: Found): void { if (f.opaque || !f.name) return; this.asked.set(this.key(f), `"${f.name}" in ${host(f.url) || f.app}`); if (this.asked.size > 50) this.asked.delete(this.asked.keys().next().value!); }
+  private remember(f: Found): string { const key = this.key(f); this.asked.delete(key); this.asked.set(key, `"${f.name}" in ${host(f.url) || f.app}`); if (this.asked.size > 50) this.asked.delete(this.asked.keys().next().value!); return key; }
   /** Only buttons Jarvis really asked about can be trusted, never sending, buying, deleting or passwords (review decides that first). */
   trustable(): { key: string; label: string }[] { return [...this.asked].map(([key, label]) => ({ key, label })).reverse(); }
   trust(key: string): boolean { const label = this.asked.get(key); if (!label) return false; this.x.db.prepare('insert or replace into trusted_controls values(?,?,?,null)').run(key, label, Date.now()); this.asked.delete(key); this.x.audit.add('owner', 'screen.trust', { label }); return true; }

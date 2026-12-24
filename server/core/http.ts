@@ -25,10 +25,13 @@ export type ServerDeps = {
   devMiddleware?: (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 };
 
+/** Every request of our page carries this. A page on another address cannot send it: the browser asks us first, and we never say yes. */
+export const KEY_HEADER = 'x-jarvis-key';
+
 /** Only this laptop, only our own page, only with the owner's session. */
 export class HttpServer {
   readonly server: http.Server; private routes: Route[] = []; private d: ServerDeps; port = 0;
-  /** Set by the WebSocket hub. Called only after every check has passed. */
+  /** Set by the WebSocket hub. Host and Origin are checked here; the hub hears nothing else until the session key has come. */
   onSocket?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
   constructor(d: ServerDeps) {
     this.d = d; this.server = http.createServer((q, s) => { this.handle(q, s).catch((e: unknown) => { d.onError(e, `${q.method} ${q.url}`); if (!s.headersSent) this.end(s, 500, { error: 'Something went wrong inside Jarvis.' }); else s.destroy(); }); });
@@ -39,7 +42,6 @@ export class HttpServer {
       if (!this.hostOk(q)) return void bad(421, 'wrong host');
       if (!this.originOk(q)) return void bad(403, 'wrong origin');
       if (new URL(q.url ?? '/', 'http://x').pathname !== '/ws') return void bad(404, 'not found');
-      if (!d.sessions.valid(this.cookie(q))) return void bad(401, 'not signed in');
       if (this.onSocket) this.onSocket(q, sock, head); else bad(503, 'not ready');
     });
   }
@@ -62,8 +64,6 @@ export class HttpServer {
 
   private hostOk(q: IncomingMessage): boolean { return q.headers.host === `127.0.0.1:${this.port}` || q.headers.host === `localhost:${this.port}`; }
   private originOk(q: IncomingMessage): boolean { return q.headers.origin === `http://${q.headers.host}` && this.hostOk(q); }
-  private get cookieName(): string { return `jarvis_${this.port}`; }
-  private cookie(q: IncomingMessage): string | undefined { for (const c of (q.headers.cookie ?? '').split(';')) { const i = c.indexOf('='); if (c.slice(0, i).trim() === this.cookieName) return c.slice(i + 1).trim(); } return undefined; }
   private end(s: ServerResponse, code: number, body: unknown): void { s.statusCode = code; s.setHeader('content-type', 'application/json'); s.setHeader('cache-control', 'no-store'); s.end(JSON.stringify(body ?? null)); }
   private body(q: IncomingMessage, max: number): Promise<Buffer> {
     return new Promise((ok, no) => { const c: Buffer[] = []; let n = 0; q.on('data', (d: Buffer) => { n += d.length; if (n > max) { no(new HttpError(413, 'That is too big.')); q.pause(); } else c.push(d); }); q.on('end', () => ok(Buffer.concat(c))); q.on('error', no); });
@@ -83,6 +83,7 @@ export class HttpServer {
     this.headers(s);
     if (!this.hostOk(q)) return this.end(s, 421, { error: 'wrong host' });
     const u = new URL(q.url ?? '/', 'http://x'), method = q.method ?? 'GET', reading = method === 'GET' || method === 'HEAD';
+    const old = `jarvis_${this.port}`; if (q.headers.cookie?.includes(old + '=')) s.setHeader('set-cookie', `${old}=; Path=/; Max-Age=0`); // left by versions that used a cookie; it opens nothing any more
     // A second "npm start" asks the running copy for a new sign-in link. Needs the key file in the data folder; browsers always send Origin here.
     if (u.pathname === '/launch' && method === 'POST') {
       if (q.headers.origin || !eq(String(q.headers['x-jarvis-launch'] ?? ''), this.d.launchKey)) return this.end(s, 403, { error: 'no' });
@@ -92,12 +93,12 @@ export class HttpServer {
     if (u.pathname === '/pair' && method === 'POST') {
       let t = ''; try { t = String((JSON.parse((await this.body(q, 4096)).toString()) as { ticket?: unknown }).ticket ?? ''); } catch { /* handled below */ }
       const r = this.d.sessions.pair(t); if ('error' in r) return this.end(s, r.error === 'slow down' ? 429 : 401, { error: r.error });
-      s.setHeader('set-cookie', `${this.cookieName}=${r.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${90 * 86400}`); return this.end(s, 200, { ok: true });
+      return this.end(s, 200, { key: r.key });
     }
     if (!u.pathname.startsWith('/api/')) { if (!reading) return this.end(s, 405, { error: 'not allowed' }); return this.page(q, s, u.pathname); }
 
     const site = q.headers['sec-fetch-site']; if (site === 'cross-site' || site === 'same-site') return this.end(s, 403, { error: 'cross-site' });
-    if (!this.d.sessions.valid(this.cookie(q))) return this.end(s, 401, { error: 'not signed in' });
+    if (!this.d.sessions.valid(q.headers[KEY_HEADER] as string | undefined)) return this.end(s, 401, { error: 'not signed in' });
     const parts = u.pathname.split('/').slice(1); let known = false;
     for (const r of this.routes) {
       if (r.parts.length !== parts.length || !r.parts.every((p, i) => p.startsWith(':') || p === parts[i])) continue; known = true;

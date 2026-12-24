@@ -15,11 +15,14 @@ export function real(p: string): string {
 /** Never read, written, moved or listed, wherever it is: keys, passwords, browser data. */
 const SECRET_PART = /^(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.password-store|keychains|1password|bitwarden|keepassxc?|user data|firefox)$/i;
 const SECRET_FILE = /(^\.env(\..+)?$|^\.(netrc|npmrc|pypirc|git-credentials|pgpass)$|^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|pfx|p12|ppk|kdbx?|keystore|jks|ovpn|rdp|wallet)$|^(login data|cookies|wallet\.dat|credentials|master\.key)$)/i;
-/** Opening or writing one of these can run code. */
-const RUNS = /\.(exe|com|scr|pif|bat|cmd|ps1|psm1|psd1|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|hta|msi|msp|msix|appx|appxbundle|msixbundle|lnk|url|reg|inf|cpl|dll|sys|jar|py|pyw|sh|bash|desktop|gadget|application|appref-ms|chm|scf|library-ms|search-ms|settingcontent-ms|docm|dotm|xlsm|xltm|xlam|pptm|ppam|xll|iso|img|vhdx?|one|html?|xhtml|svg|mht(ml)?|command|appimage|run|deb|rpm)$/i;
-const SAFE_OPEN = /\.(txt|md|csv|tsv|log|json|xml|ya?ml|pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|jpe?g|png|gif|webp|bmp|heic|tiff?|mp3|wav|flac|m4a|ogg|aac|wma|mp4|mkv|mov|avi|webm|wmv|epub|zip|7z|rar|ics)$/i;
-export const canRunCode = (p: string): boolean => RUNS.test(p);
-export const safeToOpen = (p: string): boolean => SAFE_OPEN.test(p) && !RUNS.test(p);
+/** Only words, numbers, pictures, sound or packed files. Anything else, also a file type nobody knows, counts as able to run code. */
+const PLAIN = /\.(txt|text|md|markdown|csv|tsv|log|jsonl?|xml|ya?ml|tex|srt|vtt|ics|vcf|css|pdf|docx|xlsx|pptx|odt|ods|odp|rtf|epub|jpe?g|png|gif|webp|bmp|heic|tiff?|mp3|wav|flac|m4a|ogg|aac|wma|mp4|mkv|mov|avi|webm|wmv|zip|7z|rar|tar|gz)$/i;
+/** What is in these places starts by itself or steers other programs: the start-up folders, and hidden folders such as .git and .vscode. */
+const STARTS = /[\\/](startup|xlstart|autostart)([\\/]|$)/i, DOT = /[\\/]\.[^\\/]/;
+const SAFE_OPEN = /\.(txt|md|csv|tsv|log|json|xml|ya?ml|pdf|docx|xlsx|pptx|odt|ods|odp|rtf|jpe?g|png|gif|webp|bmp|heic|tiff?|mp3|wav|flac|m4a|ogg|aac|wma|mp4|mkv|mov|avi|webm|wmv|epub|zip|7z|rar|ics)$/i;
+export const startsItself = (p: string): boolean => STARTS.test(p) || DOT.test(p);
+export const canRunCode = (p: string): boolean => !PLAIN.test(p) || startsItself(p);
+export const safeToOpen = (p: string): boolean => SAFE_OPEN.test(p);
 
 /** The folders Jarvis may use: the owner's choice in Settings, or the usual ones. Everything else is refused in code. */
 export class Places {

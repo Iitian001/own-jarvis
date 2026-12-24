@@ -15,12 +15,14 @@ export type Hooks = {
   changed(): void; paused(): boolean;
 };
 
+/** Thrown by fire(): it cannot be done right now, and nothing was started. The slot waits until go() is called. */
+export class NotNow extends Error {}
 /**
  * Jobs live in the database, so they survive a restart. A slot is claimed in one transaction before it runs, so it never runs twice.
  * After sleep one late run happens, not one per missed slot. Reminders may repeat after a crash; actions never do.
  */
 export class Scheduler {
-  private db: Db; private h: Hooks; private clock: () => number; private owner = randomUUID(); private timer?: NodeJS.Timeout; private busy = new Map<string, object>(); private closed = false;
+  private db: Db; private h: Hooks; private clock: () => number; private owner = randomUUID(); private timer?: NodeJS.Timeout; private busy = new Map<string, object>(); private closed = false; private last = 0; private online = 0;
   constructor(db: Db, h: Hooks, clock: () => number = Date.now) { this.db = db; this.h = h; this.clock = clock; }
   list(): Job[] { return (this.db.prepare('select * from jobs order by enabled desc, next_at is null, next_at').all() as Row[]).map(pub); }
   get(id: string): Job | undefined { const r = this.db.prepare('select * from jobs where id=?').get(id) as Row | undefined; return r && pub(r); }
@@ -48,15 +50,30 @@ export class Scheduler {
   start(): void {
     // Slots that were running when the last copy of Jarvis ended.
     for (const f of this.db.prepare("select f.job_id, f.slot, j.kind from fires f join jobs j on j.id=f.job_id where f.state='started' and f.owner<>?").all(this.owner) as { job_id: string; slot: number; kind: Job['kind'] }[]) { const again = f.kind === 'remind'; this.db.prepare('update fires set state=?, ended=? where job_id=? and slot=?').run(again ? 'retry' : 'interrupted', this.clock(), f.job_id, f.slot); if (f.kind === 'act') this.h.tell(this.get(f.job_id)!, 'interrupted', f.slot); }
-    this.db.prepare('delete from fires where started<?').run(this.clock() - 60 * 24 * HOUR); this.db.prepare("delete from jobs where enabled=0 and next_at is null and json_extract(when_json,'$.type')='once' and json_extract(when_json,'$.at')<?").run(this.clock() - 14 * 24 * HOUR);
-    const go = () => { if (this.closed) return; try { this.tick(); } catch (e) { console.error('[schedule]', e); } this.timer = setTimeout(go, 1000 - (Date.now() % 1000) + 5); }; go();
+    this.goOn(); this.db.prepare('delete from fires where started<?').run(this.clock() - 60 * 24 * HOUR); this.db.prepare("delete from jobs where enabled=0 and next_at is null and json_extract(when_json,'$.type')='once' and json_extract(when_json,'$.at')<?").run(this.clock() - 14 * 24 * HOUR);
+    this.clockWentBack(this.clock());
+    const go = () => { if (this.closed) return; try { this.beat().catch((e: unknown) => console.error('[schedule]', e)); } catch (e) { console.error('[schedule]', e); } this.timer = setTimeout(go, 1000 - (Date.now() % 1000) + 5); }; go();
+  }
+  /** Once a second. A gap means the laptop slept: give the network a moment, or the first look at the internet fails. */
+  beat(): Promise<unknown> { const now = this.clock(); if (this.last && now - this.last > 60_000) this.online = now + 15_000; if (this.last && this.last - now > 60_000) { this.online = 0; this.clockWentBack(now); } this.last = now; return this.tick(); }
+  /** The clock was ahead and is right again. Times worked out from the wrong one would ring much too late, and what rang too early must ring again. Actions are not repeated. */
+  private clockWentBack(now: number): void {
+    this.db.transaction(() => {
+      this.db.prepare("delete from fires where slot>? and state<>'started' and job_id in (select id from jobs where kind='remind' and json_extract(when_json,'$.type')<>'once')").run(now + 60_000);
+      for (const r of this.db.prepare("select * from jobs j where enabled=0 and kind='remind' and json_extract(when_json,'$.type')='once' and json_extract(when_json,'$.at')>? and exists(select 1 from fires f where f.job_id=j.id and f.slot>? and f.state<>'started')").all(now + 60_000, now + 60_000) as Row[]) { const w = pub(r).when; this.db.prepare('delete from fires where job_id=?').run(r.id); this.db.prepare('update jobs set enabled=1, next_at=? where id=?').run(w.type === 'once' ? w.at : null, r.id); }
+      for (const r of this.db.prepare('select * from jobs where enabled=1 and next_at>?').all(now) as Row[]) {
+        const w = pub(r).when, at = r.next_at!; let next: number | null = null; try { next = w.type === 'every' ? at - Math.floor((at - now - 1) / (w.minutes * 60_000)) * w.minutes * 60_000 : w.type === 'cron' ? nextOf(w, now) : null; } catch { /* damaged */ }
+        if (next !== null && at > next + (r.kind === 'watch' ? 24 * HOUR : 0)) this.db.prepare('update jobs set next_at=? where id=?').run(next, r.id); // a watcher that fails waits up to a day on purpose
+      }
+    }).immediate();
   }
   /** Starts everything that is due and returns the work, so tests can wait for it. */
   tick(): Promise<unknown> {
     if (this.closed || this.h.paused()) return Promise.resolve(); const now = this.clock(), work: Promise<void>[] = [];
-    for (const f of this.db.prepare("select job_id, slot from fires where state='retry'").all() as { job_id: string; slot: number }[]) if (this.db.prepare("update fires set state='started', owner=?, ended=null where job_id=? and slot=? and state='retry'").run(this.owner, f.job_id, f.slot).changes === 1) { const j = this.get(f.job_id); if (j) work.push(this.go(j, f.slot, true)); }
+    for (const f of this.db.prepare("select job_id, slot from fires where state='retry' and owner<>'waits'").all() as { job_id: string; slot: number }[]) if (this.db.prepare("update fires set state='started', owner=?, ended=null where job_id=? and slot=? and state='retry'").run(this.owner, f.job_id, f.slot).changes === 1) { const j = this.get(f.job_id); if (j) work.push(this.go(j, f.slot, true)); }
     for (const r of this.db.prepare('select * from jobs where enabled=1 and next_at<=?').all(now) as Row[]) {
       const j = pub(r), slot = r.next_at!, late = now - slot; if (this.busy.has(j.id) && j.kind !== 'remind') continue; // still working on the last one
+      if (now < this.online && (j.kind !== 'remind' || j.tools?.length)) continue; // just woke up
       let next: number | null = null; try { next = nextOf(j.when, now, j.when.type === 'every' ? slot : now); } catch { /* damaged: ends here */ } const missed = j.kind !== 'watch' && late > j.graceMs;
       const mine = this.db.transaction(() => { if (this.db.prepare('update jobs set next_at=?, enabled=? where id=? and next_at=? and enabled=1').run(next, next === null ? 0 : 1, j.id, slot).changes !== 1) return false; return this.db.prepare('insert or ignore into fires(job_id,slot,state,started,ended,owner) values(?,?,?,?,?,?)').run(j.id, slot, missed ? 'missed' : 'started', now, missed ? now : null, this.owner).changes === 1; }).immediate();
       if (!mine) continue; if (missed) { this.h.tell(j, 'missed', slot); this.h.changed(); } else work.push(this.go(j, slot, late > 60_000));
@@ -68,11 +85,15 @@ export class Scheduler {
     const mark = {}; this.busy.set(j.id, mark); return (async () => {
       try { const note = await this.h.fire({ job: j, slot, late }); end('done', note ?? undefined); if (j.fails && !this.closed) this.db.prepare('update jobs set fails=0 where id=?').run(j.id); }
       catch (e) {
-        if (this.closed) return; const why = e instanceof Error ? e.message : String(e), fails = j.fails + 1; end('failed', why);
+        if (this.closed) return; const why = e instanceof Error ? e.message : String(e), fails = j.fails + 1;
+        if (e instanceof NotNow) { this.db.prepare("update fires set state='missed' where job_id=? and state='retry' and owner='waits'").run(j.id); this.db.prepare("update fires set state='retry', owner='waits', note=? where job_id=? and slot=?").run(why.slice(0, 4000), j.id, slot); return; }
+        end('failed', why);
         if (fails >= GIVE_UP) { this.db.prepare('update jobs set fails=?, enabled=0, next_at=null where id=?').run(fails, j.id); this.h.tell(j, 'gave-up', slot, why); }
         else { this.db.prepare('update jobs set fails=? where id=?').run(fails, j.id); if (j.kind === 'watch' && fails > 1) this.db.prepare('update jobs set next_at=max(next_at,?) where id=? and enabled=1').run(this.clock() + Math.min(24 * 60, 5 * 2 ** fails) * 60_000, j.id); if (j.kind !== 'watch') this.h.tell(j, 'failed', slot, why); }
       } finally { if (this.busy.get(j.id) === mark) this.busy.delete(j.id); if (!this.closed) this.h.changed(); }
     })();
   }
+  /** What waited may be tried again. One run per job, and nothing older than a day. */
+  goOn(): void { for (const f of this.db.prepare("select job_id, slot from fires where state='retry' and owner='waits'").all() as { job_id: string; slot: number }[]) { const old = this.clock() - f.slot > 24 * HOUR, j = this.get(f.job_id); this.db.prepare('update fires set state=?, owner=? where job_id=? and slot=?').run(old || !j ? 'missed' : 'retry', '', f.job_id, f.slot); if (old && j) this.h.tell(j, 'missed', f.slot); } }
   close(): void { this.closed = true; clearTimeout(this.timer); }
 }

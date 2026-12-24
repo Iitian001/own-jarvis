@@ -25,9 +25,11 @@ export type ToolResult = {
 export type ToolRunner = (call: ToolCall) => Promise<ToolResult>;
 
 export type ErrorKind =
+  /** plan-limit = the ChatGPT plan is used up for now, and nobody knows until when. private-data = only models that may not see private things are left. */
+  | 'plan-limit' | 'private-data'
   | 'signed-out' | 'auth' | 'quota' | 'rate-limit' | 'overloaded' | 'context-too-long' | 'model-not-found'
   | 'unsupported' | 'network' | 'blocked-address' | 'bad-request' | 'aborted' | 'budget' | 'unknown';
-export type BrainError = { kind: ErrorKind; /** plain English, safe to show */ message: string; status?: number; retryAfterMs?: number; providerId: string };
+export type BrainError = { kind: ErrorKind; /** plain English, safe to show */ message: string; status?: number; retryAfterMs?: number; providerId: string; /** a page of the provider that helps, for a button */ link?: { label: string; url: string } };
 export type Usage = { input: number; output: number; cached?: number; reasoning?: number };
 
 export type BrainEvent =
@@ -37,6 +39,8 @@ export type BrainEvent =
   | { type: 'tool-call'; call: ToolCall }
   | { type: 'tool-result'; callId: string; result: ToolResult }
   | { type: 'usage'; usage: Usage }
+  /** Which model does the next steps. Sent at the start and after every switch. */
+  | { type: 'model'; providerId: string; label: string; model: string }
   | { type: 'switched'; from: string; to: string; because: BrainError }
   | { type: 'end'; reason: 'done' | 'length' | 'refused' | 'aborted' | 'error' | 'max-steps' | 'budget'; error?: BrainError };
 
@@ -91,4 +95,8 @@ export type ProviderInfo = {
   available?: { id: string; label: string }[];
   state: 'ready' | 'signed-out' | 'untested' | 'error';
   note?: string;
+  /** The plan or the credit is used up. Helpers and background work wait; it ends when an answer comes again. Never a guess when. */
+  limit?: { kind: 'plan-limit' | 'quota'; since: number; link?: { label: string; url: string } };
+  /** May see private things (files, mail, screen, memory): the first one always, others when the owner added them in settings.brain.privateProviders. */
+  seesPrivate?: boolean;
 };

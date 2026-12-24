@@ -5,6 +5,7 @@
 import type { BrainService, Lane, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step } from '../screen/types.ts';
+import { findControl } from '../screen/find.ts';
 import { lookText } from '../screen/module.ts';
 import { appNames, type Act, type Contact } from './grammar.ts';
 import { recipe, RECIPES, type Args, type Final } from './recipes.ts';
@@ -32,8 +33,10 @@ export class Unsure extends Error { constructor(why: string) { super(why); this.
 
 export class Job {
   private d: Deps; private run: RunHandle; private text: string; private signal: AbortSignal; private lane: Lane; private last?: Final & { args: Args }; saidBack?: string;
-  constructor(d: Deps, o: { run: RunHandle; text: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; }
-  private step(s: Step, by: By): Promise<unknown> { return this.d.control.act(s, this.lane, { run: this.run, by, ownerText: this.text, signal: this.signal }); }
+  /** The owner's own words. For a job the chat model wrote, that is not the text of the job: words of the model never count as the owner's. */ private ownerText: string;
+  /** The steps after the running one, as far as they are single steps in the same place. */ private ahead?: () => Promise<Step[]>;
+  constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; }
+  private step(s: Step, by: By): Promise<unknown> { return this.d.control.act(s, this.lane, { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }); }
 
   async act(a: Act, by: By): Promise<void> {
     this.signal.throwIfAborted();
@@ -42,6 +45,7 @@ export class Job {
       case 'media': { const r = await this.d.tool('media', { do: a.what }); if (!r.ok) throw new Refused('now', r.text); return; }
       case 'use': return this.use(a.recipe, a.args, by);
       case 'finish': return this.finish(by);
+      case 'sum': return this.sum(a, by);
       case 'front': { const w = await this.d.control.desktop.windows(), hit = w.windows.find((x) => x.app === a.app && !x.admin); if (!hit) { await this.start(a.name, by); return; } await this.step({ do: 'focus', windowId: String(hit.hwnd) }, by); return; }
       case 'press': case 'type': return void (await this.named(a, by));
       default: await this.step(a, by);
@@ -58,11 +62,9 @@ export class Job {
     let seen = '', still = Date.now(), moved = 0;
     for (const end = Date.now() + waitMs; ; ) {
       const l = await this.d.control.look(this.lane, { signal: this.signal }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
-      const can = l.controls.filter((c) => (a.do === 'type' ? /^(edit|combo|document|textbox|searchbox|spinner|textarea)/.test(c.role) : !/^(text|heading|status|image|window|pane)\b/.test(c.role)) && (!at.role || c.role.startsWith(at.role)));
-      const m = pick(at.name, can.map((c) => ({ names: [c.name], c }))); let hit = m.kind === 'one' ? m.item.c : undefined;
-      if (m.kind === 'none') { const w = at.name.toLowerCase(), starts = can.filter((c) => w.length > 2 && c.name.toLowerCase().startsWith(w + ' ')); if (starts.length === 1) hit = starts[0]; } // "Send" for "Send (Ctrl-Enter)"
+      const { hit, many } = findControl(l, at.name, { type: a.do === 'type', role: at.role });
       if (hit) { mark(); try { await this.step(a.do === 'press' ? { ...a, at: { ref: hit.ref } } : { ...a, into: { ref: hit.ref } }, by); return; } catch (e) { if (!(e instanceof Moved) || moved++ > 5) throw e; seen = ''; continue; } }
-      if (m.kind === 'many') { mark(); throw new Unsure(`I see more than one "${at.name}" here. Which one do you mean: ${[...new Set(m.items.map((i) => i.c.name))].slice(0, 4).join(', ')}?`); }
+      if (many) { mark(); throw new Unsure(`I see more than one "${at.name}" here. Which one do you mean: ${many.slice(0, 4).join(', ')}?`); }
       if (Date.now() > end || Date.now() - still > 1500) { mark(); throw new Replan(`I cannot find "${at.name}" on the screen.`); } await sleep(40, this.signal); await this.d.control.clear(this.signal);
     }
   }
@@ -72,7 +74,20 @@ export class Job {
     let url: string; try { url = r.url(a); } catch (e) { throw new Replan(`Recipe ${name}: ${e instanceof Error ? e.message : 'bad arguments'}`); }
     await this.step({ do: 'open', url, built: true }, by); this.last = r.final ? { ...r.final(a), args: { recipe: name, ...a } } : undefined;
   }
-  private async finish(by: By): Promise<void> { const f = this.last; if (!f) throw new Replan('There is nothing prepared to finish.'); this.last = undefined; await this.d.control.finish(f, this.lane, { run: this.run, by, ownerText: this.text, signal: this.signal }); this.saidBack = 'Done.'; }
+  private async finish(by: By): Promise<void> { const f = this.last; if (!f) throw new Replan('There is nothing prepared to finish.'); this.last = undefined; await this.d.control.finish(f, this.lane, { run: this.run, by, ownerText: this.ownerText, signal: this.signal }); this.saidBack = 'Done.'; }
+
+  /** Works something out in the Calculator by pressing its buttons, then reads what it shows. Names as in Windows in English; anything else goes on to the planner. */
+  private async sum(a: Extract<Act, { do: 'sum' }>, by: By): Promise<void> {
+    await this.start('Calculator', by); await this.step({ do: 'keys', chord: 'esc' }, by); // clears what was there
+    const presses = [...a.a, a.op, ...a.b, '='].map((k): Extract<Step, { do: 'press' }> => ({ do: 'press', at: { name: KEY_NAMES[k]! } }));
+    try { for (const [i, p] of presses.entries()) { this.ahead = () => Promise.resolve(presses.slice(i + 1)); await this.named(p, by, 6000); } } finally { this.ahead = undefined; }
+    const x = +a.a, y = +a.b, want = { '+': x + y, '-': x - y, '*': x * y, '/': x / y }[a.op], asked = `${a.a} ${a.op} ${a.b}`; let shows: string | undefined;
+    for (const end = Date.now() + 1500; ; ) {
+      const l = await this.d.control.look(this.lane, { signal: this.signal, run: this.run }); shows = l.controls.map((c) => /^display is (.+)$/i.exec(c.name)?.[1]).find(Boolean) ?? shows; const n = Number(shows?.replace(/[^\d.eE-]/g, '') || NaN);
+      if (Math.abs(n - want) <= Math.abs(want) * 1e-9) { this.saidBack = `${asked} = ${shows}`; return; } if (Date.now() > end) break; await sleep(60, this.signal);
+    }
+    this.saidBack = shows ? `The calculator shows ${shows} for ${asked}.` : `I pressed ${asked}, but I cannot read the answer from the calculator.`;
+  }
 
   private async line(l: string, by: By): Promise<void> {
     let m: RegExpExecArray | null; const R = (re: RegExp) => (m = re.exec(l));
@@ -88,16 +103,27 @@ export class Job {
       if (l && (l.title.toLowerCase().includes(want) || l.controls.some((c) => `${c.name} ${c.value ?? ''}`.toLowerCase().includes(want) || sim(c.name, text) > 0.85) || l.text?.toLowerCase().includes(want))) return; // only a yes or no is used, so nothing from the page enters the plan
       if (Date.now() > end) throw new Replan(`"${text}" did not appear.`); await sleep(50, this.signal); await this.d.control.clear(this.signal); }
   }
-  /** Runs lines while they are still arriving. */
-  async lines(src: AsyncIterable<string>, by: By): Promise<Outcome> {
-    const done: string[] = []; for await (const l of src) { if (l === 'pass' && !done.length) return { status: 'pass', lines: [], blind: true }; if (l === 'done') break; await this.line(l, by); done.push(l); }
+  /** Runs lines while they are still arriving. When a step has to ask, the lines after it are read first, so one question can cover the steps that belong together. */
+  async lines(src: AsyncIterable<string>, by: By, did?: (l: string) => void): Promise<Outcome> {
+    const done: string[] = [], buf: string[] = [], it = src[Symbol.asyncIterator](); let end = false, err: unknown, wake = () => {}; const news = () => new Promise<void>((r) => { wake = r; });
+    void (async () => { try { for (;;) { const r = await it.next(); if (r.done || end) break; buf.push(r.value); wake(); if (r.value === 'done') break; } } catch (e) { err = e; } end = true; wake(); })();
+    this.ahead = async () => {
+      for (const t = Date.now() + 5000; !end && !buf.includes('done') && Date.now() < t; ) await Promise.race([news(), sleep(100, this.signal)]);
+      const out: Step[] = []; for (const l of buf) { const s = simple(l); if (!s) break; out.push(s); } return out;
+    };
+    try {
+      for (;;) {
+        while (!buf.length && !end) await news(); const l = buf.shift(); if (l === undefined) { if (err) throw err; break; }
+        if (l === 'pass' && !done.length) return { status: 'pass', lines: [], blind: true }; if (l === 'done') break; await this.line(l, by); done.push(l); did?.(l);
+      }
+    } finally { end = true; this.ahead = undefined; void Promise.resolve(it.return?.()).catch(() => {}); }
     return { status: 'done', lines: done, blind: true, ...(this.saidBack ? { say: this.saidBack } : {}) };
   }
   /** The whole job: one plan from the words alone, then, only if something is not as expected, new plans that see the screen. */
   async plan(first?: AsyncIterable<string>, facts = ''): Promise<Outcome> {
     const brain = this.d.brain; if (!brain) return { status: 'pass', lines: [], blind: true }; const all: string[] = []; let src = first ?? planLines(brain, `${facts}\nSAID: ${this.text}`, this.signal), blind = true;
     for (let n = 0; ; n++) {
-      try { const tap = (async function* () { for await (const l of src) { yield l; if (!['done', 'pass'].includes(l)) all.push(l); } })(); const r = await this.lines(tap, 'model');
+      try { const r = await this.lines(src, 'model', (l) => all.push(l));
         // No steps at all means the model had no plan (it may have tried a tool, or said nothing). That is never "done".
         const none = r.status === 'pass' || !r.lines.length; if (none && n) throw new Unsure('I could not finish this on the screen.'); if (none) return { status: 'pass', lines: [], blind }; return { ...r, lines: all, blind }; }
       catch (e) {
@@ -107,6 +133,12 @@ export class Job {
       }
     }
   }
+}
+const KEY_NAMES: Record<string, string> = { 0: 'Zero', 1: 'One', 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven', 8: 'Eight', 9: 'Nine', '.': 'Decimal separator', '+': 'Plus', '-': 'Minus', '*': 'Multiply by', '/': 'Divide by', '=': 'Equals' };
+/** A plan line that is one plain step in the window in front. Everything else ends what one question may cover. */
+function simple(l: string): Step | undefined {
+  let m: RegExpExecArray | null; if ((m = /^press (.+)$/.exec(l))) return { do: 'press', at: { name: m[1]! } }; if ((m = /^fill \* = (.*)$/.exec(l))) return { do: 'type', text: m[1]! };
+  if ((m = /^fill (.+?) = (.*)$/.exec(l))) return { do: 'type', into: { name: m[1]! }, text: m[2]! }; if ((m = /^key (.+)$/.exec(l))) return { do: 'keys', chord: m[1]! }; return undefined;
 }
 /** Text from the model cut into finished lines. The last line counts only when the answer ended properly. */
 export async function* planLines(brain: BrainService, input: string, signal: AbortSignal): AsyncGenerator<string> {

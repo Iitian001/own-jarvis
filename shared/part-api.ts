@@ -65,6 +65,8 @@ export type PartApi = {
   'PATCH /api/mcp/:id/tools/:name': { body: { risk?: 0 | 1 | 2 | 3; enabled?: boolean; accept?: boolean }; reply: { ok: boolean } };
   /** Brings back what was just deleted. Works for ten minutes. */
   'POST /api/memory/:id/restore': { reply: { ok: boolean } };
+  /** Undo of a fresh save: takes it away again and brings back what it replaced. */
+  'POST /api/memory/:id/undo': { reply: { ok: boolean } };
   'GET /api/memory/:id/why': { reply: { ok: boolean; quote?: string; byHand?: boolean; said?: number; message?: string; older?: { text: string; t: number }[] } };
   'GET /api/memory-state': { reply: { paused: boolean } };
   'PUT /api/memory-state': { body: { paused: boolean }; reply: { paused: boolean } };

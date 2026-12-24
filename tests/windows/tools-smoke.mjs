@@ -29,4 +29,8 @@ await must('stopping a command ends its children', async () => { const r = await
 await must('blocked places', async () => { const all = await Promise.all(['\\\\localhost\\c$\\x.txt', 'C:\\Windows\\win.ini', path.join(app.dir, 'jarvis.sqlite'), 'Documents\\a.txt:hidden', 'Documents\\con.txt'].map((p) => go('read_file', { path: p }))); return [all.every((r) => !r.ok), all.map((r) => r.text).join(' | ')]; });
 await must('laptop state', async () => { const r = await go('system_status'); return [r.ok && /memory/.test(r.text) && /disks/.test(r.text), `${r.ms} ms ${r.text}`]; });
 await must('settings page', async () => { const r = await go('laptop_settings', { page: 'about' }); return [r.ok, r.text]; });
+if (process.env.CI) await must('calendar event', async () => { // opens a window, so not on the owner's own laptop
+  const y = new Date().getFullYear() + 1, r = await go('create_event', { title: 'Jarvis test: é, "ü"', when: `${y}-05-04T09:30`, minutes: 30, where: 'Room 1' }), dir = path.join((await laptop().folders()).documents, 'Jarvis', 'Events'), f = fs.readdirSync(dir).filter((x) => x.includes('Jarvis test')).map((x) => path.join(dir, x)); const text = f[0] ? fs.readFileSync(f[0], 'utf8') : ''; for (const x of f) fs.rmSync(x);
+  return [r.ok && f.length === 1 && text.includes('SUMMARY:Jarvis test: é\\, "ü"') && text.includes('LOCATION:Room 1'), `${r.text} ${f}`];
+});
 yes.off(); await app.close(); console.log(bad ? `${bad} failed` : 'All good'); process.exit(bad ? 1 : 0);

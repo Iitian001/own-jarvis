@@ -4,6 +4,7 @@ import type { Audit } from './audit.ts';
 import type { Bus } from './bus.ts';
 import type { Db } from './db.ts';
 import type { Safety } from './safety.ts';
+import { cleanJson } from './secrets.ts';
 
 export class GateRefused extends Error {
   readonly code: 'rule' | 'owner' | 'expired' | 'stopped' | 'changed';
@@ -16,6 +17,10 @@ export const digest = (tool: string, args: unknown, binding = ''): string => cre
 export const normalUrl = (u: string): string | null => { try { const x = new URL(u); x.hash = ''; return x.href; } catch { return null; } };
 /** Addresses written word for word in a text. */
 export const urlsIn = (s: string): string[] => [...new Set((s.match(/https?:\/\/[^\s"'<>\\)\]}]+/g) ?? []).map((u) => normalUrl(u.replace(/[.,;:!?]+$/, ''))).filter((u): u is string => !!u))];
+/** Addresses the owner named, also without https: "open bbc.com" means both spellings of its front page, and nothing longer than what was said. */
+export const urlsSaid = (s: string): string[] => [...new Set([...urlsIn(s), ...(s.match(/(?<![\w@./-])(?:[a-z0-9-]+\.)+[a-z]{2,24}(?:\/[^\s"'<>\\)\]}]*)?(?![\w@-])/gi) ?? []).slice(0, 40).flatMap((d) => { const x = d.replace(/^www\./i, '').replace(/[.,;:!?]+$/, ''); return [`https://${x}`, `https://www.${x}`, `http://${x}`, `http://www.${x}`]; }).map(normalUrl).filter((u): u is string => !!u)])];
+/** "Open whatsapp": the bare front page of the site with exactly that name. It carries nothing, so it is fine whoever wrote it. */
+export const frontPageOf = (u: string, said: string): boolean => { const m = /^https:\/\/(?:(?:www|web|m|app|mail)\.)?([a-z0-9-]{3,})\.(?:com|org)\/$/.exec(normalUrl(u) ?? ''); return !!m && new RegExp(`(?<![\\w-])${m[1]!}(?![\\w-])`, 'i').test(said); };
 const host = (u?: string): string | undefined => { try { return u ? new URL(u).hostname : undefined; } catch { return undefined; } };
 const sameSite = (a: string, b: string): boolean => { const n = (x: string) => x.toLowerCase().replace(/^www\./, ''); return n(a) === n(b); };
 
@@ -61,11 +66,13 @@ export type GateOptions = {
   recheck?: () => Promise<GateAction> | GateAction;
   ttlMs?: number;
 };
-type Waiting = { done: (s: ApprovalStatus) => void };
+type Waiting = { done: (s: ApprovalStatus) => void; expires: number; close: (s: ApprovalStatus) => void };
 
 export class Gate {
   private db: Db; private bus: Bus; private audit: Audit; private safety: Safety; private redact: (s: string) => string;
   private waiting = new Map<string, Waiting>();
+  /** Set by Runs: stops a run's clock while its question is open. Returns the function that starts it again. */
+  hold: (runId: string) => () => void = () => () => {};
   constructor(d: { db: Db; bus: Bus; audit: Audit; safety: Safety; redact: (s: string) => string }) {
     this.db = d.db; this.bus = d.bus; this.audit = d.audit; this.safety = d.safety; this.redact = d.redact;
     // Whoever was waiting for these is gone.
@@ -76,13 +83,18 @@ export class Gate {
     try { return decide(a, l, this.safety.state, this.granted(a)); } catch { return { do: 'refuse', reason: 'The safety check failed, so nothing was done.' }; }
   }
   /** Approvals waiting for the owner. Screen control must not act while this is above 0. */
-  get pending(): number { return this.waiting.size; }
+  get pending(): number { this.sweep(); return this.waiting.size; }
+  /** While the laptop sleeps, timers stand still but the time on the clock runs out. Such a question ends here, so nothing waits for an answer that no longer counts. */
+  private sweep(): void { const now = Date.now(); for (const w of [...this.waiting.values()]) if (w.expires <= now) w.close('expired'); }
+
+  /** Jarvis is closing: every open question ends as "no". */
+  closeAll(): void { for (const w of [...this.waiting.values()]) w.close('cancelled'); }
 
   /** Decide, ask if needed, use up the approval, check again. Throws GateRefused; returns only when the action may run now. */
   async authorize(a: GateAction, ctx: GateContext, o: GateOptions = {}): Promise<Permit> {
     const dig = digest(a.tool, a.args, a.binding), ref = { runId: ctx.runId, tool: a.tool };
     const actor = ctx.agentId ?? ctx.origin;
-    const no = (code: GateRefused['code'], why: string): never => { this.audit.add(actor, 'refused', { why, code, args: a.args, kind: a.kind, risk: a.risk }, ref); throw new GateRefused(code, why); };
+    const no = (code: GateRefused['code'], why: string): never => { this.audit.add(actor, 'refused', { why, code, args: ctx.quiet ? '(private chat)' : a.args, kind: a.kind, risk: a.risk }, ref); throw new GateRefused(code, why); };
     if (ctx.signal.aborted) return no('stopped', 'Stopped.');
     const d = this.decide(a, ctx.labels);
     if (d.do === 'refuse') return no('rule', d.reason);
@@ -110,7 +122,7 @@ export class Gate {
   /** The one way to act: authorize, log, run, log. Tools use runs.exec; screen control calls this for each step. */
   async execute<T>(a: GateAction, ctx: GateContext, run: () => Promise<T> | T, o: GateOptions = {}): Promise<T> {
     const p = await this.authorize(a, ctx, o); const actor = ctx.agentId ?? ctx.origin, ref = { runId: ctx.runId, tool: a.tool }, t = performance.now();
-    this.audit.add(actor, 'start', { args: a.args, kind: a.kind, risk: a.risk, why: p.reason, approval: p.approvalId }, ref);
+    this.audit.add(actor, 'start', { args: ctx.quiet && !p.approvalId ? '(private chat)' : a.args, kind: a.kind, risk: a.risk, why: p.reason, approval: p.approvalId }, ref);
     try { const r = await run(); this.audit.add(actor, 'done', { ms: Math.round(performance.now() - t) }, ref); return r; }
     catch (e) { this.audit.add(actor, 'failed', { ms: Math.round(performance.now() - t), error: String(e instanceof Error ? e.message : e).slice(0, 500) }, ref); throw e; }
   }
@@ -118,14 +130,16 @@ export class Gate {
   private async ask(a: GateAction, ctx: GateContext, dig: string, reason: string, o: GateOptions): Promise<{ id: string; status: ApprovalStatus }> {
     const now = Date.now(), ttl = o.ttlMs ?? 10 * 60_000, id = randomUUID();
     const show = (s: string) => visible(this.redact(s));
-    const ap: Approval = { id, runId: ctx.runId, agentId: ctx.agentId, origin: ctx.origin, tool: a.tool, title: show(o.title ?? a.tool), preview: show(a.preview), reason, kind: a.kind, risk: a.risk, reversible: a.reversible, digest: dig, args: JSON.parse(this.redact(JSON.stringify(a.args ?? null))) as unknown, created: now, expires: now + ttl, status: 'pending' };
-    this.db.prepare('insert into approvals values(@id,@runId,@agentId,@origin,@tool,@title,@args,@digest,@preview,@kind,@risk,@reversible,@reason,@status,@created,@expires,null,null)').run({ ...ap, agentId: ap.agentId ?? null, args: JSON.stringify(ap.args), reversible: ap.reversible ? 1 : 0 });
+    const ap: Approval = { id, runId: ctx.runId, agentId: ctx.agentId, origin: ctx.origin, tool: a.tool, title: show(o.title ?? a.tool), preview: show(a.preview), reason, kind: a.kind, risk: a.risk, reversible: a.reversible, digest: dig, args: JSON.parse(cleanJson(a.args, this.redact)) as unknown, created: now, expires: now + ttl, status: 'pending',
+      ...(a.steps ? { steps: a.steps.map((x) => ({ text: show(x.text), ...(x.detail === undefined ? {} : { detail: show(x.detail) }) })) } : {}), ...(a.changes ? { changes: a.changes.map((x) => ({ label: show(x.label), before: show(x.before), after: show(x.after) })) } : {}) };
+    this.db.prepare('insert into approvals(id,run_id,agent_id,origin,tool,title,args,digest,preview,kind,risk,reversible,reason,status,created,expires,extra) values(@id,@runId,@agentId,@origin,@tool,@title,@args,@digest,@preview,@kind,@risk,@reversible,@reason,@status,@created,@expires,@extra)').run({ id, runId: ap.runId, agentId: ap.agentId ?? null, origin: ap.origin, tool: ap.tool, title: ap.title, args: JSON.stringify(ap.args), digest: dig, preview: ap.preview, kind: ap.kind, risk: ap.risk, reversible: ap.reversible ? 1 : 0, reason, status: 'pending', created: ap.created, expires: ap.expires, extra: ap.steps || ap.changes ? JSON.stringify({ steps: ap.steps, changes: ap.changes }) : null });
     this.audit.add(ctx.agentId ?? ctx.origin, 'ask', { id, preview: ap.preview, reason, digest: dig }, { runId: ctx.runId, tool: a.tool });
     const status = await new Promise<ApprovalStatus>((resolve) => {
-      const end = (s: ApprovalStatus) => { clearTimeout(timer); ctx.signal.removeEventListener('abort', stop); this.safety.signal.removeEventListener('abort', stop); this.waiting.delete(id); this.bus.emit({ type: 'approval.resolved', id, status: s }); resolve(s); };
+      const go = this.hold(ctx.runId);
+      const end = (s: ApprovalStatus) => { go(); clearTimeout(timer); ctx.signal.removeEventListener('abort', stop); this.safety.signal.removeEventListener('abort', stop); this.waiting.delete(id); this.bus.emit({ type: 'approval.resolved', id, status: s }); resolve(s); };
       const close = (s: ApprovalStatus) => { this.db.prepare("update approvals set status=?, decided=? where id=? and status='pending'").run(s, Date.now(), id); end(s); };
       const stop = () => close('cancelled'); const timer = setTimeout(() => close('expired'), ttl);
-      this.waiting.set(id, { done: end });
+      this.waiting.set(id, { done: end, expires: ap.expires, close });
       ctx.signal.addEventListener('abort', stop, { once: true }); this.safety.signal.addEventListener('abort', stop, { once: true });
       this.bus.emit({ type: 'approval.request', approval: ap });
     });
@@ -134,16 +148,16 @@ export class Gate {
 
   /** ONLY for the owner's own answer in the paired page (core/routes.ts). Never expose this to a tool or a model. */
   answer(id: string, dig: string, yes: boolean, via: 'click' | 'voice', voiceAllowed: boolean): { ok: boolean; why?: string } {
-    const r = this.db.prepare('select risk, status from approvals where id=?').get(id) as { risk: number; status: string } | undefined;
+    this.sweep(); const r = this.db.prepare('select risk, kind, status from approvals where id=?').get(id) as { risk: number; kind: ActionKind; status: string } | undefined;
     if (!r) return { ok: false, why: 'There is no such question.' };
-    if (yes && via === 'voice' && (!voiceAllowed || r.risk >= 3)) return { ok: false, why: 'This one needs a click.' };
+    if (yes && via === 'voice' && (!voiceAllowed || r.risk >= 3 || ALWAYS_ASK.has(r.kind))) return { ok: false, why: 'This one needs a click.' };
     const now = Date.now(), n = this.db.prepare("update approvals set status=?, decided=?, via=? where id=? and digest=? and status='pending' and expires>?").run(yes ? 'approved' : 'denied', now, via, id, dig, now).changes;
-    if (n !== 1) return { ok: false, why: 'This question is no longer open.' };
+    if (n !== 1) return { ok: false, why: r.status === 'expired' ? 'This question ran out of time, so nothing was done. Ask Jarvis again.' : 'This question is no longer open.' };
     this.audit.add('owner', yes ? 'approved' : 'denied', { id, via }); this.waiting.get(id)?.done(yes ? 'approved' : 'denied'); return { ok: true };
   }
   open(): Approval[] {
-    return (this.db.prepare("select * from approvals where status='pending' order by created").all() as Record<string, unknown>[]).filter((r) => this.waiting.has(r.id as string)).map((r) => ({
-      id: r.id, runId: r.run_id, agentId: r.agent_id ?? undefined, origin: r.origin, tool: r.tool, title: r.title, preview: r.preview, reason: r.reason, kind: r.kind, risk: r.risk, reversible: !!r.reversible, digest: r.digest, args: JSON.parse(r.args as string), created: r.created, expires: r.expires, status: r.status }) as Approval);
+    this.sweep(); return (this.db.prepare("select * from approvals where status='pending' order by created").all() as Record<string, unknown>[]).filter((r) => this.waiting.has(r.id as string)).map((r) => ({
+      id: r.id, runId: r.run_id, agentId: r.agent_id ?? undefined, origin: r.origin, tool: r.tool, title: r.title, preview: r.preview, reason: r.reason, kind: r.kind, risk: r.risk, reversible: !!r.reversible, digest: r.digest, args: JSON.parse(r.args as string), created: r.created, expires: r.expires, status: r.status, ...(r.extra ? JSON.parse(r.extra as string) as object : {}) }) as Approval);
   }
 
   /* "Always allow": owner route only. Never works for risk 3 or for sending, buying, deleting, passwords, commands or unclear clicks. */

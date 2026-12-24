@@ -9,6 +9,7 @@ const brief = (m: Mission): string => [`Mission ${m.id}`, `Goal: ${m.goal}`, `St
 
 export default defineModule({
   id: 'swarm',
+  migrations: [{ id: 'swarm-2', sql: 'alter table agents add column model text' }],
   register(ctx) {
     const swarm = new Swarm(ctx); ctx.services.provide('swarm', swarm);
     const asHttp = <T>(f: () => T): T => { try { return f(); } catch (e) { throw e instanceof HttpError ? e : new HttpError(409, errorText(e)); } };
@@ -23,8 +24,8 @@ export default defineModule({
 
     ctx.tools.register(defineTool({
       name: 'start_mission', title: 'Start a mission', core: true,
-      description: 'Start bigger work in the background: a lead plans it, 3 to 6 helpers research side by side, quotes are checked, and a report is saved. Use it for research, comparisons or questions with several parts, not for quick questions. Returns at once; the report appears by itself. Give the full goal in the owner\'s words, with names, places and dates.',
-      input: z.object({ goal: z.string().min(3).max(8000), finish_test: z.string().max(2000).optional().describe('How to tell it is finished'), helpers: z.number().int().min(3).max(6).optional() }),
+      description: 'Start bigger work in the background: a lead plans it, 3 to 8 helpers research side by side, quotes are checked, and a report is saved. Use it for research, comparisons or questions with several parts, not for quick questions. Returns at once; the report appears by itself. Give the full goal in the owner\'s words, with names, places and dates.',
+      input: z.object({ goal: z.string().min(3).max(8000), finish_test: z.string().max(2000).optional().describe('How to tell it is finished'), helpers: z.number().int().min(3).max(8).optional() }),
       risk: 1, kind: 'local', reversible: true, flow: { persists: true },
       preview: (a) => `${a.goal}${a.finish_test ? `\nFinished when: ${a.finish_test}` : ''}`,
       run: async (a, c) => { const parent = ctx.runs.get(c.runId); const m = await swarm.launch({ goal: a.goal, finishTest: a.finish_test, width: a.helpers, conversationId: c.conversationId, by: 'model', parent }); return `Mission started. Id: ${m.id}. Tell the owner it is running and that the report will appear when it is ready. Do not wait for it.`; },

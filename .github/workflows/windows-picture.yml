@@ -1,9 +1,10 @@
 name: Windows picture
-# Photographs Jarvis on a real Windows desktop.
+# Photographs Jarvis on a real Windows desktop. Runs when its own script changes, or by hand.
 on:
   workflow_dispatch:
   push:
     paths: ["tests/windows/picture.ts", ".github/workflows/windows-picture.yml"]
+concurrency: { group: "windows-picture-${{ github.ref }}", cancel-in-progress: true }
 permissions:
   contents: read
 jobs:

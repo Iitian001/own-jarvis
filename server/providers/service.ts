@@ -1,6 +1,7 @@
 /** The list of model providers: saved settings, keys, who answers for which job, and what went wrong last time. */
 import { randomUUID } from 'node:crypto';
 import type { BrainError, ProviderDraft, ProviderInfo, ProviderKind, ProviderModels, ProviderTest, Usage } from '../../shared/index.ts';
+import { kv } from '../core/db.ts';
 import type { ModuleContext } from '../core/module.ts';
 import { BrainFailure, fromBody, toBrainError, WireError } from './errors.ts';
 import { baseText, networkOf, Origin, parseBase, type NetClass } from './net.ts';
@@ -12,7 +13,11 @@ export type ModelInfo = { id: string; label: string; context?: number; vision?: 
 type Extra = { net?: NetClass; models?: ModelInfo[] };
 type Row = { id: string; label: string; kind: ProviderKind; base_url: string | null; models: string; enabled: number; ord: number; state: string; note: string | null; created: number; extra: string };
 export type Route = { provider: string; label: string; model: string; by: string; plan: boolean; local: boolean; context?: number };
-export type Options = { planBase?: string; /** ms without a word from the model */ idleMs?: number };
+export type Options = { planBase?: string; /** ms without a word from the model */ idleMs?: number; /** tests only */ now?: () => number };
+/** A used-up plan or credit. `owner` and `helper`: from when on each may knock again. `probe`: one helper is knocking right now, the others wait for what it hears. */
+type Limit = { since: number; seen: number; owner: number; helper: number; error: BrainError; probe?: { over: Promise<void>; end(): void } };
+const MIN = 60_000, OWNER_AGAIN = 10 * MIN, HELPER_AGAIN = 30 * MIN, SLOW = 2 * MIN, ENDED = 'chatgpt.ended';
+const used = (k: BrainError['kind']): k is 'plan-limit' | 'quota' => k === 'plan-limit' || k === 'quota';
 
 const DEFAULT_BASE: Partial<Record<ProviderKind, string>> = { 'openai-responses': 'https://api.openai.com/v1', anthropic: 'https://api.anthropic.com/v1', google: 'https://generativelanguage.googleapis.com/v1beta/openai' };
 const WIRE: Record<ProviderKind, WireKind> = { 'chatgpt-plan': 'responses', 'openai-responses': 'responses', 'openai-chat': 'chat', google: 'chat', anthropic: 'anthropic' };
@@ -25,9 +30,10 @@ export function guessModels(list: ModelInfo[]): ProviderModels {
 
 export class Providers {
   private c: ModuleContext; private o: Options; private origins = new Map<string, Origin>(); private quirks = new Map<string, Set<Quirk>>();
-  private cool = new Map<string, { until: number; error: BrainError }>(); private busy = new Map<string, { n: number; max: number; queue: (() => void)[] }>();
+  private cool = new Map<string, { until: number; error: BrainError }>(); private limits = new Map<string, Limit>();
+  private busy = new Map<string, number>(); private slow = new Map<string, number>(); private line: { x: Route; go(): void }[] = []; private helping = new Map<string, number>(); private now: () => number; private on = false;
   constructor(c: ModuleContext, o: Options = {}) {
-    this.c = c; this.o = o;
+    this.c = c; this.o = o; this.now = o.now ?? Date.now;
     c.db.prepare("insert into providers(id,label,kind,enabled,ord,state,created) values(?,?,?,1,0,'untested',?) on conflict(id) do nothing").run(PLAN, 'ChatGPT plan', 'chatgpt-plan', Date.now());
   }
   private rows(): Row[] { return this.c.db.prepare('select * from providers order by ord, created').all() as Row[]; }
@@ -39,9 +45,10 @@ export class Providers {
   redact = (s: string): string => this.c.secrets.redact(s);
 
   info(r: Row): ProviderInfo {
-    const plan = r.kind === 'chatgpt-plan', on = plan && this.signedIn(), cooled = this.cool.get(r.id), stuck = cooled && cooled.until > Date.now() ? cooled.error.message : undefined, x = this.extra(r);
+    const plan = r.kind === 'chatgpt-plan', on = plan && this.signedIn(), cooled = this.cool.get(r.id), limit = this.limits.get(r.id), stuck = limit?.error.message ?? (cooled && cooled.until > this.now() ? cooled.error.message : undefined), x = this.extra(r);
     return { id: r.id, label: r.label, kind: r.kind, ...(r.base_url ? { baseUrl: r.base_url } : {}), hasKey: plan ? on : this.c.secrets.has(`provider:${r.id}`), enabled: !!r.enabled, order: r.ord, models: JSON.parse(r.models) as ProviderModels,
-      ...(x.models?.length ? { available: x.models.map((m) => ({ id: m.id, label: m.label })) } : {}), state: plan && !on ? 'signed-out' : stuck ? 'error' : (r.state as ProviderInfo['state']), ...(stuck ?? r.note ? { note: stuck ?? r.note! } : {}) };
+      ...(x.models?.length ? { available: x.models.map((m) => ({ id: m.id, label: m.label })) } : {}), state: plan && !on ? 'signed-out' : stuck ? 'error' : (r.state as ProviderInfo['state']), ...(stuck ?? r.note ? { note: stuck ?? r.note! } : {}),
+      ...(limit && used(limit.error.kind) ? { limit: { kind: limit.error.kind, since: limit.since, ...(limit.error.link ? { link: limit.error.link } : {}) } } : {}), ...(this.seesPrivate(r.id) ? { seesPrivate: true } : {}) };
   }
   list(): ProviderInfo[] { return this.rows().map((r) => this.info(r)); }
   changed(): void {
@@ -49,6 +56,13 @@ export class Providers {
     this.c.health.set({ part: 'providers', label: 'Models', status: ready ? 'ok' : 'needs-setup', detail: ready ? this.chain('chat').map((x) => `${x.label} (${x.model})`).join(', then ') : 'No model is connected yet.', ...(ready ? {} : { fix: 'Sign in with ChatGPT, or add a provider in Settings.' }) });
   }
   ready(): boolean { return this.chain('chat').length > 0; }
+
+  /* ---------- who may see private things ---------- */
+  /** The first one in the owner's list. When the ChatGPT sign-in only ran out, it keeps its place, so nothing private moves on by itself. */
+  private first(): string | undefined { for (const r of this.rows()) { if (!r.enabled) continue; if (r.kind !== 'chatgpt-plan' || this.signedIn() || kv.get(this.c.db, ENDED) === '1') return r.id; } return undefined; }
+  seesPrivate(id: string): boolean { return id === this.first() || this.c.settings.get().brain.privateProviders.includes(id); }
+  /** `ended`: the sign-in ran out by itself. Signing out by hand gives the place to the next one. */
+  signIn(on: boolean, ended = false): void { if (on || ended || this.on) kv.set(this.c.db, ENDED, !on && ended ? '1' : '0'); this.on = on; }
 
   async add(d: ProviderDraft): Promise<ProviderInfo> {
     if (d.kind === 'chatgpt-plan') throw new Error('The ChatGPT plan is already in the list. Sign in there.');
@@ -62,7 +76,7 @@ export class Providers {
   private warnings(u: URL, net: NetClass): string | null { return net === 'lan' && u.protocol === 'http:' ? 'This is a device on your network. What you say travels there without encryption.' : null; }
   async update(id: string, d: Partial<ProviderDraft>): Promise<ProviderInfo> {
     const r = this.row(id), p: Partial<Row> = {}, plan = r.kind === 'chatgpt-plan';
-    if (d.label !== undefined && d.label.trim()) p.label = d.label.trim(); if (d.enabled !== undefined) p.enabled = d.enabled ? 1 : 0; if (d.order !== undefined) p.ord = d.order;
+    if (d.label !== undefined && d.label.trim()) p.label = d.label.trim(); if (d.enabled !== undefined) p.enabled = d.enabled ? 1 : 0; if (d.order !== undefined) { const least = this.c.db.prepare('select min(ord) from providers where id<>?').pluck().get(id) as number | null; p.ord = d.order === 0 && least !== null && least <= 0 ? least - 1 : d.order; } // 0 = really the first
     if (d.models) p.models = JSON.stringify(Object.fromEntries(Object.entries({ ...(JSON.parse(r.models) as ProviderModels), ...d.models }).filter(([, v]) => v)));
     if (!plan && d.kind && d.kind !== r.kind && d.kind !== 'chatgpt-plan') { p.kind = d.kind; p.state = 'untested'; }
     let origin = r.base_url ? new URL(r.base_url).origin : '';
@@ -71,10 +85,11 @@ export class Providers {
       if (baseText(u) !== r.base_url) { const net = await networkOf(u); Object.assign(p, { base_url: baseText(u), state: 'untested', note: this.warnings(u, net), extra: JSON.stringify({ net }) }); if (u.origin !== origin && !d.key) this.c.secrets.delete(`provider:${id}`); origin = u.origin; } // a key belongs to one address
     }
     if (Object.keys(p).length) this.patch(id, p); if (!plan && d.key?.trim()) { this.c.secrets.set(`provider:${id}`, d.key.trim(), origin); this.patch(id, { state: 'untested' }); }
-    this.forget(id, true); this.changed(); return this.info(this.row(id));
+    const had = this.limits.get(id); this.forget(id, true); if (had && !d.key && !p.base_url) this.limits.set(id, had); // a new name does not fill up the plan again
+    this.changed(); return this.info(this.row(id));
   }
   remove(id: string): boolean { if (id === PLAN) throw new Error('Sign out of ChatGPT instead, or switch it off.'); this.forget(id, true); this.c.secrets.delete(`provider:${id}`); const ok = this.c.db.prepare('delete from providers where id=?').run(id).changes === 1; if (ok) this.c.audit.add('owner', 'provider removed', { id }); this.changed(); return ok; }
-  private forget(id: string, close = false): void { if (close) { this.origins.get(id)?.close(); this.origins.delete(id); } for (const k of [...this.quirks.keys(), ...this.cool.keys()]) if (k === id || k.startsWith(id + '/')) { this.quirks.delete(k); this.cool.delete(k); } }
+  private forget(id: string, close = false): void { this.limits.get(id)?.probe?.end(); this.limits.delete(id); if (close) { this.origins.get(id)?.close(); this.origins.delete(id); } for (const k of [...this.quirks.keys(), ...this.cool.keys()]) if (k === id || k.startsWith(id + '/')) { this.quirks.delete(k); this.cool.delete(k); } }
   forgive(): void { this.forget(PLAN); }
   /** After signing in: forget old trouble and read which models this account has. */
   async planReady(): Promise<void> { this.forgive(); this.changed(); if (!this.signedIn()) return; try { await this.models(PLAN); } catch (e) { this.c.log.warn('model list', toBrainError(e, { id: PLAN, label: 'ChatGPT plan', plan: true }, this.redact).message); } this.changed(); }
@@ -108,30 +123,68 @@ export class Providers {
       const model = role === 'chat' ? (m.smart ?? m.fast) : role === 'fast' ? (m.fast ?? m.smart) : role === 'vision' ? (m.vision ?? m.smart ?? m.fast) : (m.swarm ?? m.fast ?? m.smart); if (!model) continue;
       out.push({ provider: r.id, label: r.label, model, by: `${r.id}/${model}`, plan: r.kind === 'chatgpt-plan', local: x.net === 'loopback' || x.net === 'lan', context: x.models?.find((y) => y.id === model)?.context });
     }
-    const now = Date.now(), cold = (y: Route) => (this.trouble(y)?.until ?? 0) > now; out.sort((a, b) => Number(cold(a)) - Number(cold(b))); // the ones that just failed go last, but are still there
-    return this.c.settings.get().brain.fallback ? out : out.slice(0, 1);
+    const now = this.now(), cold = (y: Route) => (this.trouble(y)?.until ?? 0) > now || (this.limits.get(y.provider)?.owner ?? 0) > now; if (!this.c.settings.get().brain.fallback) return out.slice(0, 1); out.sort((a, b) => Number(cold(a)) - Number(cold(b))); // the ones that just failed go last, but are still there
+    return out;
   }
   private trouble(x: Route) { const a = this.cool.get(x.provider), b = this.cool.get(x.by); return a && b ? (a.until > b.until ? a : b) : (a ?? b); }
-  /** Set while the plan or credit is used up. Agents and background work do not even try then. */
-  exhausted(x: Route): BrainError | undefined { const c = this.cool.get(x.provider); return c && c.until > Date.now() && c.error.kind === 'quota' ? c.error : undefined; }
+  /** While the plan or credit is used up, helpers and background work do not try. Now and then ONE of them looks whether it works again; the others wait for that. */
+  async closed(x: Route, signal: AbortSignal): Promise<BrainError | undefined> {
+    for (;;) {
+      const l = this.limits.get(x.provider); if (!l) return undefined; signal.throwIfAborted();
+      if (l.probe) { await Promise.race([l.probe.over, new Promise<void>((ok) => signal.addEventListener('abort', () => ok(), { once: true }))]); continue; }
+      if (this.now() < l.helper) return l.error;
+      let end!: () => void; const over = new Promise<void>((ok) => { end = ok; }), probe = { over, end: () => { if (l.probe === probe) l.probe = undefined; end(); } }; l.probe = probe; return undefined;
+    }
+  }
+  /** The helper that looked is done, whatever came out of it. */
+  looked(x: Route): void { this.limits.get(x.provider)?.probe?.end(); }
+  tryAgain(): void { for (const l of this.limits.values()) l.helper = 0; }
+  time(): number { return this.now(); }
+  isLimited(id: string): boolean { return this.limits.has(id); }
   /** OpenAI's hosted search exists on the plan and on OpenAI's own address. */
-  searchChain(): Route[] { return this.chain('fast').filter((x) => x.plan || (this.row(x.provider).kind === 'openai-responses' && new URL(this.row(x.provider).base_url!).hostname === 'api.openai.com')).filter((x) => !this.quirks.get(x.by)?.has('no-search')); }
+  searchChain(): Route[] { return this.chain('fast').filter((x) => x.plan || (this.row(x.provider).kind === 'openai-responses' && new URL(this.row(x.provider).base_url!).hostname === 'api.openai.com')).filter((x) => !this.limits.has(x.provider)).filter((x) => !this.quirks.get(x.by)?.has('no-search')); }
 
   error(e: unknown, x: Route, aborted = false): BrainError { return toBrainError(e, { id: x.provider, label: x.label, plan: x.plan }, this.redact, aborted); }
   failed(x: Route, e: BrainError): void {
     if (['aborted', 'bad-request', 'context-too-long', 'unsupported', 'unknown', 'budget'].includes(e.kind)) return;
-    const whole = ['auth', 'quota', 'signed-out', 'network', 'blocked-address'].includes(e.kind), ms = e.retryAfterMs ?? (e.kind === 'quota' || e.kind === 'auth' ? 10 * 60_000 : 30_000);
-    this.cool.set(whole ? x.provider : x.by, { until: Date.now() + Math.min(ms, 3600_000), error: e }); if (x.plan && (e.kind === 'quota' || e.kind === 'auth')) this.c.services.tryGet('auth')?.trouble(e.message);
-    const b = this.busy.get(x.provider); if (b && (e.kind === 'rate-limit' || e.kind === 'overloaded')) b.max = Math.max(1, b.max >> 1); this.changed();
+    if (used(e.kind)) {
+      const now = this.now(), old = this.limits.get(x.provider), wait = e.kind === 'quota' ? Math.min(e.retryAfterMs ?? OWNER_AGAIN, HELPER_AGAIN) : HELPER_AGAIN;
+      this.limits.set(x.provider, { since: old?.since ?? now, seen: now, owner: now + Math.min(wait, OWNER_AGAIN), helper: now + wait, error: e }); old?.probe?.end();
+      if (x.plan) this.c.services.tryGet('auth')?.trouble(e.message); return this.changed();
+    }
+    const whole = ['auth', 'signed-out', 'network', 'blocked-address'].includes(e.kind), ms = e.retryAfterMs ?? (e.kind === 'auth' ? OWNER_AGAIN : 30_000);
+    this.cool.set(whole ? x.provider : x.by, { until: this.now() + Math.min(ms, 3600_000), error: e }); if (x.plan && e.kind === 'auth') this.c.services.tryGet('auth')?.trouble(e.message);
+    if (e.kind === 'rate-limit' || e.kind === 'overloaded') { this.slow.set(x.provider, this.now() + SLOW); setTimeout(() => this.seat(), SLOW + 50).unref(); } this.changed();
   }
-  worked(x: Route): void { if (x.plan) this.c.services.tryGet('auth')?.trouble(undefined); const had = this.cool.delete(x.provider), had2 = this.cool.delete(x.by); const r = this.row(x.provider); if (r.state !== 'ready') this.patch(r.id, { state: 'ready' }); if (had || had2 || r.state !== 'ready') this.changed(); }
+  /** `asked`: when the request was sent. An answer to a question from before the limit says nothing about now. */
+  worked(x: Route, asked = Infinity): void {
+    const l = this.limits.get(x.provider), over = !!l && asked >= l.seen; if (over) { this.limits.delete(x.provider); l.probe?.end(); }
+    if (x.plan && (!l || over)) this.c.services.tryGet('auth')?.trouble(undefined); const had = this.cool.delete(x.provider), had2 = this.cool.delete(x.by); const r = this.row(x.provider); if (r.state !== 'ready') this.patch(r.id, { state: 'ready' }); if (had || had2 || over || r.state !== 'ready') this.changed();
+  }
 
   /** Helper agents share a few places per provider, so they never crowd out the owner's own question. */
   async slot(x: Route, signal: AbortSignal): Promise<() => void> {
-    let b = this.busy.get(x.provider); if (!b) this.busy.set(x.provider, (b = { n: 0, max: x.local ? 1 : 4, queue: [] })); const q = b;
-    while (q.n >= q.max) await new Promise<void>((ok, no) => { const stop = () => { q.queue.splice(q.queue.indexOf(go), 1); no(signal.reason as Error); }; const go = () => { signal.removeEventListener('abort', stop); ok(); }; signal.addEventListener('abort', stop, { once: true }); if (signal.aborted) stop(); else q.queue.push(go); });
-    q.n++; let gone = false; return () => { if (gone) return; gone = true; q.n--; q.queue.shift()?.(); };
+    signal.throwIfAborted();
+    await new Promise<void>((ok, no) => { const me = { x, go: () => { signal.removeEventListener('abort', stop); ok(); } }, stop = () => { this.line.splice(this.line.indexOf(me), 1); no(signal.reason as Error); }; signal.addEventListener('abort', stop, { once: true }); this.line.push(me); this.seat(); });
+    let gone = false; return () => { if (gone) return; gone = true; this.busy.set(x.provider, this.busy.get(x.provider)! - 1); this.seat(); };
   }
+  /** Gives free places to those who wait, in order. Also called when the owner changes the number. */
+  seat(): void {
+    let total = [...this.busy.values()].reduce((a, n) => a + n, 0);
+    for (const w of [...this.line]) { if (total >= this.atOnce) return; const n = this.busy.get(w.x.provider) ?? 0; if (n >= this.cap(w.x)) continue; this.line.splice(this.line.indexOf(w), 1); this.busy.set(w.x.provider, n + 1); total++; w.go(); }
+  }
+  private get atOnce(): number { return this.c.settings.get().limits.agentsAtOnce; }
+  /** A model on this laptop or network answers one at a time. Two minutes after "too many requests" a provider gets half. */
+  private cap(x: Route): number { return x.local ? 1 : (this.slow.get(x.provider) ?? 0) > this.now() ? Math.max(1, this.atOnce >> 1) : this.atOnce; }
+
+  /** Helpers side by side: the provider with the most room comes first. The rest of the order stays the way out when it fails. */
+  spread(chain: Route[]): Route[] {
+    if (!this.c.settings.get().brain.spreadAgents) return chain; const now = this.now(), open = (x: Route) => !this.limits.has(x.provider) && (this.trouble(x)?.until ?? 0) <= now, load = (x: Route) => (this.helping.get(x.provider) ?? 0) / this.cap(x);
+    return [...chain.filter(open).sort((a, b) => load(a) - load(b)), ...chain.filter((x) => !open(x))];
+  }
+  /** Counts a helper on a provider, from its first to its last step there. */
+  join(x: Route): () => void { const add = (n: number) => this.helping.set(x.provider, (this.helping.get(x.provider) ?? 0) + n); add(1); let gone = false; return () => { if (!gone) { gone = true; add(-1); } }; }
+  together(): number { const all = this.chain('swarm'), pool = this.c.settings.get().brain.spreadAgents ? all : all.slice(0, 1); return pool.length ? Math.min(this.atOnce, pool.reduce((n, x) => n + (x.local ? 1 : this.atOnce), 0)) : this.atOnce; }
 
   /** One step. Learns by itself which optional fields a server refuses, and leaves them out from then on. */
   async *step(x: Route, r: Omit<StepRequest, 'model' | 'without'>): AsyncGenerator<StepEvent> {

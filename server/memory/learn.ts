@@ -18,6 +18,29 @@ const RULES: Rule[] = [
 ];
 /** Health, money, belief and love life are kept only when the owner says "remember". */
 const DELICATE = /\b(diagnos|depress|anxiety|hiv|cancer|pregnan|medicat|therap|disease|salary|debt|loan|bank|earn|income|relig|pray|church|mosque|temple|vote|politic|sexual|gay|lesbian|divorc|affair)/i;
+/** Orders for good, said as an order. The owner's exact words are kept, because a rewritten order can turn into another one. */
+const LEAD = String.raw`^(?:(?:no|nope|ok|okay|hey|please|and|but|so|well|jarvis|sorry|actually)[,.!:]? +)*`, FILLER = String.raw`(?:(?:you should|you must|i want you to|i'd like you to|i would like you to|remember to|make sure to|make sure you|try to|please) )?`;
+const ORDERS = [
+  new RegExp(LEAD + FILLER + String.raw`(?:always|never) (?!mind\b|again\b|been\b|seen\b|heard\b|had\b|knew\b|thought\b|said\b|did\b|was\b|got\b|works?\b|worked\b|happen|ever\b|a\b|the\b|in my\b)\S+ \S`, 'i'),
+  new RegExp(LEAD + String.raw`(?:from now on|from here on|in (?:the )?future|going forward|next time|whenever|every time)\b.{8,}`, 'i'),
+  new RegExp(LEAD + FILLER + String.raw`(?!i\b|we\b|he\b|she\b|they\b|it\b|my\b|the\b|what\b|how\b|why\b|when\b|who\b|that\b)\S+ .{3,}\b(?:from now on|in future|in the future|going forward|next time)$`, 'i'),
+  new RegExp(LEAD + String.raw`(?:do not|don't|dont) (?:ever )?.{6,} (?:again|any ?more)$`, 'i'),
+  new RegExp(LEAD + String.raw`stop (?:using|calling|adding|writing|starting|ending|putting|saying|repeating|making|giving|opening) \S.{2,}`, 'i'),
+];
+/** Never a lesson: anything about asking or permission (the gate decides that, not a memory), and things for the clock. */
+const NOT_MINE = /\bwithout (?:asking|checking|confirm|my (?:ok|okay|permission|consent)|permission|approval)|\b(?:stop|don't|dont|do not|never|no need to|needn't) (?:\w+ )?(?:ask|asking|confirm|confirming|check with)\b|\b(?:always|automatically|just) (?:allow|approve|accept|agree|say yes|confirm|send|pay|buy|order|delete|run|install)\b|\b(?:permission|approv|auto mode|password|passcode)|\b(?:remind|wake) me\b|\bset (?:a|an) (?:alarm|timer|reminder)\b/i;
+/** "that" and "it" alone say nothing later. */
+const EMPTY = /\b(?:do|does|did|say|says|call|make|use|write|open|put) (?:me )?(?:that|this|it|so)(?: (?:again|any ?more|from now on|next time|in future|in the future))?$/i;
+export const aboutPermission = (s: string): boolean => NOT_MINE.test(s);
+export function lessons(text: string): string[] {
+  if (text.length > 2000) return []; const out: string[] = [];
+  for (const raw of text.split(/(?<=[.!?])\s+|\n+/)) { const line = end(raw.trim().replace(/[.!]+$/, '')); if (line.length < 10 || line.length > 300 || /\?$/.test(line) || /^["“”'>]/.test(line)) continue; if (NOT_MINE.test(line) || DELICATE.test(line) || EMPTY.test(line)) continue; if (ORDERS.some((r) => r.test(line))) out.push(line); }
+  return out.slice(0, 3);
+}
+/** Two orders about the same thing: "always use metric" and "never use metric". The newer one replaces the older one. */
+export const sameOrder = (s: string): string => s.toLowerCase().normalize('NFKC').replace(/\b(always|never|don't|dont|do not|stop|please|from now on|in the future|in future|next time|again|any ?more|jarvis|no|ok|okay|actually)\b/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(\w{4,}?)(?:ing|e)\b/g, '$1').trim();
+/** Short words that say "that was wrong" without a rule in them. */
+export const isCorrection = (s: string): boolean => s.length < 600 && !/^\W*no,? *(?:thanks?|thank you|thx|need|problem|worries|that'?s (?:all|it|fine|ok)|it'?s (?:fine|ok))\b/i.test(s) && !/^\W*no\W*$/i.test(s) && /^\W*(?:no\b[, .!]|nope\b|not (?:like|what|that)\b|that'?s (?:not|wrong)\b|that (?:is|was) (?:not|wrong)\b|wrong\b|i (?:meant|didn'?t (?:mean|ask|want))\b|you (?:misunderstood|should(?:n'?t)? have|got (?:it|that) wrong)\b|(?:way )?too (?:long|short|much|loud|formal|many|slow|fast)\b)/i.test(s);
 /** Facts the owner states plainly. Rules only: no model, no cost, and always the owner's own words. */
 export function plainFacts(text: string): Found[] {
   if (text.length > 4000) return []; const out: Found[] = [];

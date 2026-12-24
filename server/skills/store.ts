@@ -115,9 +115,9 @@ export class Skills implements SkillsService {
   }
 
   /** Uses an active skill. Every tool call inside goes through a run of its own, so through the gate. */
-  async run(name: string, args: unknown, parent: RunHandle, callId: string, report: (s: string) => void, signal: AbortSignal): Promise<{ value: unknown; untrusted: boolean }> {
+  async run(name: string, args: unknown, parent: RunHandle, callId: string, report: (s: string) => void, signal: AbortSignal): Promise<{ value: unknown; untrusted: boolean; /** the text the owner accepted, word for word */ guide?: boolean }> {
     const s = this.verified(name); this.c.db.prepare('update skills set last_used=? where name=? and version=?').run(Date.now(), name, s.version);
-    if (s.kind === 'guide') return { value: s.body ?? '', untrusted: false };
+    if (s.kind === 'guide') return { value: s.body ?? '', untrusted: false, guide: true };
     const run = this.c.runs.create({ origin: parent.origin, title: `Skill: ${name}`, parent, agentId: parent.agentId, tools: s.tools, signal, maxToolCalls: 50 }); let n = 0;
     const call = async (tool: string, a: unknown): Promise<unknown> => {
       if (!s.tools.includes(tool)) throw new Error(`"${tool}" is not in the skill's tool list.`); report(`${name}: ${tool}`);

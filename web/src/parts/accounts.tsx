@@ -1,18 +1,18 @@
 /** Signing in with ChatGPT and adding other providers. Used by Settings and by the first-run setup. */
 import { useEffect, useState } from 'react';
 import type { ProviderInfo, ProviderKind, ProviderTest } from '../../../shared/index.ts';
-import { num } from '../lib/format.ts';
-import { fail, loadBrains, part, toast, useStore } from '../lib/store.ts';
-import { Fold, Sure, Trouble } from './ui.tsx';
+import { num, when } from '../lib/format.ts';
+import { fail, loadBrains, part, saveSettings, toast, useStore } from '../lib/store.ts';
+import { Fold, Sure, Switch, Trouble } from './ui.tsx';
 
 export function ChatGpt() {
   const auth = useStore((s) => s.auth), known = useStore((s) => s.brainKnown), [url, setUrl] = useState(''), [busy, setBusy] = useState(false), [why, setWhy] = useState('');
-  useEffect(() => { if (auth?.signedIn) { setUrl(''); setWhy(''); } }, [auth?.signedIn]);
-  const start = async () => { // the tab opens at once, inside the click, or the browser would block it
+  useEffect(() => { if (auth?.signedIn) { setUrl(''); setWhy(''); } }, [auth?.signedIn, auth?.account]);
+  const start = async (another = false) => { // the tab opens at once, inside the click, or the browser would block it
     setBusy(true); setWhy(''); const tab = window.open('about:blank', '_blank');
-    try { const r = await part('POST /api/auth/login', { body: {} }); setUrl(r.url); if (tab) { tab.opener = null; tab.location.href = r.url; } } catch (e) { tab?.close(); setWhy((e as Error).message); } finally { setBusy(false); } };
+    try { const r = await part('POST /api/auth/login', { body: another ? { another } : {} }); setUrl(r.url); if (tab) { tab.opener = null; tab.location.href = r.url; } } catch (e) { tab?.close(); setWhy((e as Error).message); } finally { setBusy(false); } };
   if (known && !auth) return <Trouble what="Sign-in is not available in this copy of Jarvis." why="You can still add another provider below." />;
-  if (auth?.signedIn) return <div className="account"><div><b>ChatGPT</b><p>Signed in{auth.account ? ` as ${auth.account}` : ''}{auth.plan ? `, ${auth.plan} plan` : ''}.{auth.note ? ` ${auth.note}` : ''}</p></div><span className="tag ok">In use</span><Sure sure="Sign out" run={() => { void part('POST /api/auth/logout').then(loadBrains, fail); }}>Sign out</Sure></div>;
+  if (auth?.signedIn && !url) return <div className="account"><div><b>ChatGPT</b><p>Signed in{auth.account ? ` as ${auth.account}` : ''}{auth.plan ? `, ${auth.plan} plan` : ''}.{auth.note ? ` ${auth.note}` : ''}</p></div><span className="tag ok">In use</span><button className="quiet" disabled={busy} onClick={() => void start(true)}>Use another account</button><Sure sure="Sign out" run={() => { void part('POST /api/auth/logout').then(loadBrains, fail); }}>Sign out</Sure></div>;
   const waiting = !!url || !!auth?.pending;
   return <div className="account"><div><b>ChatGPT</b><p>{waiting ? 'Finish signing in on the OpenAI page that opened. This page notices by itself.' : 'Use the ChatGPT plan you already pay for. You sign in on OpenAI\u2019s own page; Jarvis never sees your password.'}{!waiting && auth?.note ? ` ${auth.note}` : ''}</p>{why ? <p className="bad" role="alert">{why}</p> : null}</div>
     {waiting ? <>{url ? <a className="button" href={url} target="_blank" rel="noreferrer noopener">Open it again</a> : null}<button className="quiet" onClick={() => { setUrl(''); void part('POST /api/auth/cancel').then(loadBrains, () => {}); }}>Cancel</button></> : <button className="primary" disabled={busy} onClick={() => void start()}>Continue with ChatGPT</button>}</div>;
@@ -40,7 +40,7 @@ function Provider({ p, first, start }: { p: ProviderInfo; first: boolean; start?
   const test = () => { setBusy(true); void part('POST /api/providers/:id/test', { params: { id: p.id } }).then((r) => { setT(r); return loadBrains(); }, (e: Error) => setT({ ok: false, message: e.message })).finally(() => setBusy(false)); };
   const patch = (body: Parameters<typeof part<'PATCH /api/providers/:id'>>[1]) => void part('PATCH /api/providers/:id', { params: { id: p.id }, ...body }).then(loadBrains, fail);
   const [word, tone] = LAMP[p.state], plan = p.kind === 'chatgpt-plan';
-  return <li className={'provider' + (p.enabled ? '' : ' dim')}><div className="account"><div><b>{p.label}</b><p>{p.baseUrl ?? ''}{p.models.fast || p.models.smart ? `${p.baseUrl ? ', ' : ''}${[...new Set([p.models.fast, p.models.smart].filter(Boolean))].join(' and ')}` : ''}{usage ? `. ${num(usage)} tokens today` : ''}</p>{p.note ? <p className={p.state === 'ready' ? '' : 'bad'}>{p.note}</p> : null}</div><span className={'tag ' + tone}>{p.enabled ? (first && p.state === 'ready' ? 'In use' : word) : 'Off'}</span><button onClick={test} disabled={busy}>{busy ? 'Testing' : 'Test'}</button></div>
+  return <li className={'provider' + (p.enabled ? '' : ' dim')}><div className="account"><div><b>{p.label}</b><p>{p.baseUrl ?? ''}{p.models.fast || p.models.smart ? `${p.baseUrl ? ', ' : ''}${[...new Set([p.models.fast, p.models.smart].filter(Boolean))].join(' and ')}` : ''}{usage ? `. ${num(usage)} tokens today` : ''}</p>{p.limit ? <p className="bad">{p.limit.kind === 'plan-limit' ? 'ChatGPT limit reached' : 'The credit is used up'}, since {when(p.limit.since)}.{p.limit.link ? <> <a href={p.limit.link.url} target="_blank" rel="noreferrer noopener">{p.limit.link.label}</a></> : null}</p> : p.note ? <p className={p.state === 'ready' ? '' : 'bad'}>{p.note}</p> : null}</div><span className={'tag ' + tone}>{p.enabled ? (first && p.state === 'ready' ? 'In use' : word) : 'Off'}</span><button onClick={test} disabled={busy}>{busy ? 'Testing' : 'Test'}</button></div>
     {t ? <p className={t.ok ? 'ok' : 'bad'} role="status">{t.message}{t.ok && t.ms ? ` (${t.ms} ms)` : ''}</p> : null}{t?.steps?.length ? <ul className="steps">{t.steps.map((x) => <li key={x.step} className={x.ok ? '' : 'bad'}><b>{{ list: 'Models', chat: 'Answer', tools: 'Tools', vision: 'Pictures' }[x.step]}</b> {x.detail}<i className="num">{x.ms} ms</i></li>)}</ul> : null}
     <Fold title="Models and options" open={!!t?.ok && !p.models.fast && !p.models.smart}><Models p={p} models={t?.models ?? p.available?.map((a) => a.id) ?? []} saved={() => void loadBrains()} />{!t?.models && !p.available?.length ? <p className="muted">Press Test to load the list of models.</p> : null}
       {plan ? null : <form className="edit-line" onSubmit={(e) => { e.preventDefault(); if (key) { patch({ body: { key } }); setKey(''); toast('New key saved.'); } }}><label>{p.hasKey ? 'Replace the key' : 'Add a key'}<input className="field mono" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={p.hasKey ? 'A key is saved' : 'No key saved'} /></label><button disabled={!key}>Save key</button></form>}
@@ -64,4 +64,10 @@ export function Providers() {
   const list = useStore((s) => s.providers), [t, setT] = useState<Record<string, ProviderTest>>({}); if (!list) return <Trouble what="Providers are not available right now." retry={() => void loadBrains()} />;
   const sorted = list.filter((p) => p.kind !== 'chatgpt-plan' || p.state !== 'signed-out').sort((a, b) => a.order - b.order), first = sorted.find((p) => p.enabled && p.state === 'ready')?.id;
   return <>{sorted.length ? <ul className="providers">{sorted.map((p) => <Provider key={p.id + (t[p.id] ? 't' : '')} p={p} first={p.id === first} start={t[p.id]} />)}</ul> : null}<Fold title="Add another provider"><AddProvider added={(id, r) => setT((x) => ({ ...x, [id]: r }))} /></Fold></>;
+}
+/** Private things go to the first provider only, unless the owner says yes to another one here. */
+export function Privacy() {
+  const list = useStore((s) => s.providers), ids = useStore((s) => s.settings!.brain.privateProviders), all = [...(list ?? [])].filter((p) => p.enabled && (p.kind !== 'chatgpt-plan' || p.state !== 'signed-out')).sort((a, b) => a.order - b.order), [first, ...rest] = all; if (!first) return null;
+  return <><h3>Who may see private things</h3><p className="muted">Your files, mail, calendar, memory and what is on your screen. A provider that is off here only gets work with nothing private in it.</p>
+    <ul className="facts"><li><span>{first.label}</span><b>Yes, it is your first one</b></li></ul>{rest.map((p) => <Switch key={p.id} label={p.label} hint={p.baseUrl} on={ids.includes(p.id)} set={(on) => void saveSettings({ brain: { privateProviders: on ? [...ids, p.id] : ids.filter((x) => x !== p.id) } })} />)}</>;
 }

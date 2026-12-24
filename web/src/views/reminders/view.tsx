@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { X } from '@phosphor-icons/react';
 import type { Job, JobKind, JobRun, JobWhen } from '../../../../shared/index.ts';
 import { defineView } from '../../lib/define-view.ts';
-import { when, whenWords } from '../../lib/format.ts';
-import { fail, go, part, setStore, useStore } from '../../lib/store.ts';
+import { cap, when, whenWords } from '../../lib/format.ts';
+import { answerNudge, fail, go, part, setStore, useStore } from '../../lib/store.ts';
 import { Empty, Loading, Page, Sure, Trouble, useLoad } from '../../parts/ui.tsx';
 
 const RAN: Record<JobRun['state'], string> = { started: 'Running now', done: 'Last ran', failed: 'Last try did not work', missed: 'Missed', interrupted: 'Cut off', retry: 'Trying again' };
@@ -22,10 +22,10 @@ function New({ done }: { done(): void }) {
 function Reminders() {
   const tick = useStore((s) => s.jobsTick), notes = useStore((s) => s.notes), { data, error, again } = useLoad(() => part('GET /api/jobs'), [tick]);
   const jobs = [...(data?.jobs ?? [])].sort((a, b) => Number(b.enabled) - Number(a.enabled) || (a.nextAt ?? 9e15) - (b.nextAt ?? 9e15)), last = (j: Job) => data?.runs.find((r) => r.jobId === j.id);
-  const drop = (id: string) => setStore({ notes: notes.filter((x) => x.id !== id) }), nudge = (id: string, answer: 'seen' | 'less') => { void part('POST /api/nudges/:id', { params: { id }, body: { answer } }).then(() => drop(id), fail); };
+  const drop = (id: string) => setStore({ notes: notes.filter((x) => x.id !== id) }), nudge = (id: string, answer: 'seen' | 'less' | 'never') => void answerNudge(id, answer);
   const set = (j: Job, enabled: boolean) => { void part('PATCH /api/jobs/:id', { params: { id: j.id }, body: { enabled } }).then(again, fail); };
   return <Page title="Reminders" sub="Things to tell you, and things to do, at a set time.">
-    {notes.length ? <section className="group"><h3>Just now</h3><ul className="list">{notes.map((n) => <li key={n.id}><div><b>{n.title}</b><p>{n.text}{n.late ? ' (late: Jarvis was closed)' : ''}, {when(n.at)}</p></div>{n.kind === 'nudge' ? <button className="quiet" onClick={() => nudge(n.id, 'less')}>Less of this</button> : null}<button className="icon" aria-label="Clear" onClick={() => (n.kind === 'nudge' ? nudge(n.id, 'seen') : drop(n.id))}><X size={14} /></button></li>)}</ul></section> : null}
+    {notes.length ? <section className="group"><h3>Just now</h3><ul className="list">{notes.map((n) => <li key={n.id}><div><b>{n.title}</b>{n.text && n.text !== n.title ? <p>{n.text}</p> : null}<p className="muted">{cap(when(n.at))}{n.late ? ', late because Jarvis was closed' : ''}</p></div>{n.kind === 'nudge' ? <><button className="quiet" onClick={() => nudge(n.id, 'less')}>Less of this</button><Sure sure="Never again" run={() => nudge(n.id, 'never')}>Never</Sure></> : null}<button className="icon" aria-label="Clear" onClick={() => (n.kind === 'nudge' ? nudge(n.id, 'seen') : drop(n.id))}><X size={14} /></button></li>)}</ul></section> : null}
     {error && !data ? <Trouble what="Reminders could not be opened." why={error} retry={again} /> : !data ? <Loading what="reminders" /> : <><New done={again} />{jobs.length ? <ul className="list">{jobs.map((j) => { const r = last(j); return <li key={j.id} className={j.enabled ? '' : 'dim'}><div><b>{j.title}</b><p>{whenWords(j.when)}{j.kind === 'act' ? '. Jarvis does this' : j.kind === 'watch' ? '. Jarvis watches this' : ''}{j.enabled && j.nextAt && j.when.type !== 'once' ? `. Next ${when(j.nextAt)}` : ''}.{r ? <span className={r.state === 'failed' || r.state === 'missed' ? 'bad' : ''}> {RAN[r.state]}{r.state === 'started' ? '' : ` ${when(r.ended ?? r.started)}`}.</span> : null}</p></div>
       <button type="button" role="switch" aria-checked={j.enabled} aria-label={`${j.title}: on or off`} className="switch" onClick={() => set(j, !j.enabled)} /><Sure sure="Remove it" run={() => { void part('DELETE /api/jobs/:id', { params: { id: j.id } }).then(again, fail); }}>Remove</Sure></li>; })}</ul> : <Empty title="Nothing planned">Fill in the form, or just say "remind me tomorrow at 9 to call the bank".</Empty>}</>}</Page>;
 }

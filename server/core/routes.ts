@@ -3,6 +3,7 @@ import * as z from 'zod';
 import type { SafetyState, SettingsPatch } from '../../shared/index.ts';
 import type { Artifacts } from './artifacts.ts';
 import type { Audit } from './audit.ts';
+import type { Sessions } from './auth-session.ts';
 import { VERSION, type Config } from './config.ts';
 import type { Gate } from './gate.ts';
 import type { HealthBoard } from './health.ts';
@@ -14,7 +15,7 @@ import type { SettingsStore } from './settings.ts';
 import type { ToolRegistry } from './tools.ts';
 import type { WsHub } from './ws.ts';
 
-type Deps = { config: Config; http: HttpServer; ws: WsHub; gate: Gate; safety: Safety; runs: Runs; audit: Audit; settings: SettingsStore; tools: ToolRegistry; health: HealthBoard; secrets: Secrets; artifacts: Artifacts };
+type Deps = { config: Config; sessions: Sessions; http: HttpServer; ws: WsHub; gate: Gate; safety: Safety; runs: Runs; audit: Audit; settings: SettingsStore; tools: ToolRegistry; health: HealthBoard; secrets: Secrets; artifacts: Artifacts };
 
 export function coreRoutes(d: Deps): void {
   const { http, ws, gate, safety, runs, audit, settings, tools, health } = d;
@@ -23,6 +24,8 @@ export function coreRoutes(d: Deps): void {
   const answer = (id: string, a: z.output<typeof Answer>) => gate.answer(id, a.digest, a.yes, a.via, settings.get().voice.approveByVoice);
 
   http.route('GET /api/state', {}, () => ({ version: VERSION, safety: safety.state, settings: settings.get(), health: health.list(), approvals: gate.open(), platform: d.config.platform, dataDir: d.config.dataDir, secrets: { backend: d.secrets.backend, note: d.secrets.note } }));
+  // Another tab of this page asks an open one for a ticket (web/src/lib/link.ts).
+  http.route('POST /api/ticket', {}, () => ({ ticket: d.sessions.ticket() }));
   http.route('GET /api/health', {}, () => health.list());
   http.route('GET /api/tools', {}, () => tools.info());
   http.route('POST /api/tools/recheck', {}, async () => { await tools.recheck(); return tools.info(); });

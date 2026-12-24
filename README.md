@@ -33,7 +33,8 @@ In this folder run `claude`, then say: **Read docs/HANDOFF.md and continue.**
 | `npm test` | Tests without a browser |
 | `npm run test:e2e` | Tests with a browser |
 | `node tests/windows/start-smoke.mjs` | Start, key storage, clean stop |
-| `node --import tsx tests/windows/hands-selftest.ts` | The Windows helper. Hands off the mouse for about 20 seconds |
+| `node --import tsx tests/windows/hands-selftest.ts` | The Windows helper. Hands off the mouse for about a minute |
+| `node --import tsx tests/windows/hands-attack.ts` | Attacks the Windows helper. Hands off the mouse for about a minute |
 | `node --import tsx tests/windows/screen-live.ts` | The whole of screen control |
 | `node tests/windows/tools-smoke.mjs` | Volume, clipboard, apps and other laptop tools |
 | `node tests/windows/voice-smoke.mjs` | Voice (downloads about 125 MB) |

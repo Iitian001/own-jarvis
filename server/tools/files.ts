@@ -6,7 +6,7 @@ import { defineTool, output, type Risk } from '../../shared/index.ts';
 import type { ModuleContext } from '../core/module.ts';
 import type { Heavy } from './heavy.ts';
 import { laptop } from './os/os.ts';
-import { canRunCode, inside, type Places } from './places.ts';
+import { canRunCode, inside, startsItself, type Places } from './places.ts';
 
 const SKIP = new Set(['node_modules', '.git', 'appdata', '$recycle.bin', 'system volume information', '.cache', '__pycache__', '.venv', 'venv']);
 const TEXT = /\.(txt|md|markdown|csv|tsv|log|json|jsonl|xml|ya?ml|toml|ini|cfg|conf|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|sql|sh|ps1|bat|cmd|tex|srt|vtt|ics|vcf|rtf|svg|env\.example)$/i;
@@ -14,7 +14,7 @@ const TYPES: Record<string, RegExp> = { document: /\.(pdf|docx?|odt|rtf|txt|md|e
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`);
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
 /** What is on disk right now, so an OK never covers a file that changed meanwhile. */
-const print = (p: string): string => { try { const s = fs.statSync(p); if (s.isDirectory()) return `dir:${s.ino}`; return s.size < 20e6 ? createHash('sha256').update(fs.readFileSync(p)).digest('hex') : `${s.size}:${s.mtimeMs}`; } catch { return 'nothing'; } };
+const print = (p: string): string => { try { const s = fs.statSync(p); if (s.isDirectory()) return `dir:${s.ino}:${createHash('sha256').update(fs.readdirSync(p).sort().join('/')).digest('hex')}`; return s.size < 20e6 ? createHash('sha256').update(fs.readFileSync(p)).digest('hex') : `${s.size}:${s.mtimeMs}`; } catch { return 'nothing'; } };
 const p = z.string().min(1).max(1000);
 
 export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): void {
@@ -54,7 +54,7 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
     input: z.object({ folder: p, max: z.number().int().min(1).max(300).default(100) }), preview: (a) => `Look in ${a.folder}`,
     run: async (a) => {
       const d = places.allow(a.folder), rows: { name: string; size?: string; changed: string; t: number }[] = []; let hidden = 0;
-      for (const e of await fs.promises.readdir(d, { withFileTypes: true })) { if (places.hidden(e.name)) { hidden++; continue; } const s = await fs.promises.stat(path.join(d, e.name)).catch(() => null); if (s) rows.push({ name: e.name + (s.isDirectory() ? '/' : ''), ...(s.isDirectory() ? {} : { size: size(s.size) }), changed: day(s.mtimeMs), t: s.mtimeMs }); }
+      for (const e of await fs.promises.readdir(d, { withFileTypes: true })) { if (places.hidden(e.name)) { hidden++; continue; } if (e.isSymbolicLink()) { try { places.allow(path.join(d, e.name)); } catch { rows.push({ name: `${e.name} (a link to a place I may not use)`, changed: '', t: 0 }); continue; } } const s = await fs.promises.stat(path.join(d, e.name)).catch(() => null); if (s) rows.push({ name: e.name + (s.isDirectory() ? '/' : ''), ...(s.isDirectory() ? {} : { size: size(s.size) }), changed: day(s.mtimeMs), t: s.mtimeMs }); }
       rows.sort((x, y) => y.t - x.t); return { folder: d, items: rows.slice(0, a.max).map(({ t: _t, ...r }) => r), total: rows.length, ...(hidden ? { hidden } : {}) };
     },
   }));
@@ -63,7 +63,7 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
     description: 'Read a text file, PDF, Word, Excel or PowerPoint file, or look at a picture. For long text files use from_line and lines.',
     input: z.object({ path: p, from_line: z.number().int().min(1).optional(), lines: z.number().int().min(1).max(5000).optional() }), preview: (a) => `Read ${a.path}`,
     run: async (a, c) => {
-      const f = places.allow(a.path), s = await fs.promises.stat(f).catch(() => { throw new Error(`There is no file "${f}".`); }); if (s.isDirectory()) throw new Error('That is a folder. Use list_folder.');
+      const f = places.allow(a.path), s = await fs.promises.stat(f).catch(() => { throw new Error(`There is no file "${f}".`); }); if (s.isDirectory()) throw new Error('That is a folder. Use list_folder.'); if (!s.isFile()) throw new Error('That is not a normal file.');
       const pic = /\.(jpe?g|png|gif|webp)$/i.exec(f); if (s.size > (pic ? 8e6 : 40e6)) throw new Error(`That file is too large to read (${size(s.size)}).`);
       const data = await fs.promises.readFile(f); c.report(path.basename(f));
       if (pic) return output([{ type: 'text', text: `Picture ${f}` }, { type: 'image', mediaType: `image/${pic[1]!.toLowerCase().replace('jpg', 'jpeg')}`, data: data.toString('base64') }], path.basename(f));
@@ -77,7 +77,8 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
   }));
 
   const writeRisk = (file: string): Risk => { try { const f = places.allow(file); return canRunCode(f) ? 3 : places.isOwn(f) && !fs.existsSync(f) ? 1 : 2; } catch { return 2; } };
-  const writeKind = (file: string) => (canRunCode(file) ? 'unclear' as const : 'write' as const);
+  const runs = (file: string): boolean => { try { return canRunCode(places.allow(file)); } catch { return true; } };
+  const writeKind = (file: string) => (runs(file) ? 'unclear' as const : 'write' as const);
   type Back = { path: string; copy: string | null; now: string };
   /** Keeps the old version first, then replaces the file in one step. */
   const put = async (f: string, text: string): Promise<Back> => {
@@ -98,27 +99,37 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
     run: async (a, c) => { const f = places.allow(a.path); if (fs.existsSync(f) && !a.replace) throw new Error(`"${f}" already exists. Set replace to true to overwrite it, or pick another name.`); c.undoable(await put(f, a.text)); return `Saved ${f}`; },
     undo: putBack,
   }));
+  /** Windows files end their lines with two characters. The model writes one, so its text is fitted to the file. */
   const change = (a: { path: string; find: string; put: string; all: boolean }) => {
-    const f = places.allow(a.path); if (!fs.existsSync(f)) throw new Error(`There is no file "${f}".`); const t = fs.readFileSync(f, 'utf8'), n = t.split(a.find).length - 1;
-    if (!n) throw new Error('That text is not in the file.'); if (n > 1 && !a.all) throw new Error(`That text is there ${n} times. Give more of the text around it, or set all to true.`); return { f, n, next: t.split(a.find).join(a.put) };
+    const f = places.allow(a.path); if (!fs.existsSync(f)) throw new Error(`There is no file "${f}".`); if (fs.statSync(f).size > 10e6) throw new Error('That file is too large to change here.'); let t: string;
+    try { t = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(f)); if (t.includes('\0')) throw new Error('no'); } catch { throw new Error('This file is not plain UTF-8 text, so changing it here could damage it. Its own program can change it.'); }
+    const win = t.includes('\r\n') && !/(^|[^\r])\n/.test(t), fit = (x: string) => (win ? x.replace(/\r?\n/g, '\r\n') : x), find = fit(a.find), n = t.split(find).length - 1;
+    if (!n) throw new Error('That text is not in the file.'); if (n > 1 && !a.all) throw new Error(`That text is there ${n} times. Give more of the text around it, or set all to true.`); return { f, n, next: t.split(find).join(fit(a.put)) };
   };
   reg.register(defineTool({
-    name: 'edit_file', title: 'Change a file', risk: (a) => (canRunCode(a.path) ? 3 : 2), kind: (a) => writeKind(a.path), reversible: true, flow: { persists: true }, description: 'Change text in a text file: replaces the exact text in "find" with "put".',
+    name: 'edit_file', title: 'Change a file', risk: (a) => (runs(a.path) ? 3 : 2), kind: (a) => writeKind(a.path), reversible: true, flow: { persists: true }, description: 'Change text in a text file: replaces the exact text in "find" with "put".',
     input: z.object({ path: p, find: z.string().min(1).max(100_000), put: z.string().max(500_000), all: z.boolean().default(false) }), bind: (a) => { const x = change(a); return x.f + print(x.f); },
     preview: (a) => { const x = change(a); return `Change ${x.f}${x.n > 1 ? ` (${x.n} places)` : ''}\n\nOld:\n${a.find}\n\nNew:\n${a.put}`; },
     run: async (a, c) => { const x = change(a); c.undoable(await put(x.f, x.next)); return `Changed ${x.f} in ${x.n} ${x.n === 1 ? 'place' : 'places'}.`; }, undo: putBack,
   }));
   const ends = (a: { from: string; to: string }) => { const from = places.allow(a.from); let to = places.allow(a.to); if (!fs.existsSync(from)) throw new Error(`There is nothing at "${from}".`); if (places.isRoot(from)) throw new Error('That whole folder cannot be moved.'); if (fs.existsSync(to) && fs.statSync(to).isDirectory() && to !== from) to = path.join(to, path.basename(from)); if (fs.existsSync(to)) throw new Error(`"${to}" already exists.`); if (inside(to, from)) throw new Error('A folder cannot go into itself.'); return { from, to }; };
+  /** Into a start-up folder, or a text that becomes a program: always asks. A copy of a program asks too; a copy of a plain file does not. */
+  const moveRisk = (a: { from: string; to: string; copy: boolean }): Risk => { try { const e = ends(a), dir = fs.statSync(e.from).isDirectory(), prog = !dir && canRunCode(e.to); return startsItself(e.to) || (prog && !canRunCode(e.from)) ? 3 : a.copy && !prog ? 1 : 2; } catch { return 3; } };
+  const across = async (from: string, to: string): Promise<void> => { try { await fs.promises.rename(from, to); } catch (x) { if ((x as NodeJS.ErrnoException).code !== 'EXDEV') throw x; await fs.promises.cp(from, to, { recursive: true, errorOnExist: true, force: false }); await fs.promises.rm(from, { recursive: true }); } };
   reg.register(defineTool({
-    name: 'move_file', title: 'Move or copy a file', risk: (a) => (canRunCode(a.to) && !canRunCode(a.from) ? 3 : a.copy ? 1 : 2), kind: (a) => (canRunCode(a.to) && !canRunCode(a.from) ? 'unclear' : 'write'), reversible: true, description: 'Move, rename or copy a file or folder inside the allowed folders. Never overwrites.',
+    name: 'move_file', title: 'Move or copy a file', risk: moveRisk, kind: (a) => (moveRisk(a) === 3 ? 'unclear' : 'write'), reversible: true, flow: { persists: true }, description: 'Move, rename or copy a file or folder inside the allowed folders. Never overwrites.',
     input: z.object({ from: p, to: p, copy: z.boolean().default(false) }), bind: (a) => { const e = ends(a); return `${e.from}>${e.to}:${print(e.from)}`; }, preview: (a) => { const e = ends(a); return `${a.copy ? 'Copy' : 'Move'}\n${e.from}\nto\n${e.to}`; },
     run: async (a, c) => {
       const e = ends(a); await fs.promises.mkdir(path.dirname(e.to), { recursive: true });
       if (a.copy) await fs.promises.cp(e.from, e.to, { recursive: true, errorOnExist: true, force: false });
-      else try { await fs.promises.rename(e.from, e.to); } catch (x) { if ((x as NodeJS.ErrnoException).code !== 'EXDEV') throw x; await fs.promises.cp(e.from, e.to, { recursive: true, errorOnExist: true, force: false }); await fs.promises.rm(e.from, { recursive: true }); }
-      if (!a.copy) c.undoable({ from: e.from, to: e.to }); return `${a.copy ? 'Copied' : 'Moved'} to ${e.to}`;
+      else await across(e.from, e.to);
+      c.undoable(a.copy ? { copy: e.to, now: print(e.to) } : { from: e.from, to: e.to }); return `${a.copy ? 'Copied' : 'Moved'} to ${e.to}`;
     },
-    undo: async (d) => { const e = d as { from: string; to: string }; if (fs.existsSync(e.from)) throw new Error('Something else is in the old place now.'); await fs.promises.rename(e.to, e.from); },
+    undo: async (d) => {
+      const e = d as { from: string; to: string } | { copy: string; now: string };
+      if ('copy' in e) { if (print(e.copy) !== e.now) throw new Error('The copy changed since then, so I left it alone.'); const { default: trash } = await import('trash'); await trash([e.copy], { glob: false }); return; }
+      if (fs.existsSync(e.from)) throw new Error('Something else is in the old place now.'); await across(e.to, e.from);
+    },
   }));
   reg.register(defineTool({
     name: 'make_folder', title: 'Make a folder', risk: 1, kind: 'write', reversible: true, description: 'Create a folder.', input: z.object({ path: p }), preview: (a) => `Make the folder ${places.allow(a.path)}`,

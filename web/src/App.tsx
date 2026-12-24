@@ -8,7 +8,7 @@ import { busy, dropToast, go, kill, liveAgents, mood, release, setStore, stopAll
 import { views } from './lib/views.ts';
 import { autoVoice } from './lib/voice.ts';
 import { Approvals } from './parts/approval.tsx';
-import { Composer } from './parts/composer.tsx';
+import { Composer, Using } from './parts/composer.tsx';
 import { Palette } from './parts/palette.tsx';
 import { Setup, setupDone } from './parts/setup.tsx';
 import { CoreCanvas, Stage } from './parts/stage.tsx';
@@ -35,12 +35,15 @@ function Lost() { const at = useStore((s) => s.lostAt), now = useNow(!!at), s = 
 const Halted = () => (useStore((s) => s.safety.halted) ? <div className="banner" role="alert"><Power size={18} /><p>Everything is off. No action can run until you turn Jarvis back on.</p><button onClick={release}>Turn on</button></div> : null);
 const Toasts = () => { const list = useStore((s) => s.toasts); return <div className="toasts" role="status" aria-live="polite">{list.map((t) => <div key={t.id} className={'toast ' + t.level}><p>{t.text}</p>{t.act ? <button onClick={() => { t.act!.run(); dropToast(t.id); }}>{t.act.label}</button> : null}<button className="icon" aria-label="Close" onClick={() => dropToast(t.id)}><X size={14} /></button></div>)}</div>; };
 
-/** Start-up: each line is a real check of a part, in the order Jarvis reports it. */
-function Boot({ done }: { done(): void }) {
-  const health = useStore(useShallow((s) => s.health)), open = useStore((s) => s.conn === 'open'), lines = open ? [{ part: 'link', label: 'Connected on this computer only', status: 'ok' }, ...health.map((h) => ({ part: h.part, label: `${h.label}${h.status === 'ok' ? '' : h.status === 'starting' ? ' is starting' : h.status === 'off' ? ' is off' : h.status === 'needs-setup' ? ' needs setup' : ' has a problem'}`, status: h.status }))].slice(0, 9) : [], [n, setN] = useState(0);
-  useEffect(() => { if (!open) return; const t = setTimeout(() => (n >= lines.length ? done() : setN(n + 1)), n >= lines.length ? 350 : 110); return () => clearTimeout(t); }, [n, lines.length, open]); // eslint-disable-line
-  useEffect(() => { const f = () => { if (open) done(); }; addEventListener('keydown', f); addEventListener('pointerdown', f); return () => { removeEventListener('keydown', f); removeEventListener('pointerdown', f); }; }, [open]); // eslint-disable-line
-  return <div className="boot"><div className="stage" /><ol>{lines.slice(0, n).map((l) => <li key={l.part} className={l.status === 'broken' ? 'bad' : ''}>{l.label}</li>)}</ol>{open ? null : <p>Connecting</p>}</div>;
+/** Before Jarvis has answered there is nothing to show yet. */
+const Connecting = () => <div className="boot"><div className="stage" /><p>Connecting</p></div>;
+const LINE_MS = 110, HOLD_MS = 500, END_MS = 2600;
+/** The start lines, over the picture and never in front of the chat: each one is a real check of a part, in the order Jarvis reports it. They follow the clock, not the number of pictures drawn: when the computer is late, lines come together and the end stays where it is. */
+function Start({ done }: { done(): void }) {
+  const health = useStore(useShallow((s) => s.health)), [t0] = useState(() => performance.now()), [now, setNow] = useState(t0);
+  const lines = [{ part: 'link', label: 'Connected on this computer only', status: 'ok' }, ...health.map((h) => ({ part: h.part, label: `${h.label}${h.status === 'ok' ? '' : h.status === 'starting' ? ' is starting' : h.status === 'off' ? ' is off' : h.status === 'needs-setup' ? ' needs setup' : ' has a problem'}`, status: h.status }))].slice(0, 9), end = Math.min(END_MS, lines.length * LINE_MS + HOLD_MS);
+  useEffect(() => { const gone = performance.now() - t0; if (gone >= end) return done(); const t = setTimeout(() => setNow(performance.now()), Math.min(end - gone, LINE_MS - (gone % LINE_MS))); return () => clearTimeout(t); }, [now, end]); // eslint-disable-line
+  return <ol className="start" aria-label="Starting">{lines.slice(0, 1 + Math.floor((now - t0) / LINE_MS)).map((l) => <li key={l.part} className={l.status === 'broken' ? 'bad' : ''}>{l.label}</li>)}</ol>;
 }
 /** One broken view must never take the Stop button or the approvals with it. */
 class Guard extends Component<{ children: ReactNode; what: string }, { error?: Error }> {
@@ -61,11 +64,11 @@ export function App() {
   }, []);
   const section = useStore((s) => s.section); useEffect(() => { if (/^#ticket=/.test(location.hash)) return; if (!location.hash && view === 'talk') return; const h = `#/${view}${section ? '/' + section : ''}`; if (location.hash !== h) history[location.hash ? 'pushState' : 'replaceState'](null, '', h); }, [view, section]);
   useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.toggleAttribute('data-calm', !!reduced); }, [theme, reduced]);
-  useEffect(() => { document.title = asks ? `(${asks}) Needs your OK - Jarvis` : 'Jarvis'; }, [asks]);
+  useEffect(() => { document.title = asks ? `Jarvis - Needs your OK (${asks})` : 'Jarvis'; }, [asks]);
   useEffect(() => { if (setup === null && named !== undefined) setSetup(!named && !setupDone()); }, [named, setup]);
   const endBoot = () => { try { sessionStorage.setItem('jarvis.boot', '1'); } catch { /* private window */ } setBoot(false); };
   if (conn === 'signed-out') return <><CoreCanvas /><div className="boot"><div className="stage" /><div className="signed-out"><h1>This page is not connected</h1><p>For your safety, Jarvis opens only from its own link. Go to the Jarvis folder and run <code>npm start</code>. It opens a new page.</p></div></div></>;
   const Current = (views.find((v) => v.id === view) ?? views[0])!.Component;
-  return <><CoreCanvas />{boot || !ever || setup === null ? <Boot done={endBoot} /> : setup ? <div className="hud in-setup" data-view="setup"><header><h1>Jarvis</h1><p className="state">First start</p></header><div className="stage" /><Setup close={() => setSetup(false)} /><Toasts /></div>
-    : <div className={'hud' + (asks ? ' asking' : '')} data-view={view}><Header /><Guard what="The picture"><Stage /></Guard><main><Lost /><Halted /><div className="scroll" key={view}><Guard what="This page"><Current /></Guard></div><Approvals /><Composer /></main><Toasts /></div>}<Palette /></>;
+  return <><CoreCanvas />{!ever || setup === null ? <Connecting /> : setup ? <div className="hud in-setup" data-view="setup"><header><h1>Jarvis</h1><p className="state">First start</p></header><div className="stage" /><Setup close={() => setSetup(false)} /><Toasts /></div>
+    : <div className={'hud' + (asks ? ' asking' : '')} data-view={view}><Header /><Guard what="The picture"><Stage>{boot ? <Start done={endBoot} /> : null}</Stage></Guard><main><Lost /><Halted /><div className="scroll" key={view}><Guard what="This page"><Current /></Guard></div><Approvals /><Composer /><Using /></main><Toasts /></div>}<Palette /></>;
 }

@@ -21,6 +21,8 @@ export type Flow = {
   egress?: boolean;
   /** Saves something that acts later: memory, skills, schedules, settings. */
   persists?: boolean;
+  /** The answer can hold words the model wrote itself (an old reply, a small program's result). Addresses in it do not count as seen; run() marks the ones that are fine. */
+  echoes?: boolean;
 };
 
 /** Where an action points. Written by code from the arguments, never by the model as a claim. */
@@ -121,6 +123,10 @@ export interface RunHandle {
   readonly conversationId?: string;
   readonly missionId?: string;
   readonly agentId?: string;
+  /** Time spent waiting for the owner's answers, helpers included. It does not count against maxMs or a tool's timeoutMs. */
+  readonly waitedMs?: number;
+  /** The owner's own words this run was started with. */
+  readonly ownerText?: string;
   toolDefs(filter?: (name: string) => boolean): ToolDef[];
   exec(call: ToolCall): Promise<ToolResult>;
   mark(l: Partial<Labels>): void;

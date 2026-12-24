@@ -16,6 +16,10 @@ export type CompleteOptions = {
   schema?: object; maxTokens?: number; signal: AbortSignal; onText?(delta: string): void;
   /** Nobody asked for this right now. Refused until the owner turns background use on. */
   background?: boolean;
+  /** Part of a mission: waits for a free place, and does not even try while the plan is used up. */
+  helper?: boolean;
+  /** false = nothing private in it, so any connected provider may see it. Left out = private. */
+  private?: boolean;
 };
 export type CompleteResult = { text: string; json?: unknown; usage: Usage; providerId: string; model: string };
 
@@ -26,7 +30,7 @@ export interface BrainService {
   /** One model call, no tools. */
   complete(o: CompleteOptions): Promise<CompleteResult>;
   /** Full tool loop on a run made by the caller (agents, jobs, screen tasks). The caller calls run.finish(). */
-  agent(o: Pick<TurnInput, 'instructions' | 'input' | 'context'> & { run: RunHandle; tier?: Tier; effort?: Effort; maxSteps?: number; maxTokens?: number; outputSchema?: object; tools?: (name: string) => boolean; onEvent?(e: BrainEvent): void }): Promise<{ status: 'done' | 'failed' | 'stopped' | 'budget'; text: string; usage: Usage; error?: string }>;
+  agent(o: Pick<TurnInput, 'instructions' | 'input' | 'context'> & { run: RunHandle; tier?: Tier; effort?: Effort; maxSteps?: number; maxTokens?: number; outputSchema?: object; tools?: (name: string) => boolean; /** it will read private things, so start on a provider that may see them */ private?: boolean; onEvent?(e: BrainEvent): void }): Promise<{ status: 'done' | 'failed' | 'stopped' | 'budget'; text: string; usage: Usage; error?: string }>;
   /** Raw stream of one step, for screen control that acts on each line as it arrives. */
   stream(o: Omit<CompleteOptions, 'onText'>): AsyncIterable<BrainEvent>;
   stop(conversationId: string): void;
@@ -48,12 +52,18 @@ export interface ProvidersService {
   list(): ProviderInfo[];
   /** Is there any model that could answer now? */
   ready(): boolean;
+  /** How many helpers can really work at the same time: settings.limits.agentsAtOnce, less when only local models are there. */
+  together(): number;
+  /** The owner pressed Continue: the next helper may knock again although the plan was used up. */
+  tryAgain(): void;
 }
 /** TOOLS: server/memory */
 export interface MemoryService {
   /** Short text about the owner, always in the prompt. */
   profile(): string;
   recall(text: string, max?: number): Memory[];
+  /** What the owner corrected earlier, newest first. Always in the prompt. */
+  lessons?(): Memory[];
   save(m: NewMemory): SaveResult;
   forget(id: string): boolean;
   /** After a reply: look for facts in the owner's own message. Never throws. */

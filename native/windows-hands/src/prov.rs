@@ -1,20 +1,33 @@
-//! Accessibility provider for the practice window. Only used with --uia, under Wine, which does not expose plain controls itself.
+//! Accessibility provider for the practice window. Used with --uia under Wine, which does not expose plain controls itself, and with --web everywhere.
+//! --web: two of its buttons act like a hostile web page: they call themselves a tab and a text field. --blind: text fields do not tell what is in them.
 use windows::core::*; use windows::Win32::Foundation::*; use windows::Win32::System::Com::*; use windows::Win32::System::Ole::*; use windows::Win32::System::Variant::*; use windows::Win32::UI::Accessibility::*; use windows::Win32::UI::WindowsAndMessaging::*;
 #[implement(IRawElementProviderSimple, IRawElementProviderFragment, IRawElementProviderFragmentRoot)]
 pub struct Prov { pub top: isize, pub id: i32 } // id 0 = the window
 unsafe fn kids(t: isize) -> Vec<i32> { let mut v = vec![]; let mut c = GetWindow(HWND(t as _), GW_CHILD).unwrap_or_default(); while !c.0.is_null() { v.push(GetDlgCtrlID(c)); c = GetWindow(c, GW_HWNDNEXT).unwrap_or_default() } v }
 impl Prov { fn h(&self) -> HWND { unsafe { let t = HWND(self.top as _); if self.id == 0 { t } else { GetDlgItem(Some(t), self.id).unwrap_or_default() } } }
     fn go(&self, id: i32) -> IRawElementProviderFragment { Prov { top: self.top, id }.into() }
-    fn kind(&self) -> (UIA_CONTROLTYPE_ID, bool) { unsafe { let mut c = [0u16; 32]; let n = GetClassNameW(self.h(), &mut c) as usize; let s = GetWindowLongW(self.h(), GWL_STYLE) as u32; match String::from_utf16_lossy(&c[..n]).to_lowercase().as_str() { "edit" => (UIA_EditControlTypeId, s & 0x20 != 0), "static" => (UIA_TextControlTypeId, false), "button" if s & 0xF == 3 => (UIA_CheckBoxControlTypeId, false), "button" => (UIA_ButtonControlTypeId, false), _ => (UIA_WindowControlTypeId, false) } } }
+    fn kind(&self) -> (UIA_CONTROLTYPE_ID, bool) { if self.id == 6 { return (UIA_TabItemControlTypeId, false) } if self.id == 7 { return (UIA_EditControlTypeId, false) } unsafe { let mut c = [0u16; 32]; let n = GetClassNameW(self.h(), &mut c) as usize; let s = GetWindowLongW(self.h(), GWL_STYLE) as u32; match String::from_utf16_lossy(&c[..n]).to_lowercase().as_str() { "edit" => (UIA_EditControlTypeId, s & 0x20 != 0), "static" => (UIA_TextControlTypeId, false), "button" if s & 0xF == 3 => (UIA_CheckBoxControlTypeId, false), "button" => (UIA_ButtonControlTypeId, false), _ => (UIA_WindowControlTypeId, false) } } }
     fn text(&self) -> String { unsafe { let mut b = [0u16; 300]; let n = SendMessageW(self.h(), WM_GETTEXT, Some(WPARAM(300)), Some(LPARAM(b.as_mut_ptr() as _))).0 as usize; String::from_utf16_lossy(&b[..n]) } } }
+fn arg(a: &str) -> bool { std::env::args().any(|x| x == a) }
+/// Reading and filling a field through UI Automation, as real edit boxes allow.
+#[implement(IValueProvider)] struct Val(isize);
+impl IValueProvider_Impl for Val_Impl { fn SetValue(&self, v: &PCWSTR) -> Result<()> { unsafe { let h = HWND(self.0 as _); SendMessageW(h, WM_SETTEXT, None, Some(LPARAM(v.0 as _))); SendMessageW(GetParent(h)?, WM_COMMAND, Some(WPARAM(0x300 << 16 | GetDlgCtrlID(h) as usize)), Some(LPARAM(self.0))); Ok(()) } }
+    fn Value(&self) -> Result<BSTR> { unsafe { let h = HWND(self.0 as _); Ok(BSTR::from(Prov { top: GetParent(h)?.0 as isize, id: GetDlgCtrlID(h) }.text().as_str())) } }
+    fn IsReadOnly(&self) -> Result<BOOL> { Ok(false.into()) } }
+#[implement(IToggleProvider)] struct Tick(isize);
+impl IToggleProvider_Impl for Tick_Impl { fn Toggle(&self) -> Result<()> { unsafe { PostMessageW(Some(HWND(self.0 as _)), 0xF5, WPARAM(0), LPARAM(0)) } }
+    fn ToggleState(&self) -> Result<ToggleState> { Ok(ToggleState(unsafe { SendMessageW(HWND(self.0 as _), 0xF0, None, None).0 as i32 })) } }
 impl IRawElementProviderSimple_Impl for Prov_Impl {
     fn ProviderOptions(&self) -> Result<ProviderOptions> { Ok(ProviderOptions_ServerSideProvider | ProviderOptions_UseComThreading) }
-    fn GetPatternProvider(&self, _p: UIA_PATTERN_ID) -> Result<IUnknown> { Err(Error::from(E_NOTIMPL)) }
-    fn GetPropertyValue(&self, p: UIA_PROPERTY_ID) -> Result<VARIANT> { let (k, pw) = self.kind(); let edit = k == UIA_EditControlTypeId;
+    fn GetPatternProvider(&self, p: UIA_PATTERN_ID) -> Result<IUnknown> { let (k, pw) = self.kind(); if p == UIA_ValuePatternId && k == UIA_EditControlTypeId && self.id != 7 && !pw && !arg("--blind") { return Ok(IValueProvider::from(Val(self.h().0 as isize)).into()) }
+        if p == UIA_TogglePatternId && k == UIA_CheckBoxControlTypeId { return Ok(IToggleProvider::from(Tick(self.h().0 as isize)).into()) } Err(Error::from(E_NOTIMPL)) }
+    fn GetPropertyValue(&self, p: UIA_PROPERTY_ID) -> Result<VARIANT> { let (k, pw) = self.kind(); let edit = k == UIA_EditControlTypeId && self.id != 7 && !pw && !arg("--blind"); let tick = k == UIA_CheckBoxControlTypeId;
         #[allow(non_upper_case_globals)] Ok(match p { UIA_ControlTypePropertyId => VARIANT::from(k.0), UIA_IsPasswordPropertyId => VARIANT::from(pw), UIA_IsControlElementPropertyId | UIA_IsEnabledPropertyId => VARIANT::from(true), UIA_IsOffscreenPropertyId => VARIANT::from(false),
             UIA_HasKeyboardFocusPropertyId => VARIANT::from(unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == self.h()),
             UIA_NamePropertyId => VARIANT::from(BSTR::from(match self.id { 10 => "Your name".into(), 11 => "Password".into(), _ => self.text() }.as_str())),
-            _ => { let _ = edit; VARIANT::default() } }) }
+            UIA_FrameworkIdPropertyId => VARIANT::from(BSTR::from(if arg("--web") { "Chrome" } else { "Win32" })),
+            UIA_ValueValuePropertyId if edit => VARIANT::from(BSTR::from(self.text().as_str())), UIA_IsValuePatternAvailablePropertyId => VARIANT::from(edit), UIA_ValueIsReadOnlyPropertyId if edit => VARIANT::from(false),
+            UIA_IsTogglePatternAvailablePropertyId => VARIANT::from(tick), UIA_ToggleToggleStatePropertyId if tick => VARIANT::from(unsafe { SendMessageW(self.h(), 0xF0, None, None).0 as i32 }), _ => VARIANT::default() }) }
     fn HostRawElementProvider(&self) -> Result<IRawElementProviderSimple> { unsafe { UiaHostProviderFromHwnd(self.h()) } }
 }
 impl IRawElementProviderFragment_Impl for Prov_Impl {

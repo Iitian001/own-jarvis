@@ -9,6 +9,7 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Variant::*;
 use windows::Win32::UI::Shell::*;
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 type R<T> = std::result::Result<T, String>;
 fn s<T>(r: windows::core::Result<T>) -> R<T> { r.map_err(|e| format!("{:08x} {}", e.code().0, e.message())) }
@@ -27,12 +28,34 @@ pub fn apps(q: &str) -> Value {
     let mut v: Vec<(i32, &(String, String))> = g.iter().filter_map(|a| { let n = a.0.to_lowercase(); let r = if n == q { 0 } else if n.starts_with(&q) { 1 } else if n.split([' ', '-']).any(|w| w.starts_with(&q)) { 2 } else if n.contains(&q) { 3 } else { return None }; Some((r * 1000 + n.len() as i32, a)) }).collect();
     v.sort_by_key(|x| x.0); json!(v.iter().take(if q.is_empty() { 2000 } else { 8 }).map(|x| json!({"name":x.1 .0,"target":format!("app:{}", x.1 .1)})).collect::<Vec<_>>())
 }
-/// Only web pages, Windows settings pages and apps already in the owner's Start menu open without asking.
-pub fn harmless_target(t: &str) -> bool {
-    let l = t.to_lowercase();
-    if t.chars().any(|c| c.is_control()) { return false }
-    if let Some(a) = t.strip_prefix("app:") { return APPS.lock().unwrap().iter().any(|x| x.1 == a) }
-    l.starts_with("https://") || (l.starts_with("ms-settings:") && l[12..].chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+const PAPERS: [&str; 24] = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "jpg", "jpeg", "png", "gif", "webp", "mp4", "mp3", "wav", "mkv", "odt", "ods", "odp", "epub", "ics"];
+/// May this be opened? Err: never. Ok(None): yes. Ok(Some(x)): with a ticket, and with a reason in x only after a yes from the owner.
+/// `from`: "owner" or "recipe" when the server vouches for the whole address: the owner said it, or our own recipe code built it.
+pub fn judge(t: &str, from: Option<&str>) -> R<Option<Option<&'static str>>> {
+    let l = t.to_lowercase(); if t.is_empty() || t.trim() != t || t.chars().any(|c| c.is_control()) { return Err("bad_target".into()) }
+    // Windows hands the owner's login proof to any computer named here, before anything opens.
+    if l.replace('/', "\\").starts_with("\\\\") || l.starts_with("file:") { return Err("other_computer".into()) }
+    if let Some(id) = t.strip_prefix("app:") { let Some(name) = APPS.lock().unwrap().iter().find(|x| x.1 == id).map(|x| x.0.clone()) else { return Err("not_in_start_menu".into()) }; return Ok(Some(removes(&name, id).then_some("removes or installs a program"))) }
+    if let Some(p) = l.strip_prefix("ms-settings:") { return if p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') { Ok(None) } else { Err("bad_target".into()) } }
+    if let Some(r) = l.strip_prefix("https://").or(l.strip_prefix("http://")) {
+        let (host, path) = r.split_once('/').unwrap_or((r, "")); if host.is_empty() || r.contains('\\') || host.contains('@') { return Err("bad_target".into()) }
+        // Room for a query or a long path is room to carry something out.
+        let plain = l.starts_with("https://") && !r.contains(['?', '#']) && path.len() < 60 && host.len() <= 80;
+        return Ok(if plain || matches!(from, Some("owner" | "recipe")) { None } else { Some(None) })
+    }
+    let b = l.as_bytes(); if b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/') && !l[2..].contains([':', '*', '?', '"', '<', '>', '|']) {
+        let far = unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(&HSTRING::from(&t[..2])) } == 4; let paper = l.rsplit(['\\', '/']).next().and_then(|n| n.rsplit_once('.')).is_some_and(|x| PAPERS.contains(&x.1));
+        return Ok(Some(if far { Some("opens a file on another computer") } else if paper { None } else { Some("may start a program") }))
+    }
+    Err("bad_target".into())
+}
+/// Start menu entries that take a program away or put one in, by name, by file, and by where the shortcut really leads.
+fn removes(name: &str, id: &str) -> bool {
+    let bad = |s: &str| { let s = s.to_lowercase(); ["uninstall", "unins0", "deinstall", "desinstal", "désinstall", "disinstalla", "msiexec", "installer"].iter().any(|w| s.contains(w)) || s.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "remove" | "setup")) };
+    if bad(name) || bad(id) { return true }
+    // System.Link.TargetParsingPath. Empty for Store apps.
+    const LINK: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
+    unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(format!("shell:AppsFolder\\{id}")), None).and_then(|i| i.GetString(&LINK)).is_ok_and(|p| { let s = p.to_string().unwrap_or_default(); CoTaskMemFree(Some(p.0 as _)); bad(&s) }) }
 }
 pub fn open(t: &str) -> R<()> { unsafe {
     let f = match t.strip_prefix("app:") { Some(a) => format!("shell:AppsFolder\\{a}"), None => t.to_string() };

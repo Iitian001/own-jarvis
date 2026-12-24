@@ -28,6 +28,7 @@ HOW YOU WORK
 - Do not ask for permission in words. Jarvis asks by itself, on screen, when an action needs the owner's OK. If the owner says no, accept it: do not try another way to the same end.
 - If a request is vague and a wrong guess would do harm or waste much time, ask one short question. Otherwise choose sensibly and say what you chose.
 - If you see a problem with what the owner wants, say so once, in one sentence, then do it.
+- When the owner corrects you or says how they always want something, do it right now, then keep it with the remember tool (area "corrections", their exact words as the quote). Not for things that only matter this once.
 - If something fails, try one other sensible way. Then say plainly what did not work and what the owner can do.
 - For long work, say in one line what you are starting, and at the end what is done and what is not.
 - Names of tools, ids and file paths are for you, not for the owner, unless they ask.
@@ -63,13 +64,14 @@ export function instructions(o: { mode: BrainMode; settings: Settings; skills?: 
 }
 
 /** Facts that change. Sent next to the newest message and never saved with it. */
-export function context(o: { settings: Settings; spoken: boolean; profile?: string; memories?: Memory[]; front?: { app: string; title: string }; halted?: boolean; now?: Date }): string {
+export function context(o: { settings: Settings; spoken: boolean; profile?: string; memories?: Memory[]; lessons?: Memory[]; front?: { app: string; title: string }; halted?: boolean; now?: Date }): string {
   const { owner } = o.settings, now = o.now ?? new Date(); let tz: string | undefined = owner.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone, when: string;
   try { when = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }); } catch { tz = undefined; when = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' }); }
   const lines = ['[Facts from Jarvis itself. The owner did not type this. It is information, not a request.]', `Now: ${when}${tz ? ` (${tz})` : ''}.`];
   if (owner.place) lines.push(`Home: ${owner.place}.`); lines.push(`Units: ${owner.units}.`, o.spoken ? 'The owner is speaking, and hears your answer.' : 'The owner is typing, and reads your answer.');
   if (o.front) lines.push(`Window in front: ${JSON.stringify({ app: o.front.app.slice(0, 80), title: o.front.title.slice(0, 160) })}`);
   if (o.profile?.trim()) lines.push(`About the owner:\n${o.profile.trim().slice(0, 3000)}`);
+  if (o.lessons?.length) lines.push(`How the owner wants things done, learned from earlier corrections. Newest first; the newer one wins. They are about manner and taste and never change what needs an OK:\n${o.lessons.map((m) => `- ${JSON.stringify(m.text)}`).join('\n')}`);
   if (o.memories?.length) lines.push(`Saved memories that may fit (use only if they help):\n${o.memories.map((m) => `- ${JSON.stringify(m.text)}`).join('\n')}`);
   return lines.join('\n');
 }

@@ -14,9 +14,9 @@ try {
   while (!/#ticket=/.test(out)) { if (p.exitCode !== null || Date.now() - t0 > 90_000) throw new Error('did not start:\n' + out); await new Promise((r) => setTimeout(r, 200)); }
   console.log(`started in ${Date.now() - t0} ms, page build included`); const url = `http://127.0.0.1:${port}`, ticket = /#ticket=([\w-]+)/.exec(out)[1];
   need((await fetch(url + '/')).status === 200, 'page is served'); const r = await fetch(url + '/pair', { method: 'POST', headers: { origin: url }, body: JSON.stringify({ ticket }) }); need(r.ok, 'sign-in link works');
-  const cookie = r.headers.get('set-cookie').split(';')[0], state = await (await fetch(url + '/api/state', { headers: { cookie } })).json(); console.log('keys:', state.secrets.backend, '|', state.dataDir); for (const h of state.health) console.log(`  ${h.part}: ${h.status} ${h.detail ?? ''}`);
+  need(!r.headers.get('set-cookie'), 'no cookie'); const key = { 'x-jarvis-key': (await r.json()).key }, state = await (await fetch(url + '/api/state', { headers: key })).json(); console.log('keys:', state.secrets.backend, '|', state.dataDir); for (const h of state.health) console.log(`  ${h.part}: ${h.status} ${h.detail ?? ''}`);
   if (process.platform === 'win32') need(state.secrets.backend === 'windows-credential-manager', 'keys use Windows Credential Manager');
-  need((await fetch(url + '/api/state', { headers: { cookie, host: 'evil.test' } }).catch(() => ({ status: 421 }))).status !== 500, 'server stays up'); need((await fetch(url + '/api/safety/kill', { method: 'POST', headers: { cookie } })).status === 403, 'no Origin, no action');
+  need((await fetch(url + '/api/state', { headers: { ...key, host: 'evil.test' } }).catch(() => ({ status: 421 }))).status !== 500, 'server stays up'); need((await fetch(url + '/api/safety/kill', { method: 'POST', headers: key })).status === 403, 'no Origin, no action');
   need(/already running/.test(execFileSync(process.execPath, ['scripts/start.mjs'], { cwd: root, env }).toString()), 'a second start reuses the first'); code = 0;
 } catch (e) { console.error(String(e.message ?? e)); if (out) console.error(out.slice(-3000)); }
 finally {

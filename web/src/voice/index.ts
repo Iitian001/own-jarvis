@@ -6,8 +6,13 @@ import { Channel, type Approval, type Settings, type SpeechItem, type VoiceContr
 import type { MicVAD } from '@ricky0123/vad-web';
 import { Player } from './player.ts';
 import type { SpeechAnswer, SpeechJob } from './speech.worker.ts';
+import { bytes as getBytes, call } from '../lib/link.ts';
+import { ORT } from './ort-files.ts';
+declare const __VAD_FILES__: string;
 
-const FILES = '/api/voice/files/', FRAME = 512, FRAME_MS = 32;
+/** A downloaded model. It goes through the page's own connection, because only that one is signed in. */
+const model = async (name: string): Promise<ArrayBuffer> => (await getBytes('GET', `/api/voice/files/${name}`)).arrayBuffer();
+const FRAME = 512, FRAME_MS = 32;
 const PAD = 15, LULL = 6, MAX_SEGMENT = Math.round(30_000 / FRAME_MS); // frames: ~0.5 s before speech, 0.2 s of quiet, 30 s cap (a TV can talk for hours)
 const WAKE_AT = 0.4, TURN_AT = 0.5, SILENCE_MS = 420, HOLD_MS = 2500;
 type Say = VoicePageMessage extends infer M ? (M extends { type: string } ? Omit<M, 'type'> : never) : never;
@@ -17,6 +22,7 @@ class ModelWorker {
   private w = new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' }); private waiting = new Map<number, (a: SpeechAnswer) => void>(); private n = 0;
   constructor() { this.w.onmessage = (e: MessageEvent<SpeechAnswer>) => { this.waiting.get(e.data.id)?.(e.data); this.waiting.delete(e.data.id); }; this.w.onerror = (e) => { for (const [id, f] of this.waiting) f({ id, error: e.message || 'The speech model did not load.' }); this.waiting.clear(); }; }
   ask(j: Job, move: Transferable[] = []): Promise<SpeechAnswer> { const id = ++this.n; return new Promise((r) => { this.waiting.set(id, r); this.w.postMessage({ ...j, id }, move); }); }
+  load(what: 'wake' | 'turn', file: string): Promise<SpeechAnswer> { return model(file).then((data) => this.ask({ do: 'load', what, model: data }, [data]), (e: Error) => ({ id: 0, error: e.message })); }
   close(): void { this.w.terminate(); }
 }
 const micProblem = (e: unknown): string => {
@@ -56,16 +62,16 @@ export class Voice implements VoiceControl {
   private async boot(gen: number): Promise<void> {
     const check = () => { if (gen !== this.gen) throw new Error('Voice was turned off.'); };
     this.patch({ state: 'loading', error: undefined, muted: false }); const p = (this.player = new Player()); void p.ctx.resume();
-    p.onIdle = (id) => { if (this.replying !== id) return; this.replying = ''; this.say({ do: 'finished', id }); if (!this.open) this.set(this.rest()); }; p.onSentence = (t) => { if (t || !this.replying) this.caption(t, 'jarvis'); };
+    p.onIdle = (id) => { if (this.replying !== id) return; this.replying = ''; this.say({ do: 'finished', id }); if (!this.open) this.set(this.rest()); }; p.onSaid = (id, n) => this.say({ do: 'said', id, n }); p.onSentence = (t) => { if (t || !this.replying) this.caption(t, 'jarvis'); };
     this.micCtx = new AudioContext(); void this.micCtx.resume(); const stream = await this.openMic(); let first: MediaStream | undefined = stream; // asked for at once: the click must still be fresh
     try {
-      check(); const info = (await (await fetch('/api/voice')).json()) as { micId?: string; wakeWord?: boolean }; if (info.micId !== undefined && info.micId !== this.micId) { this.micId = info.micId; stream.getTracks().forEach((t) => t.stop()); first = await this.openMic(); } this.useWake = info.wakeWord ?? this.useWake; check();
+      check(); const info = await call<{ micId?: string; wakeWord?: boolean }>('GET', '/api/voice'); if (info.micId !== undefined && info.micId !== this.micId) { this.micId = info.micId; stream.getTracks().forEach((t) => t.stop()); first = await this.openMic(); } this.useWake = info.wakeWord ?? this.useWake; check();
       await new Promise<void>((ok, no) => { this.waitReady = { ok, no }; if (this.link.send({ type: 'voice.control', action: 'start' }) as unknown === false) no(new Error('Jarvis is not connected.')); }); check();
-      const turn = (this.turnModel = new ModelWorker()), [{ MicVAD: Vad }, t] = await Promise.all([import('@ricky0123/vad-web'), turn.ask({ do: 'load', what: 'turn', files: FILES }), this.loadWake()]); check();
+      const turn = (this.turnModel = new ModelWorker()), [{ MicVAD: Vad }, t] = await Promise.all([import('@ricky0123/vad-web'), turn.load('turn', 'smart-turn-v3.2-cpu.onnx'), this.loadWake()]); check();
       this.part('turn', t.error ? 'Not loaded; I wait for a longer pause instead.' : 'ready'); if (t.error) { turn.close(); this.turnModel = undefined; }
       const take = async () => { const s = first ?? (await this.openMic()); first = undefined; this.watch(s); return s; };
       this.vad = await Vad.new({
-        model: 'v5', audioContext: this.micCtx, baseAssetPath: FILES, onnxWASMBasePath: FILES, ortConfig: (o) => { o.env.wasm.numThreads = 1; }, getStream: take, resumeStream: take, startOnLoad: false,
+        model: 'v5', audioContext: this.micCtx, baseAssetPath: __VAD_FILES__, ortConfig: (o) => { o.env.wasm.wasmPaths = ORT; o.env.wasm.numThreads = 1; }, getStream: take, resumeStream: take, startOnLoad: false,
         positiveSpeechThreshold: 0.5, negativeSpeechThreshold: 0.35, preSpeechPadMs: 480, minSpeechMs: 200, redemptionMs: SILENCE_MS,
         onFrameProcessed: (pr, f) => this.onFrame(pr.isSpeech, f), onSpeechStart: () => this.onSpeechStart(), onSpeechRealStart: () => this.onSpeechReal(), onVADMisfire: () => this.onMisfire(), onSpeechEnd: () => this.endSegment(),
       }); check();
@@ -74,7 +80,7 @@ export class Voice implements VoiceControl {
   }
   private async loadWake(): Promise<void> {
     if (!this.useWake) { this.wakeModel?.close(); this.wakeModel = undefined; this.part('wake', 'Off in settings. Use the talk button.'); return; } if (this.wakeModel) return;
-    const w = new ModelWorker(), r = await w.ask({ do: 'load', what: 'wake', files: FILES }); if (r.error) { w.close(); this.part('wake', 'Not loaded; I listen for the name in the words instead.'); this.onLog('wake model failed', r.error); return; } this.wakeModel = w; this.part('wake', 'ready');
+    const w = new ModelWorker(), r = await w.load('wake', 'hey_jarvis.onnx'); if (r.error) { w.close(); this.part('wake', 'Not loaded; I listen for the name in the words instead.'); this.onLog('wake model failed', r.error); return; } this.wakeModel = w; this.part('wake', 'ready');
   }
   stop(): void { if (!this.on) return; this.link.send({ type: 'voice.control', action: 'stop' }); this.shutdown(); this.patch({ state: 'off', error: undefined }); }
   private shutdown(): void {
@@ -174,7 +180,7 @@ export class Voice implements VoiceControl {
   /* ---------- the server's decisions ---------- */
   private onAudio(d: Uint8Array, tag: number): void {
     const h = this.head, p = this.player; if (!h || !p || h.n !== tag || this.dead.has(h.id)) return; this.replying = h.id;
-    p.play(h.id, h.text, new Float32Array(d.slice().buffer), h.sampleRate); if (!p.paused && !this.open) this.set('speaking'); this.onLog('play', { id: h.id, text: h.text });
+    p.play(h.id, h.n, h.text, new Float32Array(d.slice().buffer), h.sampleRate); if (!p.paused && !this.open) this.set('speaking'); this.onLog('play', { id: h.id, text: h.text });
   }
   private onTurn(e: Parameters<Parameters<typeof this.link.on<'voice.turn'>>[1]>[0]): void {
     const p = this.player; if (e.do !== 'listen') this.onLog(e.do, e);

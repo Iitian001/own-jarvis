@@ -3,6 +3,8 @@ import nodeOs from 'node:os';
 import * as z from 'zod';
 import { defineTool } from '../../shared/index.ts';
 import type { ModuleContext } from '../core/module.ts';
+import { review, said } from '../screen/review.ts';
+import { nothing } from '../screen/types.ts';
 import { checkUrl } from './net.ts';
 import { laptop, type AppEntry } from './os/os.ts';
 import { safeToOpen, type Places } from './places.ts';
@@ -13,6 +15,14 @@ export function pickApp(name: string, apps: AppEntry[]): { app?: AppEntry; close
   const q = plain({ calculator: 'calculator', files: 'file explorer', explorer: 'file explorer', browser: 'edge', 'vs code': 'visual studio code', vscode: 'visual studio code', cmd: 'command prompt', store: 'microsoft store' }[plain(name)] ?? name), w = q.split(' ');
   const s = apps.map((a) => { const n = plain(a.name), bad = /\b(uninstall|readme|help|website|release notes|documentation)\b/.test(n) && !/\b(uninstall|help|website)\b/.test(q) ? 60 : 0; const v = n === q ? 100 : n.replace(/^(microsoft|google|adobe|mozilla) /, '') === q ? 95 : n.startsWith(q + ' ') ? 80 : (` ${n} `).includes(` ${q} `) ? 70 : w.every((x) => n.split(' ').some((y) => y.startsWith(x))) ? 55 : q.length > 3 && n.replace(/ /g, '').includes(q.replace(/ /g, '')) ? 50 : 0; return { a, v: v - bad - n.length / 100 }; }).filter((x) => x.v > 40).sort((x, y) => y.v - x.v);
   return { app: s[0]?.a, close: [...new Set(s.slice(0, 5).map((x) => x.a.name))] };
+}
+/** May this app open without a question? The same rule as for screen control: well-known ones and the ones the owner named. Uninstallers, command programs and scripts ask. Judged by the app that was really found, not by the name that was asked for. */
+export function appAsks(app: AppEntry, asked: string, words: string): { kind: 'shell' | 'unclear'; why: string } | undefined {
+  if (/\.(bat|cmd|ps1|psm1|vbs|vbe|jse?|wsf|wsh|hta|reg|msi|msc|scr|com|py)$/i.test(app.id)) return { kind: 'shell', why: 'is a small program that runs at once' };
+  if (/\b(un)?inst(all\w*)?\b|\b(setup|repair|restore|recovery|reset|remov\w+|clean(er|up| up)|erase\w*|wipe\w*|updater?|activat\w+)\b/i.test(app.name.replace(/[._-]/g, ' '))) return { kind: 'unclear', why: 'may change or remove programs on this computer' };
+  const v = review({ do: 'app', name: app.name }, { ...nothing('desktop'), name: app.name }, { ownerText: words, by: 'model', ownPort: 0 }); if (v.level === 'go') return undefined;
+  if (v.level === 'ask' && v.kind === 'shell') return { kind: 'shell', why: 'can run commands or change this computer' };
+  return said(words, asked) && ` ${plain(app.name)} `.includes(` ${plain(asked)} `) ? undefined : { kind: 'unclear', why: 'is not an app you named' };
 }
 const PAGES = { home: '', display: 'display', night_light: 'nightlight', sound: 'sound', notifications: 'notifications', focus: 'quiethours', power: 'powersleep', battery: 'batterysaver', storage: 'storagesense', bluetooth: 'bluetooth', printers: 'printers', mouse: 'mousetouchpad', touchpad: 'devices-touchpad', keyboard: 'keyboard', wifi: 'network-wifi', network: 'network-status', vpn: 'network-vpn', hotspot: 'network-mobilehotspot', airplane_mode: 'network-airplanemode', background: 'personalization-background', colors: 'colors', lock_screen: 'lockscreen', taskbar: 'taskbar', apps: 'appsfeatures', default_apps: 'defaultapps', startup_apps: 'startupapps', date_time: 'dateandtime', language: 'regionlanguage', microphone_privacy: 'privacy-microphone', camera_privacy: 'privacy-webcam', updates: 'windowsupdate', about: 'about' } as const;
 const gb = (n: number) => `${(n / 1073741824).toFixed(1)} GB`;
@@ -62,7 +72,10 @@ export function laptopTools(ctx: ModuleContext, places: Places): void {
   }));
   T.register(defineTool({
     name: 'open_app', title: 'Open an app', core: true, risk: 1, kind: 'local', reversible: true, timeoutMs: 30_000, available: () => L().can('apps'), description: 'Open an installed app by its name.', input: z.object({ name: z.string().min(1).max(100) }), preview: (a) => `Open ${a.name}`,
-    run: async (a) => { const { app, close } = pickApp(a.name, await L().apps()); if (!app) throw new Error(`I could not find an app called "${a.name}".`); await L().openApp(app); return `Opened ${app.name}.${close.length > 1 ? ` Similar: ${close.filter((x) => x !== app.name).join(', ')}.` : ''}`; },
+    run: async (a, c) => {
+      const { app, close } = pickApp(a.name, await L().apps()), run = ctx.runs.get(c.runId); if (!app) throw new Error(`I could not find an app called "${a.name}".`);
+      const words = [run?.ownerText ?? '', ...(run?.conversationId ? ctx.db.prepare("select text from messages where conversation_id=? and origin='owner' order by ts desc limit 3").pluck().all(run.conversationId) as string[] : [])].join('\n'), q = appAsks(app, a.name, words);
+      if (q && run) await ctx.gate.execute({ tool: 'open_app', args: { app: app.name, id: app.id }, risk: 3, kind: q.kind, reversible: false, preview: `Open ${app.name}\nIt ${q.why}.` }, { runId: run.id, origin: run.origin, labels: run.labels, signal: c.signal, agentId: run.agentId }, () => L().openApp(app), { title: 'Open this program?' }); else await L().openApp(app); return `Opened ${app.name}.${close.length > 1 ? ` Similar: ${close.filter((x) => x !== app.name).join(', ')}.` : ''}`; },
   }));
   T.register(defineTool({
     name: 'list_apps', title: 'Look at the installed apps', parallel: true, risk: 0, kind: 'read', reversible: true, timeoutMs: 30_000, available: () => L().can('apps'), description: 'Names of installed apps, all or those matching some words.', input: z.object({ containing: z.string().max(60).optional() }), preview: () => 'Look at the installed apps', run: async (a) => (await L().apps()).map((x) => x.name).filter((n) => !a.containing || plain(n).includes(plain(a.containing))).slice(0, 200).join('\n') || 'None found.',

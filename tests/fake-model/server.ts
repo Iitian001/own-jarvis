@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { zstdDecompressSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
+import { LIMIT, planProblem, UNSUPPORTED } from './plan-rules.ts';
 
 export type Step = {
   text?: string; /** Exact pieces to send. Default: words. */ chunks?: string[]; reasoning?: string;
@@ -31,9 +32,12 @@ export class FakeModel {
   requests: Seen[] = []; active = 0; peak = 0; aborted = 0; url = ''; port = 0;
   models = [{ id: 'fake-fast', name: 'Fake Fast' }, { id: 'fake-smart', name: 'Fake Smart' }];
   /** When set, a request without this bearer token gets 401. */ key?: string;
+  /** Behaves like the ChatGPT plan route: anything the documents do not allow is refused, whatever the script says. */ strictPlan = false; problems: string[] = [];
+  /** The plan is used up: 'http' = refused before the stream, 'stream' = the stream opens and then fails. */ limit?: 'http' | 'stream';
+  asPlan(): this { this.strictPlan = true; this.models = [{ id: 'gpt-6.2-sol', name: 'Sol' }, { id: 'gpt-6-luna', name: 'Luna' }]; return this; }
   private plan: Script = []; private n = 0; private seq = 0; private server!: Server; private wss!: WebSocketServer;
   script(s: Script): this { this.plan = s; this.n = 0; return this; }
-  reset(): void { this.requests = []; this.plan = []; this.n = 0; this.peak = 0; this.aborted = 0; }
+  reset(): void { this.limit = undefined; this.problems = []; this.requests = []; this.plan = []; this.n = 0; this.peak = 0; this.aborted = 0; }
 
   async start(port = 0): Promise<this> {
     this.server = createServer((q, s) => { void this.http(q, s); }); this.wss = new WebSocketServer({ server: this.server });
@@ -73,6 +77,9 @@ export class FakeModel {
     if (this.key && q.headers.authorization !== `Bearer ${this.key}`) return json(401, { error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } });
     if (path.endsWith('/models')) return json(200, { object: 'list', data: this.models.map((m) => ({ id: m.id, object: 'model' })), models: this.models.map((m) => ({ slug: m.id, display_name: m.name, visibility: 'list' })) });
     if (api === 'other' || q.method !== 'POST') return json(404, { error: { message: 'not found' } });
+    const wrong = this.strictPlan ? (api === 'responses' ? planProblem(body) : 'route') : undefined; if (wrong) { this.problems.push(wrong); return json(400, { error: { code: UNSUPPORTED, param: wrong, message: `Unsupported: ${wrong}`, type: 'invalid_request_error' } }); }
+    if (this.limit === 'http') return json(429, { error: { code: LIMIT, message: 'ChatGPT plan usage limit reached' } });
+    if (this.limit === 'stream') { s.writeHead(200, { 'content-type': 'text/event-stream' }); const base = { id: 'resp_l', object: 'response', model: body.model, output: [] }; for (const e of [{ type: 'response.created', response: { ...base, status: 'in_progress' } }, { type: 'response.failed', response: { ...base, status: 'failed', error: { code: LIMIT, message: 'ChatGPT plan usage limit reached' } } }]) s.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`); return void s.end(); }
     const step = this.next(seen); if (step.error) return json(step.error.status, { error: this.err(step) }, step.error.retryAfterS ? { 'retry-after': String(step.error.retryAfterS) } : {});
     this.active++; this.peak = Math.max(this.peak, this.active); let gone = false; s.on('close', () => { this.active--; if (!s.writableFinished) { gone = true; if (step.dropAfter === undefined) this.aborted++; } });
     if (body.stream !== true) { if (api === 'chat') return json(200, this.chatWhole(body, step)); let last: any; await this.responses(seen, step, (e) => { if (e.response) last = e.response; }, () => gone); return json(200, last); }

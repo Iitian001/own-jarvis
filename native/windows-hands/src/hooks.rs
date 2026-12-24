@@ -11,6 +11,8 @@ static ESC: AtomicU64 = AtomicU64::new(0);
 static ESC_UP: AtomicU64 = AtomicU64::new(1);
 static LX: AtomicI32 = AtomicI32::new(i32::MIN);
 static LY: AtomicI32 = AtomicI32::new(0);
+// Where the movement that is going on now began, so that slow movement adds up. It ends after a second without any.
+static AX: AtomicI32 = AtomicI32::new(0); static AY: AtomicI32 = AtomicI32::new(0); static AT: AtomicU64 = AtomicU64::new(0);
 
 /// 0 = ours, 1 = a person, 2 = injected by some other program
 fn origin(injected: bool, extra: usize) -> u8 {
@@ -22,7 +24,7 @@ fn owner(why: &str, org: u8) {
     if org == 2 && IGNORE_FOREIGN.load(Relaxed) { return; }
     if WATCHER.load(Relaxed) { crate::guard::tell(false); return }
     OWNER_LAST.store(now_ms(), Relaxed);
-    if ACTING.load(SeqCst) { pause(why); }
+    if ACTING.load(SeqCst) || TASK.load(SeqCst) { pause(why); } // the whole task, also between two messages
 }
 unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code == 0 {
@@ -31,7 +33,8 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if org != 0 {
             if w.0 as u32 == WM_MOUSEMOVE {
                 let (x, y) = (LX.load(Relaxed), LY.load(Relaxed));
-                let far = x == i32::MIN || (m.pt.x - x).abs().max((m.pt.y - y).abs()) > SLOP.load(Relaxed);
+                let t = now_ms() + 1; if t.saturating_sub(AT.swap(t, Relaxed)) > 1000 { AX.store(x, Relaxed); AY.store(y, Relaxed); }
+                let far = x == i32::MIN || (m.pt.x - AX.load(Relaxed)).abs().max((m.pt.y - AY.load(Relaxed)).abs()) > SLOP.load(Relaxed);
                 if far { owner("mouse", org); }
             } else { owner("click", org); }
         }
@@ -92,7 +95,7 @@ pub fn start() {
                 HOOK_OK.store(hm.is_ok() && hk.is_ok(), SeqCst);
             }
             // from the watcher process
-            if m.message == crate::guard::M_PAUSE { OWNER_LAST.store(now_ms(), Relaxed); if ACTING.load(SeqCst) { pause("owner") } }
+            if m.message == crate::guard::M_PAUSE { OWNER_LAST.store(now_ms(), Relaxed); if ACTING.load(SeqCst) || TASK.load(SeqCst) { pause("owner") } }
             if m.message == crate::guard::M_STOP && (TASK.load(SeqCst) || ACTING.load(SeqCst)) { stop("esc esc") }
             if m.message == crate::guard::M_BEAT { BEAT.store(now_ms().max(1), SeqCst) }
             let _ = TranslateMessage(&m); DispatchMessageW(&m);

@@ -7,6 +7,7 @@ import { Browser, type BrowserOptions } from './browser.ts';
 import { controlOf, ScreenControl, setControl } from './control.ts';
 import { Hands, type HandsApi } from './hands.ts';
 import { OwnerMoved, Refused, Replan, type At, type Step, type Who } from './types.ts';
+import { one } from './review.ts';
 
 /** Reasons it cannot run on this system at all. Windows has the helper; other systems have no input watcher, so nothing moves. */
 class NoHands implements HandsApi {
@@ -33,11 +34,12 @@ const toStep = (s: StepIn): Step => {
   if (s.do === 'type') { const into = place(s); return { do: 'type', text: s.text, ...(into ? { into } : {}), ...(s.append ? { replace: false } : {}) }; }
   return s;
 };
+const coming = (l: StepIn[]): Step[] => { const out: Step[] = []; for (const s of l) try { out.push(toStep(s)); } catch { break; } return out; };
 const lane = z.enum(['desktop', 'browser']).default('desktop').describe("desktop = the owner's programs on screen; browser = Jarvis's own browser window");
 /** One short line per control. Secrets never have a value here. */
 export function lookText(l: Look, max = 160): string {
-  const c = l.controls.slice(0, max).map((c) => `[${c.ref}] ${c.role} "${c.name}"${c.secret ? ' (secret, owner types this)' : c.value ? ` = ${JSON.stringify(c.value.slice(0, 200))}` : ''}${c.focused ? ' *cursor*' : ''}${'href' in c && typeof c.href === 'string' ? ` -> ${c.href.slice(0, 200)}` : ''}`);
-  return [`Window: ${l.title} (${l.app})${l.url ? `\nAddress: ${l.url}` : ''}`, ...c, l.controls.length > max ? `(${l.controls.length - max} more not shown)` : '', l.text ? `Text on the page:\n${l.text.slice(0, 5000)}` : ''].filter(Boolean).join('\n');
+  const c = l.controls.slice(0, max).map((c) => `[${c.ref}] ${c.role} "${one(c.name)}"${c.secret ? ' (secret, owner types this)' : c.value ? ` = ${JSON.stringify(c.value.slice(0, 200))}` : ''}${c.focused ? ' *cursor*' : ''}${'href' in c && typeof c.href === 'string' ? ` -> ${c.href.slice(0, 200)}` : ''}`);
+  return [`Window: ${one(l.title)} (${one(l.app)})${l.url ? `\nAddress: ${l.url}` : ''}`, ...c, l.controls.length > max ? `(${l.controls.length - max} more not shown)` : '', l.text ? `Text on the page:\n${l.text.slice(0, 5000)}` : ''].filter(Boolean).join('\n');
 }
 const show = (l: Look, note = ''): ReturnType<typeof output> => { const b: Block[] = [{ type: 'text', text: (note ? note + '\n\n' : '') + lookText(l) }]; if (l.jpeg) b.push({ type: 'image', mediaType: 'image/jpeg', data: l.jpeg.data }); return output(b, note || `Looked at ${l.title}`.slice(0, 120)); };
 
@@ -51,12 +53,12 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
       const c = new ScreenControl(ctx, hands, new Browser({ profile: path.join(ctx.config.dataDir, 'browser'), channel: () => ctx.settings.get().screen.browser, onBlocked: () => ctx.bus.emit({ type: 'notice', level: 'warn', text: 'A page tried to send a form by itself. I stopped it.' }), ...o.browser }));
       setControl(ctx.services, c); ctx.onStop(() => c.close());
       ctx.services.provide('screen', { status: () => c.status(), stop: (why) => c.stop(why), front: () => c.front() });
-      ctx.bus.on('stopped', (e) => { if (c.busy) c.stop(e.why); }); ctx.bus.on('safety', (e) => { if (!e.state.halted && c.status().state !== 'off') void c.start(); });
+      ctx.bus.on('settings', (e) => c.switched(e.settings.screen.enabled)); ctx.bus.on('stopped', (e) => { if (c.busy) c.stop(e.why); }); ctx.bus.on('safety', (e) => { if (!e.state.halted && c.status().state !== 'off') void c.start(); });
 
       const available = (): true | string => (process.platform === 'win32' || o.hands ? true : 'Screen control works on Windows only.');
       const task = <T>(id: { runId: string; signal: AbortSignal }, label: string, fn: (who: Who) => Promise<T>): Promise<T> => {
         const run = ctx.runs.get(id.runId); if (!run) throw new Error('This work has already ended.');
-        return c.use(run, label, id.signal, (signal) => fn({ run, by: 'model', ownerText: words(ctx, run), signal }));
+        return c.use(run, label, id.signal, (signal) => fn({ run, by: 'model', ownerText: ownerWords(ctx, run), signal }));
       };
       ctx.tools.register(defineTool({
         name: 'screen_look', title: 'Look at the screen', core: true, description: 'Read the window in front as a list of controls with refs. Set picture only when the text is not enough. Look before screen_do unless you already have fresh refs.',
@@ -72,7 +74,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
         preview: (a) => a.steps.map((s) => JSON.stringify(s)).join('\n'),
         run: (a, t) => task(t, 'Working on the screen', async (w) => {
           const done: string[] = []; let note = '';
-          for (const s of a.steps) { t.report(`${s.do} ${'name' in s ? s.name ?? '' : ''}`); try { await c.act(toStep(s), a.lane, w); done.push(s.do); } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
+          for (const [i, s] of a.steps.entries()) { t.report(`${s.do} ${'name' in s ? s.name ?? '' : ''}`); try { await c.act(toStep(s), a.lane, { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }); done.push(s.do); } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
           if (!note) await settle(w.signal, a.lane);
           const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch((e: unknown) => { if (e instanceof Replan || e instanceof Refused) return null; throw e; });
           const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : head;
@@ -102,7 +104,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
   });
 }
 /** The owner's own words of this turn, for "did this address come from you". */
-function words(ctx: ModuleContext, run: RunHandle): string {
+export function ownerWords(ctx: ModuleContext, run: RunHandle): string {
   if (!run.conversationId) return ''; const rows = ctx.db.prepare("select text from messages where conversation_id=? and origin='owner' order by ts desc limit 3").all(run.conversationId) as { text: string }[]; return rows.map((r) => r.text).join('\n');
 }
 export default screenModule();

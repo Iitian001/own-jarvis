@@ -7,18 +7,19 @@ export type ToolRow = { callId: string; runId: string; name: string; title: stri
 export type Turn = {
   id: string; conversationId: string; runId: string; source: 'typed' | 'voice' | 'schedule'; started: number; status: TurnStatus | 'ended'; note?: string;
   text: string; reasoning: string; tools: ToolRow[]; cards: Card[]; switched?: { from: string; to: string; because: string };
-  /** answered without a model */ quick?: { ms: number; ok: boolean };
+  /** done by the fast lane */ quick?: { ms: number; ok: boolean; /** a whole job on the screen, not one instant thing */ job?: boolean };
   end?: { reason: string; error?: BrainError; messageId?: string; usage?: Usage; model?: string; firstTextMs?: number; totalMs?: number };
 };
 export type Picture = { mediaType: string; data: string };
 export type Msg = StoredMessage & { pending?: boolean; images?: Picture[]; pasted?: string[]; failed?: boolean };
 export type Talk = { messages: Msg[]; turns: Turn[]; loaded: boolean; loading?: boolean; error?: string };
 export type Toast = { id: number; level: 'info' | 'warn' | 'error'; text: string; act?: { label: string; run(): void } };
-export type Stopping = { at: number };
+/** `was`: the text of the same question when the owner last saw it, in the same piece of work. */
+export type Question = Approval & { was?: string };
 
 type State = {
   conn: LinkState; everOpen: boolean; lostAt?: number; version: string; platform: string; dataDir: string; secrets?: { backend: string; note: string };
-  safety: SafetyState; settings?: Settings; health: Health[]; approvals: Approval[]; tele: Telemetry[];
+  safety: SafetyState; settings?: Settings; health: Health[]; approvals: Question[]; tele: Telemetry[];
   view: string; section: string; palette: boolean; /** nothing said in this chat is remembered */ incognito: boolean;
   conversationId: string; talks: Record<string, Talk>; conversations?: Conversation[]; conversationsError?: string;
   missions: Record<string, Mission>; missionsState: 'loading' | 'ready' | string;
@@ -48,9 +49,9 @@ export const part = <K extends keyof PartApi>(route: K, o: { params?: Record<str
 
 /* ---------- small helpers ---------- */
 let toastId = 0;
-export function toast(text: string, level: Toast['level'] = 'info', act?: Toast['act']): void {
+export function toast(text: string, level: Toast['level'] = 'info', act?: Toast['act'], stay?: number): void {
   const id = ++toastId; set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id, level, text, act }].slice(-4) }));
-  setTimeout(() => dropToast(id), level === 'error' ? 12_000 : act ? 9000 : 5000);
+  setTimeout(() => dropToast(id), stay ?? (level === 'error' ? 12_000 : act ? 9000 : 5000));
 }
 export const dropToast = (id: number): void => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 export const fail = (e: unknown): void => toast(e instanceof Error ? (e.message === 'Failed to fetch' ? 'Jarvis did not answer. Is it still running?' : e.message) : String(e), 'error');
@@ -114,6 +115,10 @@ export async function undo(callId: string): Promise<void> {
 export const themeNow = (s: State): Settings['look']['theme'] => { const t = s.settings?.look.theme ?? 'halcyon'; return s.safety.mode === 'auto' && !s.safety.halted && t !== 'daylight' ? 'crimson' : t; };
 export const setTalkMode = (mode: Exclude<BrainMode, 'red'>): void => { void part('POST /api/brain/mode', { body: { mode } }).then((r) => set((s) => ({ talkMode: s.talkMode ? { ...s.talkMode, mode: r.mode } : undefined })), fail); };
 
+export const answerNudge = (id: string, answer: 'seen' | 'less' | 'never'): Promise<void> => part('POST /api/nudges/:id', { params: { id }, body: { answer } }).then(() => set((s) => ({ notes: s.notes.filter((n) => n.id !== id) })), fail);
+/** Hints from before this page was opened. */
+const loadNudges = (): void => { void part('GET /api/nudges').then((l) => set((s) => ({ notes: [...s.notes, ...l.filter((n) => !s.notes.some((x) => x.id === n.id)).map((n) => ({ id: n.id, kind: 'nudge' as const, title: 'Jarvis noticed', text: n.text, at: n.created }))].slice(0, 30) })), () => {}); };
+
 /* ---------- parts ---------- */
 /** Every part reports its health when it starts, also when it is broken. One that never reported is not installed, so there is nothing to ask it. */
 const has = (id: string): boolean => get().health.some((h) => h.part === id), absent = <T,>(): Promise<T> => Promise.reject(new Error('This part of Jarvis is not running.'));
@@ -122,6 +127,8 @@ export async function loadBrains(): Promise<void> {
   set((s) => ({ brainKnown: true, auth: a.status === 'fulfilled' ? a.value : undefined, providers: p.status === 'fulfilled' ? p.value : undefined, usage: u.status === 'fulfilled' && Array.isArray(u.value) ? Object.fromEntries(u.value.map((x) => [x.providerId + '/' + x.model, x])) : s.usage }));
 }
 export const loadMissions = (): Promise<void> => (has('swarm') ? part('GET /api/missions') : absent<Mission[]>()).then((l) => set({ missions: Object.fromEntries(l.map((m) => [m.id, m])), missionsState: 'ready' }), (e: Error) => set({ missionsState: e.message }));
+/** The provider that answers next: the first one that is on and works. */
+export const mainProvider = (s: State): ProviderInfo | undefined => s.providers?.filter((p) => p.enabled && (p.state === 'ready' || !!p.limit)).sort((a, b) => a.order - b.order)[0];
 /** Is there anything that can answer? undefined = not known yet. */
 export const hasBrain = (s: State): boolean | undefined => (!s.brainKnown ? undefined : !!s.auth?.signedIn || !!s.providers?.some((p) => p.enabled && p.kind !== 'chatgpt-plan' && (p.state === 'ready' || p.state === 'untested')));
 
@@ -135,6 +142,7 @@ let buf: Map<string, { text: string; reasoning: string }> = new Map(), frame = 0
 const flush = (): void => { frame = 0; const b = buf; buf = new Map(); for (const [id, x] of b) editTurn((t) => t.id === id, (t) => ({ ...t, status: x.text ? 'writing' : t.status, text: t.text + x.text, reasoning: (t.reasoning + x.reasoning).slice(-4000) })); };
 const piece = (id: string, k: 'text' | 'reasoning', d: string): void => { const x = buf.get(id) ?? { text: '', reasoning: '' }; x[k] += d; buf.set(id, x); frame ||= document.hidden ? window.setTimeout(flush, 50) : requestAnimationFrame(flush); };
 
+const asked = new Map<string, string>();
 const upMission = (m: Mission): void => set((s) => ({ missions: { ...s.missions, [m.id]: m }, missionsState: 'ready' }));
 const upAgent = (a: Agent): void => set((s) => { const m = s.missions[a.missionId]; if (!m) return s; const i = m.agents.findIndex((x) => x.id === a.id), agents = m.agents.slice(); if (i < 0) agents.push(a); else agents[i] = a; return { missions: { ...s.missions, [m.id]: { ...m, agents } } }; });
 
@@ -147,7 +155,7 @@ export function handle(e: ServerEvent): void {
       }
       void loadBrains(); void loadMissions();
       if (has('providers')) { void loadTalk(get().conversationId, e.stale); void loadConversations(); void part('GET /api/brain/mode').then((talkMode) => set({ talkMode }), () => {}); }
-      if (has('screen')) void part('GET /api/screen').then((screen) => set({ screen }), () => {});
+      if (has('schedule')) loadNudges(); if (has('screen')) void part('GET /api/screen').then((screen) => set({ screen }), () => {});
       void api('GET /api/state').then((x) => set({ platform: x.platform, dataDir: x.dataDir, secrets: x.secrets }), () => {}); break;
     }
     case 'error': toast(e.message, 'error'); if (e.replyTo === 'chat.send') set((s) => ({ talks: Object.fromEntries(Object.entries(s.talks).map(([id, t]) => [id, { ...t, messages: t.messages.map((m) => (m.pending ? { ...m, failed: true } : m)) }])) })); break;
@@ -166,7 +174,7 @@ export function handle(e: ServerEvent): void {
     case 'turn.reasoning': piece(e.turnId, 'reasoning', e.delta); break;
     case 'turn.switched': editTurn((t) => t.id === e.turnId, (t) => ({ ...t, switched: { from: e.from, to: e.to, because: e.because.message } })); break;
     case 'turn.end': flush(); editTurn((t) => t.id === e.turnId, (t) => ({ ...t, status: 'ended', text: e.text ?? t.text, end: { reason: e.reason, error: e.error, messageId: e.messageId, usage: e.usage, model: e.model, firstTextMs: e.firstTextMs, totalMs: e.totalMs } })); if (e.error && ['signed-out', 'auth'].includes(e.error.kind)) void loadBrains(); void loadConversations(); break;
-    case 'lane': if (!e.result.handled) break; { const r = e.result, last = talkOf(e.conversationId).turns.at(-1); const f = (t: Turn): Turn => ({ ...t, status: 'ended', text: r.say ?? t.text, quick: { ms: r.ms, ok: r.ok } });
+    case 'lane': if (!e.result.handled) break; { const r = e.result, last = talkOf(e.conversationId).turns.at(-1); const f = (t: Turn): Turn => ({ ...t, status: 'ended', text: r.say ?? t.text, quick: { ms: r.ms, ok: r.ok, job: r.lane === 'plan' } });
       if (last && last.status !== 'ended') editTurn((t) => t.id === last.id, f); else editTalk(e.conversationId, (t) => ({ ...t, turns: [...t.turns, f(blankTurn({ id: 'quick:' + newId(), conversationId: e.conversationId, runId: '', source: 'typed' }))] })); } break;
     case 'card': editTalk(e.conversationId ?? get().conversationId, (t) => { const turns = t.turns.slice(), i = turns.length - 1; if (i < 0) return { ...t, turns: [{ ...blankTurn({ id: 'card:' + newId(), conversationId: e.conversationId ?? get().conversationId, runId: '', source: 'typed' }), status: 'ended', cards: [e.card] }] }; const x = turns[i]!; turns[i] = { ...x, cards: [...x.cards.filter((c) => !e.card.id || c.id !== e.card.id), e.card] }; return { ...t, turns }; }); break;
     case 'tool.start': {
@@ -175,14 +183,14 @@ export function handle(e: ServerEvent): void {
     }
     case 'tool.progress': editTurn((t) => t.tools.some((x) => x.callId === e.callId), (t) => ({ ...t, tools: t.tools.map((x) => (x.callId === e.callId ? { ...x, note: e.note } : x)) })); break;
     case 'tool.end': editTurn((t) => t.tools.some((x) => x.callId === e.callId), (t) => ({ ...t, tools: t.tools.map((x) => (x.callId === e.callId ? { ...x, done: { ok: e.ok, ms: e.ms, summary: e.summary, undoable: e.undoable, refused: e.refused } } : x)) })); break;
-    case 'approval.request': set((s) => ({ approvals: [...s.approvals.filter((a) => a.id !== e.approval.id), e.approval] })); break;
+    case 'approval.request': { const a = e.approval, k = [a.runId, a.tool, a.title].join('\n'), was = asked.get(k); asked.set(k, a.preview); if (asked.size > 60) asked.delete(asked.keys().next().value!); set((s) => ({ approvals: [...s.approvals.filter((x) => x.id !== a.id), was !== undefined && was !== a.preview && !a.changes ? { ...a, was } : a] })); break; }
     case 'approval.resolved': set((s) => ({ approvals: s.approvals.filter((a) => a.id !== e.id) })); break;
     case 'safety': set({ safety: e.state }); break;
     case 'stopped': set((s) => ({ approvals: [], talks: Object.fromEntries(Object.entries(s.talks).map(([id, t]) => [id, { ...t, turns: t.turns.map((x) => (x.id.startsWith('run:') && x.status !== 'ended' ? { ...x, status: 'ended' as const } : x)) }])) })); void api('GET /api/approvals').then((approvals) => set({ approvals }), () => {}); break;
-    case 'memory.changed': set((s) => ({ memoryTick: s.memoryTick + 1 })); if (e.action === 'saved') toast(`Saved to memory: ${e.text ?? 'a note about you'}`, 'info', { label: 'Undo', run: () => { void part('DELETE /api/memory/:id', { params: { id: e.id } }).then(() => toast('Forgotten.'), fail); } }); break;
+    case 'memory.changed': set((s) => ({ memoryTick: s.memoryTick + 1 })); if (e.fresh || e.action === 'saved') toast(`${e.area === 'corrections' ? 'Learned' : 'Saved to memory'}: ${e.text ?? 'a note about you'}`, 'info', { label: 'Undo', run: () => { void (e.fresh ? part('POST /api/memory/:id/undo', { params: { id: e.id } }) : part('DELETE /api/memory/:id', { params: { id: e.id } })).then((r) => toast(r.ok ? 'Forgotten.' : 'That was already changed.'), fail); } }); break;
     case 'schedule.changed': set((s) => ({ jobsTick: s.jobsTick + 1 })); break;
-    case 'reminder': set((s) => ({ jobsTick: s.jobsTick + 1, notes: [{ id: `${e.jobId}:${e.slot}`, kind: 'reminder' as const, title: e.title, text: e.text, late: e.late, at: Date.now() }, ...s.notes.filter((n) => n.id !== `${e.jobId}:${e.slot}`)].slice(0, 30) })); break;
-    case 'nudge': set((s) => ({ notes: [{ id: e.id, kind: 'nudge' as const, title: e.topic, text: e.text, at: Date.now() }, ...s.notes.filter((n) => n.id !== e.id)].slice(0, 30) })); break;
+    case 'reminder': set((s) => ({ jobsTick: s.jobsTick + 1, notes: [{ id: `${e.jobId}:${e.slot}`, kind: 'reminder' as const, title: e.title, text: e.text, late: e.late, at: Date.now() }, ...s.notes.filter((n) => n.id !== `${e.jobId}:${e.slot}`)].slice(0, 30) })); toast(e.text && e.text !== e.title ? `${e.title}: ${e.text}` : e.title, 'info', { label: 'Open', run: () => go('reminders') }, 30_000); break;
+    case 'nudge': set((s) => ({ notes: [{ id: e.id, kind: 'nudge' as const, title: 'Jarvis noticed', text: e.text, at: Date.now() }, ...s.notes.filter((n) => n.id !== e.id)].slice(0, 30) })); if (e.level !== 'badge') toast(e.text, 'info', { label: 'Less of this', run: () => { void answerNudge(e.id, 'less'); } }, 30_000); break;
     case 'mission': upMission(e.mission); break;
     case 'agent': upAgent(e.agent); break;
     case 'skill.changed': set((s) => ({ skillsTick: s.skillsTick + 1 })); break;

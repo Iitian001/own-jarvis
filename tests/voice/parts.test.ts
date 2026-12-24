@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
+import { defineModule } from '../../server/core/module.ts';
 import voice from '../../server/voice/module.ts';
 import { ModelStore, type ModelFile } from '../../server/voice/models.ts';
 import { remoteStt, remoteTts, unwav, wav } from '../../server/voice/remote.ts';
@@ -25,12 +26,17 @@ test('WAV round trip, and speech over an OpenAI-style address', async () => {
   await assert.rejects(remoteStt({ ...e, baseURL: url + '/moved' }).transcribe(new Float32Array(10))); s.close();
 });
 test('routes: only the listed files, keys never come back, plain http only at home', async () => {
-  const app = await testApp([voice]); try {
+  const app = await testApp([voice], undefined, { modelsDir: tempDir() }); try {
     const p = await pairedPage(app); const info = await p.api<{ status: { state: string; parts: object }; voices: { id: string; ready: boolean }[]; needMb: number }>('GET', '/api/voice'); assert.equal(info.status, 200); assert.equal(info.body.status.state, 'off'); assert.ok(info.body.voices.length > 5 && info.body.voices.every((v) => !v.ready)); assert.ok(info.body.needMb > 100);
-    assert.equal((await fetch(app.url + '/api/voice/files/silero_vad_v5.onnx')).status, 401); const f = await fetch(app.url + '/api/voice/files/silero_vad_v5.onnx', { headers: { cookie: p.cookie } }); assert.equal(f.status, 200); assert.equal((await f.arrayBuffer()).byteLength, 2327524);
-    for (const n of ['..%2f..%2fpackage.json', 'constructor', 'hey_jarvis.onnx']) assert.equal((await fetch(`${app.url}/api/voice/files/${n}`, { headers: { cookie: p.cookie } })).status, 404, n);
+    assert.equal((await fetch(app.url + '/api/voice/files/hey_jarvis.onnx')).status, 401); for (const n of ['..%2f..%2fpackage.json', 'constructor', 'speed.json', 'hey_jarvis.onnx']) assert.equal((await p.api('GET', `/api/voice/files/${n}`)).status, 404, n); // hey_jarvis: allowed, but not downloaded here
     assert.equal((await p.api('PUT', '/api/voice/remote', { stt: { baseURL: 'http://evil.example/v1', model: 'm' } })).status, 400); assert.equal((await p.api('PUT', '/api/voice/remote', { stt: { baseURL: 'http://127.evil.example/v1', model: 'm' } })).status, 400);
     const put = await p.api('PUT', '/api/voice/remote', { stt: { baseURL: 'https://api.example.com/v1', model: 'm', key: 'very-secret-1' } }); assert.equal(put.status, 200); assert.ok(!JSON.stringify(put.body).includes('very-secret')); assert.ok(!JSON.stringify((await p.api('GET', '/api/voice')).body).includes('very-secret'));
     await p.api('PUT', '/api/voice/remote', { stt: { baseURL: 'https://other.example.com/v1', model: 'm' } }); assert.equal(((await p.api<{ remote: { stt: { hasKey: boolean } } }>('GET', '/api/voice')).body).remote.stt.hasKey, false, 'a key stays with its own address');
+  } finally { await app.close(); }
+});
+test('voice leaves reminders and nudges to the schedule: nothing twice, nothing in quiet hours', async () => {
+  const said: string[] = [], ear = defineModule({ id: 'ear', register(ctx) { ctx.services.get('voice').say = (t) => { said.push(t); }; } });
+  const app = await testApp([voice, ear], undefined, { modelsDir: tempDir() }); try {
+    app.core.bus.emit({ type: 'reminder', jobId: 'j', slot: 1, title: 'Tea', text: 'It is ready', late: false }); app.core.bus.emit({ type: 'nudge', id: 'n', level: 'spoken', text: 'Rain at five', topic: 'weather' }); assert.deepEqual(said, []);
   } finally { await app.close(); }
 });

@@ -2,7 +2,8 @@
 export type JobKind = 'remind' | 'act' | 'watch';
 export type JobWhen =
   | { type: 'once'; at: number }
-  | { type: 'cron'; cron: string; tz: string }
+  /** `days`: only every so many days, counted from the day `from` (YYYY-MM-DD). With days of the week in the cron line it counts whole weeks (14 = every second week). */
+  | { type: 'cron'; cron: string; tz: string; days?: number; from?: string }
   | { type: 'every'; minutes: number };
 export type Job = {
   id: string; kind: JobKind; title: string; when: JobWhen;

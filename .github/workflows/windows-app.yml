@@ -1,22 +1,65 @@
 name: Windows app
-# The real app and the screen helper on real Windows.
+# The type check, all tests and the real app on real Windows. Each push runs only the jobs its changes need, counted from the last run that was all green,
+# so nothing is skipped when a newer push stops an older run. "Run workflow" runs everything. Voice and pictures have their own files.
 on:
   workflow_dispatch:
   push:
-    paths: ["native/**", "server/screen/**", "tests/windows/**", "scripts/**", "package-lock.json", ".github/workflows/windows-app.yml"]
+    paths:
+      - "server/**"
+      - "shared/**"
+      - "web/**"
+      - "native/**"
+      - "scripts/**"
+      - "tests/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".npmrc"
+      - "tsconfig.json"
+      - "THIRD_PARTY_NOTICES.md"
+      - ".github/workflows/windows-app.yml"
 concurrency: { group: "windows-app-${{ github.ref }}", cancel-in-progress: true }
 permissions:
   contents: read
+  actions: read
 jobs:
+  pick:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs: { list: "${{ steps.pick.outputs.list }}" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0, filter: "blob:none" }
+      - id: pick
+        env: { GH_TOKEN: "${{ github.token }}", BRANCH: "${{ github.ref_name }}" }
+        run: |
+          good=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow windows-app.yml --branch "$BRANCH" --status success --limit 1 --json headSha --jq '.[0].headSha' || true)
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$good" ] && git merge-base --is-ancestor "$good" HEAD; then
+            list=$(git diff --name-only --no-renames "$good" HEAD | node scripts/ci-jobs.mjs)
+          else
+            list=$(node scripts/ci-jobs.mjs all)
+          fi
+          echo "$list"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+  types:
+    # The type check gives the same answer on every system, and Linux minutes cost half.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
   check:
+    needs: pick
+    if: needs.pick.outputs.list != '[]'
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: start, run: "node tests/windows/start-smoke.mjs" }
-          - { name: hands, run: "node --import tsx tests/windows/hands-selftest.ts" }
+        include: ${{ fromJSON(needs.pick.outputs.list) }}
     name: ${{ matrix.name }}
     steps:
       - run: git config --global core.autocrlf false

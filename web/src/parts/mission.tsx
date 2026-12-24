@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Mission, MissionState } from '../../../shared/index.ts';
 import { link } from '../lib/link.ts';
 import { cap, ms, num } from '../lib/format.ts';
-import { fail, go, toast, useStore } from '../lib/store.ts';
+import { fail, go, part, setStore, toast, useStore } from '../lib/store.ts';
 
 export const STATE: Record<MissionState, string> = { planning: 'Planning', running: 'Working', 'needs-owner': 'Needs you', done: 'Finished', failed: 'Did not work', stopped: 'Stopped' };
 export const isLive = (m: Mission): boolean => ['planning', 'running', 'needs-owner'].includes(m.state);
@@ -10,6 +10,13 @@ export const stopMission = (missionId: string, agentId?: string): void => { if (
 export const spentLine = (m: Mission, now: number): string => `${num(m.spent.tokens)} of ${num(m.budget.tokens)} tokens, ${ms(m.spent.activeMs ?? (m.ended ?? now) - m.spent.startedAt)}, ${m.spent.toolCalls} actions`;
 export const doing = (s: string | undefined, or: string): string => (s ? cap(s) : or);
 
+const resume = (id: string, unsure?: 'skip' | 'again') => { void part('POST /api/missions/:id/resume', { params: { id }, body: unsure ? { unsure } : {} }).then((m) => { setStore((s) => ({ missions: { ...s.missions, [m.id]: m } })); go('swarm'); }, fail); };
+/** A mission that waits for the owner: why, and the buttons that move it on. */
+export function Carry({ m }: { m: Mission }) {
+  if (m.state !== 'needs-owner') return null;
+  return m.unsure ? <div className="trouble"><div><b>Jarvis was closed in the middle of this step</b><p>{m.unsure}</p><p>It may already have happened. Please check, then choose.</p></div><button onClick={() => resume(m.id, 'skip')}>It happened, skip it</button><button onClick={() => resume(m.id, 'again')}>Do it again</button></div>
+    : <div className="trouble"><div><b>It waits for you</b><p>{m.error ?? 'It stopped before it was finished.'}</p></div><button className="primary" onClick={() => resume(m.id)}>Continue</button></div>;
+}
 export function NewMission({ done }: { done?(): void }) {
   const [goal, setGoal] = useState(''), [test, setTest] = useState(''), limits = useStore((s) => s.settings?.limits);
   const start = () => { if (goal.trim().length < 3) return; if (link.send({ type: 'mission.start', goal: goal.trim(), ...(test.trim() ? { finishTest: test.trim() } : {}) })) { setGoal(''); setTest(''); done?.(); } else fail(new Error('Not connected to Jarvis. Nothing was started.')); };

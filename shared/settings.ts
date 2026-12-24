@@ -11,7 +11,7 @@ export const Settings = z.object({
   }).prefault({}),
   look: z.object({
     theme: z.enum(['halcyon', 'vigil', 'crimson', 'daylight']).default('halcyon'),
-    quality: z.enum(['auto', 'low', 'medium', 'high']).default('auto'),
+    quality: z.enum(['auto', 'still', 'low', 'medium', 'high']).default('auto'),
     reducedMotion: z.boolean().default(false),
     sounds: z.boolean().default(true),
   }).prefault({}),
@@ -31,6 +31,10 @@ export const Settings = z.object({
     effort: z.enum(['none', 'low', 'medium', 'high']).default('low'),
     webSearch: z.boolean().default(true),
     fallback: z.boolean().default(true),
+    /** Helpers of a mission are shared out over all connected providers. */
+    spreadAgents: z.boolean().default(true),
+    /** Ids of providers that may see private things, besides the first one in the list. */
+    privateProviders: z.array(z.string().max(60)).max(20).default([]),
   }).prefault({}),
   /** Owner only. Using the ChatGPT plan with nobody asking is OFF until the owner turns it on. */
   background: z.object({

@@ -20,7 +20,7 @@ export type SessionDeps = {
   onSpoken?(s: { id: string; text: string; heard: boolean }): void;
   followUpMs?: number; fillerAfterMs?: number; now?: () => number;
 };
-type Part = { n: number; text: string; ms: number };
+type Part = { n: number; text: string; ms: number; /** played to its end, and written down */ said?: boolean };
 type Reply = { id: string; user: string; ctl: AbortController; parts: Part[]; done: boolean; sent: boolean; endedAt: number; say?: (t: string) => void };
 type Ask = { id: string; until: number; allowYes: boolean };
 type Heard = { text: string; ms: number };
@@ -60,6 +60,7 @@ export class VoiceSession {
       case 'endTurn': return this.onEndTurn();
       case 'paused': this.paused = m.playedMs; this.judged = false; break;
       case 'finished': if (this.reply?.id === m.id && this.reply.sent) this.finish(this.reply, Infinity); break;
+      case 'said': { const p = this.active?.id === m.id ? this.reply!.parts.find((x) => x.n === m.n && !x.said) : undefined; if (p) { p.said = true; this.d.onSpoken?.({ id: m.id, text: p.text, heard: true }); } break; } // not later: a reply can stay open for minutes while a question waits
       case 'stop': this.paused = m.playedMs; this.cancel('stopped'); break;
       case 'mic': this.byName = !m.echoCancelled; break;
       case 'listen': this.addressed(); this.listen(10_000); break;
@@ -78,9 +79,11 @@ export class VoiceSession {
     try {
       const { text } = await this.hear([...this.segs, this.audio(from, to)]); if (this.segNo !== seg || this.open !== from || !text) return;
       // Without echo cancelling our own voice fills the microphone, so look for a stop word at the very end of what we hear.
-      const tail = text.split(/[.!?,]\s+/).at(-1)!; if (this.active && this.byName && STOP.test(tail) && !isEcho(tail, this.recent)) { this.cancel('stop word'); return; }
+      const tail = text.split(/[.!?,]\s+/).at(-1)!; if (this.active && this.byName && STOP.test(tail) && !isEcho(tail, this.recent)) { this.d.onPartial?.(tail); this.cancel('stop word'); return; }
       const w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text; if (!this.meant(w.hit, text)) return;
-      if (this.active && STOP.test(cmd) && !isEcho(text, this.recent)) return; // final words decide a stop; the reply is already paused by now
+      if (this.active && STOP.test(cmd) && !isEcho(text, this.recent)) { // the hands stop now. Speech is paused already, so the final words decide about it; silent work ends now too
+        const talking = this.active.parts.some((p) => !p.said); this.d.onPartial?.(cmd); if (!talking) { this.cut = true; this.cancel('stop word'); } return;
+      }
       this.addressed(); this.d.transcript({ utteranceId: `u${this.uid}`, text: cmd || text, final: false }); if (cmd) this.d.onPartial?.(cmd);
     } catch { /* the final words will tell */ } finally { this.partialBusy = false; }
   }
@@ -162,7 +165,7 @@ export class VoiceSession {
   private finish(r: Reply, playedMs: number): void {
     if (r.done) return; r.done = true; let left = playedMs;
     for (const p of r.parts) {
-      const heard = left >= p.ms, w = p.text.split(' '), text = heard ? p.text : w.slice(0, Math.max(0, Math.floor((left / p.ms) * w.length))).join(' ');
+      if (p.said) { left -= p.ms; continue; } const heard = left >= p.ms, w = p.text.split(' '), text = heard ? p.text : w.slice(0, Math.max(0, Math.floor((left / p.ms) * w.length))).join(' ');
       if (text) this.d.onSpoken?.({ id: r.id, text, heard }); left -= p.ms;
     }
     if (r.parts.length) this.recentAt = this.d.now(); this.paused = 0; this.listen();

@@ -3,17 +3,12 @@ import { createHash, createSign, generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PLAN_SCOPE, type Endpoints } from '../../server/auth/siwc.ts';
+import { planProblem, UNSUPPORTED } from '../fake-model/plan-rules.ts';
 import type { Script, Seen, Step } from '../fake-model/server.ts';
 
-const FIELDS = new Set(['model', 'instructions', 'input', 'tools', 'store', 'stream', 'include', 'reasoning', 'prompt_cache_key', 'text']);
-const HOSTED = ['image_generation', 'file_search', 'code_interpreter', 'computer', 'mcp', 'tool_search', 'programmatic_tool_calling'];
-/** The documented limits (preview-limitations page). Returns what is wrong, or undefined. */
-export function planProblem(b: any): string | undefined {
-  if (b.store !== false) return 'store'; if (b.stream !== true) return 'stream'; if (!Array.isArray(b.input)) return 'input'; for (const k of Object.keys(b)) if (!FIELDS.has(k)) return k;
-  if (b.input.some((i: any) => i.role === 'system' || i.type === 'item_reference')) return 'input';
-  for (const t of b.tools ?? []) if (t.type === 'function' || t.type === 'custom' || HOSTED.includes(t.type)) return `tools.${t.name ?? t.type}`; return undefined;
-}
-export const strict = (s: Script): Script => { let n = 0; return (r: Seen): Step | undefined => { const p = planProblem(r.body); if (p) return { error: { status: 400, code: 'subscription_sharing_unsupported_capability', message: `Unsupported: ${p}` } }; return typeof s === 'function' ? s(r, n++) : s[n++]; }; };
+export { planProblem };
+/** For scripts. A whole server that is strict: new FakeModel().asPlan(). */
+export const strict = (s: Script): Script => { let n = 0; return (r: Seen): Step | undefined => { const p = planProblem(r.body); if (p) return { error: { status: 400, code: UNSUPPORTED, message: `Unsupported: ${p}` } }; return typeof s === 'function' ? s(r, n++) : s[n++]; }; };
 
 export async function fakeSignIn() {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 }), st = { seen: [] as { path: string; q: Record<string, string> }[], dead: false, sub: 'user-1', email: 'owner@example.com', scope: `openid profile email offline_access resource.invoke ${PLAN_SCOPE}`, refreshes: 0, expiresIn: 3600, deny: false, wrongKey: false };

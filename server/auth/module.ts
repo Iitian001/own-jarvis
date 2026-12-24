@@ -18,11 +18,11 @@ export const authModule = (ep: Endpoints = OPENAI): JarvisModule => defineModule
     }, ep);
     let note: string | undefined, trouble: string | undefined, attempt: { url: string; cancel(): void } | undefined;
     const status = (): AuthStatus => ({ signedIn: me.planAllowed, ...(me.planAllowed && me.account ? { account: me.account } : {}), ...(attempt ? { pending: true } : {}), ...((n) => (n ? { note: n } : {}))(me.signedIn && !me.planAllowed ? 'You signed in, but did not allow Jarvis to use your ChatGPT plan. Sign in again and allow it.' : me.planAllowed ? trouble : note) });
-    const tell = () => {
-      const { pending: _p, ...s } = status(); bus.emit({ type: 'auth', ...s });
+    const tell = (ended = false) => {
+      const { pending: _p, ...s } = status(); bus.emit({ type: 'auth', ...s, ...(ended ? { ended } : {}) });
       health.set({ part: 'auth', label: 'ChatGPT', status: me.planAllowed ? (trouble ? 'needs-setup' : 'ok') : 'off', detail: me.planAllowed ? (trouble ?? `Signed in${me.account ? ` as ${me.account}` : ''}.`) : 'Not signed in.', ...(me.planAllowed ? {} : { fix: 'Open Settings and press Continue with ChatGPT.' }) });
     };
-    const token = async (signal?: AbortSignal, force = false) => { const was = me.signedIn; try { return await me.accessToken(signal, force); } catch (e) { if (was && !me.signedIn) { note = 'Your ChatGPT sign-in has ended. Sign in again.'; ctx.audit.add('jarvis', 'sign-in ended', {}); tell(); } throw e; } };
+    const token = async (signal?: AbortSignal, force = false) => { const was = me.signedIn; try { return await me.accessToken(signal, force); } catch (e) { if (was && !me.signedIn) { note = 'Your ChatGPT sign-in has ended. Sign in again.'; ctx.audit.add('jarvis', 'sign-in ended', {}); tell(true); } throw e; } };
     ctx.services.provide('auth', {
       status: () => { const { pending: _p, ...s } = status(); return s; }, accessToken: token,
       trouble: (t) => { if (t === trouble) return; trouble = t; tell(); },

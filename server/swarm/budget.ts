@@ -1,4 +1,5 @@
 import type { Budget, Spent } from '../../shared/index.ts';
+import { awake } from '../core/awake.ts';
 
 export class BudgetError extends Error {
   readonly kind: 'tokens' | 'time' | 'day' | 'agents' | 'depth';
@@ -7,12 +8,14 @@ export class BudgetError extends Error {
 
 /** One per mission. Room is reserved BEFORE a model call, so agents working side by side can never overshoot together. */
 export class Meter {
-  readonly budget: Budget; readonly spent: Spent; private reserved = 0; private since = Date.now(); private before: number;
+  readonly budget: Budget; readonly spent: Spent; private reserved = 0; private since = awake(); private before: number;
   private dayLeft: () => number; private changed: (used: number) => void;
+  /** Time the mission waited for the owner. It does not count. */
+  waited: () => number = () => 0; private get active(): number { return this.before + awake() - this.since - this.waited(); }
   constructor(budget: Budget, spent: Spent, dayLeft: () => number, changed: (used: number) => void) { this.budget = budget; this.spent = spent; this.before = spent.activeMs ?? 0; this.dayLeft = dayLeft; this.changed = changed; }
-  get msLeft(): number { return this.budget.wallMs - this.before - (Date.now() - this.since); }
+  get msLeft(): number { return this.budget.wallMs - this.active; }
   get left(): number { return Math.max(0, Math.min(this.budget.tokens - this.spent.tokens, this.dayLeft()) - this.reserved); }
-  tick(): void { this.spent.activeMs = this.before + Date.now() - this.since; }
+  tick(): void { this.spent.activeMs = this.active; }
   /** Takes up to `want`, at least `min`; throws when there is less. */
   reserve(want: number, min = want): Room {
     if (this.msLeft <= 0) throw new BudgetError('time');
@@ -34,12 +37,11 @@ export class Room {
   close(total = this.used): void { if (!this.open) return; this.seen(total); this.open = false; this.free(this.held); this.held = 0; }
 }
 
-/** How many agents may talk to the model at once, over all missions. Halved for a while after a rate limit. */
+/** How many agents may talk to the model at once, over all missions. */
 export class Slots {
-  private busy = 0; private queue: { go: () => void }[] = []; private limit: () => number; private slowUntil = 0;
+  private busy = 0; private queue: { go: () => void }[] = []; private limit: () => number;
   constructor(limit: () => number) { this.limit = limit; }
-  get size(): number { const n = this.limit(); return Date.now() < this.slowUntil ? Math.max(1, Math.floor(n / 2)) : n; }
-  slowDown(ms = 120_000): void { this.slowUntil = Date.now() + ms; }
+  get size(): number { return this.limit(); }
   async run<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
     signal.throwIfAborted();
     if (this.busy < this.size) this.busy++;

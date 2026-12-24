@@ -16,9 +16,17 @@ export type GateAction = {
   preview: string;
   /** Fingerprint of the thing acted on (a control on a page). Part of the approval hash. */
   binding?: string;
+  /** For the question card, see Approval. The gate shows them; the hash covers args and binding only, so everything in here must also be in one of those. */
+  steps?: ApprovalStep[];
+  changes?: ApprovalChange[];
 };
-export type GateContext = { runId: string; origin: RunOrigin; labels: Labels; signal: AbortSignal; agentId?: string };
+export type GateContext = { runId: string; origin: RunOrigin; labels: Labels; signal: AbortSignal; agentId?: string; /** a private chat: the log says what kind of thing was done, not the words */ quiet?: boolean };
 export type Decision = { do: 'run' | 'ask' | 'refuse'; reason: string };
+
+/** One step of a longer plan, in plain words. `detail` holds text it will type or an address it will open: complete, never cut. */
+export type ApprovalStep = { text: string; detail?: string };
+/** One field that is not what the owner saw before. An empty `before` means new, an empty `after` means removed. */
+export type ApprovalChange = { label: string; before: string; after: string };
 
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled' | 'used';
 /** Built by code. The model never writes any of this. */
@@ -43,5 +51,9 @@ export type Approval = {
   created: number;
   expires: number;
   status: ApprovalStatus;
+  /** One question for a whole plan: every step a yes covers, in order. The preview says the same in one text. */
+  steps?: ApprovalStep[];
+  /** What is different since the owner last saw this (a form that was filled in again). */
+  changes?: ApprovalChange[];
 };
 export type AuditRow = { seq: number; ts: number; actor: string; kind: string; runId?: string; tool?: string; body: unknown };

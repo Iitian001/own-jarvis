@@ -5,16 +5,17 @@ import type { Providers, Route } from '../providers/service.ts';
 import type { FoundCall, Msg, Part, StepEvent } from '../providers/wire.ts';
 
 export type LoopInput = {
-  chain: Route[]; instructions: string; before: Msg[]; input: Msg;
+  chain: Route[]; instructions: string; /** `full`: this model may see private things */ before: Msg[] | ((full: boolean) => Msg[]); input: Msg;
+  /** Is something private in it by now? Read before every step; from then on only models that may see it go on. */ private: () => boolean;
   /** Read again before every step, so tools found on the way can be used. */
   tools?: () => ToolDef[]; exec?: (c: ToolCall) => Promise<ToolResult>;
   /** After each round of tools, before the model sees the results. */ afterTools?: () => void;
   signal: AbortSignal; effort?: Effort; maxSteps?: number; /** total for the whole loop */ maxTokens?: number; /** for one answer */ maxAnswer?: number; schema?: object; cacheKey?: string;
-  /** Helper agents and background work wait for a place and stop at once when the plan is used up. */ humble?: boolean; search?: boolean;
+  /** Helper agents and background work wait for a place, and do not try while the plan is used up. */ humble?: boolean; search?: boolean;
 };
 export type LoopResult = { reason: Extract<BrainEvent, { type: 'end' }>['reason']; error?: BrainError; text: string; usage: Usage; msgs: Msg[]; route?: Route; sources: { title: string; url: string }[] };
 
-const SWITCH = new Set<BrainError['kind']>(['signed-out', 'auth', 'quota', 'rate-limit', 'overloaded', 'network', 'model-not-found', 'unsupported', 'context-too-long', 'blocked-address']);
+const SWITCH = new Set<BrainError['kind']>(['plan-limit', 'signed-out', 'auth', 'quota', 'rate-limit', 'overloaded', 'network', 'model-not-found', 'unsupported', 'context-too-long', 'blocked-address']);
 const RETRY = new Set<BrainError['kind']>(['network', 'overloaded', 'rate-limit']);
 const nap = (ms: number, s: AbortSignal) => new Promise<void>((ok) => { const t = setTimeout(end, ms); function end() { clearTimeout(t); s.removeEventListener('abort', end); ok(); } s.addEventListener('abort', end, { once: true }); });
 
@@ -30,41 +31,51 @@ export function trim(msgs: Msg[], limit: number, keepPictures = 3): Msg[] {
   while (n > limit) { const at = out.findIndex((m, i) => i > 0 && m.role === 'user'); if (at < 0) break; n -= size(out.slice(0, at)); out = out.slice(at); } return out;
 }
 
-export async function* loop(p: Providers, o: LoopInput): AsyncGenerator<BrainEvent, LoopResult> {
-  const total: Usage = { input: 0, output: 0, cached: 0, reasoning: 0 }, mine: Msg[] = [o.input], sources = new Map<string, string>(); let text = '', at = 0, squeeze = 0; const chain = o.chain;
-  let route = chain[0];
+export async function* loop(p: Providers, o: LoopInput): AsyncGenerator<BrainEvent, LoopResult> { const seat: Seat = {}; try { return yield* steps(p, o, seat); } finally { seat.leave?.(); } }
+type Seat = { leave?: () => void };
+async function* steps(p: Providers, o: LoopInput, seat: Seat): AsyncGenerator<BrainEvent, LoopResult> {
+  const total: Usage = { input: 0, output: 0, cached: 0, reasoning: 0 }, mine: Msg[] = [o.input], sources = new Map<string, string>(); let text = '', squeeze = 0; const chain = o.chain, gone = new Set<string>();
+  const may = (r: Route) => !o.private() || p.seesPrivate(r.provider), pick = () => chain.find((r) => !gone.has(r.by) && may(r)), hidden = () => chain.find((r) => !gone.has(r.by) && !may(r));
+  const shut = (r: Route) => `${r.label} is connected too, but it may not see private things. You can allow that in Settings, Models.`;
+  let route = pick();
   const end = (reason: LoopResult['reason'], error?: BrainError): LoopResult => ({ reason, error, text: text.trim(), usage: total, msgs: mine, route, sources: [...sources].map(([url, title]) => ({ url, title })) });
   const finish = function* (reason: LoopResult['reason'], error?: BrainError): Generator<BrainEvent, LoopResult> { yield { type: 'end', reason, ...(error ? { error } : {}) }; return end(reason, error); };
+  if (!route && chain[0]) return yield* finish('error', { kind: 'private-data', message: `This needs private things. ${shut(chain[0])}`, providerId: chain[0].provider });
   if (!route) return yield* finish('error', { kind: 'signed-out', message: 'No model is connected yet. Sign in with ChatGPT in Settings, or add another provider there.', providerId: '' });
+  const sit = (r: Route): BrainEvent => { route = r; seat.leave?.(); if (o.humble) seat.leave = p.join(r); return { type: 'model', providerId: r.provider, label: r.label, model: r.model }; }; yield sit(route);
   const max = o.maxSteps ?? 24;
   for (let n = 0; n < max; n++) {
     let tries = 0, done: Extract<StepEvent, { t: 'done' }> | undefined, now = '';
     while (!done) {
       if (o.signal.aborted) return yield* finish('aborted');
-      const r: Route = route!; let e: BrainError | undefined, leave: (() => void) | undefined; now = '';
+      if (!may(route!)) { // it read something private on the way: only a model that may see it goes on
+        const from: Route = route!, to = pick(), why: BrainError = { kind: 'private-data', message: `This needs private things now. ${shut(from)}`, providerId: from.provider }; if (!to) return yield* finish('error', why);
+        yield { type: 'switched', from: `${from.label} (${from.model})`, to: `${to.label} (${to.model})`, because: why }; yield sit(to); tries = 0; squeeze = 0;
+      }
+      const r: Route = route!; let e: BrainError | undefined, leave: (() => void) | undefined, shutNow = false, asked = Infinity; now = '';
       const base = r.context ? r.context * 2.6 : r.local ? 40_000 : 420_000, room = base * 0.5 ** squeeze - o.instructions.length;
       try {
-        const spent = o.humble ? p.exhausted(r) : undefined; if (spent) e = spent;
-        else {
-          if (o.humble) leave = await p.slot(r, o.signal);
-          for await (const x of p.step(r, { instructions: o.instructions, msgs: trim([...o.before, ...mine], Math.max(room, 6000)), tools: o.tools?.() ?? [], effort: o.effort, schema: o.schema, maxTokens: o.maxAnswer, signal: o.signal, cacheKey: o.cacheKey, search: o.search })) {
+        if (o.humble) { leave = await p.slot(r, o.signal); e = await p.closed(r, o.signal); shutNow = !!e; }
+        if (!e) {
+          asked = p.time();
+          for await (const x of p.step(r, { instructions: o.instructions, msgs: trim([...(typeof o.before === 'function' ? o.before(p.seesPrivate(r.provider)) : o.before), ...mine], Math.max(room, 6000)), tools: o.tools?.() ?? [], effort: o.effort, schema: o.schema, maxTokens: o.maxAnswer, signal: o.signal, cacheKey: o.cacheKey, search: o.search })) {
             if (x.t === 'text') { if (!now && text && !/\s$/.test(text)) { text += '\n\n'; yield { type: 'text', delta: '\n\n' }; } now += x.d; text += x.d; yield { type: 'text', delta: x.d }; }
             else if (x.t === 'reasoning') yield { type: 'reasoning', delta: x.d };
             else if (x.t === 'done') done = x;
           }
         }
-      } catch (err) { e = p.error(err, r, o.signal.aborted); } finally { leave?.(); }
-      if (done) break;
+      } catch (err) { e = p.error(err, r, o.signal.aborted); } finally { leave?.(); if (o.humble && !shutNow) p.looked(r); }
+      if (done) { p.worked(r, asked); break; }
       if (!e || o.signal.aborted) { if (now) mine.push({ role: 'assistant', parts: [{ type: 'text', text: now + ' [interrupted]' }] }); return yield* finish('aborted'); }
       // Words were already shown or spoken: starting again would say them twice.
       if (now) { p.failed(r, e); mine.push({ role: 'assistant', parts: [{ type: 'text', text: now + ' [cut off]' }] }); return yield* finish('error', e); }
       if (e.kind === 'context-too-long' && squeeze < 2) { squeeze++; continue; }
-      if (RETRY.has(e.kind) && tries < (chain.length > at + 1 ? 1 : 2) && (e.retryAfterMs ?? 0) <= 8000) { await nap(e.retryAfterMs ?? 400 * 2 ** tries + Math.random() * 200, o.signal); tries++; continue; }
-      p.failed(r, e); const next = SWITCH.has(e.kind) ? chain[++at] : undefined; if (!next) return yield* finish('error', e);
+      if (RETRY.has(e.kind) && tries < (chain.some((x) => x.by !== r.by && !gone.has(x.by) && may(x)) ? 1 : 2) && (e.retryAfterMs ?? 0) <= 8000) { await nap(e.retryAfterMs ?? 400 * 2 ** tries + Math.random() * 200, o.signal); tries++; continue; }
+      if (!shutNow) p.failed(r, e); gone.add(r.by); const next = SWITCH.has(e.kind) ? pick() : undefined, other = !next && SWITCH.has(e.kind) ? hidden() : undefined; if (!next) return yield* finish('error', other ? { ...e, message: `${e.message} ${shut(other)}` } : e);
       // Tools that already ran are in `mine`, so the next model carries on and nothing is done twice.
-      yield { type: 'switched', from: `${r.label} (${r.model})`, to: `${next.label} (${next.model})`, because: e }; route = next; tries = 0; squeeze = 0;
+      yield { type: 'switched', from: `${r.label} (${r.model})`, to: `${next.label} (${next.model})`, because: e }; yield sit(next); tries = 0; squeeze = 0;
     }
-    const r = route!; p.worked(r); p.count(r, done.usage); for (const k of ['input', 'output', 'cached', 'reasoning'] as const) total[k] = (total[k] ?? 0) + (done.usage[k] ?? 0); yield { type: 'usage', usage: done.usage };
+    const r = route!; p.count(r, done.usage); for (const k of ['input', 'output', 'cached', 'reasoning'] as const) total[k] = (total[k] ?? 0) + (done.usage[k] ?? 0); yield { type: 'usage', usage: done.usage };
     for (const s of done.sources) sources.set(s.url, s.title);
     if (!done.calls.length || !o.exec) { mine.push(done.reason === 'length' ? { role: 'assistant', parts: [{ type: 'text', text: now }] } : done.msg); return yield* finish(done.reason); }
     // Every id is ours, so two models can never use the same one.

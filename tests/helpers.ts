@@ -21,18 +21,19 @@ export async function testApp(modules?: JarvisModule[], dataDir = tempDir(), ove
 export function autoAnswer(app: App, yes: boolean | ((a: Approval) => boolean)): Approval[] & { off(): void } {
   const seen: Approval[] = []; const off = app.core.bus.on('approval.request', (e) => { seen.push(e.approval); setImmediate(() => app.core.gate.answer(e.approval.id, e.approval.digest, typeof yes === 'function' ? yes(e.approval) : yes, 'click', false)); }); return Object.assign(seen, { off });
 }
-/** A paired page: cookie, fetch helper and socket, the same way the browser does it. */
+/** A paired page: session key, fetch helper and socket, the same way the browser does it. */
 export async function pairedPage(app: App) {
   const ticket = app.link().split('#ticket=')[1]!; const r = await fetch(`${app.url}/pair`, { method: 'POST', headers: { origin: app.url }, body: JSON.stringify({ ticket }) });
-  const cookie = r.headers.get('set-cookie')!.split(';')[0]!;
-  const api = async <T = unknown>(method: string, p: string, body?: unknown): Promise<{ status: number; body: T }> => { const x = await fetch(app.url + p, { method, headers: { cookie, ...(method === 'GET' ? {} : { origin: app.url }) }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: x.status, body: (await x.json()) as T }; };
+  const { key } = (await r.json()) as { key: string }, headers = { 'x-jarvis-key': key };
+  const api = async <T = unknown>(method: string, p: string, body?: unknown): Promise<{ status: number; body: T }> => { const x = await fetch(app.url + p, { method, headers: { ...headers, ...(method === 'GET' ? {} : { origin: app.url }) }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: x.status, body: (await x.json()) as T }; };
   const open = async () => {
-    const ws = new WebSocket(app.url.replace('http', 'ws') + '/ws', { origin: app.url, headers: { cookie } }); const events: Wire[] = []; const waiters = new Set<() => void>();
+    const ws = new WebSocket(app.url.replace('http', 'ws') + '/ws', { origin: app.url }); const events: Wire[] = []; const waiters = new Set<() => void>();
     ws.on('message', (d, bin) => { if (!bin) { events.push(JSON.parse(d.toString()) as Wire); for (const w of waiters) w(); } }); await new Promise((ok, no) => { ws.once('open', ok); ws.once('error', no); });
+    ws.send(JSON.stringify({ type: 'key', key })); await new Promise<void>((ok, no) => { ws.once('pong', () => ok()); ws.once('close', () => no(new Error('signed out'))); ws.ping(); });
     const waitFor = <T extends ServerEventType>(type: T, ok: (e: Extract<ServerEvent, { type: T }>) => boolean = () => true, ms = 5000) => new Promise<Extract<ServerEvent, { type: T }>>((yes, no) => { const look = () => { const e = events.find((x) => x.type === type && ok(x as never)); if (e) { clearTimeout(t); waiters.delete(look); yes(e as never); } }; const t = setTimeout(() => { waiters.delete(look); no(new Error(`no "${type}" event; got ${events.map((x) => x.type).join(', ')}`)); }, ms); waiters.add(look); look(); });
     return { ws, events, waitFor, send: (m: ClientMessage) => ws.send(JSON.stringify(m)), close: () => ws.close() };
   };
-  return { cookie, api, open };
+  return { key, headers, api, open };
 }
 
 /** Builds the page into its own folder, so parallel work never fights over web/dist. Pass it on: testApp(mods, undefined, { webDist: buildPage() }). */

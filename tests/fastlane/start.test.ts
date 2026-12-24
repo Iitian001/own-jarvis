@@ -1,0 +1,34 @@
+/** Right after a start, and sums in the Calculator. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { BrainEvent } from '../../shared/index.ts';
+import { defineModule, type ModuleContext } from '../../server/core/module.ts';
+import { figure, instant, type Ctx } from '../../server/fastlane/grammar.ts';
+import fastlane from '../../server/fastlane/module.ts';
+import { controlOf } from '../../server/screen/control.ts';
+import { screenModule } from '../../server/screen/module.ts';
+import { autoAnswer, testApp } from '../helpers.ts';
+import { FakeDesk } from '../screen/fake-desk.ts';
+
+async function fresh(after: number, set: (d: FakeDesk) => void = () => {}) {
+  const d = new FakeDesk(); d.appsAfter = after; set(d); let x!: ModuleContext, asked = 0; const brain = { warm() {}, async *stream(): AsyncGenerator<BrainEvent> { asked++; yield { type: 'text', delta: 'pass\n' }; yield { type: 'end', reason: 'done' }; } };
+  const app = await testApp([screenModule({ hands: (c) => { x = c; return d; } }), defineModule({ id: 'b', register(c) { c.services.provide('brain', brain as never); } }), fastlane]); const say = (text: string) => x.services.get('fastlane').tryHandle({ text, conversationId: 'c', source: 'typed', signal: new AbortController().signal }); return { d, app, c: controlOf(x.services)!, say, models: () => asked, fast: x.services.get('fastlane') };
+}
+test('"open calculator" right after a start waits for the list of programs and needs no model', async () => {
+  const r = await fresh(400); try { assert.equal(r.c.desktop.knownApps.length, 0); const x = await r.say('open calculator'); assert.ok(x.handled && x.ok && x.lane === 'instant', JSON.stringify(x)); assert.equal(r.models(), 0); assert.deepEqual(r.d.opened, ['app:Calculator']); } finally { await r.app.close(); }
+});
+test('also when the helper itself is still starting', async () => {
+  const r = await fresh(50, (d) => { const go = d.ensure.bind(d); d.ensure = async () => { await new Promise((y) => setTimeout(y, 300)); await go(); }; }); try { const x = await r.say('open calculator'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.equal(r.models(), 0); } finally { await r.app.close(); }
+});
+test('a list that never comes holds nothing up for long, and other commands do not wait at all', async () => {
+  const r = await fresh(20_000); try { let t = performance.now(); const v = await r.say('volume 30'); assert.ok(v.handled && v.ok); assert.ok(performance.now() - t < 1000); t = performance.now(); await r.say('open calculator'); const ms = performance.now() - t; assert.ok(ms > 3000 && ms < 6500, `${Math.round(ms)} ms`); } finally { await r.app.close(); }
+});
+test('"open calculator and work out 12 plus 30": no question, no model, and the answer is read from the calculator', async () => {
+  const r = await fresh(0, (d) => { d.on1['app:Calculator'] = () => { d.calculator(); }; }); try { const q = autoAnswer(r.app, false); for (const [s, a] of [['open calculator and work out 12 plus 30', '12 + 30 = 42'], ['Open the calculator app and then work out 12 plus 30 in it.', '12 + 30 = 42'], ['calculate 7.5 times 4 in the calculator', '7.5 * 4 = 30'], ['work out two hundred and six minus thirty five on the calculator', '206 - 35 = 171']] as const) { const x = await r.say(s); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.equal(x.say, a); } assert.equal(q.length, 0); assert.equal(r.models(), 0); assert.equal(r.d.opened.length, 1, 'the open calculator is used again'); } finally { await r.app.close(); }
+});
+test('sums: only two plain numbers; everything longer goes to the planner', () => {
+  const x: Ctx = { apps: ['Calculator'], open: [], people: () => [], files: [] }, got = (s: string) => { const h = instant(s, x), a = h?.kind === 'do' ? h.acts[0]! : undefined; return a?.do === 'sum' ? `${a.a}${a.op}${a.b}` : a?.do ?? 'model'; };
+  for (const [s, w] of Object.entries({ 'open calculator and add 12 and 30': '12+30', 'open calculator and divide it': 'model', 'open calculator and work out 2 + 3 * 4': 'model', 'open calculator and work out 12 plus 30 and send it to Amma': 'model', 'open the calculator': 'app', 'open calc and do 1,200 / 4': '1200/4', 'use calculator to work out 12 into 30': '12*30', 'calculate 9 x 9 using calculator': '9*9', 'open calculator and work out my taxes': 'model' })) assert.equal(got(s), w, s);
+  for (const [s, w] of Object.entries({ 'thirty five': '35', 'two hundred and six': '206', 'three thousand four hundred': '3400', 'one two': undefined, 'twenty twelve': undefined, 'five hundred apples': undefined, '1.2.3': undefined })) assert.equal(figure(s), w, s); assert.equal(instant('open calculator and work out 1 plus 2', { ...x, apps: [] }), null);
+});
+test('"volume up" said once runs once, although the words are seen early', async () => { const r = await fresh(0); try { await r.c.desktop.apps(); for (const p of ['volume', 'volume up']) { r.fast.preview!(p); await new Promise((y) => setTimeout(y, 200)); } assert.equal(r.d.volume, 40, 'seeing the words does nothing'); await r.say('volume up'); assert.equal(r.d.volume, 50); } finally { await r.app.close(); } });

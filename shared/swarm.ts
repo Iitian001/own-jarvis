@@ -7,7 +7,7 @@ export type AgentState = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 
 export type Agent = {
   id: string; missionId: string; parentId?: string; name: string; task: string; state: AgentState;
   /** Real current step, e.g. "reading bbc.com". */
-  doing?: string; tokens: number; labels?: Labels; result?: string; error?: string; started?: number; ended?: number;
+  doing?: string; tokens: number; /** who does the thinking, e.g. "ChatGPT plan" */ model?: string; labels?: Labels; result?: string; error?: string; started?: number; ended?: number;
 };
 export type Mission = {
   id: string; goal: string; finishTest?: string; state: MissionState; budget: Budget; spent: Spent; created: number; ended?: number;

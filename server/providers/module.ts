@@ -18,7 +18,7 @@ export const providersModule = (o: Options = {}): JarvisModule => defineModule({
   id: 'providers',
   migrations: [{ id: 'providers-1', sql: "alter table providers add column extra text not null default '{}'" }],
   register(ctx) {
-    const p = new Providers(ctx, o); made.set(ctx.services, p); ctx.services.provide('providers', { list: () => p.list(), ready: () => p.ready() });
+    const p = new Providers(ctx, o); made.set(ctx.services, p); ctx.services.provide('providers', { list: () => p.list(), ready: () => p.ready(), together: () => p.together(), tryAgain: () => p.tryAgain() });
     const plain = async <T>(f: () => T | Promise<T>): Promise<T> => { try { return await f(); } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, ctx.secrets.redact(e instanceof Error ? e.message : String(e))); } };
     ctx.http.route('GET /api/providers', {}, () => p.list());
     ctx.http.route('POST /api/providers', { body: Draft }, (r) => plain(() => p.add(r.body as ProviderDraft)));
@@ -26,8 +26,9 @@ export const providersModule = (o: Options = {}): JarvisModule => defineModule({
     ctx.http.route('DELETE /api/providers/:id', {}, (r) => plain(() => ({ ok: p.remove(r.params.id!) })));
     ctx.http.route('POST /api/providers/:id/test', {}, (r) => plain(() => p.test(r.params.id!, r.signal)));
     ctx.http.route('GET /api/usage', {}, () => p.usage());
-    let was: boolean | undefined; ctx.onStop(ctx.bus.on('auth', (e) => { if (e.signedIn !== was) { was = e.signedIn; void p.planReady(); } else if (e.signedIn && !e.note) p.forgive(); })); ctx.onStop(() => p.close());
+    let was: boolean | undefined; ctx.onStop(ctx.bus.on('auth', (e) => { p.signIn(e.signedIn, !!e.ended); if (e.signedIn !== was) { was = e.signedIn; void p.planReady(); } else if (e.signedIn && !e.note) p.forgive(); })); ctx.onStop(() => p.close());
+    let shown = ''; ctx.onStop(ctx.bus.on('settings', (e) => { p.seat(); const now = JSON.stringify([e.settings.brain.privateProviders, e.settings.brain.fallback]); if (now !== shown) { shown = now; p.changed(); } }));
   },
-  start(ctx) { const p = providers(ctx.services); if (ctx.services.tryGet('auth')?.status().signedIn) void p.planReady(); else p.changed(); },
+  start(ctx) { const p = providers(ctx.services), on = !!ctx.services.tryGet('auth')?.status().signedIn; p.signIn(on); if (on) void p.planReady(); else p.changed(); },
 });
 export default providersModule();

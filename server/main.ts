@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createApp } from './core/app.ts';
 import { loadConfig, ROOT } from './core/config.ts';
+import { AlreadyRunning } from './core/db.ts';
 
 const config = loadConfig(), runFile = path.join(config.dataDir, 'run.json');
 
@@ -17,13 +18,18 @@ async function reuse(): Promise<boolean> {
   try {
     const r = JSON.parse(fs.readFileSync(runFile, 'utf8')) as { port: number; launchKey: string };
     const res = await fetch(`http://127.0.0.1:${r.port}/launch`, { method: 'POST', headers: { 'x-jarvis-launch': r.launchKey }, signal: AbortSignal.timeout(1500) });
-    if (!res.ok) return false; const { url } = (await res.json()) as { url: string };
+    if (!res.ok) return false; const { url } = (await res.json()) as { url: string }; if (!url.startsWith(`http://127.0.0.1:${r.port}/#ticket=`)) return false; // some other program has the port now
     console.log(`Jarvis is already running. Open: ${url}`); if (config.openBrowser) openBrowser(url); return true;
   } catch { return false; }
 }
 
 // Let Windows finish closing the launch request before Node exits.
-if (!(await reuse())) await start();
+// Started twice at the same moment (a double click): the second one waits for the first and only opens a page there.
+if (!(await reuse())) try { await start(); } catch (e) {
+  if (!(e instanceof AlreadyRunning)) throw e; let ok = false; for (let i = 0; i < 40 && !ok; i++) { await new Promise((r) => setTimeout(r, 500)); ok = await reuse(); }
+  if (ok) setTimeout(() => process.exit(0), 1000);
+  else { console.error('Jarvis is already running, but it does not answer. Close it first (Ctrl+C in its window, or end "node" in Task Manager), then start it again.'); process.exit(1); }
+}
 
 async function start(): Promise<void> {
   let vite: { middlewares: (q: never, s: never, n: () => void) => void; close(): Promise<void> } | undefined;

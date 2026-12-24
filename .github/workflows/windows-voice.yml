@@ -1,0 +1,29 @@
+name: Windows voice
+# The speech engines on real Windows: says a sentence and hears it back. Runs when the voice part changes, or by hand.
+# The voice files (about 125 MB) are kept between runs. By hand it can also run the slow spoken conversations in a browser.
+on:
+  workflow_dispatch:
+    inputs:
+      conversations: { description: "Also run the spoken conversations in the browser (slow)", type: boolean, default: false }
+  push:
+    paths: ["server/voice/**", "tests/windows/voice-smoke.mjs", ".github/workflows/windows-voice.yml"]
+concurrency: { group: "windows-voice-${{ github.ref }}", cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  voice:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: { JARVIS_MODELS: "${{ github.workspace }}/jarvis voice ü" } # a space and an accent, as in many real user names
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - uses: actions/cache@v4
+        with: { path: "voice models", key: "voice-${{ hashFiles('server/voice/manifest.json') }}" }
+      - run: npm ci --no-audit --no-fund
+      - run: New-Item -ItemType Directory -Force 'voice models'; New-Item -ItemType Junction 'jarvis voice ü' -Target 'voice models' # the kept folder has a plain name, Jarvis sees the odd one
+      - run: node tests/windows/voice-smoke.mjs
+      - if: inputs.conversations
+        run: npm run test:e2e -- tests/voice

@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+// @ts-expect-error a plain script without types
+import { jobs } from '../../scripts/ci-jobs.mjs';
+
+test('a push starts the Windows checks it needs, and no script in tests/windows is forgotten', () => {
+  const all = () => true, names = (...f: string[]) => (jobs(f, all) as { name: string }[]).map((j) => j.name).join(' '), every = 'unit browser start tools hands attack screen';
+  assert.equal(names('web/src/App.tsx'), 'unit browser start'); assert.equal(names('server/schedule/when.ts'), 'unit browser start tools'); assert.equal(names('native/windows-hands/src/main.rs'), 'unit hands attack screen'); assert.equal(names('docs/HANDOFF.md'), ''); assert.equal(names('docs/x.md', 'server/core/gate.ts'), every); assert.equal(names('package-lock.json'), every); assert.equal(names('server/new-part/a.ts').includes('unit'), true);
+  assert.equal((jobs(null, all) as unknown[]).length, 7); assert.ok(!(jobs(null, (f: string) => !f.includes('attack')) as { name: string }[]).some((j) => j.name === 'attack'), 'a script that is not there yet starts nothing');
+  const flows = fs.readdirSync('.github/workflows').map((f) => fs.readFileSync(`.github/workflows/${f}`, 'utf8')).join('\n') + JSON.stringify(jobs(null)); for (const f of fs.readdirSync('tests/windows').filter((x) => /\.(ts|mjs)$/.test(x))) assert.ok(flows.includes(`tests/windows/${f}`), `${f} runs in no workflow`);
+});

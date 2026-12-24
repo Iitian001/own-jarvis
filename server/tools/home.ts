@@ -6,7 +6,7 @@ import type { ModuleContext } from '../core/module.ts';
 
 type State = { entity_id: string; state: string; attributes: Record<string, unknown> };
 const DO = { turn_on: 'turn_on', turn_off: 'turn_off', toggle: 'toggle', open: 'open_cover', close: 'close_cover', stop: 'stop_cover', lock: 'lock', unlock: 'unlock', set_temperature: 'set_temperature', set_brightness: 'turn_on', set_position: 'set_cover_position', set_volume: 'volume_set', play: 'media_play', pause: 'media_pause', start: 'start', return_to_base: 'return_to_base' } as const;
-const EASY = new Set(['light', 'media_player', 'fan', 'input_boolean', 'humidifier']), HEAVY = new Set(['lock', 'alarm_control_panel', 'valve', 'siren', 'water_heater', 'lawn_mower']), HIDDEN = new Set(['script', 'automation', 'scene', 'button', 'input_button']);
+const EASY = new Set(['light', 'media_player', 'fan', 'humidifier']), HEAVY = new Set(['lock', 'alarm_control_panel', 'valve', 'siren', 'water_heater', 'lawn_mower']), HIDDEN = new Set(['script', 'automation', 'scene', 'button', 'input_button']);
 
 /** Home Assistant on the owner's own network. Only this one saved address is ever contacted, with the saved token. */
 export class Home {

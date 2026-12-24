@@ -35,6 +35,6 @@ export class Nudges {
   offer(i: Idea, now = Date.now()): boolean {
     const c = this.ctx, since = (ms: number) => c.db.prepare("select count(*) from nudges where topic_key not like 'event:%' and created>?").pluck().get(now - ms) as number; if ((this.muted()[i.sort] ?? 0) > now) return false; if (i.sort !== 'event' && (since(864e5) >= 3 || since(3600e3) >= 1)) return false;
     const id = randomUUID(); if (c.db.prepare("insert or ignore into nudges values(?,?,?,?,'shown',?)").run(id, i.topic, i.level, i.text, now).changes !== 1) return false;
-    c.bus.emit({ type: 'nudge', id, level: i.level, text: i.text, topic: i.topic }); if (i.level === 'spoken') { const v = c.settings.get().voice; if (v.enabled && v.speakReplies) c.services.tryGet('voice')?.say(i.text); if (laptop().can('notify') === true) void laptop().notify('Jarvis', i.text).catch(() => {}); } return true;
+    c.bus.emit({ type: 'nudge', id, level: i.level, text: i.text, topic: i.topic }); if (i.level === 'spoken') { c.services.tryGet('voice')?.say(i.text); if (laptop().can('notify') === true) void laptop().notify('Jarvis', i.text).catch(() => {}); } return true;
   }
 }

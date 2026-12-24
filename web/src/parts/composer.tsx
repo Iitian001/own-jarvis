@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, FileText, Microphone, Paperclip, Stop, X } from '@phosphor-icons/react';
-import { fail, sendMessage, stopTalk, talkOf, toast, useStore, type Picture } from '../lib/store.ts';
+import { fail, go, mainProvider, sendMessage, stopTalk, talkOf, toast, useStore, type Picture } from '../lib/store.ts';
 import { micButton } from '../lib/voice.ts';
 
 const MAX_SIDE = 1568, MAX_PASTE = 200_000;
 async function shrink(f: Blob): Promise<Picture> {
   const img = await createImageBitmap(f), k = Math.min(1, MAX_SIDE / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height); img.close(); return { mediaType: 'image/jpeg', data: c.toDataURL('image/jpeg', .86).split(',')[1]! };
+}
+const USAGE = 'https://chatgpt.com/settings/usage';
+/** Which model answers, and plainly when its limit is reached. */
+export function Using() {
+  const p = useStore(mainProvider), next = useStore((s) => (p?.limit ? s.providers?.filter((x) => x.enabled && x.id !== p.id && x.state === 'ready' && !x.limit).sort((a, b) => a.order - b.order)[0]?.label : undefined)); if (!p) return null; const plan = p.kind === 'chatgpt-plan';
+  if (p.limit) return <div className="using limit" role="status"><p><b>{plan ? 'ChatGPT limit reached.' : `The credit at ${p.label} is used up.`}</b> {next ? `${next} answers for now.` : 'Your questions still try. Agents and background work wait.'}</p><a href={p.limit.link?.url ?? (plan ? USAGE : undefined)} target="_blank" rel="noreferrer noopener">{p.limit.link?.label ?? 'See your usage'}</a>{next ? null : <button type="button" className="link" onClick={() => go('settings', 'accounts')}>Add another provider</button>}</div>;
+  return <div className="using"><p>Using {plan ? 'ChatGPT plan' : p.label}</p>{plan ? <a href={USAGE} target="_blank" rel="noreferrer noopener">Manage usage</a> : null}</div>;
 }
 export function Composer() {
   const [text, setText] = useState(''), [images, setImages] = useState<Picture[]>([]), [pasted, setPasted] = useState<string[]>([]), [drag, setDrag] = useState(false), box = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null);
@@ -19,7 +26,7 @@ export function Composer() {
       else toast(f.size > MAX_PASTE ? `"${f.name}" is too big to paste in. Ask Jarvis to read it from its folder.` : `Jarvis can take pictures and text files here, not "${f.name}".`, 'warn');
     } catch { toast(`"${f.name}" could not be read.`, 'warn'); }
   };
-  const send = () => { if (empty) return; if (sendMessage({ text: text.trim(), images, pasted, incognito: private_ })) { setText(''); setImages([]); setPasted([]); } };
+  const send = () => { if (empty) return; if (sendMessage({ text: text.trim(), images, pasted, incognito: private_ })) { setText(''); setImages([]); setPasted([]); go('talk'); /* the answer is shown there */ } };
   useEffect(() => { // Space talks when you are not typing somewhere
     const f = (e: KeyboardEvent) => { const t = e.target as HTMLElement; if (e.code === 'Space' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && here && !t.closest('input,textarea,select,button,a,pre,[contenteditable],[tabindex],[role=dialog]')) { e.preventDefault(); void micButton(); } };
     addEventListener('keydown', f); return () => removeEventListener('keydown', f);

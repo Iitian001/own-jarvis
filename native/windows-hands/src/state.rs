@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 pub static PAUSED: AtomicBool = AtomicBool::new(false); // owner touched something while we were acting
 pub static STOPPED: AtomicBool = AtomicBool::new(false); // Esc twice; only a new task clears it
 pub static TASK: AtomicBool = AtomicBool::new(false); // a task is running
+pub static TASK_NO: AtomicU64 = AtomicU64::new(0); // number of the newest task; it only goes up
+pub static RUNNING: AtomicU64 = AtomicU64::new(0); // number of the task whose steps the hands are doing right now, 0 = none
+pub static PAUSE_ASKED: AtomicBool = AtomicBool::new(false); // paused by a button, not by a hand on the mouse: only "resume" ends it
 pub static ACTING: AtomicBool = AtomicBool::new(false); // hands are inside a step list
 pub static TAG: AtomicUsize = AtomicUsize::new(0); // random per run, placed in dwExtraInfo of our own input
 pub static OWNER_LAST: AtomicU64 = AtomicU64::new(0); // ms since start of the owner's last input
@@ -47,10 +50,13 @@ pub fn send(v: Value) { if let Some(o) = OUT.get() { let _ = o.send(v.to_string(
 /// Never blocks; for the hook thread.
 pub fn event(v: Value) { if let Some(o) = OUT.get() { let _ = o.try_send(v.to_string()); } }
 
-pub fn halted() -> bool { PAUSED.load(SeqCst) || STOPPED.load(SeqCst) }
-pub fn halt_reason() -> &'static str { if STOPPED.load(SeqCst) { "stopped" } else { "paused" } }
+/// Also true when a newer task has begun: it clears "stopped", and that must not wake the old steps up again.
+pub fn halted() -> bool { PAUSED.load(SeqCst) || STOPPED.load(SeqCst) || replaced() }
+fn replaced() -> bool { let r = RUNNING.load(SeqCst); r != 0 && r != TASK_NO.load(SeqCst) }
+pub fn halt_reason() -> &'static str { if replaced() { "old_task" } else if STOPPED.load(SeqCst) { "stopped" } else { "paused" } }
 
 pub fn pause(why: &str) {
+    if why == "asked" { PAUSE_ASKED.store(true, SeqCst) }
     if !PAUSED.swap(true, SeqCst) { wake(); event(json!({"ev":"paused","why":why,"t":now_ms()})); }
 }
 pub fn stop(why: &str) {
@@ -73,4 +79,4 @@ pub fn wait_halt() {
     let mut g = ABORT.0.lock().unwrap();
     while !halted() { g = ABORT.1.wait_timeout(g, Duration::from_millis(250)).unwrap().0; }
 }
-pub fn wait_unhalt() { while halted() { std::thread::sleep(Duration::from_millis(20)); if crate::input::holding() { crate::input::release_all(); } } }
+pub fn wait_unhalt() { while halted() { std::thread::sleep(Duration::from_millis(25)); if crate::input::holding() { crate::input::release_all(); } } }

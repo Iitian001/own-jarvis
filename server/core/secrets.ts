@@ -13,6 +13,12 @@ const SHAPES: [RegExp, string][] = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[hidden]'],
 ];
 
+/** JSON text without secrets. Each text is cleaned by itself first: cleaned as one piece, a key with a quote in it stays, and a cut-off key can take the closing quotes with it. */
+export function cleanJson(v: unknown, redact: (s: string) => string): string {
+  const walk = (x: unknown): unknown => (typeof x === 'string' ? redact(x) : Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [redact(k), walk(y)])) : x);
+  const s = JSON.stringify(walk(JSON.parse(JSON.stringify(v ?? null)))), t = redact(s); try { JSON.parse(t); return t; } catch { return s; }
+}
+
 /** One master key in the system's own store; every secret is AES-256-GCM in SQLite, tied to its name and binding (such as a provider's origin). */
 export class Secrets {
   private db: Db; private key: Buffer; private known = new Set<string>();

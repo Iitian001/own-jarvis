@@ -6,7 +6,7 @@ import { Audit } from './audit.ts';
 import { Sessions } from './auth-session.ts';
 import { Bus } from './bus.ts';
 import { loadConfig, VERSION, type Config } from './config.ts';
-import { backupDaily, migrate, openDb, type Db } from './db.ts';
+import { backupDaily, lockFolder, migrate, openDb, type Db } from './db.ts';
 import { Gate } from './gate.ts';
 import { HealthBoard, startTelemetry } from './health.ts';
 import { HttpServer, type ServerDeps } from './http.ts';
@@ -37,18 +37,21 @@ function makeLog(config: Config, redact: (s: string) => string): { log: (part: s
 
 /** Builds and starts everything. `modules: []` gives a bare core for tests; leave it out to load all parts. */
 export async function createApp(over: Partial<Config> = {}, o: { modules?: JarvisModule[]; devMiddleware?: ServerDeps['devMiddleware'] } = {}): Promise<App> {
-  const config = loadConfig(over), db = openDb(config.dbFile);
+  const config = loadConfig(over), unlock = lockFolder(config.dataDir); let app: App; try { app = await build(config, o, unlock); } catch (e) { unlock(); throw e; } return app;
+}
+async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, unlock: () => void): Promise<App> {
+  const db = openDb(config.dbFile);
   const secrets = new Secrets(db, config), redact = (s: string) => secrets.redact(s), logs = makeLog(config, redact), log = logs.log('core');
   const onError = (e: unknown, where: string) => log.error(where, e);
   const bus = new Bus((e) => onError(e, 'bus')), audit = new Audit(db, secrets.derive('audit'), redact), settings = new SettingsStore(db, bus, audit), safety = new Safety(db, bus, audit);
   const gate = new Gate({ db, bus, audit, safety, redact }), tools = new ToolRegistry(), artifacts = new Artifacts(db, config.artifactsDir), health = new HealthBoard(bus);
   const runs = new Runs({ db, bus, audit, safety, gate, tools, settings, artifacts, redact }), sessions = new Sessions(db), launchKey = randomBytes(32).toString('base64url');
   const http = new HttpServer({ config, sessions, launchKey, onError, devMiddleware: o.devMiddleware }), services = new ServiceMap();
-  const ws = new WsHub({ bus, http, onError, hello: (stale, seq) => ({ type: 'hello', version: VERSION, seq, stale, safety: safety.state, settings: settings.get(), health: health.list(), approvals: gate.open() }) });
-  coreRoutes({ config, http, ws, gate, safety, runs, audit, settings, tools, health, secrets, artifacts });
+  const ws = new WsHub({ bus, http, valid: (key) => sessions.valid(key), onError, hello: (stale, seq) => ({ type: 'hello', version: VERSION, seq, stale, safety: safety.state, settings: settings.get(), health: health.list(), approvals: gate.open() }) });
+  coreRoutes({ config, sessions, http, ws, gate, safety, runs, audit, settings, tools, health, secrets, artifacts });
 
   health.set({ part: 'storage', label: 'Memory and settings', status: 'ok', detail: secrets.note });
-  const check = audit.verify(); health.set({ part: 'log', label: 'Activity log', status: check.ok ? 'ok' : 'broken', detail: check.ok ? `${check.rows} entries, all intact` : `The log was changed: ${check.why} (entry ${check.at}).` });
+  const check = audit.verify(); health.set({ part: 'log', label: 'Activity log', status: check.ok ? 'ok' : 'broken', detail: check.ok ? 'Checked at the start, all intact.' : `The log was changed: ${check.why} (entry ${check.at}).` });
 
   const stops: (() => void | Promise<void>)[] = [];
   const ctxFor = (part: string): ModuleContext => ({ config, db, bus, log: logs.log(part), gate, runs, tools, safety, secrets, settings, audit, artifacts, http, ws, health, services, onStop: (fn) => { stops.unshift(fn); } });
@@ -67,9 +70,9 @@ export async function createApp(over: Partial<Config> = {}, o: { modules?: Jarvi
 
   let stopping: Promise<void> | undefined;
   const stop = () => (stopping ??= (async () => {
-    clearTimeout(t1); clearInterval(t2); for (const r of runs.active()) r.stop('Jarvis is closing');
+    clearTimeout(t1); clearInterval(t2); for (const r of runs.active()) r.stop('Jarvis is closing'); gate.closeAll();
     for (const s of stops) { try { await Promise.race([Promise.resolve(s()), new Promise((r) => setTimeout(r, 3000).unref())]); } catch (e) { onError(e, 'stop'); } }
-    safety.dispose(); ws.close(); await http.close(); await new Promise((r) => setTimeout(r, 20)); db.close(); logs.close();
+    safety.dispose(); ws.close(); await http.close(); await new Promise((r) => setTimeout(r, 20)); db.close(); logs.close(); unlock();
   })());
   return { config, db, ctx: ctxFor('core'), port, url, launchKey, link: () => `${url}/#ticket=${sessions.ticket()}`, stop, core: { gate, runs, safety, audit, settings, secrets, sessions, tools, bus, health, ws } };
 }

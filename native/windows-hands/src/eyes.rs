@@ -17,13 +17,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 #[derive(Clone)]
 pub struct El(pub IUIAutomationElement);
 unsafe impl Send for El {} unsafe impl Sync for El {}
-pub struct Uia(pub IUIAutomation, pub IUIAutomationCacheRequest, pub IUIAutomationCondition);
+/// .3 and .4: what to fetch, and of which controls, when only the filled-in form matters.
+pub struct Uia(pub IUIAutomation, pub IUIAutomationCacheRequest, pub IUIAutomationCondition, pub IUIAutomationCacheRequest, pub Option<IUIAutomationCondition>);
 unsafe impl Send for Uia {} unsafe impl Sync for Uia {}
 
 pub const P_INVOKE: u32 = 1; pub const P_VALUE: u32 = 2; pub const P_TOGGLE: u32 = 4; pub const P_SELECT: u32 = 8; pub const P_EXPAND: u32 = 16; pub const P_REVEAL: u32 = 32; pub const P_READONLY: u32 = 64;
 
 #[derive(Clone)]
-pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, /* what an approval shows and is tied to: the whole text, not the short form above. */ pub full: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, pub state: &'static str, pub el: El, pub gen: u64 }
+pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, /* the whole text, not the short form above */ pub full: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, /* drawn by Windows itself or a normal Windows toolkit. Web pages, and whoever does not say, are not: there a button can call itself a text field. */ pub native: bool, pub pid: u32, pub state: &'static str, pub el: El, pub gen: u64 }
 #[derive(Default)]
 pub struct Model { pub hwnd: isize, pub title: String, pub app: String, pub items: Vec<Item>, pub gen: u64, pub base: u64, pub built: u64, pub build_us: u64, pub gone: Vec<(u64, u32)>, pub err: String }
 
@@ -61,14 +62,23 @@ fn make_uia() -> Result<Uia> { unsafe {
     if let Ok(a2) = a.cast::<IUIAutomation2>() { let _ = a2.SetConnectionTimeout(1000); let _ = a2.SetTransactionTimeout(2000); let _ = a2.SetAutoSetFocus(false); }
     if let Ok(a6) = a.cast::<IUIAutomation6>() { let _ = a6.SetCoalesceEvents(CoalesceEventsOptions_Enabled); let _ = a6.SetConnectionRecoveryBehavior(ConnectionRecoveryBehaviorOptions_Enabled); }
     let c = a.CreateCacheRequest()?;
-    for p in [UIA_RuntimeIdPropertyId, UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsOffscreenPropertyId,
+    for p in [UIA_RuntimeIdPropertyId, UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsOffscreenPropertyId, UIA_FrameworkIdPropertyId, UIA_ProcessIdPropertyId,
         UIA_ValueValuePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ToggleToggleStatePropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
         UIA_IsInvokePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsScrollItemPatternAvailablePropertyId] { let _ = c.AddProperty(p); }
     let on = a.CreatePropertyCondition(UIA_IsControlElementPropertyId, &VARIANT::from(true))?;
     let vis = a.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
     let both = a.CreateAndCondition(&on, &vis).or_else(|_| a.CreateTrueCondition())?; // Wine has no "and"; off-screen items are then dropped in item()
-    Ok(Uia(a, c, both))
+    let f = a.CreateCacheRequest()?;
+    for p in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsPasswordPropertyId, UIA_NativeWindowHandlePropertyId, UIA_IsValuePatternAvailablePropertyId, UIA_ValueValuePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ToggleToggleStatePropertyId, UIA_SelectionItemIsSelectedPropertyId] { let _ = f.AddProperty(p); }
+    let only = form_parts(&a).ok(); Ok(Uia(a, c, both, f, only))
 } }
+
+/// Fields, documents, sliders, everything ticked and every chosen line, on screen or scrolled away. Windows then leaves the rest out on the other side, which is what makes this cheap.
+unsafe fn form_parts(a: &IUIAutomation) -> Result<IUIAutomationCondition> {
+    let is = |t: UIA_CONTROLTYPE_ID| a.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(t.0));
+    let mut c = a.CreateOrCondition(&a.CreatePropertyCondition(UIA_ToggleToggleStatePropertyId, &VARIANT::from(1))?, &a.CreatePropertyCondition(UIA_SelectionItemIsSelectedPropertyId, &VARIANT::from(true))?)?;
+    for t in [UIA_EditControlTypeId, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_SpinnerControlTypeId, UIA_SliderControlTypeId, UIA_CheckBoxControlTypeId] { c = a.CreateOrCondition(&c, &is(t)?)? } Ok(c)
+}
 
 fn role(ct: UIA_CONTROLTYPE_ID) -> &'static str {
     #[allow(non_upper_case_globals)]
@@ -115,7 +125,7 @@ pub unsafe fn item(e: IUIAutomationElement) -> Item {
     let id = { let mut g = IDS.lock().unwrap(); let m = g.get_or_insert_with(HashMap::new); if m.len() > 50_000 { m.clear() }
         if rid.is_empty() { NEXT.fetch_add(1, Relaxed) as u32 } else { *m.entry(rid).or_insert_with(|| NEXT.fetch_add(1, Relaxed) as u32) } };
     Item { id, role, name: clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160), value, full, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
-        focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, off: e.CachedIsOffscreen().map(|x| x.as_bool()).unwrap_or(false), state, el: El(e), gen: 0 }
+        focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, off: e.CachedIsOffscreen().map(|x| x.as_bool()).unwrap_or(false), native: e.GetCachedPropertyValueEx(UIA_FrameworkIdPropertyId, true).ok().and_then(|v| vstr(&v)).is_some_and(|f| matches!(f.as_str(), "Win32" | "WinForm" | "WPF" | "XAML" | "DirectUI")), pid: n(&e, UIA_ProcessIdPropertyId).max(0) as u32, state, el: El(e), gen: 0 }
 }
 fn useful(i: &Item) -> bool {
     if i.off || i.rect.right <= i.rect.left || i.rect.bottom <= i.rect.top { return false }
@@ -216,6 +226,55 @@ pub fn start() {
         }
     });
 }
+/// Everything filled in on one window, read from the window at this moment. This is what a yes covers besides the button itself.
+#[derive(Default)]
+pub struct Form { pub rows: Vec<(String, String)>, pub sliders: Vec<(String, String)>, /* the page: its title and address */ pub page: Option<(String, String)>, /* something in it cannot be read */ pub blind: bool, pub ms: f64 }
+const UNREAD: &str = "(cannot read)";
+impl Form {
+    /// For the question. More than 60 is said, never left out silently; the ticket covers them all.
+    pub fn shown(&self) -> Value { let mut v: Vec<Value> = self.rows.iter().take(60).map(|r| json!([r.0, r.1])).collect(); if self.rows.len() > 60 { v.push(json!(["not shown", format!("{} more fields", self.rows.len() - 60)])) } json!(v) }
+}
+pub fn form(u: &Uia, h: isize, at: Option<(i32, i32)>) -> Form { unsafe {
+    let t = Instant::now(); let mut f = Form::default(); let mut area = 0i64; let every = u.0.CreateTrueCondition().ok();
+    for r in roots(h) {
+        let all = u.0.ElementFromHandle(HWND(r as _)).and_then(|e| match (&u.4, &every) { (Some(c), _) => e.FindAllBuildCache(TreeScope_Descendants, c, &u.3).or_else(|x| if x.code().is_ok() { Err(x) } else if let Some(a) = &every { e.FindAllBuildCache(TreeScope_Descendants, a, &u.3) } else { Err(x) }), (None, Some(a)) => e.FindAllBuildCache(TreeScope_Descendants, a, &u.3), _ => Err(Error::from(E_FAIL)) });
+        let a = match all { Ok(a) => a, Err(x) if x.code().is_ok() => continue, Err(_) => { f.rows.push(("part of this window".into(), UNREAD.into())); f.blind = true; continue } };
+        let len = a.Length().unwrap_or(0); if len > 5000 { f.rows.push(("this window".into(), "has too many fields to read".into())); f.blind = true }
+        for k in 0..len.min(5000) { let Ok(e) = a.GetElement(k) else { f.blind = true; continue };
+            let r = role(e.CachedControlType().unwrap_or_default()); let name = || clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160);
+            if e.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId, false).map(|v| { let a = &v.Anonymous.Anonymous; a.vt == VT_BOOL && a.Anonymous.boolVal.0 != 0 }).unwrap_or(false) { continue }
+            let has = b(&e, UIA_IsValuePatternAvailablePropertyId); let val = || e.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true).ok().and_then(|v| vstr(&v)).unwrap_or_default();
+            let put = match r {
+                "edit" | "combo" | "spinner" | "slider" => Some(if has { val() } else if let Some(v) = plain(&e, r) { v } else { f.blind = true; UNREAD.into() }),
+                "document" => { let v = if has { val() } else { String::new() };
+                    if (has && b(&e, UIA_ValueIsReadOnlyPropertyId)) || (v.contains("://") && !v.contains(char::is_whitespace)) { // a page, not a field
+                        let q = e.CachedBoundingRectangle().unwrap_or_default(); let s = (q.right - q.left) as i64 * (q.bottom - q.top) as i64;
+                        if s > area && at.is_none_or(|(x, y)| x >= q.left && x < q.right && y >= q.top && y < q.bottom) { area = s; f.page = Some((name(), whole(&v))) } None }
+                    else if has { Some(v) } else { editor(&e) } }
+                "checkbox" | "radio" | "button" | "splitbutton" | "item" | "row" | "treeitem" => match n(&e, UIA_ToggleToggleStatePropertyId) { 1 => Some("ticked".into()), 2 if r == "checkbox" => Some("partly ticked".into()), -1 if r == "checkbox" => { let v = plain(&e, r); if v.is_none() { f.blind = true } Some(v.unwrap_or(UNREAD.into())) } _ if b(&e, UIA_SelectionItemIsSelectedPropertyId) => Some(if r == "radio" { "ticked" } else { "chosen" }.into()), _ => None },
+                _ => None };
+            if let Some(v) = put { if !v.is_empty() { (if r == "slider" { &mut f.sliders } else { &mut f.rows }).push((name(), whole(&v))) } }
+        }
+    }
+    f.ms = t.elapsed().as_micros() as f64 / 1000.0; f
+} }
+/// Fields that do not tell their text through UI Automation: numbers on a spinner or slider, and old edit and tick boxes, where the window itself is asked.
+unsafe fn plain(e: &IUIAutomationElement, role: &str) -> Option<String> {
+    if matches!(role, "spinner" | "slider") { return e.GetCurrentPatternAs::<IUIAutomationRangeValuePattern>(UIA_RangeValuePatternId).and_then(|p| p.CurrentValue()).ok().map(|v| v.to_string()) }
+    let ask = |h: HWND, m: u32, w: usize, l: isize| { let mut r = 0usize; (SendMessageTimeoutW(h, m, WPARAM(w), LPARAM(l), SMTO_ABORTIFHUNG, 200, Some(&mut r)).0 != 0).then_some(r) };
+    let q = e.CachedBoundingRectangle().unwrap_or_default(); let mut p = POINT { x: (q.left + q.right) / 2, y: (q.top + q.bottom) / 2 }; let mut h = e.CachedNativeWindowHandle().unwrap_or_default();
+    if h.0.is_null() { h = GetAncestor(WindowFromPoint(p), GA_ROOT); let _ = windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut p); h = RealChildWindowFromPoint(h, p) }
+    let mut c = [0u16; 32]; let k = GetClassNameW(h, &mut c) as usize; let class = String::from_utf16_lossy(&c[..k]).to_lowercase();
+    if role == "checkbox" { return if class == "button" { ask(h, 0xF0, 0, 0).map(|v| ["", "ticked", "partly ticked"][v.min(2)].into()) } else { None } } // BM_GETCHECK
+    if class != "edit" || GetWindowLongW(h, GWL_STYLE) as u32 & 0x20 != 0 { return None }
+    let mut b = vec![0u16; 32768]; ask(h, WM_GETTEXT, b.len(), b.as_mut_ptr() as isize).map(|n| String::from_utf16_lossy(&b[..n.min(b.len())]))
+}
+/// A document without a plain value, such as Word or the text of a mail in Outlook. None = only for reading.
+unsafe fn editor(e: &IUIAutomationElement) -> Option<String> {
+    let r = match e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|p| p.DocumentRange()) { Ok(r) => r, Err(_) => return None };
+    if r.GetAttributeValue(UIA_IsReadOnlyAttributeId).is_ok_and(|v| { let a = &v.Anonymous.Anonymous; a.vt == VT_BOOL && a.Anonymous.boolVal.0 != 0 }) { return None }
+    Some(r.GetText(200_000).map(|s| s.to_string()).unwrap_or_else(|_| UNREAD.into()))
+}
 pub fn change_seq() -> u64 { *CH.0.lock().unwrap() }
 pub fn wait_change(seen: u64, ms: u64) -> u64 { let g = CH.0.lock().unwrap(); if *g != seen { return *g } *CH.1.wait_timeout(g, Duration::from_millis(ms)).unwrap().0 }
 
@@ -281,16 +340,12 @@ pub fn items(max: usize) -> Value {
     let g = MODEL.read().unwrap(); let Some(m) = g.as_ref() else { return json!({"gen":0,"items":[]}) };
     json!({"gen":m.gen,"hwnd":m.hwnd,"title":m.title,"app":m.app,"age":now_ms()-m.built,"stale":DIRTY_AT.load(Relaxed)!=0,"total":m.items.len(),"items":m.items.iter().take(max).map(rec).collect::<Vec<_>>(),"err":m.err})
 }
-/// The web page or document that holds a point (its value is the address in Chromium browsers), and the filled-in fields of the window.
-/// `fresh`: a question to the owner is about to be asked, so every field is read from the window itself; our list may be a moment old.
-pub fn around(h: isize, at: Option<(i32, i32)>, me: Option<u32>, fresh: Option<&Uia>) -> (Value, Value) {
+/// The web page or document that holds a point (its value is the address in Chromium browsers), and the filled-in fields, from the list in memory. A question to the owner uses `form` instead.
+pub fn around(h: isize, at: Option<(i32, i32)>, me: Option<u32>) -> (Value, Value) {
     let g = MODEL.read().unwrap(); let Some(m) = g.as_ref().filter(|m| m.hwnd == h) else { return (Value::Null, json!([])) };
     let area = |i: &Item| (i.rect.right - i.rect.left) as i64 * (i.rect.bottom - i.rect.top) as i64;
     let doc = m.items.iter().filter(|i| i.role == "document" && Some(i.id) != me && at.is_none_or(|(x, y)| x >= i.rect.left && x < i.rect.right && y >= i.rect.top && y < i.rect.bottom)).max_by_key(|i| area(i));
-    // Everything that is filled in: texts in full, and boxes that are ticked. More than 60 is said, never left out silently.
     let page = doc.map(|d| json!([d.name, if d.full.is_empty() { &d.value } else { &d.full }])).unwrap_or(Value::Null); let page_id = doc.map(|d| d.id);
-    let boxes: Vec<Item> = m.items.iter().filter(|i| Some(i.id) != page_id && !i.password && matches!(i.role, "edit" | "combo" | "document" | "checkbox" | "radio")).cloned().collect(); drop(g);
-    let all: Vec<Value> = boxes.into_iter().take(200).map(|i| fresh.and_then(|u| refetch(u, &i)).unwrap_or(i)).filter_map(|i| if !i.full.is_empty() { Some(json!([i.name, i.full])) } else if (matches!(i.role, "checkbox") && matches!(i.state, "on" | "mixed")) || (i.role == "radio" && matches!(i.state, "on" | "selected")) { Some(json!([i.name, "ticked"])) } else { None }).collect();
-    let more = all.len().saturating_sub(60); let mut f: Vec<Value> = all.into_iter().take(60).collect(); if more > 0 { f.push(json!(["not shown", format!("{more} more fields")])) }
+    let f: Vec<Value> = m.items.iter().filter(|i| Some(i.id) != page_id && !i.password).filter_map(|i| if !i.full.is_empty() { Some(json!([i.name, i.full])) } else if matches!(i.role, "checkbox" | "radio") && matches!(i.state, "on" | "mixed" | "selected") { Some(json!([i.name, if i.state == "mixed" { "partly ticked" } else { "ticked" }])) } else { None }).take(60).collect();
     (page, json!(f))
 }

@@ -10,18 +10,36 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub struct Info { pub title: String, pub app: String, pub class: String, pub pid: u32, pub rect: RECT }
+/// `app`: file name in small letters. `path` and `pkg` say which program it really is, asked of the running process: a title can say anything.
+pub struct Info { pub title: String, pub app: String, pub path: String, pub pkg: String, pub class: String, pub pid: u32, pub rect: RECT }
 pub fn info(h: isize) -> Info { unsafe {
     let w = HWND(h as _); let mut t = [0u16; 512]; let n = GetWindowTextW(w, &mut t) as usize; let mut c = [0u16; 128]; let k = GetClassNameW(w, &mut c) as usize;
     let mut pid = 0; GetWindowThreadProcessId(w, Some(&mut pid)); let mut r = RECT::default(); let _ = GetWindowRect(w, &mut r);
     let mut r2 = RECT::default(); if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r2 as *mut _ as _, 16).is_ok() && r2.right > r2.left { r = r2 }
-    Info { title: String::from_utf16_lossy(&t[..n]), app: exe(pid), class: String::from_utf16_lossy(&c[..k]), pid, rect: r }
+    let class = String::from_utf16_lossy(&c[..k]); let own = program(pid); let app = file(&own.0);
+    // Store apps sit in a frame that belongs to Windows. The app itself is the process of the window inside; when that is not there, which app it is stays unknown.
+    let (path, pkg) = if class == "ApplicationFrameWindow" { core(h).map(program).unwrap_or_default() } else { own };
+    Info { title: String::from_utf16_lossy(&t[..n]), app, path, pkg, class, pid, rect: r }
 } }
-pub fn exe(pid: u32) -> String { unsafe {
-    let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
-    let mut b = [0u16; 600]; let mut n = 600; let r = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n); let _ = CloseHandle(p);
-    if r.is_err() { return String::new() } String::from_utf16_lossy(&b[..n as usize]).rsplit('\\').next().unwrap_or("").to_lowercase()
+fn file(path: &str) -> String { path.rsplit('\\').next().unwrap_or("").to_lowercase() }
+fn core(h: isize) -> Option<u32> { unsafe { let c = FindWindowExW(Some(HWND(h as _)), None, w!("Windows.UI.Core.CoreWindow"), None).ok()?; let mut p = 0; GetWindowThreadProcessId(c, Some(&mut p)); (p != 0).then_some(p) } }
+/// Full path of the running file, and the Store package it belongs to ("" = none). Both empty when Windows does not say.
+pub fn program(pid: u32) -> (String, String) { unsafe {
+    let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return Default::default() };
+    let mut b = [0u16; 1024]; let mut n = 1024; let r = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n);
+    let mut f = [0u16; 256]; let mut k = 256; let g = windows::Win32::Storage::Packaging::Appx::GetPackageFamilyName(p, &mut k, Some(PWSTR(f.as_mut_ptr()))); let _ = CloseHandle(p);
+    if r.is_err() { return Default::default() } (String::from_utf16_lossy(&b[..n as usize]), if g == ERROR_SUCCESS && k > 0 { String::from_utf16_lossy(&f[..k as usize - 1]) } else { String::new() })
 } }
+/// The program behind one control. A part drawn by another process (a web view, the frame's own title bar) is that other program, not the one around it.
+pub fn behind(w: &Info, pid: u32) -> (String, String) {
+    let same = pid == 0 && w.class != "ApplicationFrameWindow" || pid != 0 && (pid == w.pid && w.class != "ApplicationFrameWindow" || w.class == "ApplicationFrameWindow" && !w.path.is_empty() && program(pid) == (w.path.clone(), w.pkg.clone()));
+    if same { (w.path.clone(), w.pkg.clone()) } else if pid != 0 { program(pid) } else { Default::default() }
+}
+/// Consoles, password windows and system tools. Nothing is ever pressed or typed there.
+pub fn off_limits(w: &Info) -> bool {
+    matches!(w.class.as_str(), "ConsoleWindowClass" | "CASCADIA_HOSTING_WINDOW_CLASS" | "PseudoConsoleWindow") || w.pkg.to_lowercase().starts_with("microsoft.sechealthui") || matches!(w.app.trim_end_matches(".exe"), "windowsterminal" | "wt" | "conhost" | "openconsole" | "cmd" | "powershell" | "pwsh" | "bash" | "wsl" | "mintty"
+        | "credentialuibroker" | "consent" | "sechealthui" | "regedit" | "mmc" | "taskmgr" | "lockapp" | "logonui" | "1password" | "bitwarden" | "keepass" | "keepassxc" | "lastpass" | "dashlane")
+}
 /// 0x2000 = normal, 0x3000 = administrator. None = we were not allowed to look, which we treat as higher than ours.
 pub fn integrity(pid: Option<u32>) -> Option<u32> { unsafe {
     let p = match pid { Some(p) => OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, p).ok()?, None => GetCurrentProcess() };
@@ -44,7 +62,7 @@ pub fn list() -> Value { unsafe {
         let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32; if ex & WS_EX_TOOLWINDOW.0 != 0 { return TRUE }
         let mut cloak = 0u32; let _ = DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloak as *mut _ as _, 4); if cloak != 0 { return TRUE }
         let i = info(w.0 as isize);
-        v.push(json!({"hwnd":w.0 as isize,"title":i.title,"app":i.app,"class":i.class,"pid":i.pid,"min":IsIconic(w).as_bool(),"rect":[i.rect.left,i.rect.top,i.rect.right-i.rect.left,i.rect.bottom-i.rect.top],"admin":above_us(w.0 as isize)})); TRUE
+        v.push(json!({"hwnd":w.0 as isize,"title":i.title,"app":i.app,"path":i.path,"pkg":i.pkg,"class":i.class,"pid":i.pid,"min":IsIconic(w).as_bool(),"rect":[i.rect.left,i.rect.top,i.rect.right-i.rect.left,i.rect.bottom-i.rect.top],"admin":above_us(w.0 as isize)})); TRUE
     }
     let mut v: Vec<Value> = vec![]; let _ = EnumWindows(Some(cb), LPARAM(&mut v as *mut _ as isize)); json!({"front":GetForegroundWindow().0 as isize,"windows":v})
 } }

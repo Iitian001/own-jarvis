@@ -67,4 +67,8 @@ export const coreMigrations: Migration[] = [
   create table macros(name text primary key, phrase text not null, steps text not null, sha text not null, uses int not null default 0, last_used int, created int not null) without rowid;
   create table screen_timings(id integer primary key, ts int not null, command text not null, lane text not null, ms real not null, ok int not null);
   ` },
+  /* Older sessions were kept in a cookie, which other local programs could read. They end here; one "npm start" opens a new page. Nothing else changes. */
+  { id: 'core-2', sql: 'delete from auth_sessions' },
+  /* the steps and changes on a question card, so they are still there after the page is opened again */
+  { id: 'core-3', sql: 'alter table approvals add column extra text' },
 ];

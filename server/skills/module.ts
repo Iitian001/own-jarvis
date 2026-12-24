@@ -1,6 +1,7 @@
 import * as z from 'zod';
 import { defineTool, errorText } from '../../shared/index.ts';
 import { HttpError } from '../core/http.ts';
+import { urlsIn } from '../core/gate.ts';
 import { defineModule } from '../core/module.ts';
 import { wrapOutside } from '../core/runs.ts';
 import { makeSkill } from './forge.ts';
@@ -26,11 +27,11 @@ export default defineModule({
     ctx.tools.register(defineTool({
       name: 'use_skill', title: 'Use a skill', core: true, description: 'Use one of the skills listed in your instructions. A guide gives back steps to follow; other skills run and give back a result.',
       input: z.object({ name: Name, args: z.record(z.string(), z.unknown()).default({}) }),
-      risk: 1, kind: 'local', reversible: true, timeoutMs: 20 * 60_000, // it may wait for the owner's OK inside
+      risk: 1, kind: 'local', reversible: true, flow: { echoes: true }, timeoutMs: 20 * 60_000, // it may wait for the owner's OK inside
       preview: (a) => `${a.name} ${JSON.stringify(a.args)}`, bind: (a) => { const s = skills.get(a.name); return s?.state === 'active' ? s.sha : ''; },
       run: async (a, c) => {
         const parent = ctx.runs.get(c.runId); if (!parent) throw new Error('This work is already over.');
-        const r = await skills.run(a.name, a.args, parent, c.callId, c.report, c.signal), t = typeof r.value === 'string' ? r.value : JSON.stringify(r.value); return r.untrusted ? wrapOutside(t, `skill ${a.name}`) : t;
+        const r = await skills.run(a.name, a.args, parent, c.callId, c.report, c.signal), t = typeof r.value === 'string' ? r.value : JSON.stringify(r.value); if (r.guide) c.mark({ urls: urlsIn(t) }); return r.untrusted ? wrapOutside(t, `skill ${a.name}`) : t;
       },
     }));
     ctx.tools.register(defineTool({

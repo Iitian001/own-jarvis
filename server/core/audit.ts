@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { AuditRow } from '../../shared/index.ts';
 import { kv, type Db } from './db.ts';
+import { cleanJson } from './secrets.ts';
 
 type Row = { seq: number; ts: number; actor: string; kind: string; run_id: string | null; tool: string | null; body: string; prev: string; mac: string };
 const MAX = 8000;
@@ -17,7 +18,7 @@ export class Audit {
   private head(seq: number, mac: string): string { return createHmac('sha256', this.key).update(`head:${seq}:${mac}`).digest('hex'); }
 
   add(actor: string, kind: string, body: unknown, ref: { runId?: string; tool?: string } = {}): number {
-    let text = this.redact(JSON.stringify(body ?? null));
+    let text = cleanJson(body, this.redact);
     if (text.length > MAX) text = JSON.stringify({ cut: true, start: text.slice(0, MAX) });
     const r = { seq: this.seq + 1, ts: Date.now(), actor, kind, run_id: ref.runId ?? null, tool: ref.tool ?? null, body: text, prev: this.last };
     const mac = this.mac(r);
@@ -30,8 +31,11 @@ export class Audit {
     return r.seq;
   }
   list(o: { limit?: number; before?: number; runId?: string } = {}): AuditRow[] {
-    const rows = this.db.prepare('select * from audit where seq < @before and (@run is null or run_id = @run) order by seq desc limit @limit').all({ before: o.before ?? Number.MAX_SAFE_INTEGER, run: o.runId ?? null, limit: Math.min(o.limit ?? 200, 1000) }) as Row[];
-    return rows.map((r) => ({ seq: r.seq, ts: r.ts, actor: r.actor, kind: r.kind, runId: r.run_id ?? undefined, tool: r.tool ?? undefined, body: JSON.parse(r.body) as unknown }));
+    // Rows are never changed; what the owner asked to forget (server/tools/forgotten.ts) is left out here.
+    const gone = this.db.prepare("select 1 from sqlite_master where name='audit_hidden'").get() ? 'seq in (select seq from audit_hidden)' : '0';
+    const rows = this.db.prepare(`select *, ${gone} as gone from audit where seq < @before and (@run is null or run_id = @run) order by seq desc limit @limit`).all({ before: o.before ?? Number.MAX_SAFE_INTEGER, run: o.runId ?? null, limit: Math.min(o.limit ?? 200, 1000) }) as (Row & { gone: number })[];
+    const read = (r: Row): unknown => { try { return JSON.parse(r.body) as unknown; } catch { return { text: r.body }; } }; // a row an older version saved badly must not hide the whole log
+    return rows.map((r) => ({ seq: r.seq, ts: r.ts, actor: r.actor, kind: r.kind, runId: r.run_id ?? undefined, tool: r.tool ?? undefined, body: r.gone ? { ...(/^(ask|approved|denied)$/.test(r.kind) ? { id: (read(r) as { id?: string }).id } : {}), preview: '(forgotten)', args: '(forgotten)' } : read(r) }));
   }
   verify(): { ok: boolean; rows: number; at?: number; why?: string } {
     let prev = 'start', n = 0;

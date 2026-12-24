@@ -2,7 +2,7 @@
 //! It opens no port, writes no file and starts no other process except what "open" is asked for.
 #![windows_subsystem = "windows"]
 #![allow(clippy::missing_safety_doc)]
-mod cap; mod eyes; mod guard; mod hands; mod hooks; mod input; mod overlay; mod routes; mod state; mod win;
+mod cap; mod eyes; mod guard; mod hands; mod hooks; mod input; mod overlay; mod routes; mod state; mod tickets; mod win;
 use serde_json::{json, Value};
 use state::*;
 use std::sync::atomic::Ordering::*;
@@ -33,7 +33,7 @@ fn main() {
     let hands = lane(move || { let u = u(); Box::new(move |m| match (&u, m["op"].as_str()) { (_, Some("idle")) => Value::Null, (Ok(u), _) => hands::run(u, m), (Err(e), _) => json!({"err":e.to_string()}) }) });
     let look = lane(move || { let u = u(); Box::new(move |m| { let Ok(u) = &u else { return json!({"err":"uia"}) }; match m["op"].as_str().unwrap_or("") {
         "at" => { let (x, y) = (m["x"].as_i64().unwrap_or(0) as i32, m["y"].as_i64().unwrap_or(0) as i32); json!({"line":eyes::at(u, x, y).as_ref().map(eyes::line),"hwnd":win::at(x, y)}) }
-        "fact" => hands::fact(u, m),
+        "fact" => hands::fact(u, m), "ticket" => hands::ticket(m),
         "text" => eyes::find(m).map(|(i, _)| json!({"text":eyes::text(u, &i, m["max"].as_i64().unwrap_or(20000) as i32)})).unwrap_or(json!({"err":"not_found"})),
         "read" => { let h = m["hwnd"].as_i64().unwrap_or(0) as isize; let b = eyes::build(u, h); json!({"title":b.title,"app":b.app,"build_ms":b.build_us as f64/1000.0,"lines":b.items.iter().map(eyes::line).collect::<Vec<_>>(),"err":b.err}) }
         _ => Value::Null } }) });
@@ -41,7 +41,9 @@ fn main() {
     let route = lane(|| { routes::index(); Box::new(|m| match m["op"].as_str().unwrap_or("") {
         "apps" => { if m["refresh"] == true { routes::index(); } json!({"apps":routes::apps(m["q"].as_str().unwrap_or(""))}) }
         "volume" => wrap(routes::volume(m)), "media" => wrap(routes::media(m["cmd"].as_str().unwrap_or("info"))),
-        "com" => { let p = m["path"].as_array().cloned().unwrap_or_default(); let fp = json!({"act":"com","progid":m["progid"],"path":p}); if m["approved"] != fp { return json!({"err":"needs_approval","target":fp}) } wrap(routes::com(m["progid"].as_str().unwrap_or(""), m["running"] == true, &p)) }
+        // Office can do anything at all, so: only for the task that is running, and one yes for one call.
+        "com" => { let p = m["path"].as_array().cloned().unwrap_or_default(); let show = json!({"act":"com","progid":m["progid"],"path":p,"running":m["running"] == true}); if m["dry"] != true { if !TASK.load(SeqCst) || m["task"].as_u64() != Some(TASK_NO.load(SeqCst)) { return json!({"err":"old_task"}) } if halted() { return json!({"err":halt_reason()}) } if !watched() { return json!({"err":"no_watcher"}) } }
+            if let Err(x) = hands::need(m, m["dry"] == true, &show, "", Some("controls a program directly"), None) { return x } tickets::ACTS.fetch_add(1, SeqCst); wrap(routes::com(m["progid"].as_str().unwrap_or(""), m["running"] == true, &p)) }
         _ => Value::Null }) });
     send(json!({"ev":"ready","version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"hook":HOOK_OK.load(SeqCst),"tid":hooks::HOOK_TID.load(SeqCst),"tag":TAG.load(SeqCst),"dpi_v2":v2,"admin":win::integrity(None).unwrap_or(0) >= 0x3000,"monitors":win::monitors(),"start_ms":now_us() as f64/1000.0}));
     if std::env::args().any(|a| a == "--recover") { input::recover(); }
@@ -56,17 +58,20 @@ fn main() {
             "ping" => answer(&m, t, json!({"ok":true})),
             "pause" => { pause("asked"); answer(&m, t, json!({"ok":true})) }
             "stop" => { stop("asked"); answer(&m, t, json!({"ok":true})) }
-            "resume" => { let ok = !STOPPED.load(SeqCst); if ok { PAUSED.store(false, SeqCst) } answer(&m, t, json!({"ok":ok})) }
-            "task" => { let on = m["on"] == true; if on { STOPPED.store(false, SeqCst); PAUSED.store(false, SeqCst) } TASK.store(on, SeqCst); if !on { overlay::cmd(overlay::Cmd::Hide) } answer(&m, t, json!({"ok":true})) }
+            "resume" => { let ok = !STOPPED.load(SeqCst); if ok { PAUSED.store(false, SeqCst); PAUSE_ASKED.store(false, SeqCst) } answer(&m, t, json!({"ok":ok})) }
+            "task" => { let on = m["on"] == true; let no = m["task"].as_u64().unwrap_or(0);
+                // A task that was stopped or replaced can never be switched on again.
+                if on && no <= TASK_NO.load(SeqCst) { answer(&m, t, json!({"err":"old_task"})); continue }
+                if on { TASK_NO.store(no, SeqCst); wake(); STOPPED.store(false, SeqCst) } tickets::forget(); PAUSED.store(false, SeqCst); PAUSE_ASKED.store(false, SeqCst); TASK.store(on, SeqCst); if !on { overlay::cmd(overlay::Cmd::Hide) } answer(&m, t, json!({"ok":true})) }
             "watch" => { let on = m["on"] == true; WATCH.store(on, SeqCst); eyes::kick(); answer(&m, t, json!({"ok":true})) }
             "list" => { let v = if m["items"] == true { eyes::items(m["max"].as_u64().unwrap_or(400) as usize) } else { eyes::list(m["since"].as_u64().unwrap_or(0), m["max"].as_u64().unwrap_or(400) as usize) }; answer(&m, t, v) }
             "windows" => answer(&m, t, win::list()),
             "monitors" => answer(&m, t, json!({"monitors":win::monitors()})),
-            "config" => { if let Some(x) = m["slop"].as_i64() { SLOP.store(x as i32, SeqCst) } if let Some(x) = m["ignore_foreign"].as_bool() { IGNORE_FOREIGN.store(x, SeqCst) } if let Some(x) = m["talk_key"].as_str() { TALK_VK.store(input::vk(x).unwrap_or(0) as u32, SeqCst) } if let Some(x) = m["overlay"].as_bool() { overlay::ON.store(x, SeqCst) } answer(&m, t, json!({"ok":true})) }
-            "status" => answer(&m, t, json!({"paused":PAUSED.load(SeqCst),"stopped":STOPPED.load(SeqCst),"acting":ACTING.load(SeqCst),"hook":HOOK_OK.load(SeqCst),"watched":watched(),"own":OWN_SEEN.load(SeqCst),"owner":OWNER_SEEN.load(SeqCst),"foreign":FOREIGN_SEEN.load(SeqCst),"uia_events":eyes::UIA_EVENTS.load(SeqCst),"desktop_ok":win::normal_desktop(),"cursor":input::cursor(),"overlay":[overlay::HW[0].load(SeqCst),overlay::HW[1].load(SeqCst)]})),
+            "config" => { guard::config(&m); if let Some(x) = m["ticket_ms"].as_u64() { tickets::LIFE.fetch_min(x, SeqCst); } if let Some(x) = m["overlay"].as_bool() { overlay::ON.store(x, SeqCst) } answer(&m, t, json!({"ok":true})) }
+            "status" => answer(&m, t, json!({"paused":PAUSED.load(SeqCst),"stopped":STOPPED.load(SeqCst),"asked":PAUSE_ASKED.load(SeqCst),"task":TASK_NO.load(SeqCst),"acting":ACTING.load(SeqCst),"hook":HOOK_OK.load(SeqCst),"watched":watched(),"own":OWN_SEEN.load(SeqCst),"owner":OWNER_SEEN.load(SeqCst),"foreign":FOREIGN_SEEN.load(SeqCst),"uia_events":eyes::UIA_EVENTS.load(SeqCst),"desktop_ok":win::normal_desktop(),"cursor":input::cursor(),"overlay":[overlay::HW[0].load(SeqCst),overlay::HW[1].load(SeqCst)]})),
             "box" => { let n = |k: usize| m["rect"][k].as_i64().unwrap_or(0) as i32; overlay::cmd(if m["rect"].is_array() { overlay::Cmd::Box(windows::Win32::Foundation::RECT { left: n(0), top: n(1), right: n(0) + n(2), bottom: n(1) + n(3) }) } else { overlay::Cmd::Hide }); answer(&m, t, json!({"ok":true})) }
             "do" => { let _ = hands.send((m, t)); }
-            "at" | "text" | "read" | "fact" => { let _ = look.send((m, t)); }
+            "at" | "text" | "read" | "fact" | "ticket" => { let _ = look.send((m, t)); }
             "shot" | "settle" => { let _ = shots.send((m, t)); }
             "apps" | "volume" | "media" | "com" => { let _ = route.send((m, t)); }
             _ => answer(&m, t, json!({"err":"unknown_op"})),

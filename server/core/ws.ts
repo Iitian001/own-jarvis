@@ -6,27 +6,38 @@ import type { HttpServer } from './http.ts';
 
 export type Conn = { id: number; send(e: ServerEvent): void; sendBinary(channel: number, tag: number, data: Uint8Array): void };
 type Handler = { schema: z.ZodType; fns: Set<(m: never, c: Conn) => unknown> };
-const KEEP = 1500, MAX_BUFFER = 8 << 20;
+const KEEP = 1500, MAX_BUFFER = 8 << 20, KEY_MS = 5000, MAX_STRANGERS = 16;
+/** The page closes for good on this code: its session key is not valid. */
+export const SIGNED_OUT = 4401;
 
 /** Sends every bus event to the owner's pages, and hands checked messages to the parts. */
 export class WsHub {
   private wss = new WebSocketServer({ noServer: true, maxPayload: 24 << 20 }); private conns = new Map<Conn, WebSocket>(); private handlers = new Map<string, Handler>();
   private binary = new Map<number, Set<(data: Uint8Array, tag: number, c: Conn) => void>>(); private ring: { seq: number; json: string }[] = []; private seq = 0; private n = 0; private beat: NodeJS.Timeout;
-  private closers = new Set<(c: Conn) => void>(); private onError: (e: unknown, where: string) => void;
-  constructor(d: { bus: Bus; http: HttpServer; onError: (e: unknown, where: string) => void; hello: (stale: boolean, seq: number) => Extract<ServerEvent, { type: 'hello' }> }) {
-    this.onError = d.onError;
+  private closers = new Set<(c: Conn) => void>(); private strangers = new Set<WebSocket>(); private valid: (key: string) => boolean; private onError: (e: unknown, where: string) => void;
+  constructor(d: { bus: Bus; http: HttpServer; valid: (key: string) => boolean; onError: (e: unknown, where: string) => void; hello: (stale: boolean, seq: number) => Extract<ServerEvent, { type: 'hello' }> }) {
+    this.onError = d.onError; this.valid = d.valid;
     for (const [type, schema] of Object.entries(ClientMessages)) this.handlers.set(type, { schema, fns: new Set() });
     this.on('hello', (m, c) => {
       const ws = this.conns.get(c), since = m.since; const stale = since !== undefined && since !== this.seq && (since > this.seq || !this.ring.length || since < this.ring[0]!.seq - 1);
       c.send(d.hello(stale, this.seq)); if (since !== undefined && !stale) for (const e of this.ring) if (e.seq > since) ws?.send(e.json);
     });
     d.bus.onAny((e) => { const json = JSON.stringify({ ...e, seq: ++this.seq }); if (e.type !== 'telemetry') { this.ring.push({ seq: this.seq, json }); if (this.ring.length > KEEP) this.ring.shift(); } for (const ws of this.conns.values()) if (ws.readyState === 1) ws.send(json); });
-    d.http.onSocket = (q, sock, head) => this.wss.handleUpgrade(q, sock, head, (ws) => this.open(ws));
+    d.http.onSocket = (q, sock, head) => this.wss.handleUpgrade(q, sock, head, (ws) => this.greet(ws));
     this.beat = setInterval(() => { for (const ws of this.wss.clients) { const x = ws as WebSocket & { alive?: boolean }; if (x.alive === false) { ws.terminate(); continue; } x.alive = false; ws.ping(); } }, 30_000); this.beat.unref();
+  }
+  /** The first message must be { type: 'key', key }. Until then the socket gets nothing and can do nothing. */
+  private greet(ws: WebSocket): void {
+    ws.on('error', () => {}); if (this.strangers.size >= MAX_STRANGERS) return ws.terminate();
+    this.strangers.add(ws); const timer = setTimeout(() => ws.terminate(), KEY_MS); timer.unref(); const known = () => { clearTimeout(timer); this.strangers.delete(ws); }; ws.once('close', known);
+    ws.once('message', (raw, isBinary) => {
+      known(); let key: unknown; try { const m = JSON.parse(isBinary ? 'null' : (raw as Buffer).toString()) as { type?: unknown; key?: unknown } | null; if (m?.type === 'key') key = m.key; } catch { /* refused below */ }
+      if (typeof key === 'string' && this.valid(key)) this.open(ws); else ws.close(SIGNED_OUT, 'not signed in');
+    });
   }
   private open(ws: WebSocket): void {
     const c: Conn = { id: ++this.n, send: (e) => { if (ws.readyState === 1) ws.send(JSON.stringify({ ...e, seq: this.seq })); }, sendBinary: (ch, tag, data) => { if (ws.readyState === 1 && ws.bufferedAmount < MAX_BUFFER) ws.send(packBinary(ch, tag, data)); } };
-    this.conns.set(c, ws); ws.on('pong', () => { (ws as WebSocket & { alive?: boolean }).alive = true; }); ws.on('error', () => {});
+    this.conns.set(c, ws); ws.on('pong', () => { (ws as WebSocket & { alive?: boolean }).alive = true; });
     ws.on('close', () => { this.conns.delete(c); for (const f of this.closers) f(c); });
     ws.on('message', (raw, isBinary) => {
       (ws as WebSocket & { alive?: boolean }).alive = true; const buf = Array.isArray(raw) ? Buffer.concat(raw) : Buffer.isBuffer(raw) ? raw : Buffer.from(raw);

@@ -16,16 +16,23 @@ export type Step =
   | { do: 'window'; what: 'min' | 'max' | 'restore' | 'close' | 'desktop'; windowId?: string };
 /** Who wrote the step. Decided by code: grammar rules = owner, plan lines = model, saved lines = macro. */
 export type By = 'owner' | 'model' | 'macro';
-export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSignal };
+export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSignal; /** The steps that are planned after this one, so one question can cover all of them. */ ahead?: () => Promise<Step[]> };
 
+/**
+ * Which program a window really belongs to, read by the helper from the running process, never from the title.
+ * FOR THE HELPER AGENT: `fact` answers with `path` (QueryFullProcessImageNameW, full path) and `pkg` (GetPackageFamilyName of that process, "" when it has none),
+ * and Desktop.read() copies them: `program: { path: r.path, pkg: r.pkg }`. The same two fields on every row of `windows` work too: control.ts looks there when the fact has none. For a Store app whose window belongs to ApplicationFrameHost.exe: the app itself, that is the
+ * process of the child window of class Windows.UI.Core.CoreWindow. Missing = unknown, and an unknown program never counts as harmless.
+ */
+export type Program = { path?: string; pkg?: string };
 /** A fact plus what the driver needs to act on exactly that thing. */
-export type Found = Fact & { ticket: { step?: Msg; fp?: unknown; x?: number; y?: number; box?: [number, number, number, number]; windowId?: string; target?: string } };
+export type Found = Fact & { program?: Program; /** The helper itself insists on a yes for this ("deletes something"). Without a yes just now, emit() refuses. */ mustAsk?: string; /** Some field in the window cannot be read, so the question cannot show it. `content` says which. */ blind?: boolean; ticket: { /** the helper's one-use ticket for exactly this; `asked`: made while preparing a question, so it covers everything filled in */ pass?: string; asked?: boolean; step?: Msg; x?: number; y?: number; box?: [number, number, number, number]; windowId?: string; target?: string } };
 export interface Driver {
   readonly lane: Lane;
   look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look>;
   /** What this step would touch, read now. Touches nothing. `fresh`: for a question to the owner, so what is filled in is read again from the window itself. */
   fact(s: Step, signal: AbortSignal, fresh?: boolean): Promise<Found>;
-  /** Does it. Only control.ts may call this, from inside the gate. */
+  /** Does it. Only control.ts may call this, from inside the gate, so the step is allowed: by a rule, a trusted button, a yes for the whole plan, or a yes just now. `approved` is true only for the last one. Helper tickets are needed in every case: take them from the fact this step was judged by. */
   emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal }): Promise<void>;
 }
 /** Refused by a rule. `level`: block = never, handoff = the owner does it, now = not possible at the moment. */

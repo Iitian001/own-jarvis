@@ -48,7 +48,7 @@ export type VoiceTurn =
 export type VoicePageMessage = { type: 'voice.page' } & (
   | { do: 'hearing'; from: number } | { do: 'lull'; from: number; to: number } | { do: 'wake' }
   | { do: 'segment'; from: number; to: number; acoustic: boolean; playedMs: number; over: boolean; /** same `to` as the last lull when nothing was said since */ lull?: number }
-  | { do: 'endTurn' } | { do: 'paused'; playedMs: number } | { do: 'finished'; id: string } | { do: 'stop'; playedMs: number }
+  | { do: 'endTurn' } | { do: 'paused'; playedMs: number } | { do: 'finished'; id: string } | /** sentence `n` was played to its end */ { do: 'said'; id: string; n: number } | { do: 'stop'; playedMs: number }
   | { do: 'mic'; echoCancelled: boolean } | { do: 'listen' } | { do: 'state'; state: VoiceState } | { do: 'conversation'; id: string; incognito?: boolean });
 /** Handed to createVoice by the UI. */
 export interface VoiceLink {

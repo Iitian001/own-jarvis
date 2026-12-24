@@ -23,21 +23,32 @@ test('wake word, stop words, yes and no in text', () => {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type SayOptions = { acoustic?: boolean; playedMs?: number; over?: boolean };
 function rig(extra: Partial<SessionDeps> = {}) {
-  let next = ''; const sent: VoiceTurn[] = [], spoken: { text: string; heard: boolean }[] = [], heard: string[] = [], said: string[] = [], shown: string[] = [], partials: string[] = []; let n = 0, transcribed = 0;
+  let next = ''; const sent: VoiceTurn[] = [], spoken: { text: string; heard: boolean }[] = [], heard: string[] = [], said: string[] = [], shown: string[] = [], partials: string[] = [], items: { id: string; n: number }[] = []; let n = 0, transcribed = 0;
   const s = new VoiceSession({
     engines: () => ({ stt: { id: 's', transcribe: async () => { transcribed++; return next; } }, tts: { id: 't', speak: async (t) => ({ samples: new Float32Array(1000 * t.split(' ').length), rate: 1000 }) }, speak: { voice: 'v', speed: 1 } }), // one second a word
     brain: async function* (t) { heard.push(t); yield 'First sentence is here now. '; yield 'Second sentence is a longer one here. '; yield 'Shall I go on?'; },
-    send: (e) => sent.push(e), transcript: (t) => (t.final ? shown : partials).push(t.text), speech: (i) => said.push(i.text), options: () => ({ wakeWord: true, speakReplies: true }), onSpoken: (p) => spoken.push(p), ...extra });
+    send: (e) => sent.push(e), transcript: (t) => (t.final ? shown : partials).push(t.text), speech: (i) => { said.push(i.text); items.push(i); }, options: () => ({ wakeWord: true, speakReplies: true }), onSpoken: (p) => spoken.push(p), ...extra });
   const frames = (k = 20) => { const from = n + 1; for (let i = 0; i < k; i++) s.frame(++n, Buffer.alloc(2053).subarray(5)); return { from, to: n }; };
   const say = async (text: string, { acoustic = false, playedMs = -1, over = playedMs >= 0 }: SayOptions = {}) => { next = text; if (playedMs >= 0) void s.message({ type: 'voice.page', do: 'paused', playedMs }); void s.message({ type: 'voice.page', do: 'segment', ...frames(), acoustic, playedMs: Math.max(0, playedMs), over }); await wait(5); void s.message({ type: 'voice.page', do: 'endTurn' }); await wait(15); };
   const last = <T extends VoiceTurn['do']>(d: T) => sent.filter((m): m is Extract<VoiceTurn, { do: T }> => m.do === d).at(-1);
-  return { s, sent, spoken, heard, said, shown, partials, frames, say, last, set: (t: string) => { next = t; }, count: () => transcribed, end: () => s.message({ type: 'voice.page', do: 'finished', id: last('done')!.id }) };
+  return { s, items, sent, spoken, heard, said, shown, partials, frames, say, last, set: (t: string) => { next = t; }, count: () => transcribed, end: () => s.message({ type: 'voice.page', do: 'finished', id: last('done')!.id }) };
 }
 test('needs the name, then answers; ignored words are never shown', async () => {
   const r = rig(); await r.say('open my mail'); assert.equal(r.last('heard')!.action, 'no-wake'); assert.equal(r.last('heard')!.text, undefined); assert.deepEqual(r.shown, []);
   await r.say('Jarvis, open my mail'); assert.equal(r.last('heard')!.text, 'open my mail'); assert.deepEqual(r.shown, ['open my mail']); assert.equal(r.said.length, 3);
 });
 test('an interruption keeps only what was heard', async () => { const r = rig(); await r.say('Jarvis, hello'); await r.say('What about tomorrow instead?', { playedMs: 7000 }); assert.equal(r.spoken.map((p) => p.text).join(' '), 'First sentence is here now. Second sentence'); assert.ok(r.last('cancel')); assert.deepEqual(r.heard, ['hello', 'What about tomorrow instead?']); });
+test('a sentence is written down once it was really heard, also while the reply waits for a click', async () => {
+  let go = () => {}; const r = rig({ brain: async function* () { yield 'I look at it now. '; await new Promise<void>((ok) => { go = ok; }); yield 'All done here.'; } }); await r.say('Jarvis, hello'); const id = r.items[0]!.id; assert.equal(r.spoken.length, 0);
+  void r.s.message({ type: 'voice.page', do: 'said', id, n: r.items[0]!.n }); assert.deepEqual(r.spoken.map((p) => [p.text, p.heard]), [['I look at it now.', true]]); void r.s.message({ type: 'voice.page', do: 'said', id, n: r.items[0]!.n }); void r.s.message({ type: 'voice.page', do: 'said', id: 's0', n: 1 });
+  go(); await wait(15); r.end(); assert.deepEqual(r.spoken.map((p) => p.text), ['I look at it now.', 'All done here.'], 'nothing twice');
+  const q = rig({ brain: async function* () { yield 'I look at it now. '; await new Promise(() => {}); } }); await q.say('Jarvis, hello'); void q.s.message({ type: 'voice.page', do: 'said', id: q.items[0]!.id, n: q.items[0]!.n }); q.s.close(); assert.deepEqual(q.spoken.map((p) => p.text), ['I look at it now.'], 'closing in the middle loses nothing');
+});
+test('"stop" while Jarvis works silently stops the work before the sentence is over', async () => {
+  let ended = false; const fast: string[] = [], r = rig({ onPartial: (t) => fast.push(t), brain: async function* (_t, signal) { yield 'One moment please. '; await new Promise<void>((ok) => signal.addEventListener('abort', () => ok())); ended = true; } }); await r.say('Jarvis, sort my mail'); fast.length = 0;
+  void r.s.message({ type: 'voice.page', do: 'said', id: r.items[0]!.id, n: r.items[0]!.n }); r.set('Stop!'); const a = r.frames(5); void r.s.message({ type: 'voice.page', do: 'hearing', from: a.from }); r.frames(40); await wait(15);
+  assert.equal(r.last('cancel')?.why, 'stop word'); assert.ok(ended, 'the turn was told'); assert.deepEqual(fast, ['Stop!'], 'the hands were told'); assert.equal(r.last('stop-all'), undefined);
+});
 test('nods, echo and a TV do not cut the reply', async () => {
   const r = rig(); void r.s.message({ type: 'voice.page', do: 'mic', echoCancelled: false }); await r.say('Jarvis, hello');
   await r.say('mm-hmm', { playedMs: 1000 }); assert.equal(r.last('heard')!.action, 'nod'); await r.say('sentence is a longer one', { playedMs: 1500 }); assert.equal(r.last('heard')!.action, 'echo');

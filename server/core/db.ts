@@ -13,6 +13,14 @@ export function openDb(file: string): Db {
   return db;
 }
 
+export class AlreadyRunning extends Error { constructor() { super('Jarvis is already running with this data folder.'); this.name = 'AlreadyRunning'; } }
+/** One Jarvis per data folder: two would close each other's questions and break the activity log. The system lets go of the lock when the program ends, also after a crash. */
+export function lockFolder(dir: string): () => void {
+  const l = new Database(path.join(dir, 'running.lock'), { timeout: 0 });
+  try { l.pragma('journal_mode = memory'); l.exec('begin exclusive'); } catch (e) { l.close(); if (/^SQLITE_(BUSY|LOCKED)/.test((e as { code?: string }).code ?? '')) throw new AlreadyRunning(); throw e; }
+  return () => { l.close(); };
+}
+
 /** Each migration runs once, whole or not at all. */
 export function migrate(db: Db, list: Migration[]): string[] {
   db.exec('create table if not exists migrations(id text primary key, at int not null) without rowid');

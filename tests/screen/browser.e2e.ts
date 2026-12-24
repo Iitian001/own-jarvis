@@ -20,14 +20,14 @@ const posts: string[] = [], srv = http.createServer((q, r) => { if (q.method !==
 let app: Awaited<ReturnType<typeof testApp>>, c: ScreenControl, page: Page, home: string, ctx!: ModuleContext; const text = 'write to bob@x.io';
 before(async () => {
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); home = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`; const d = new FakeDesk();
-  app = await testApp([screenModule({ hands: (x) => { ctx = x; return d; }, browser: { launch: { ...chrome(), headless: true, args: ['--no-sandbox', '--no-proxy-server', '--window-size=1000,900'] } } })]); c = controlOf(ctx.services)!; await c.start(); assert.equal((await act({ do: 'open', url: home })).r, 'went');
+  app = await testApp([screenModule({ hands: (x) => { ctx = x; return d; }, browser: { launch: { ...chrome(), headless: true, args: ['--no-sandbox', '--no-proxy-server', '--window-size=1000,900'] } } })]); c = controlOf(ctx.services)!; await c.start(); assert.match((await act({ do: 'open', url: home })).r, /^asked/, 'an address on this computer that the owner did not name'); assert.equal((await act({ do: 'open', url: home }, false, `open ${home}`)).r, 'went');
   page = (c.browser as unknown as { page: Page }).page; page.setDefaultTimeout(5000);
 });
 after(async () => { try { await app.close(); } finally { srv.close(); srv.closeAllConnections(); } });
 /** Each step gets a fresh run that has seen nothing, so only the rules for the step itself decide. */
-async function act(s: Step, yes: boolean | ((a: Approval) => boolean) = false): Promise<{ r: string; q: Approval[] }> {
-  const run = app.core.runs.create({ origin: 'owner', ownerText: text }), q = autoAnswer(app, yes); let r = 'went';
-  try { await c.use(run, 't', run.signal, (signal) => c.act(s, 'browser', { run, by: 'model', ownerText: text, signal })); } catch (e) { const m = e as Error & { level?: string }; r = q.length && m.name === 'GateRefused' ? 'asked:' + q[0]!.kind : `${m.level ?? m.name}:${m.message}`; } finally { q.off(); run.finish('done'); } return { r, q };
+async function act(s: Step, yes: boolean | ((a: Approval) => boolean) = false, words = text): Promise<{ r: string; q: Approval[] }> {
+  const run = app.core.runs.create({ origin: 'owner', ownerText: words }), q = autoAnswer(app, yes); let r = 'went';
+  try { await c.use(run, 't', run.signal, (signal) => c.act(s, 'browser', { run, by: 'model', ownerText: words, signal })); } catch (e) { const m = e as Error & { level?: string }; r = q.length && m.name === 'GateRefused' ? 'asked:' + q[0]!.kind : `${m.level ?? m.name}:${m.message}`; } finally { q.off(); run.finish('done'); } return { r, q };
 }
 const goHome = async () => { if (page.url() !== home) await page.goto(home); }; const reset = async () => { await page.goto(home); await page.mouse.move(5, 700); };
 const spot = async (id: string): Promise<{ x: number; y: number }> => { await goHome(); const b = (await page.locator('#' + id).boundingBox())!; return /^x?fr$/.test(id) ? { x: b.x + 30, y: b.y + 20 } : { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
@@ -58,3 +58,23 @@ test('a yes counts once and only for what was shown', async () => {
   await assert.rejects(c.use(r2, 't', r2.signal, (signal) => c.act(s, 'browser', { run: r2, by: 'model', ownerText: text, signal })), { name: 'GateRefused' }); q(); assert.deepEqual(await damage(), []);
 });
 test('what the model sees: refs, no secret values', async () => { await reset(); await page.evaluate("pw.value='hunter2'; cvc.value='987'"); const run = app.core.runs.create({ origin: 'owner', ownerText: text }); const l = await c.use(run, 't', run.signal, (signal) => c.look('browser', { signal, run })); const j = JSON.stringify(l); assert.ok(!/hunter2|987/.test(j)); assert.ok(l.controls.length > 15); assert.ok(run.labels.untrusted); });
+/** Buttons put on the page by the test, in our own words. */
+const put = async (html: string) => { await reset(); await page.evaluate(`(() => { const x = document.createElement('div'); x.innerHTML = ${JSON.stringify(html)}; document.body.prepend(x); for (const b of x.querySelectorAll('[data-b]')) b.addEventListener('click', () => hit(b.id)); })()`); await page.mouse.move(5, 690); };
+const plan = async (names: string[], o: { between?: () => Promise<unknown>; yes?: boolean } = {}) => {
+  const run = app.core.runs.create({ origin: 'owner', ownerText: text }), q = autoAnswer(app, o.yes ?? true), steps = names.map((name): Step => ({ do: 'press', at: { name } })); let err = '';
+  try { await c.use(run, 't', run.signal, async (signal) => { for (const [i, s] of steps.entries()) { if (i) await o.between?.(); await c.act(s, 'browser', { run, by: 'model', ownerText: text, signal, ahead: () => Promise.resolve(steps.slice(i + 1)) }); } }); } catch (e) { err = String(e); } finally { q.off(); run.finish('done'); } return { q, err, hits: (await page.evaluate('hits.splice(0)')) as string[] };
+};
+test('one yes for several buttons on a page; a page that swaps the second one is asked about again', async () => {
+  const two = '<button type=button data-b id=al>Alpha</button><button type=button data-b id=be>Beta</button>'; await put(two); let r = await plan(['Alpha', 'Beta']); assert.equal(r.err, ''); assert.deepEqual(r.hits, ['al', 'be']); assert.equal(r.q.length, 1); assert.match(r.q[0]!.preview, /1\. Press "Alpha"\n2\. Press "Beta"/);
+  await put(two); r = await plan(['Alpha', 'Beta'], { between: () => page.evaluate("document.getElementById('be').title='Buy now'") }); assert.equal(r.q.length, 2); assert.equal(r.q[1]!.kind, 'buy'); await put(two); r = await plan(['Alpha', 'Beta'], { yes: false }); assert.deepEqual(r.hits, []);
+  await put(two + '<form method=post action="/post" onsubmit="return false"><button id=fo>Gamma</button></form>'); r = await plan(['Alpha', 'Gamma']); assert.equal(r.q.length, 2, 'a form is never part of it'); await sleep(200); posts.length = 0; await reset();
+});
+test('something that only says it is a tab asks; real tabs do not', async () => {
+  await put('<div role=tab tabindex=0 data-b id=ft>Zap</div>'); assert.equal((await plan(['Zap'], { yes: false })).q.length, 1); await put('<div role=slider tabindex=0 data-b id=fs>Zap</div>'); assert.equal((await plan(['Zap'], { yes: false })).q.length, 1);
+  await put('<div role=tablist><div role=tab tabindex=0 data-b id=t1>News</div><div role=tab tabindex=0 data-b id=t2>Sport</div></div>'); const r = await plan(['Sport'], { yes: false }); assert.equal(r.err, ''); assert.deepEqual(r.hits, ['t2']); assert.equal(r.q.length, 0); await reset();
+});
+test('the last Send on a real page: an extra recipient is shown and stops it', async () => {
+  const form = '<form onsubmit="hit(\'sent\');return false"><input aria-label=To name=to value="bob@x.io"><input aria-label=Cc name=cc id=cc><textarea aria-label=Text name=t>hi Bob</textarea><button data-b id=go>Send mail</button></form>';
+  const send = async (yes: (n: number) => boolean) => { const run = app.core.runs.create({ origin: 'owner', ownerText: text }), q = autoAnswer(app, () => yes(q.length)); let err = ''; try { await c.use(run, 't', run.signal, (signal) => c.finish({ title: 'Send?', preview: 'To bob@x.io', want: ['bob@x.io', 'hi Bob'], buttons: ['Send mail'], page: /./, args: {}, site: '127.0.0.1' }, 'browser', { run, by: 'owner', ownerText: text, signal })); } catch (e) { err = String(e); } finally { q.off(); run.finish('done'); } await sleep(50); return { q, err, sent: ((await page.evaluate('hits.splice(0)')) as string[]).filter((h) => h === 'sent').length }; };
+  await put(form); let r = await send(() => true); assert.equal(r.err, ''); assert.equal(r.q.length, 1); assert.equal(r.sent, 1); await put(form); await page.evaluate("cc.value='eve@evil.example'"); r = await send((n) => n < 2); assert.equal(r.q.length, 2); assert.match(r.q[1]!.preview, /Cc: eve@evil\.example/); assert.equal(r.sent, 0); await reset();
+});

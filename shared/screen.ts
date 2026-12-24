@@ -1,4 +1,4 @@
-import type { ActionKind } from './tools.ts';
+import type { ActionKind, Labels } from './tools.ts';
 
 export type Lane = 'browser' | 'desktop';
 /** `ref` comes from the newest look. Pixels are physical screen pixels (desktop) or viewport pixels (browser). */
@@ -16,7 +16,8 @@ export type ScreenAction =
 export type Fact = {
   lane: Lane; app: string; url?: string; title: string; role: string; name: string; labels: string[];
   editable: boolean; multiline: boolean; secret: boolean; disabled: boolean; href?: string; expands?: boolean;
-  inForm?: boolean; search?: boolean; submits?: 'get' | 'post' | 'search'; content?: string;
+  /** The page only says it is a tab, slider or row; how it is built does not show it. */
+  claimed?: boolean; inForm?: boolean; search?: boolean; submits?: 'get' | 'post' | 'search'; content?: string;
   /** Canvas, cross-site frame, or nothing found: we cannot tell what it is. */
   opaque: boolean;
   /** Same control in the same place gives the same id. */
@@ -25,7 +26,8 @@ export type Fact = {
 /** Maps onto the gate: go = risk 1 "local", ask = kind below, handoff = owner does it, block = refuse. */
 export type Verdict =
   | { level: 'go' }
-  | { level: 'ask'; kind: ActionKind; why: string }
+  /** group: may be part of one question for several steps. trust: the owner may choose "always allow this button in this program". */
+  | { level: 'ask'; kind: ActionKind; why: string; group?: boolean; trust?: boolean }
   | { level: 'handoff'; why: string }
   | { level: 'block'; why: string };
 
@@ -40,4 +42,4 @@ export type ScreenStatus = {
   lanes: Partial<Record<Lane, 'works' | string>>; task?: string;
 };
 /** Result of trying to answer without a model. */
-export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro' | 'plan'; say?: string; ok: boolean; ms: number };
+export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro' | 'plan'; say?: string; ok: boolean; ms: number; /** Set when `say` was made after looking at the screen: the chat it goes into takes these on. */ labels?: Labels };

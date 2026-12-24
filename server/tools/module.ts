@@ -3,7 +3,9 @@ import { defineTool, type Card } from '../../shared/index.ts';
 import { defineModule } from '../core/module.ts';
 import { briefingTool } from './briefing.ts';
 import { Calendars, calendarTools } from './calendar.ts';
+import { eventTool } from './event.ts';
 import { fileTools } from './files.ts';
+import { forgottenMigration } from './forgotten.ts';
 import { Heavy } from './heavy.ts';
 import { homeTools } from './home.ts';
 import { infoTools } from './info.ts';
@@ -17,11 +19,11 @@ import { saveSearchKey, searchKey, webTools } from './web.ts';
 
 const mine = new WeakMap<object, string[]>();
 export default defineModule({
-  id: 'tools', migrations: [notesMigration],
+  id: 'tools', migrations: [notesMigration, forgottenMigration],
   register(ctx) {
     const before = new Set(ctx.tools.names()), heavy = new Heavy(), places = new Places(ctx), cals = new Calendars(ctx, heavy);
     ctx.onStop(() => heavy.close()); ctx.onStop(closeLaptop);
-    webTools(ctx, heavy); infoTools(ctx); calendarTools(ctx, cals); briefingTool(ctx, cals); fileTools(ctx, places, heavy); laptopTools(ctx, places); noteTools(ctx); shellTool(ctx); const home = homeTools(ctx);
+    webTools(ctx, heavy); infoTools(ctx); calendarTools(ctx, cals); eventTool(ctx, places); briefingTool(ctx, cals); fileTools(ctx, places, heavy); laptopTools(ctx, places); noteTools(ctx); shellTool(ctx); const home = homeTools(ctx);
     shareTools(ctx, { cals, heavy, home, places });
 
     ctx.tools.register(defineTool({
@@ -39,6 +41,6 @@ export default defineModule({
   },
   async start(ctx) {
     laptop().warm(); await shareTools.get(ctx).places.learn(); await ctx.tools.recheck(); const own = new Set(mine.get(ctx.db)), all = ctx.tools.info().filter((t) => own.has(t.name)), off = all.filter((t) => t.available !== true && t.available !== 'checking' && !/not connected|no calendar|does this/.test(t.available));
-    ctx.health.set({ part: 'tools', label: 'Laptop tools', status: 'ok', detail: `${all.length - off.length} tools ready.${off.length ? ` Not on this computer: ${off.map((t) => t.title).join(', ')}.` : ''}` });
+    ctx.health.set({ part: 'tools', label: 'Laptop tools', status: 'ok', detail: `${all.length - off.length} tools ready.${off.length ? ` Not on this computer: ${off.map((t) => t.title.replace(/\?$/, '')).join(', ')}.` : ''}` });
   },
 });

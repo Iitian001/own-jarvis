@@ -6,12 +6,15 @@ import { defineTool, errorText, type FastResult, type GateAction, type Labels, t
 import { GateRefused } from '../core/gate.ts';
 import { defineModule, type ModuleContext } from '../core/module.ts';
 import { controlOf } from '../screen/control.ts';
+import { ownerWords } from '../screen/module.ts';
 import { OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
 import { instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
 import { Job, planLines, Unsure } from './plan.ts';
 import { command } from './text.ts';
 
+/** Sentences that open a program. They wait a moment for the list of programs right after a start. */
+const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|create|calculator|calc|kholo|kholna|khol do|chalu karo|dikhao)\b/, LIST_WAIT = 4000;
 const DOCS = /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|mp4|mp3|epub)$/i;
 /** Names of documents in the usual folders, so "open my resume" needs no search. Names only; nothing is read. */
 class Files {
@@ -60,18 +63,20 @@ export default defineModule({
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }; clearTimeout(timer); const key = command(o.text);
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
-      if (!key || key.length > 300 || ctx.safety.state.halted || !ready()) { drop(); return no; }
+      if (!key || key.length > 300 || ctx.safety.state.halted) { drop(); return no; }
+      if (c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
+      o.signal.throwIfAborted(); if (!ready()) { drop(); return no; }
       if (Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
       const hit: Hit = instant(o.text, context()), mac = hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       const planned = !hit && !mac && brain && PLANISH.test(key) && !notPlan(key); if (!hit && !mac && !planned) { drop(); return no; }
       if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, ms: ms() }; }
       const lane: 'instant' | 'recipe' | 'macro' | 'plan' = hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
-      let ok = false, say: string | undefined, pass = false;
+      let ok = false, say: string | undefined, pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
         const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i) }, { run, text: o.text, signal });
-        const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); say = job.saidBack; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type'].includes(hit.tag)) throw e; await plan(); } return; }
+        const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
+        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); say = job.saidBack; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum'].includes(hit.tag)) throw e; await plan(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
@@ -79,12 +84,13 @@ export default defineModule({
         const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media'); // these need no hands
         if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
       } catch (e) {
+        if (e instanceof Unsure || e instanceof Replan) saw = run.labels.untrusted;
         if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
         else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }
       }
       winsAt = 0; // our own step may have changed the windows
       run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return no;
-      c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(say ? { say } : {}) };
+      c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
     ctx.services.provide('fastlane', {
@@ -109,7 +115,7 @@ export default defineModule({
       available: () => (process.platform === 'win32' || (control()?.hands.watching ?? false) ? true : 'Screen control works on Windows only.'), preview: (a) => a.goal,
       run: async (a, t) => {
         const c = control(), run = ctx.runs.get(t.runId); if (!c || !run) throw new Error('Screen control is not running.');
-        return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i) }, { run, text: a.goal, signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); return r.status === 'pass' ? 'This is not a screen job. Use another tool.' : `Done. Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return `Not finished: ${e.message}`; throw e; } });
+        return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i) }, { run, text: a.goal, ownerText: ownerWords(ctx, run), signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); return r.status === 'pass' ? 'This is not a screen job. Use another tool.' : `Done. Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return `Not finished: ${e.message}`; throw e; } });
       },
     }));
     ctx.http.route('GET /api/macros', {}, () => ({ macros: macros.all() }));

@@ -38,23 +38,24 @@ export const PAGES: Record<string, string> = {
   'https://gamma.example/facts': 'Owners say that the Gamma heat pump makes 38 decibels at night in quiet mode.',
 };
 export type World = { pages: string[]; saved: string[]; slowPageMs: number };
-export async function world(o: { dir?: string; world?: World; realBrain?: boolean } = {}) {
-  const fake = await new FakeModel().start(), w: World = o.world ?? { pages: [], saved: [], slowPageMs: 0 };
-  const parts = defineModule({ id: 'testparts', register(ctx) {
-    if (!o.realBrain) ctx.services.provide('brain', wireBrain(() => fake.url));
+/** The tools a mission needs, over made-up pages. */
+export const parts = (w: World, brain?: () => BrainService) => defineModule({ id: 'testparts', register(ctx) {
+    if (brain) ctx.services.provide('brain', brain());
     ctx.tools.register(defineTool({ name: 'web_search', title: 'Search the web', description: 'Search', input: z.object({ query: z.string() }), risk: 0, kind: 'read', reversible: true, parallel: true, flow: { returnsUntrusted: true, egress: true }, target: () => ({ site: 'search.example' }), preview: (a) => a.query, run: () => Promise.resolve(Object.keys(PAGES).join('\n')) }));
     ctx.tools.register(defineTool({ name: 'read_page', title: 'Read a page', description: 'Read', input: z.object({ url: z.string() }), risk: 0, kind: 'read', reversible: true, parallel: true, flow: { returnsUntrusted: true, egress: true }, preview: (a) => a.url, run: async (a) => { w.pages.push(a.url); if (w.slowPageMs) await new Promise((r) => setTimeout(r, w.slowPageMs)); const t = PAGES[a.url]; if (!t) throw new Error('not found'); return t; } }));
     ctx.tools.register(defineTool({ name: 'find_files', title: 'Find files', description: 'Files', input: z.object({ query: z.string() }), risk: 0, kind: 'read', reversible: true, parallel: true, flow: { readsPrivate: true }, preview: (a) => a.query, run: () => Promise.resolve('C:/Users/me/heat.txt: my budget for the heat pump is 8,000 euros in total') }));
     ctx.tools.register(defineTool({ name: 'write_file', title: 'Save a file', description: 'Save text', input: z.object({ path: z.string(), text: z.string() }), risk: 2, kind: 'write', reversible: true, preview: (a) => `${a.path}\n${a.text}`, run: (a) => { w.saved.push(a.path); return Promise.resolve('saved'); } }));
     ctx.tools.register(defineTool({ name: 'volume', title: 'Volume', description: 'Set the volume', input: z.object({ level: z.number() }), risk: 1, kind: 'local', reversible: true, preview: (a) => String(a.level), run: (a) => Promise.resolve({ level: a.level }) }));
   } });
+export async function world(o: { dir?: string; world?: World; realBrain?: boolean } = {}) {
+  const fake = await new FakeModel().start(), w: World = o.world ?? { pages: [], saved: [], slowPageMs: 0 };
   const real = o.realBrain ? await Promise.all([import('../../server/providers/module.ts'), import('../../server/brain/module.ts')]) : [];
-  const app = await testApp([parts, ...real.map((m) => m.default), swarm, skills], o.dir);
+  const app = await testApp([parts(w, o.realBrain ? undefined : () => wireBrain(() => fake.url)), ...real.map((m) => m.default), swarm, skills], o.dir);
   if (o.realBrain) { const p = await pairedPage(app), r = await p.api('POST', '/api/providers', { label: 'Test', kind: 'openai-chat', baseUrl: fake.url, key: 'k-123456789', models: { fast: 'fake-fast', smart: 'fake-smart' }, enabled: true, order: 1 }); if (r.status !== 200) throw new Error(JSON.stringify(r.body)); fake.requests.length = 0; }
   return { app, fake, w, end: async () => { await app.close(); await fake.stop(); } };
 }
 
-const sys = (r: Seen): string => { const c = (r.body as { messages: { content: unknown }[] }).messages[0]?.content; return typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: { text?: string }) => x.text ?? '').join('') : ''; };
+const sys = (r: Seen): string => { if (r.api === 'responses') return (r.body as { instructions: string }).instructions; const c = (r.body as { messages: { content: unknown }[] }).messages[0]?.content; return typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: { text?: string }) => x.text ?? '').join('') : ''; };
 export const roleOf = (r: Seen): string => { const s = sys(r); return s.startsWith('You are the lead') ? 'lead' : s.startsWith('You are a scout') ? 'scout' : s.startsWith('You write the final') ? 'writer' : s.startsWith('You are the checker') ? 'checker' : s.startsWith('You carry out') ? 'hands' : s.startsWith('Turn the notes') ? 'salvage' : s.startsWith('You write one small skill') ? 'forge' : '?'; };
 export const j = (x: unknown): Step => ({ chunks: [JSON.stringify(x)] });
 export const PLAN = { title: 'Heat pumps compared', finish: 'All three are compared.', tasks: [{ name: 'Alpha', task: 'Find the yearly power use of the alpha heat pump.', reach: 'web' }, { name: 'Beta', task: 'Find the price of the beta heat pump.', reach: 'web' }, { name: 'Gamma', task: 'Find how loud the gamma heat pump is.', reach: 'web' }], action: null as string | null, actionTools: [] as string[] };

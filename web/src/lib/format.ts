@@ -15,8 +15,9 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 export function whenWords(w: JobWhen): string {
   if (w.type === 'once') return cap(when(w.at));
   if (w.type === 'every') return w.minutes % 1440 === 0 ? (w.minutes === 1440 ? 'Every day' : `Every ${w.minutes / 1440} days`) : w.minutes % 60 === 0 ? (w.minutes === 60 ? 'Every hour' : `Every ${w.minutes / 60} hours`) : `Every ${w.minutes} minutes`;
-  const m = /^(\d{1,2}) (\d{1,2}) (\*|\d{1,2}) \* (\*|\d(?:-\d|(?:,\d)*))$/.exec(w.cron.trim()); if (!m) return `Schedule ${w.cron}`;
-  const at = `at ${m[2]!.padStart(2, '0')}:${m[1]!.padStart(2, '0')}`, d = m[4]!;
+  const m = /^(\d{1,2}) (\d{1,2}) (\*|\d{1,2}) \* (\*|\d(?:-\d|(?:,\d)*))$/.exec(w.cron.trim().replace('*/1', '*')); if (!m) return `Schedule ${w.cron}`;
+  const at = `at ${m[2]!.padStart(2, '0')}:${m[1]!.padStart(2, '0')}`, d = m[4]!, names = d.split(',').map((x) => (x.includes('-') ? x.split('-').map((y) => DAYS[Number(y) % 7]).join(' to ') : DAYS[Number(x) % 7])).join(', ');
+  if (w.days && w.days > 1) return d === '*' ? `Every ${w.days} days ${at}` : `Every ${w.days === 7 ? 'week' : `${w.days / 7} weeks`} on ${names} ${at}`;
   if (m[3] !== '*') return `Day ${m[3]} of every month ${at}`; if (d === '*') return `Every day ${at}`; if (d === '1-5') return `Weekdays ${at}`; if (d === '0,6' || d === '6,0') return `Weekends ${at}`;
-  return `${d.split(',').map((x) => (x.includes('-') ? x.split('-').map((y) => DAYS[Number(y) % 7]).join(' to ') : DAYS[Number(x) % 7])).join(', ')} ${at}`;
+  return `${names} ${at}`;
 }

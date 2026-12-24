@@ -33,7 +33,7 @@ export function toBrainError(e: unknown, p: { id: string; label: string; plan: b
   }
   const { status, code, message: m, retryAfterMs } = e, x = { status, ...(retryAfterMs ? { retryAfterMs } : {}) }; const say = `${p.label}: ${m}`;
   if (code === 'idle' || code === 'cut') return make('network', m, x);
-  if (code.startsWith('subscription_sharing_usage_limit')) return make('quota', `Your ChatGPT plan has reached its limit, or the limit you set for Jarvis. See ${USAGE_PAGE}`, x);
+  if (code.startsWith('subscription_sharing_usage_limit')) return make('plan-limit', `Your ChatGPT plan has reached its limit, or the limit you set for Jarvis. Helpers and background work wait; your own questions still try. See ${USAGE_PAGE}`, { status, link: { label: 'See your usage', url: USAGE_PAGE } }); // no time: OpenAI says not to guess one
   if (code === 'subscription_sharing_user_not_eligible') return make('auth', 'ChatGPT does not let this account use its plan in other apps. Plus and Pro work. You can add another provider in Settings.', x);
   if (/subscription_sharing_(usage|user)_unavailable/.test(code)) return make('overloaded', 'ChatGPT cannot check your plan right now. Try again in a minute.', x);
   if (code === 'subscription_sharing_unsupported_capability') return make('unsupported', say, x);

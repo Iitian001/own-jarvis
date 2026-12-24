@@ -6,6 +6,7 @@ import type { Settings } from './settings.ts';
 
 export type HttpApi = {
   'GET /api/state': { version: string; safety: SafetyState; settings: Settings; health: Health[]; approvals: Approval[]; platform: string; dataDir: string; secrets: { backend: string; note: string } };
+  'POST /api/ticket': { ticket: string };
   'GET /api/health': Health[];
   'GET /api/tools': ToolInfo[];
   'POST /api/tools/recheck': ToolInfo[];

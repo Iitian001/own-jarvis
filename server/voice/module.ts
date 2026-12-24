@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
@@ -19,7 +18,7 @@ const PageMessage = z.discriminatedUnion('do', [
   z.object({ type: z.literal('voice.page'), do: z.literal('hearing'), from: frame }), z.object({ type: z.literal('voice.page'), do: z.literal('lull'), from: frame, to: frame }),
   z.object({ type: z.literal('voice.page'), do: z.literal('segment'), from: frame, to: frame, acoustic: z.boolean(), playedMs: ms, over: z.boolean(), lull: frame.optional() }),
   z.object({ type: z.literal('voice.page'), do: z.enum(['wake', 'endTurn', 'listen']) }), z.object({ type: z.literal('voice.page'), do: z.enum(['paused', 'stop']), playedMs: ms }),
-  z.object({ type: z.literal('voice.page'), do: z.literal('finished'), id: z.string().max(100) }), z.object({ type: z.literal('voice.page'), do: z.literal('mic'), echoCancelled: z.boolean() }),
+  z.object({ type: z.literal('voice.page'), do: z.literal('finished'), id: z.string().max(100) }), z.object({ type: z.literal('voice.page'), do: z.literal('said'), id: z.string().max(100), n: frame }), z.object({ type: z.literal('voice.page'), do: z.literal('mic'), echoCancelled: z.boolean() }),
   z.object({ type: z.literal('voice.page'), do: z.literal('state'), state: z.enum(['off', 'loading', 'waiting', 'listening', 'hearing', 'thinking', 'speaking', 'paused', 'error']) }),
   z.object({ type: z.literal('voice.page'), do: z.literal('conversation'), id: z.string().min(1).max(100), incognito: z.boolean().optional() })]);
 
@@ -29,12 +28,6 @@ type Saved = { baseURL: string; model: string; voice?: string };
 /** Plain http only inside the owner's own network: a key or a voice must not travel unprotected. */
 function safeUrl(u: string): boolean { try { const x = new URL(u), h = x.hostname; if (x.username || x.password) return false; return x.protocol === 'https:' || (x.protocol === 'http:' && (h === 'localhost' || (/^\d+\.\d+\.\d+\.\d+$/.test(h) && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) || h === '[::1]' || h.endsWith('.local'))); } catch { return false; } }
 
-const need = createRequire(import.meta.url);
-/** Files the page's speech code loads by name. Fixed list: nothing else can be read here. */
-const ASSETS: Record<string, () => string> = {
-  'ort-wasm-simd-threaded.wasm': () => need.resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm'), 'ort-wasm-simd-threaded.mjs': () => need.resolve('onnxruntime-web/ort-wasm-simd-threaded.mjs'),
-  'silero_vad_v5.onnx': () => path.join(path.dirname(need.resolve('@ricky0123/vad-web')), 'silero_vad_v5.onnx'), 'vad.worklet.bundle.min.js': () => path.join(path.dirname(need.resolve('@ricky0123/vad-web')), 'vad.worklet.bundle.min.js') };
-const MIME: Record<string, string> = { '.wasm': 'application/wasm', '.mjs': 'text/javascript', '.js': 'text/javascript', '.onnx': 'application/octet-stream' };
 const LIGHT: [SttId, TtsId] = ['moonshine-tiny', 'piper-cori'], FULL: [SttId, TtsId] = ['moonshine-base', 'kokoro'];
 /** Never by voice, whatever the settings say. */
 const CLICK_ONLY = new Set(['send', 'buy', 'delete', 'secret', 'shell', 'unclear']);
@@ -175,7 +168,7 @@ class Voice implements VoiceService {
   start(): void {
     const { bus } = this.ctx; this.readRemotes(); this.push();
     bus.on('turn.start', (e) => { if (e.source !== 'schedule') this.seen(e.conversationId); }); bus.on('lane', (e) => this.seen(e.conversationId));
-    bus.on('stopped', () => this.hush()); bus.on('reminder', (e) => this.say(e.text ? `${e.title}. ${e.text}` : e.title)); bus.on('nudge', (e) => { if (e.level === 'spoken') this.say(e.text); });
+    bus.on('stopped', () => this.hush()); // reminders and nudges: the schedule knows the quiet hours, so it calls say() itself
     bus.on('approval.request', ({ approval: a }) => this.session?.s.askApproval(a.id, a.title, this.cfg.approveByVoice && a.risk <= 2 && !CLICK_ONLY.has(a.kind))); bus.on('approval.resolved', (e) => this.session?.s.askDone(e.id));
     bus.on('settings', () => { if (this.host) this.prepare().catch(() => {}); });
     this.ctx.db.prepare('delete from speech_log where ts<?').run(Date.now() - 30 * 86400_000);
@@ -200,9 +193,9 @@ class Voice implements VoiceService {
       }
       this.readRemotes(); this.push(); this.ctx.audit.add('owner', 'voice.remote', remote()); return { ok: true, remote: remote() };
     });
-    const file = (res: import('node:http').ServerResponse, f: string) => { const st = fs.statSync(f, { throwIfNoEntry: false }); if (!st) throw new HttpError(404, 'That file is not here yet.'); res.setHeader('content-type', MIME[path.extname(f)] ?? 'application/octet-stream'); res.setHeader('content-length', st.size); res.setHeader('cache-control', 'private, max-age=86400'); fs.createReadStream(f).on('error', () => res.destroy()).pipe(res); return HANDLED; };
+    const file = (res: import('node:http').ServerResponse, f: string) => { const st = fs.statSync(f, { throwIfNoEntry: false }); if (!st) throw new HttpError(404, 'That file is not here yet.'); res.setHeader('content-type', 'application/octet-stream'); res.setHeader('content-length', st.size); res.setHeader('cache-control', 'private, max-age=86400'); fs.createReadStream(f).on('error', () => res.destroy()).pipe(res); return HANDLED; };
     http.route('GET /api/voice/files/:name', {}, (r) => {
-      const n = r.params.name!; const a = Object.hasOwn(ASSETS, n) ? ASSETS[n] : undefined; if (a) return file(r.res, a());
+      const n = r.params.name!; // only the downloaded models the page needs; the rest is part of the page itself
       if (MODELS.browser.files.some((f) => f.path === n)) return file(r.res, path.join(this.store.folder('browser'), n)); throw new HttpError(404, 'not found');
     });
   }

@@ -2,7 +2,7 @@ import * as z from 'zod';
 import type { BrainError, BrainMode, ProviderInfo, Usage } from './brain.ts';
 import type { ActionKind, Card, Risk } from './tools.ts';
 import type { Approval, ApprovalStatus, SafetyState } from './approvals.ts';
-import type { StoredMessage } from './memory.ts';
+import type { MemoryArea, StoredMessage } from './memory.ts';
 import type { Agent, Mission } from './swarm.ts';
 import type { SpeechItem, Transcript, VoiceStatus, VoiceTurn } from './voice.ts';
 import type { FastResult, ScreenStatus } from './screen.ts';
@@ -82,7 +82,7 @@ export type ServerEvent =
   | { type: 'safety'; state: SafetyState }
   | { type: 'stopped'; why: string }
   // parts
-  | { type: 'memory.changed'; action: 'saved' | 'updated' | 'forgotten'; id: string; text?: string }
+  | { type: 'memory.changed'; action: 'saved' | 'updated' | 'forgotten'; id: string; text?: string; /** 'corrections' = a lesson */ area?: MemoryArea; /** freshly learned: show "Saved" with Undo (POST /api/memory/:id/undo) */ fresh?: boolean }
   | { type: 'schedule.changed' }
   | { type: 'reminder'; jobId: string; slot: number; title: string; text: string; late: boolean }
   | { type: 'nudge'; id: string; level: 'badge' | 'card' | 'spoken'; text: string; topic: string }
@@ -97,7 +97,7 @@ export type ServerEvent =
   | ({ type: 'voice.turn' } & VoiceTurn)
   | { type: 'screen.status'; status: ScreenStatus }
   | { type: 'screen.action'; runId: string; text: string; ms: number; ok: boolean }
-  | { type: 'auth'; signedIn: boolean; account?: string; plan?: string; note?: string }
+  | { type: 'auth'; signedIn: boolean; account?: string; plan?: string; note?: string; /** the sign-in ran out by itself, nobody signed out */ ended?: boolean }
   | { type: 'providers'; providers: ProviderInfo[] }
   | { type: 'brain.mode'; mode: BrainMode }
   | { type: 'usage'; providerId: string; model: string; usage: Usage; today: Usage }

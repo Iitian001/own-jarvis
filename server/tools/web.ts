@@ -29,6 +29,9 @@ export function parseDuck(html: string): Hit[] {
   }
   return out;
 }
+/** Share links and calendar links hold a long random key or a token. Whoever knows the address can read the page, so it goes to nobody else. */
+export const looksSecret = (u: URL): boolean => [...u.searchParams].some(([k, v]) => /key|token|secret|sig|auth|pass|code|session/i.test(k) || random(v)) || u.pathname.split('/').some(random);
+export const random = (s: string): boolean => (s.match(/[A-Za-z0-9_]{16,}/g) ?? []).some((x) => /\d/.test(x) && /[A-Za-z]/.test(x));
 export const searchKey = (ctx: ModuleContext): string | undefined => ctx.secrets.get('search:brave', BRAVE);
 export const saveSearchKey = (ctx: ModuleContext, key: string): void => { if (key) ctx.secrets.set('search:brave', key, BRAVE); else ctx.secrets.delete('search:brave'); };
 
@@ -69,7 +72,7 @@ export function webTools(ctx: ModuleContext, heavy: Heavy): void {
         else { const r = await heavy.run('page', { html: pageText(p), url: p.url }, c.signal, 15_000); best = [r.title && `# ${r.title}`, p.url, [r.author, r.published].filter(Boolean).join(', '), '', r.text].filter((x, i) => x || i === 3).join('\n'); if (r.text.replace(/\s+/g, '').length >= 300) return best; why = 'There is very little text here. The page may need its scripts to show more.'; }
       } catch (e) { why = e instanceof Error ? e.message : String(e); if (c.signal.aborted || /inside your own network|not valid|not allowed|unusual port/.test(why)) throw e; }
       // A second reader that runs the page's scripts. It learns the address, so never with private data in use.
-      if (!ctx.runs.get(c.runId)?.labels.private) { try { const t = await exa.call('web_fetch_exa', { urls: [u.href], maxCharacters: 30_000 }, c.signal); if (t.replace(/\s+/g, '').length > Math.max(300, best.length)) return t; } catch { /* the first reason is the useful one */ } }
+      if (!ctx.runs.get(c.runId)?.labels.private && !looksSecret(u)) { try { const t = await exa.call('web_fetch_exa', { urls: [u.href], maxCharacters: 30_000 }, c.signal); if (t.replace(/\s+/g, '').length > Math.max(300, best.length)) return t; } catch { /* the first reason is the useful one */ } }
       if (best) return `${best}\n\n(${why})`; throw new Error(why || 'I could not read that page.');
     },
   }));
