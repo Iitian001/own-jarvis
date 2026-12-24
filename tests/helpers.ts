@@ -15,7 +15,7 @@ export const tempDir = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'jarv
 /** A real app on a free port with its own data folder. modules: [] = bare core; undefined = all parts. */
 export async function testApp(modules?: JarvisModule[], dataDir = tempDir(), over: Partial<Config> = {}): Promise<App & { close(): Promise<void>; dir: string }> {
   const app = await createApp({ port: 0, fixedPort: true, dataDir, openBrowser: false, ...over }, { modules });
-  return Object.assign(app, { dir: dataDir, close: async () => { await app.stop(); fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 }); } });
+  return Object.assign(app, { dir: dataDir, close: async () => { await app.stop(); await fs.promises.rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); /* Windows: a closed browser lets go of its files a moment later */ } });
 }
 /** Answer every approval the same way, like an owner clicking. Returns the list of questions; call .off() when done. */
 export function autoAnswer(app: App, yes: boolean | ((a: Approval) => boolean)): Approval[] & { off(): void } {

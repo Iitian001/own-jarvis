@@ -97,7 +97,9 @@ export class Job {
   async plan(first?: AsyncIterable<string>, facts = ''): Promise<Outcome> {
     const brain = this.d.brain; if (!brain) return { status: 'pass', lines: [], blind: true }; const all: string[] = []; let src = first ?? planLines(brain, `${facts}\nSAID: ${this.text}`, this.signal), blind = true;
     for (let n = 0; ; n++) {
-      try { const tap = (async function* () { for await (const l of src) { yield l; if (!['done', 'pass'].includes(l)) all.push(l); } })(); const r = await this.lines(tap, 'model'); if (r.status === 'pass' && n) throw new Unsure('I could not finish this on the screen.'); return { ...r, lines: all, blind }; }
+      try { const tap = (async function* () { for await (const l of src) { yield l; if (!['done', 'pass'].includes(l)) all.push(l); } })(); const r = await this.lines(tap, 'model');
+        // No steps at all means the model had no plan (it may have tried a tool, or said nothing). That is never "done".
+        const none = r.status === 'pass' || !r.lines.length; if (none && n) throw new Unsure('I could not finish this on the screen.'); if (none) return { status: 'pass', lines: [], blind }; return { ...r, lines: all, blind }; }
       catch (e) {
         if (!(e instanceof Replan || e instanceof OwnerMoved)) throw e; if (n >= 4) throw new Unsure(`I got stuck: ${e.message}`);
         await this.d.control.clear(this.signal); const l = await this.d.control.look(this.lane, { signal: this.signal, run: this.run }); blind = false;

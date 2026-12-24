@@ -23,7 +23,7 @@ unsafe impl Send for Uia {} unsafe impl Sync for Uia {}
 pub const P_INVOKE: u32 = 1; pub const P_VALUE: u32 = 2; pub const P_TOGGLE: u32 = 4; pub const P_SELECT: u32 = 8; pub const P_EXPAND: u32 = 16; pub const P_REVEAL: u32 = 32; pub const P_READONLY: u32 = 64;
 
 #[derive(Clone)]
-pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, pub state: &'static str, pub el: El, pub gen: u64 }
+pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, /* what an approval shows and is tied to: the whole text, not the short form above. */ pub full: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, pub state: &'static str, pub el: El, pub gen: u64 }
 #[derive(Default)]
 pub struct Model { pub hwnd: isize, pub title: String, pub app: String, pub items: Vec<Item>, pub gen: u64, pub base: u64, pub built: u64, pub build_us: u64, pub gone: Vec<(u64, u32)>, pub err: String }
 
@@ -94,6 +94,9 @@ unsafe fn b(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> bool { e.GetCachedP
 unsafe fn n(e: &IUIAutomationElement, p: UIA_PROPERTY_ID) -> i32 { e.GetCachedPropertyValueEx(p, true).map(|v| { let a = &v.Anonymous.Anonymous; if a.vt == VT_I4 { a.Anonymous.lVal } else { -1 } }).unwrap_or(-1) }
 fn clip(s: String, n: usize) -> String { let s = s.replace(['\r', '\n', '\t'], " "); if s.chars().count() > n { s.chars().take(n).collect::<String>() + "…" } else { s } }
 
+/// Up to 4000 letters, and for a longer text a number made from all of it, so a change anywhere in it is noticed.
+fn whole(s: &str) -> String { if s.chars().count() <= 4000 { return s.replace('\r', "") } format!("{}… (#{:016x})", s.chars().take(4000).collect::<String>(), s.bytes().fold(0xcbf29ce484222325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100000001b3))) }
+
 /// Turns a cached element into our record without any further cross-process call.
 pub unsafe fn item(e: IUIAutomationElement) -> Item {
     let role = role(e.CachedControlType().unwrap_or_default());
@@ -105,12 +108,13 @@ pub unsafe fn item(e: IUIAutomationElement) -> Item {
     let state = if p & P_TOGGLE != 0 { match n(&e, UIA_ToggleToggleStatePropertyId) { 1 => "on", 0 => "off", 2 => "mixed", _ => "" } }
         else if p & P_EXPAND != 0 { match n(&e, UIA_ExpandCollapseExpandCollapseStatePropertyId) { 0 => "closed", 1 | 2 => "open", _ => "" } }
         else if p & P_SELECT != 0 && b(&e, UIA_SelectionItemIsSelectedPropertyId) { "selected" } else { "" };
-    let value = if password { "(hidden)".into() } else if p & P_VALUE != 0 { e.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true).ok().and_then(|v| vstr(&v)).map(|s| clip(s, 200)).unwrap_or_default() } else { String::new() };
+    let value = if password { "(hidden)".into() } else if p & P_VALUE != 0 { e.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true).ok().and_then(|v| vstr(&v)).unwrap_or_default() } else { String::new() };
+    let full = if !password && matches!(role, "edit" | "combo" | "document") { whole(&value) } else { String::new() }; let value = clip(value, 200);
     let rid = e.GetCachedPropertyValueEx(UIA_RuntimeIdPropertyId, true).map(|v| ints(&v)).unwrap_or_default();
     let rid = if rid.is_empty() { e.GetRuntimeId().map(|p| { let v = ints_sa(p); let _ = SafeArrayDestroy(p); v }).unwrap_or_default() } else { rid };
     let id = { let mut g = IDS.lock().unwrap(); let m = g.get_or_insert_with(HashMap::new); if m.len() > 50_000 { m.clear() }
         if rid.is_empty() { NEXT.fetch_add(1, Relaxed) as u32 } else { *m.entry(rid).or_insert_with(|| NEXT.fetch_add(1, Relaxed) as u32) } };
-    Item { id, role, name: clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160), value, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
+    Item { id, role, name: clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160), value, full, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
         focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, off: e.CachedIsOffscreen().map(|x| x.as_bool()).unwrap_or(false), state, el: El(e), gen: 0 }
 }
 fn useful(i: &Item) -> bool {
@@ -278,10 +282,15 @@ pub fn items(max: usize) -> Value {
     json!({"gen":m.gen,"hwnd":m.hwnd,"title":m.title,"app":m.app,"age":now_ms()-m.built,"stale":DIRTY_AT.load(Relaxed)!=0,"total":m.items.len(),"items":m.items.iter().take(max).map(rec).collect::<Vec<_>>(),"err":m.err})
 }
 /// The web page or document that holds a point (its value is the address in Chromium browsers), and the filled-in fields of the window.
-pub fn around(h: isize, at: Option<(i32, i32)>, me: Option<u32>) -> (Value, Value) {
+/// `fresh`: a question to the owner is about to be asked, so every field is read from the window itself; our list may be a moment old.
+pub fn around(h: isize, at: Option<(i32, i32)>, me: Option<u32>, fresh: Option<&Uia>) -> (Value, Value) {
     let g = MODEL.read().unwrap(); let Some(m) = g.as_ref().filter(|m| m.hwnd == h) else { return (Value::Null, json!([])) };
     let area = |i: &Item| (i.rect.right - i.rect.left) as i64 * (i.rect.bottom - i.rect.top) as i64;
     let doc = m.items.iter().filter(|i| i.role == "document" && Some(i.id) != me && at.is_none_or(|(x, y)| x >= i.rect.left && x < i.rect.right && y >= i.rect.top && y < i.rect.bottom)).max_by_key(|i| area(i));
-    let f: Vec<Value> = m.items.iter().filter(|i| matches!(i.role, "edit" | "combo" | "document") && !i.password && !i.value.is_empty()).take(30).map(|i| json!([i.name, i.value])).collect();
-    (doc.map(|d| json!([d.name, d.value])).unwrap_or(Value::Null), json!(f))
+    // Everything that is filled in: texts in full, and boxes that are ticked. More than 60 is said, never left out silently.
+    let page = doc.map(|d| json!([d.name, if d.full.is_empty() { &d.value } else { &d.full }])).unwrap_or(Value::Null); let page_id = doc.map(|d| d.id);
+    let boxes: Vec<Item> = m.items.iter().filter(|i| Some(i.id) != page_id && !i.password && matches!(i.role, "edit" | "combo" | "document" | "checkbox" | "radio")).cloned().collect(); drop(g);
+    let all: Vec<Value> = boxes.into_iter().take(200).map(|i| fresh.and_then(|u| refetch(u, &i)).unwrap_or(i)).filter_map(|i| if !i.full.is_empty() { Some(json!([i.name, i.full])) } else if (matches!(i.role, "checkbox") && matches!(i.state, "on" | "mixed")) || (i.role == "radio" && matches!(i.state, "on" | "selected")) { Some(json!([i.name, "ticked"])) } else { None }).collect();
+    let more = all.len().saturating_sub(60); let mut f: Vec<Value> = all.into_iter().take(60).collect(); if more > 0 { f.push(json!(["not shown", format!("{more} more fields")])) }
+    (page, json!(f))
 }

@@ -39,3 +39,7 @@ test('addresses and programs', () => {
   assert.equal(v(press, { ...f({ name: 'Allow' }), lane: 'desktop', app: 'chrome.exe', title: 'Jarvis - Google Chrome', url: undefined }), 'block', 'own page by title'); assert.equal(v(press, f({ name: 'Close', url: 'http://127.0.0.1:4747/' })), 'block', 'own page by address');
   assert.match(v({ do: 'path', path: 'C:\\Downloads\\free.exe' }, f()), /^ask/); assert.equal(v({ do: 'path', path: 'C:\\Resume.docx' }, f()), 'go'); assert.match(v({ do: 'window', what: 'close' }, f()), /^ask/); assert.equal(v({ do: 'window', what: 'close' }, f(), { by: 'owner' }), 'go');
 });
+test('a pay button that claims to be a text field, and files on other computers, ask', () => {
+  assert.equal(v(press, field({ name: 'Pay \u20b990,000' })), 'ask:buy'); assert.equal(v(press, field({ name: 'Delete account' })), 'ask:delete'); assert.equal(v(press, field({ name: 'Send a message' })), 'go');
+  for (const p of ['\\\\host\\share\\a.pdf', '//host/share/a.pdf', 'a.pdf', 'C:a.pdf', '\\\\?\\C:\\a.pdf', 'C:\\a.exe:b.pdf']) assert.match(v({ do: 'path', path: p }, f()), /^ask/, p); assert.equal(v({ do: 'path', path: 'C:\\Users\\me\\Resume 2.docx' }, f()), 'go');
+});

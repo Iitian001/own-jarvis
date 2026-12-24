@@ -22,7 +22,7 @@ export type CompleteResult = { text: string; json?: unknown; usage: Usage; provi
 /** BRAIN: server/brain */
 export interface BrainService {
   /** The same path as typing a message. */
-  send(o: { conversationId: string; text: string; source: 'typed' | 'voice' | 'schedule'; images?: { mediaType: string; data: string }[] }): Promise<{ turnId: string }>;
+  send(o: { conversationId: string; text: string; source: 'typed' | 'voice' | 'schedule'; incognito?: boolean; images?: { mediaType: string; data: string }[] }): Promise<{ turnId: string }>;
   /** One model call, no tools. */
   complete(o: CompleteOptions): Promise<CompleteResult>;
   /** Full tool loop on a run made by the caller (agents, jobs, screen tasks). The caller calls run.finish(). */

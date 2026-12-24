@@ -1,27 +1,38 @@
-# Hand-off (24 Dec 2026)
+# Hand-off (24 Dec 2026, evening, after testing on the owner's laptop)
 
-**State: the app is written, but not joined and tested as a whole.** The owner now continues on the Windows laptop; the cloud work has stopped. No real ChatGPT login and no real model has been used yet.
-Read `docs/ARCHITECTURE.md` for how it fits together and `docs/BUILD-REPORTS.md` for what each part tested, did not test, and needs from the others.
+**State: the parts work together on the owner's real Windows laptop, with the owner's real ChatGPT plan.** The owner's own small edits are in. Work continues in the cloud.
+Read `docs/ARCHITECTURE.md` for how it fits together and `docs/BUILD-REPORTS.md` for what each part does. Where those two disagree with this page, this page is newer.
 
-| Part | State |
+## Tested on the laptop (Windows 11, 12 cores, 125% screen scale)
+| What | Result |
 |---|---|
-| Foundation, sign-in and providers, tools and memory, swarm and skills, voice, screen control | Written, with a report. Each part's own tests were run on Linux |
-| Interface (`web/`) | Mostly written. Its agent was cut off by the usage limit, so there is no report; its newest edits and tests are unchecked |
-| Joining the parts, licence notices | **Not done** |
-| Attacking the finished app | **Not done** |
-| Closing the helper's holes (section "MUST READ for screen control") | **Not started.** The fixes exist in `prototypes/speed-verify` for an older copy; `patch.py` there explains each one |
+| Type check, all unit tests, voice loop with real speech engines | Pass |
+| Browser tests | Each one passed during the day. **The last rerun on the final code was not finished** (battery empty, computer overloaded): `core/page`, `ui/views` and `voice/approve` ran into the time limit, `ui/setup`, `ui/page`, `ui/weak`, `screen/browser` were not reached. Run them all first |
+| `tests/windows`: start, tools, voice, helper self-test (38 passed, 1 skipped: no music was playing), `screen-live.ts` | Pass |
+| Real ChatGPT plan: plain answer, calculator tool, web search, four answers at once | 8 of 8 right. First word 1.3 to 1.8 s when quick, 5.6 s for the first one after a start, 6.6 s with a web search |
+| Real model working the screen: "open the calculator app and then work out 12 plus 30 in it" | All steps done, 8.7 s, each button asked first |
 
-Last check of the code pushed here: `npm run typecheck` gives 0 errors. The full tests were not run on this final version.
-Real Windows (GitHub's machine, versions of 24 Dec, about 08:45 UTC): the app started in 3.5 to 4.2 s; helper self-test 36 passed, 0 failed, 2 skipped. `tests/windows/picture.ts` failed, see "weak computers".
+Not tested: `tests/windows/picture.ts` (weak computers), a real WhatsApp, mail or calendar message, pictures as input, other providers with a real key, a second monitor.
+
+## Found and fixed here, each with a test that failed before
+- **After opening a program Jarvis typed into the window that was still in front.** It now waits for the new window, and touches nothing if it does not come (`arrived()` in `server/screen/control.ts`).
+- A plan with no steps counted as "done", so nothing happened and nothing was said. The chat now gets the sentence.
+- The question before "Send" cut texts at 200 letters, left out ticked boxes, and could miss the newest text. It now reads every field again from the window (`fresh` in the helper's `fact`).
+- Stop or Esc twice between two steps did not end the work. "please stop" and "hey jarvis stop" did not stop it either.
+- Work that came in between could make the next words land in the wrong window. After a yes, Jarvis took the window while the owner was still typing.
+- The final Send or Save button is pressed only on the right site, and the question names the site.
+- A plan asks before it opens an address with a query or a long path, a program that runs commands, or a file on another computer. A pay or delete button that claims to be a text field asks.
+- Words spoken in a private chat were kept on disk for 30 days.
+- The program in front was unknown when its window got its title late. One line colour in the `vigil` theme was too faint. Tests left files behind and hung on Windows.
 
 ## Next steps, in order
-1. On the laptop: `npm install`, `npm start`, `npm test`, then the scripts in `tests/windows`. Fix what fails.
-2. Close the helper's safety holes before the owner uses screen control for anything real. Every item needs a test that fails on the old code.
-3. Join the parts: go through "Needs from the other parts" in `docs/BUILD-REPORTS.md`. Two items there are already fixed: the crash in `server/providers/net.ts` and the double `tools/recheck` route.
-4. The owner signs in with ChatGPT. Check a plain answer, a tool, a web search, a picture and four answers at once. Time the first word.
-5. Check every ruling in `docs/research/challenge.md` against the code. `tests/windows/start-smoke.mjs` still uses a session cookie, which that report rules out.
-6. Fix the start sequence and animation on weak computers.
-7. Write `THIRD_PARTY_NOTICES.md` (the lists are in the build reports), then attack the whole app and fix what gets through.
+1. **Too many questions in harmless programs.** Calculator asks for every single digit. The rule "default to asking" is right, but the owner will not use it like this. Idea: one question for a whole plan in one program, showing all its steps.
+2. Rulings in `docs/research/challenge.md` that the code does not follow yet: the session is a cookie (it must be a token in `sessionStorage`); no own `plan-limit` state (it uses `quota` and guesses 10 minutes); keys use `@napi-rs/keyring`, not DPAPI; the database is `better-sqlite3`, not `node:sqlite`. `tests/windows/start-smoke.mjs` uses the cookie too.
+3. In the helper itself (Rust): task numbers, one-use tickets, one-use approval for `com` (nothing calls `com` today), and refusing `\\host` paths. The server covers these today; the helper should not have to trust it. `prototypes/speed-verify/patch.py` explains each one.
+4. `finish()` checks that the expected text is on the page, not that nothing was added (an extra Cc, for example).
+5. Right after a start, until the list of programs is loaded (about 1 s), "open calculator" goes to the slower planner.
+6. Run `tests/windows/picture.ts` and finish "weak computers" below.
+7. Write `THIRD_PARTY_NOTICES.md` (the lists are in the build reports), remove the unused `ai` and `@ai-sdk/*` packages, let the Windows workflow run the full tests. Then attack the whole app and fix what gets through.
 8. About 20 real tasks on the laptop: record success and time. Only then compare with Skydive.
 
 ## MUST READ: `docs/research/challenge.md` overrides the older reports
@@ -36,7 +47,7 @@ Its rulings are requirements for the app, and integration and attack work must c
 - When switching provider, old turns go as JSON, never as free text that can pose as the owner.
 
 ## MUST READ for screen control: `docs/research/speed-windows.md`, sections 3 and 6
-Holes found by attacking the prototypes. The app was copied from the unfixed versions, so check that each is closed in `native/`, `server/screen` and `server/fastlane`, with a test:
+Holes found by attacking the prototypes. On 24 Dec most were closed in `server/screen` and `server/fastlane` (see "Found and fixed here"); what is left is in "Next steps", 3 and 4. The full list:
 - An approval works once, expires, and covers everything filled in on that window ("pay Priya 100" must not approve "pay Mallory 90000").
 - A stopped or replaced task never acts again (task numbers in Node and in the helper). Two tasks never share the hands.
 - Owner mouse or keys pause for the whole task, also between two messages. Slow movement adds up.

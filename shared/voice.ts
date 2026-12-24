@@ -27,7 +27,7 @@ export interface VoiceControl {
   /** The sentence being spoken, for the big caption. Empty when silent. */
   onCaption(fn: (text: string, who: 'owner' | 'jarvis') => void): () => void;
   /** Which conversation spoken words go to. Without it: the one used last. */
-  useConversation?(id: string): void;
+  useConversation?(id: string, incognito?: boolean): void;
   dispose(): void;
 }
 /** Server -> the page that is listening. What the voice loop decided about the last words or the current reply. */
@@ -49,7 +49,7 @@ export type VoicePageMessage = { type: 'voice.page' } & (
   | { do: 'hearing'; from: number } | { do: 'lull'; from: number; to: number } | { do: 'wake' }
   | { do: 'segment'; from: number; to: number; acoustic: boolean; playedMs: number; over: boolean; /** same `to` as the last lull when nothing was said since */ lull?: number }
   | { do: 'endTurn' } | { do: 'paused'; playedMs: number } | { do: 'finished'; id: string } | { do: 'stop'; playedMs: number }
-  | { do: 'mic'; echoCancelled: boolean } | { do: 'listen' } | { do: 'state'; state: VoiceState } | { do: 'conversation'; id: string });
+  | { do: 'mic'; echoCancelled: boolean } | { do: 'listen' } | { do: 'state'; state: VoiceState } | { do: 'conversation'; id: string; incognito?: boolean });
 /** Handed to createVoice by the UI. */
 export interface VoiceLink {
   send(msg: unknown): void;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, test } from 'node:test';
 import { browser, buildPage, testApp } from '../helpers.ts';
-const app = await testApp([], undefined, { webDist: buildPage() }), evil = http.createServer((_q, s) => { s.setHeader('content-type', 'text/html'); s.end('<h1>other page</h1>'); }); await new Promise<void>((r) => evil.listen(0, '127.0.0.1', r)); const E = (evil.address() as { port: number }).port;
+const app = await testApp(undefined, undefined, { webDist: buildPage() }), evil = http.createServer((_q, s) => { s.setHeader('content-type', 'text/html'); s.end('<h1>other page</h1>'); }); await new Promise<void>((r) => evil.listen(0, '127.0.0.1', r)); const E = (evil.address() as { port: number }).port;
 const chrome = await browser(['--host-resolver-rules=MAP rebind.test 127.0.0.1, MAP evil.test 127.0.0.1', '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests']);
 after(async () => { await chrome.close(); evil.closeAllConnections(); evil.close(); await app.close(); });
 

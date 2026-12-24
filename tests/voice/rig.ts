@@ -19,9 +19,10 @@ function buildPage(): string {
 }
 /** `answer` plays the brain: what it returns is streamed word by word. */
 export async function voiceRig(wavFile: string, answer: (text: string, ctx: ModuleContext) => string | Promise<string>, settings: SettingsPatch['voice'] = {}, extra: (ctx: ModuleContext) => void = () => {}, launch?: () => ReturnType<typeof browser>) {
-  let turns = 0; const asked: string[] = [];
+  let turns = 0; const asked: string[] = [], destinations: { conversationId: string; incognito?: boolean }[] = [];
   const brain = defineModule({ id: 'test-brain', register(ctx) {
-    extra(ctx); ctx.services.provide('brain', { warm() {}, stop() { return 0; }, send: async ({ conversationId, text, source }: { conversationId: string; text: string; source: 'voice' }) => {
+    extra(ctx); ctx.services.provide('brain', { warm() {}, stop() { return 0; }, send: async ({ conversationId, text, source, incognito }: Parameters<BrainService['send']>[0]) => {
+      destinations.push({ conversationId, incognito }); if (!incognito) ctx.db.prepare("insert or ignore into conversations(id,title,created,updated) values(?,'t',0,0)").run(conversationId); // like the real brain: a private chat has no row
       const turnId = `t${++turns}`; asked.push(text); ctx.bus.emit({ type: 'turn.start', conversationId, turnId, runId: 'r', source });
       setTimeout(async () => { for (const w of (await answer(text, ctx)).split(/(?<= )/)) ctx.bus.emit({ type: 'turn.text', turnId, delta: w }); ctx.bus.emit({ type: 'turn.end', turnId, conversationId, reason: 'done' }); }, 200); return { turnId };
     } } as unknown as BrainService);
@@ -35,5 +36,5 @@ export async function voiceRig(wavFile: string, answer: (text: string, ctx: Modu
     setInterval(() => { const l = v.level(); if (v.status.state === 'speaking') { w.peak.talk = Math.max(w.peak.talk, l); w.peak.bands = Math.max(w.peak.bands, ...v.bands()); } else if (v.status.state === 'hearing') w.peak.mic = Math.max(w.peak.mic, l); }, 50); await v.start();
   });
   const read = async () => { const r = await page.evaluate(() => { const w = window as never as Hook; return { ev: w.ev, caps: w.caps, peak: w.peak, status: w.v.status }; }); if (process.env.VOICE_LOG) for (const e of r.ev) console.log((e.t / 1000).toFixed(2), e.what, JSON.stringify(e.data ?? '')); return r; };
-  return { app, page, errors, asked, start, read, close: async () => { await b.close(); await app.close(); } };
+  return { app, page, errors, asked, destinations, start, read, close: async () => { await b.close(); await app.close(); } };
 }

@@ -3,18 +3,28 @@
  * Needs the model files (JARVIS_MODELS); without them it is skipped unless JARVIS_VOICE_DOWNLOAD=1. VOICE_TIER=full uses the bigger engines.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { tempDir } from '../helpers.ts';
 import { skip, voiceRig, type Hook } from './rig.ts';
 
 const at = (f: string) => path.join(import.meta.dirname, f), { seconds } = JSON.parse(readFileSync(at('mic.json'), 'utf8')) as { seconds: number };
+/** The recording starts with the page, but a slow laptop (or one on battery) needs some seconds to load the speech engines. So it begins with silence. */
+const QUIET = 6;
+function late(file: string): string { const b = readFileSync(file), d = b.indexOf('data'), extra = Buffer.alloc(QUIET * b.readUInt32LE(28)), h = Buffer.from(b.subarray(0, d + 8)); h.writeUInt32LE(b.length + extra.length - 8, 4); h.writeUInt32LE(b.readUInt32LE(d + 4) + extra.length, d + 4); const out = path.join(tempDir(), 'mic.wav'); writeFileSync(out, Buffer.concat([h, extra, b.subarray(d + 8)])); return out; }
 
 test('wake word, answer sentence by sentence, interruption, next question', { skip, timeout: 1_200_000 }, async () => {
-  const previews: string[] = [], r = await voiceRig(at('mic.wav'), (t) => (/weather/i.test(t) ? 'Of course. It is eleven degrees and overcast in Edinburgh, with a light wind from the west. I would take a coat, sir. Rain is likely after four, and it should clear by the evening. Shall I move your walk to the morning?' : /time/i.test(t) ? 'It is a quarter past three.' : 'You are welcome.'), {},
+  const previews: string[] = [], r = await voiceRig(late(at('mic.wav')), (t) => (/weather/i.test(t) ? 'Of course. It is eleven degrees and overcast in Edinburgh, with a light wind from the west. I would take a coat, sir. Rain is likely after four, and it should clear by the evening. Shall I move your walk to the morning?' : /time/i.test(t) ? 'It is a quarter past three.' : 'You are welcome.'), {},
     (ctx) => ctx.services.provide('fastlane', { preview: (t) => { previews.push(t); }, tryHandle: async () => ({ handled: false }) }));
   const { app, page, errors, asked } = r; try {
-    await r.start(); await page.waitForTimeout(seconds * 1000 + 1500); const { ev, caps, peak, status } = await r.read();
+    await r.start();
+    await page.evaluate(() => (window as never as Hook).v.useConversation!('listening-tab', true));
+    await page.waitForTimeout(500);
+    app.core.bus.emit({ type: 'turn.start', conversationId: 'other-tab', turnId: 't0', runId: 'r0', source: 'typed' });
+    await page.waitForTimeout((QUIET + seconds) * 1000 + 1000); const { ev, caps, peak, status } = await r.read();
+    assert.ok(r.destinations.length > 0, 'expected a spoken command');
+    for (const d of r.destinations) assert.deepEqual(d, { conversationId: 'listening-tab', incognito: true });
     const get = (w: string) => ev.filter((e) => e.what === w), heard = get('heard'), play = get('play');
     const cmd = heard.find((h) => h.data?.action === 'command')!; const before = ev.filter((e) => e.what === 'pause in speech' && e.t <= cmd.t).at(-1)!;
     console.log(JSON.stringify({ pauseToFirstSoundMs: Math.round(play[0]!.t - before.t), pausedMs: get('reply paused')[0]?.data?.afterMs, wake: get('wake').map((w) => w.data?.score), previews, status, peak }));
@@ -23,7 +33,7 @@ test('wake word, answer sentence by sentence, interruption, next question', { sk
     assert.ok(play.filter((p) => p.data!.id === play[0]!.data!.id).length >= 3, 'spoken in pieces'); assert.ok(get('reply paused').length, 'speech over the reply pauses it');
     const cancel = get('cancel')[0]!; assert.equal(cancel.data!.id, play[0]!.data!.id); assert.ok(!play.some((p) => p.data!.id === cancel.data!.id && p.t > cancel.t), 'nothing more of a cancelled reply'); assert.ok(play.some((p) => /quarter past three/.test(p.data!.text!)));
     assert.ok(previews.some((p) => /weather|what/i.test(p)), 'words so far reached the fast lane'); assert.ok(caps.some((c) => c.who === 'owner' && /weather/i.test(c.text)) && caps.some((c) => c.who === 'jarvis' && /coat/.test(c.text)));
-    assert.ok(peak.mic > 0.05 && peak.talk > 0.05 && peak.bands > 0.2, 'real levels'); const log = app.db.prepare('select text, heard from speech_log order by ts').all() as { text: string; heard: number }[]; assert.ok(log.some((l) => !l.heard) || log.length > 3); assert.ok(!log.some((l) => /harbour/.test(l.text)));
+    assert.ok(peak.mic > 0.05 && peak.talk > 0.05 && peak.bands > 0.2, 'real levels'); assert.equal(app.db.prepare('select count(*) n from speech_log').pluck().get(), 0, 'a private chat leaves no spoken words on this computer');
     assert.deepEqual(errors, []);
     await page.evaluate(() => (window as never as Hook).v.stop()); await page.waitForTimeout(300); assert.equal(await page.evaluate(() => (window as never as Hook).v.status.state), 'off');
   } finally { await r.close(); }

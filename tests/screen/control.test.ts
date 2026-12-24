@@ -89,3 +89,47 @@ test('finish: one question with the exact text; sent only when the screen shows 
     } finally { await r.app.close(); }
   }
 });
+test('the front window is known even when it gets its title a moment after it opens', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('CalculatorApp.exe', 'Calculator', []), all = r.d.wins; r.d.wins = []; const ask = r.d.ask.bind(r.d); r.d.ask = async (op, m) => { const x = await ask(op, m); return op === 'windows' && !r.d.wins.length ? { ...x, front: w.hwnd } : x; }; // Windows does not list a window without a title
+    r.d.emit('front', {}); await sleep(120); r.d.wins = all; await sleep(400); assert.deepEqual(r.c.front(), { app: 'CalculatorApp', title: 'Calculator' });
+  } finally { await r.app.close(); }
+});
+test('Stop between two steps of the same work ends that work', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail', [r.d.btn('Close', (d) => d.log.push('closed'))]); await r.act({ do: 'scroll', dy: 1 }); assert.equal(r.c.busy, false); r.d.escEsc(); assert.ok(r.run.signal.aborted, 'the run that used the screen a moment ago is stopped');
+    r.d.log.length = 0; await assert.rejects(r.act(at(r.d.front!.ctl[0]!.id))); assert.deepEqual(r.d.log, []);
+  } finally { await r.app.close(); }
+});
+test('other work used the screen in between: look again before touching anything', async () => {
+  const r = await rig(); try {
+    const form = r.d.win('chrome.exe', 'Form', [r.d.edit('Name')]); form.focus = form.ctl[0]!.id; await r.act({ do: 'type', text: 'one' });
+    const two = r.app.core.runs.create({ origin: 'owner', ownerText: 'open notepad' }); await r.c.use(two, 'other', two.signal, (sg) => r.c.act({ do: 'app', name: 'Notepad' }, 'desktop', { run: two, by: 'owner', ownerText: 'open notepad', signal: sg }));
+    const pad = r.d.front!; pad.ctl.push(r.d.edit('Text editor')); pad.focus = pad.ctl[0]!.id; await assert.rejects(r.act({ do: 'type', text: 'two' }), { name: 'Replan' }); assert.equal(pad.ctl[0]!.value, '', 'nothing lands in the other window');
+    await r.look(); await r.act({ do: 'type', text: 'two' }); assert.equal(pad.ctl[0]!.value, 'two', 'after a look it knows where it is');
+  } finally { await r.app.close(); }
+});
+test('after the yes it waits until the owner stops typing before it takes the window', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('mail.exe', 'Mail', [r.d.btn('Send')]); let typing: NodeJS.Timeout | undefined, last = 0; const q = autoAnswer(r.app, () => { r.d.win('winword.exe', 'Letter - Word'); last = performance.now(); r.d.owner++; typing = setInterval(() => { r.d.owner++; last = performance.now(); }, 50); setTimeout(() => clearInterval(typing), 700); return true; });
+    let front = 0; const act = r.d.do.bind(r.d); r.d.do = async (s) => { if (s[0]!.do === 'front') front ||= performance.now(); return act(s); };
+    await r.act(at(w.ctl[0]!.id)).catch(() => {}); assert.ok(front === 0 || front - last > 250, `took the window ${Math.round(front - last)} ms after the last key`); q.off();
+  } finally { await r.app.close(); }
+});
+test('finish: a page that only looks like WhatsApp gets nothing', async () => {
+  const r = await rig(); r.c.pageWaitMs = 400; try {
+    r.d.win('chrome.exe', 'WhatsApp - Google Chrome', [r.d.edit('Type a message', 'see you at 5'), r.d.btn('Send')], { url: 'https://web.whatsapp.com.evil.example/' }); const q = autoAnswer(r.app, true);
+    await assert.rejects(r.c.use(r.run, 'x', r.run.signal, (signal) => r.c.finish({ title: 'Send this message?', preview: 'To Amma\nsee you at 5', want: ['see you at 5'], buttons: ['Send'], args: {}, page: /whatsapp/i, site: 'web.whatsapp.com' }, 'desktop', { run: r.run, by: 'owner', ownerText: 'x', signal })), /did not send/); assert.deepEqual(r.d.effects, []); assert.match(q[0]!.preview, /web\.whatsapp\.com/, 'the question names the site'); q.off();
+  } finally { await r.app.close(); }
+});
+test('opening a program that is in front already does not wait for another window', async () => {
+  const r = await rig(); try { const pad = r.d.win('notepad.exe', 'Untitled - Notepad', [r.d.edit('Text editor')]); pad.focus = pad.ctl[0]!.id; r.d.do = ((act) => async (s: Parameters<FakeDesk['do']>[0]) => (s[0]!.do === 'open' ? { ok: true } : act(s)))(r.d.do.bind(r.d)); await r.act({ do: 'app', name: 'Notepad' }); await r.act({ do: 'type', text: 'hi' }); assert.equal(pad.ctl[0]!.value, 'hi'); } finally { await r.app.close(); }
+});
+test('a program that needs a moment to open: nothing is typed into the window that is still in front', async () => {
+  for (const comes of [true, false]) { const r = await rig(); r.c.openWaitMs = 900; try {
+    const old = r.d.win('claude.exe', 'Chat', [r.d.edit('Prompt')]); old.focus = old.ctl[0]!.id; const act = r.d.do.bind(r.d); let pad: ReturnType<FakeDesk['win']> | undefined;
+    r.d.do = async (s) => { if (s[0]!.do !== 'open') return act(s); if (comes) setTimeout(() => { pad = r.d.win('notepad.exe', 'Untitled - Notepad', [r.d.edit('Text editor')]); pad.focus = pad.ctl[0]!.id; }, 300); return { ok: true }; };
+    const both = r.c.use(r.run, 'x', r.run.signal, async (signal) => { const who = { run: r.run, by: 'owner' as const, ownerText: 'open notepad and type 12+30', signal }; await r.c.act({ do: 'app', name: 'Notepad' }, 'desktop', who); await r.c.act({ do: 'type', text: '12+30' }, 'desktop', who); });
+    if (comes) { await both; assert.equal(pad!.ctl[0]!.value, '12+30'); } else await assert.rejects(both, { name: 'Replan' }); assert.equal(old.ctl[0]!.value, '', 'the old window stays untouched');
+  } finally { await r.app.close(); } }
+});

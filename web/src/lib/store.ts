@@ -159,7 +159,7 @@ export function handle(e: ServerEvent): void {
     }
     case 'turn.start': {
       editTalk(e.conversationId, (t) => ({ ...t, turns: [...t.turns.filter((x) => x.id !== e.turnId), blankTurn({ id: e.turnId, conversationId: e.conversationId, runId: e.runId, source: e.source })] }));
-      if (e.source === 'voice' && e.conversationId !== get().conversationId) openConversation(e.conversationId); break; // the owner is talking there
+      break; // A voice turn in another tab must not switch this tab's conversation.
     }
     case 'turn.status': editTurn((t) => t.id === e.turnId, (t) => ({ ...t, status: e.status, note: e.note })); break;
     case 'turn.text': piece(e.turnId, 'text', e.delta); break;

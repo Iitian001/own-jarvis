@@ -67,7 +67,8 @@ async function handleResponses(c: Ctx) {
   const e = (type: string, o: any) => sse({ type, sequence_number: n++, ...o }, type);
   const outs = (Array.isArray(body.input) ? body.input : []).filter((i: any) => i.type === 'function_call_output');
   if (s === 'resp' && outs.length && !(body.input.some((i: any) => i.type === 'reasoning' && i.encrypted_content === 'ENC'))) return json(res, 400, { error: { message: "function_call was provided without its required 'reasoning' item", type: 'invalid_request_error', param: 'input', code: null } });
-  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  res.writeHead(200, s === 'resp-no-header' ? {} : { 'content-type': s === 'resp-json-header' ? 'application/json' : 'text/event-stream' });
+  if (s === 'resp-no-header' || s === 'resp-json-header') { res.write('ev'); await sleep(15); res.write('ent: response.created\r\ndata: {"type":"response.created"}\r\n\r\n'); }
   const base = { id: 'resp_1', object: 'response', created_at: 1, model: 'm', output: [], status: 'in_progress' };
   const us = { input_tokens: 10, output_tokens: 5, total_tokens: 15, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 2 } };
   await drip(res, e('response.created', { response: base }) + e('response.brand_new_event', { foo: 1 }));

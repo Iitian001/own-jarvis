@@ -9,6 +9,8 @@ export const BLOCKED = /^(windowsterminal|wt|conhost|openconsole|cmd|powershell|
 const LAUNCH = /^(searchhost|searchapp|searchui|startmenuexperiencehost|shellexperiencehost|powertoys\.\w+)(\.exe)?$/i;
 /** A terminal may have the focus inside these. */
 const CODE = /^(code|cursor|windsurf|devenv|pycharm\w*|idea\w*|webstorm\w*|rider\w*|sublime_text|zed)(\.exe)?$/i;
+/** Start menu names of programs that run commands or change the system. The owner may open them; a plan may not without asking. */
+const RUNS = /\b(command prompt|cmd|terminal|power ?shell|pwsh|bash|wsl|ubuntu|debian|registry|regedit|run|task manager|services|component services|group policy|computer management|disk management|diskpart|task scheduler|remote desktop|recovery|uninstall\w*|remove)\b/i;
 export const BROWSERS = /^(chrome|msedge|firefox|brave|opera|vivaldi|arc|browser)(\.exe)?$/i;
 /** Window title of our own page in the usual browsers. The address decides when it is known; this covers the rest. */
 export const OWN_TITLE = /^Jarvis( and \d+ more pages?)?( [-–—|] .*)?$/i;
@@ -43,7 +45,8 @@ export const chord = (s: string): string => { const k = s.toLowerCase().split('+
 
 /** What pressing this control would do. Same answer whether it is reached by name, by pixel, by Enter or by Space. */
 export function pressing(f: Fact): Verdict {
-  if (f.secret || f.editable) return GO; // putting the cursor in a field; typing into it is judged separately
+  if (f.secret) return GO; // putting the cursor in a field; typing into it is judged separately
+  if (f.editable) { const r = red(f.labels.map(norm).join(' | ')); return r === 'buy' || r === 'delete' ? askRed(r, `"${norm(f.labels[0] ?? '')}"`) : GO; } // a page can call any button a text field
   if (f.opaque) return ask('unclear', 'I cannot tell what is at this spot');
   const all = f.labels.map(norm).filter(Boolean), r = red(all.join(' | ')) ?? (f.href ? red(plain(f.href)) : undefined), what = `"${all[0] ?? 'a button with no name'}"`;
   if (f.submits === 'search' && !r) return GO;
@@ -71,8 +74,10 @@ export function review(a: Step, f: Fact, p: Policy): Verdict {
     if (!/^https?:$/.test(u.protocol) || (desk && u.protocol !== 'https:') || u.username || u.password) return { level: 'block', why: 'Only normal web addresses can be opened.' };
     const r = a.built ? undefined : red(plain(u.pathname + u.search)); return r === 'delete' || r === 'buy' ? askRed(r, a.url) : GO;
   }
-  if (a.do === 'app' || a.do === 'focus') return GO;
-  if (a.do === 'path') return /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|gif|webp|mp4|mp3|wav|mkv|odt|ods|epub)$/i.test(a.path) ? GO : ask('unclear', `opens ${a.path}`);
+  if (a.do === 'app') return p.by !== 'owner' && RUNS.test(f.name || a.name) ? ask('shell', `${f.name || a.name} can run commands or change this computer`) : GO;
+  if (a.do === 'focus') return GO;
+  // Only a plain file on this computer: not one on another computer (\\\\host), not a relative or hidden name.
+  if (a.do === 'path') return /^[a-z]:[\\/][^:*?"<>|]*$/i.test(a.path) && /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|gif|webp|mp4|mp3|wav|mkv|odt|ods|epub)$/i.test(a.path) ? GO : ask('unclear', `opens ${a.path}`);
   if (a.do === 'window') return a.what !== 'close' ? GO : p.by === 'owner' ? GO : ask('unclear', `closes "${f.title}"`);
   if (desk && BLOCKED.test(app)) return { level: 'block', why: `${f.app} is off limits for screen control.` };
   if (a.do === 'scroll') return GO;

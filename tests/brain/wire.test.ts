@@ -46,6 +46,14 @@ test('a silent model is given up on; stopping closes the connection at once', as
   const c = new AbortController(); setTimeout(() => c.abort(), 80); const t = Date.now(); assert.equal((await run('chat', 'slow', { signal: c.signal })).error?.kind, 'aborted'); assert.ok(Date.now() - t < 400); await new Promise((r) => setTimeout(r, 60)); assert.ok(closes.slow);
 });
 test('Responses: parallel calls and encrypted reasoning', async () => { const r = await run('responses', 'resp'); assert.deepEqual(r.calls, [A, B]); assert.deepEqual([r.text, r.think], ['Done ✅', 'plan']); assert.match((await run('responses', 'respfail')).error!.message, /boom/); });
+test('Responses: split event streams still work with absent or incorrect Content-Type', async () => {
+  for (const model of ['resp-no-header', 'resp-json-header']) {
+    const r = await run('responses', model);
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.calls, [A, B]);
+    assert.deepEqual([r.text, r.think, r.requests], ['Done ✅', 'plan', 2]);
+  }
+});
 test('Anthropic: signed thinking, two results in one message, overload in the middle', async () => { const r = await run('anthropic', 'claude'); assert.deepEqual(r.calls, [A, {}]); assert.equal(r.text, 'Done ✅'); assert.equal((await run('anthropic', 'claude-err')).error?.kind, 'overloaded'); });
 
 test('work of another model becomes JSON notes, so text in it cannot pose as the owner', () => {

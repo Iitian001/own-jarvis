@@ -31,7 +31,7 @@ export class Voice implements VoiceControl {
   status: VoiceStatus = { state: 'off', muted: false, parts: {} };
   private link: VoiceLink; private offs: (() => void)[] = []; private changed = new Set<(s: VoiceStatus) => void>(); private captions = new Set<(t: string, who: 'owner' | 'jarvis') => void>();
   private player?: Player; private micCtx?: AudioContext; private micSource?: MediaStreamAudioSourceNode; private micAnalyser?: AnalyserNode; private vad?: MicVAD; private turnModel?: ModelWorker; private wakeModel?: ModelWorker;
-  private on = false; private starting?: Promise<void>; private gen = 0; private micId = ''; private useWake = true; private reopening = false; private echoCancelled = true; private conversation?: string;
+  private on = false; private starting?: Promise<void>; private gen = 0; private micId = ''; private useWake = true; private reopening = false; private echoCancelled = true; private conversation?: { id: string; incognito: boolean };
   private n = 0; private ring: { n: number; f: Float32Array }[] = []; private open = false; private from = 0; private cur: Float32Array[] = []; private turnAudio: Float32Array[] = []; private quiet = 0; private lull?: { to: number; p: Promise<number> }; private over = false;
   private speechAt = 0; private wakeAt = -1e9; private replying = ''; private dead = new Set<string>(); private head?: SpeechItem; private hold?: number; private awakeTimer?: number; private awakeUntil = 0; private waitReady?: { ok(): void; no(e: Error): void }; private asks = new Map<string, Approval>();
   private freq = new Uint8Array(512); private time = new Float32Array(512); private out = new Float32Array(32);
@@ -69,7 +69,7 @@ export class Voice implements VoiceControl {
         positiveSpeechThreshold: 0.5, negativeSpeechThreshold: 0.35, preSpeechPadMs: 480, minSpeechMs: 200, redemptionMs: SILENCE_MS,
         onFrameProcessed: (pr, f) => this.onFrame(pr.isSpeech, f), onSpeechStart: () => this.onSpeechStart(), onSpeechRealStart: () => this.onSpeechReal(), onVADMisfire: () => this.onMisfire(), onSpeechEnd: () => this.endSegment(),
       }); check();
-      await this.vad.start(); check(); this.part('vad', 'ready'); if (this.conversation) this.say({ do: 'conversation', id: this.conversation }); this.set('waiting'); this.onLog('ready');
+      await this.vad.start(); check(); this.part('vad', 'ready'); this.set('waiting'); this.onLog('ready');
     } catch (e) { first?.getTracks().forEach((t) => t.stop()); throw e; }
   }
   private async loadWake(): Promise<void> {
@@ -90,7 +90,7 @@ export class Voice implements VoiceControl {
   }
   listenNow(): void { if (!this.on) { void this.start().then(() => this.listenNow(), () => {}); return; } if (this.status.muted) this.mute(false); if (this.player?.speaking) this.hush(); this.player?.chime(); this.say({ do: 'listen' }); this.awake(10_000); }
   hush(): void { if (!this.player) return; this.say({ do: 'stop', playedMs: this.player.playedMs() }); if (this.replying) this.dead.add(this.replying); this.replying = ''; void this.player.stop(); if (!this.open) this.set(this.rest()); }
-  useConversation(id: string): void { this.conversation = id; if (this.on) this.say({ do: 'conversation', id }); }
+  useConversation(id: string, incognito = false): void { this.conversation = { id, incognito }; if (this.on) this.say({ do: 'conversation', id, incognito }); }
   dispose(): void { this.stop(); for (const f of this.offs) f(); this.changed.clear(); this.captions.clear(); }
 
   /* ---------- for the interface ---------- */
@@ -179,7 +179,7 @@ export class Voice implements VoiceControl {
   private onTurn(e: Parameters<Parameters<typeof this.link.on<'voice.turn'>>[1]>[0]): void {
     const p = this.player; if (e.do !== 'listen') this.onLog(e.do, e);
     switch (e.do) {
-      case 'ready': this.waitReady?.ok(); this.waitReady = undefined; if (this.on && this.vad) this.say({ do: 'mic', echoCancelled: this.echoCancelled }); break;
+      case 'ready': if (this.on && this.conversation) this.say({ do: 'conversation', ...this.conversation }); this.waitReady?.ok(); this.waitReady = undefined; if (this.on && this.vad) this.say({ do: 'mic', echoCancelled: this.echoCancelled }); break;
       case 'error': if (this.waitReady) { this.waitReady.no(new Error(e.message)); this.waitReady = undefined; } else { this.patch({ error: e.message }); } break;
       case 'heard': if (e.action === 'awake') { p?.chime(); this.awake(8000); } else if (e.action === 'command') this.set('thinking'); else if (!this.open) this.set(this.rest()); break;
       case 'resume': if (p) { void p.resume(); if (!this.open) this.set(this.rest()); } break;

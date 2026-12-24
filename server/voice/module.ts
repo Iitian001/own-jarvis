@@ -21,7 +21,7 @@ const PageMessage = z.discriminatedUnion('do', [
   z.object({ type: z.literal('voice.page'), do: z.enum(['wake', 'endTurn', 'listen']) }), z.object({ type: z.literal('voice.page'), do: z.enum(['paused', 'stop']), playedMs: ms }),
   z.object({ type: z.literal('voice.page'), do: z.literal('finished'), id: z.string().max(100) }), z.object({ type: z.literal('voice.page'), do: z.literal('mic'), echoCancelled: z.boolean() }),
   z.object({ type: z.literal('voice.page'), do: z.literal('state'), state: z.enum(['off', 'loading', 'waiting', 'listening', 'hearing', 'thinking', 'speaking', 'paused', 'error']) }),
-  z.object({ type: z.literal('voice.page'), do: z.literal('conversation'), id: z.string().min(1).max(100) })]);
+  z.object({ type: z.literal('voice.page'), do: z.literal('conversation'), id: z.string().min(1).max(100), incognito: z.boolean().optional() })]);
 
 const Endpoint = z.object({ baseURL: z.url().max(300).refine(safeUrl, 'Use an https address, or http for a server in your own network.'), model: z.string().min(1).max(100), voice: z.string().max(60).optional(), key: z.string().max(500).optional() });
 const Remote = z.object({ stt: Endpoint.nullable().optional(), tts: Endpoint.nullable().optional() });
@@ -41,7 +41,7 @@ const CLICK_ONLY = new Set(['send', 'buy', 'delete', 'secret', 'shell', 'unclear
 
 class Voice implements VoiceService {
   private ctx: ModuleContext; private store: ModelStore; private host?: EngineHost; private getting?: Promise<void>; private upgrading?: Promise<void>; private off = new AbortController();
-  private session?: { conn: Conn; s: VoiceSession }; private state: VoiceState = 'off'; private muted = false; private error?: string; private pct?: number; private loading = false;
+  private session?: { conn: Conn; s: VoiceSession; chat?: { id: string; incognito: boolean } }; private state: VoiceState = 'off'; private muted = false; private error?: string; private pct?: number; private loading = false;
   private conversation?: string; private lastSaid = { text: '', at: 0 }; private warnedRemote = 0; private notedAt = 0; private lastStatus = '';
   constructor(ctx: ModuleContext) { this.ctx = ctx; this.store = new ModelStore(ctx.config.modelsDir); }
 
@@ -116,7 +116,7 @@ class Voice implements VoiceService {
       transcript: (transcript) => conn.send({ type: 'voice.transcript', transcript }),
       speech: (item, pcm) => { conn.send({ type: 'voice.speech', item }); conn.sendBinary(Channel.speech, item.n, new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)); },
       onPartial: (t) => this.ctx.services.tryGet('fastlane')?.preview?.(t), onAddressed: () => this.ctx.services.tryGet('brain')?.warm(),
-      onSpoken: (p) => { this.ctx.db.prepare('insert into speech_log(id, turn_id, text, heard, ts) values(?,?,?,?,?)').run(randomUUID(), this.turnId ?? null, p.text, p.heard ? 1 : 0, Date.now()); },
+      onSpoken: (p) => { if (!this.kept()) return; this.ctx.db.prepare('insert into speech_log(id, turn_id, text, heard, ts) values(?,?,?,?,?)').run(randomUUID(), this.turnId ?? null, p.text, p.heard ? 1 : 0, Date.now()); },
     });
     this.session = { conn, s }; turn({ do: 'ready' });
   }
@@ -130,14 +130,20 @@ class Voice implements VoiceService {
     else if (action === 'hush') this.hush();
   }
   page(m: VoicePageMessage, conn: Conn): Promise<void> | void {
-    if (m.do === 'conversation') { this.conversation = m.id; return; }
+    if (m.do === 'conversation') {
+      // A command from another tab must never redirect the next spoken turn.
+      if (this.session?.conn === conn) this.session.chat = { id: m.id, incognito: !!m.incognito };
+      return;
+    }
     if (this.session?.conn !== conn) return; if (m.do === 'state') { this.state = m.state; this.push(); return; } return this.session.s.message(m);
   }
   mic(data: Uint8Array, tag: number, conn: Conn): void { if (this.session?.conn === conn && !this.muted) this.session.s.frame(tag, data); }
   closed(conn: Conn): void { if (this.session?.conn === conn) this.end(); }
 
   /* ---------- talking to the brain ---------- */
-  private turnId?: string;
+  private turnId?: string; private spokenIn?: string;
+  /** Private chats leave no row in the database, so what was said in them is not written down either. */
+  private kept(): boolean { return !!this.spokenIn && !!this.ctx.db.prepare('select 1 from conversations where id=? and incognito=0').get(this.spokenIn); }
   private where(): string {
     this.conversation ??= (this.ctx.db.prepare('select id from conversations where incognito=0 and updated>? order by updated desc limit 1').get(Date.now() - 12 * 3600_000) as { id: string } | undefined)?.id ?? randomUUID(); return this.conversation;
   }
@@ -145,7 +151,7 @@ class Voice implements VoiceService {
   /** Send the words the same way as typed ones, and yield the answer as it is written. */
   private async *ask(text: string, signal: AbortSignal): AsyncGenerator<string> {
     const brain = this.ctx.services.tryGet('brain'); if (!brain) { yield 'My brain is not connected yet. Please check the start page.'; return; }
-    const conversationId = this.where(), { bus } = this.ctx; const q: string[] = []; let wake = () => {}, over = false, turnId: string | undefined, wrote = false;
+    const chat = this.session?.chat, conversationId = chat?.id ?? this.where(), { bus } = this.ctx; this.spokenIn = conversationId; const q: string[] = []; let wake = () => {}, over = false, turnId: string | undefined, wrote = false;
     const put = (t?: string, end = false) => { if (t) { q.push(t); wrote = true; } over ||= end; wake(); };
     const off = [
       bus.on('lane', (e) => { if (e.conversationId === conversationId && e.text === text && e.result.handled) put(e.result.say ?? (e.result.ok ? '' : 'That did not work.'), true); }),
@@ -154,7 +160,7 @@ class Voice implements VoiceService {
       bus.on('turn.end', (e) => { if (e.turnId === turnId) put(e.reason === 'done' || e.reason === 'aborted' || (wrote && !e.error) ? undefined : e.error?.message ? ` ${e.error.message}` : ' I could not finish that.', true); })];
     const stop = () => { if (!over) brain.stop(conversationId); wake(); }; signal.addEventListener('abort', stop, { once: true });
     try {
-      const sent = brain.send({ conversationId, text, source: 'voice' }).then((r) => { turnId ??= r.turnId; }, (e: Error) => put(e.message, true)); void sent;
+      const sent = brain.send({ conversationId, text, source: 'voice', incognito: chat?.incognito }).then((r) => { turnId ??= r.turnId; }, (e: Error) => put(e.message, true)); void sent;
       while (!signal.aborted) { const t = q.shift(); if (t !== undefined) { yield t; continue; } if (over) return; await new Promise<void>((r) => { wake = r; if (q.length || over || signal.aborted) r(); }); }
     } finally { signal.removeEventListener('abort', stop); for (const f of off) f(); }
   }

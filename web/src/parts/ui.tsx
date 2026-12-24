@@ -28,7 +28,7 @@ export function Sure({ children, sure, run, className = 'quiet', label }: { chil
   return <button type="button" className={ask ? 'danger' : className} aria-label={ask ? undefined : label} onClick={() => { if (ask) { set(false); run(); } else set(true); }}>{ask ? sure : children}</button>;
 }
 export function Fold({ title, children, open = false, note }: { title: ReactNode; children: ReactNode; open?: boolean; note?: ReactNode }) {
-  const [on, set] = useState(open); return <div className={'fold' + (on ? ' on' : '')}><button type="button" className="fold-top" aria-expanded={on} onClick={() => set(!on)}><CaretRight size={13} weight="bold" /><span>{title}</span>{note ? <i>{note}</i> : null}</button>{on ? <div className="fold-body">{children}</div> : null}</div>;
+  const [on, set] = useState(open); return <div className={'fold' + (on ? ' on' : '')}><button type="button" className="fold-top" aria-expanded={on} onClick={() => set(!on)}><CaretRight aria-hidden="true" size={13} weight="bold" /><span>{title}</span>{note ? <i>{note}</i> : null}</button>{on ? <div className="fold-body">{children}</div> : null}</div>;
 }
 /** Re-draws once a second while `on`, for running clocks. */
 export function useNow(on = true, every = 1000): number { const [n, set] = useState(Date.now()); useEffect(() => { if (!on) return; set(Date.now()); const t = setInterval(() => set(Date.now()), every); return () => clearInterval(t); }, [on, every]); return n; }

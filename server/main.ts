@@ -22,22 +22,25 @@ async function reuse(): Promise<boolean> {
   } catch { return false; }
 }
 
-if (await reuse()) process.exit(0);
+// Let Windows finish closing the launch request before Node exits.
+if (!(await reuse())) await start();
 
-let vite: { middlewares: (q: never, s: never, n: () => void) => void; close(): Promise<void> } | undefined;
-if (config.dev) {
-  const { createServer } = await import('vite');
-  vite = (await createServer({ configFile: path.join(ROOT, 'web', 'vite.config.ts'), appType: 'spa', server: { middlewareMode: true, hmr: { host: '127.0.0.1', port: config.port + 10 } } })) as unknown as typeof vite;
+async function start(): Promise<void> {
+  let vite: { middlewares: (q: never, s: never, n: () => void) => void; close(): Promise<void> } | undefined;
+  if (config.dev) {
+    const { createServer } = await import('vite');
+    vite = (await createServer({ configFile: path.join(ROOT, 'web', 'vite.config.ts'), appType: 'spa', server: { middlewareMode: true, hmr: { host: '127.0.0.1', port: config.port + 10 } } })) as unknown as typeof vite;
+  }
+  const app = await createApp(config, vite ? { devMiddleware: (q, s, n) => vite!.middlewares(q as never, s as never, n) } : {});
+  fs.writeFileSync(runFile, JSON.stringify({ pid: process.pid, port: app.port, launchKey: app.launchKey }), { mode: 0o600 });
+
+  let closing = false;
+  const close = (code: number) => { if (closing) return; closing = true; fs.rmSync(runFile, { force: true }); setTimeout(() => process.exit(code), 5000).unref(); void Promise.allSettled([app.stop(), vite?.close()]).then(() => process.exit(code)); };
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) { try { process.on(s, () => close(0)); } catch { /* not on this system */ } }
+  process.on('unhandledRejection', (e) => app.ctx.log.error('unhandled', e));
+  process.on('uncaughtException', (e) => { app.ctx.log.error('crash', e); close(1); });
+
+  const url = app.link();
+  console.log(`\nJarvis is running.\n\n  ${url}\n\nThe link works once, for one minute. Run "npm start" again to get a new one.\nPress Ctrl+C here to stop Jarvis.\n`);
+  if (config.openBrowser) openBrowser(url);
 }
-const app = await createApp(config, vite ? { devMiddleware: (q, s, n) => vite!.middlewares(q as never, s as never, n) } : {});
-fs.writeFileSync(runFile, JSON.stringify({ pid: process.pid, port: app.port, launchKey: app.launchKey }), { mode: 0o600 });
-
-let closing = false;
-const close = (code: number) => { if (closing) return; closing = true; fs.rmSync(runFile, { force: true }); setTimeout(() => process.exit(code), 5000).unref(); void Promise.allSettled([app.stop(), vite?.close()]).then(() => process.exit(code)); };
-for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) { try { process.on(s, () => close(0)); } catch { /* not on this system */ } }
-process.on('unhandledRejection', (e) => app.ctx.log.error('unhandled', e));
-process.on('uncaughtException', (e) => { app.ctx.log.error('crash', e); close(1); });
-
-const url = app.link();
-console.log(`\nJarvis is running.\n\n  ${url}\n\nThe link works once, for one minute. Run "npm start" again to get a new one.\nPress Ctrl+C here to stop Jarvis.\n`);
-if (config.openBrowser) openBrowser(url);

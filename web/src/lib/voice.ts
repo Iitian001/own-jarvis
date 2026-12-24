@@ -12,7 +12,7 @@ const voiceLink: VoiceLink = { send: (m) => { const x = m as { type?: string }; 
 export function ensureVoice(): Promise<VoiceControl | null> {
   return (loading ??= loadVoice(voiceLink).then((v) => {
     voice = v; setStore({ voiceHere: !!v }); if (!v) return null;
-    v.useConversation?.(store().conversationId); useStore.subscribe((s, o) => { if (s.conversationId !== o.conversationId) v.useConversation?.(s.conversationId); }); setStore({ voice: v.status }); v.onChange((s) => setStore((x) => ({ voice: s, ...(s.state === 'listening' && x.voice?.state !== 'listening' ? { heard: null } : {}), ...(s.state === 'speaking' || x.caption?.who === 'owner' ? {} : { caption: null }) })));
+    v.useConversation?.(store().conversationId, store().incognito); useStore.subscribe((s, o) => { if (s.conversationId !== o.conversationId) v.useConversation?.(s.conversationId, s.incognito); }); setStore({ voice: v.status }); v.onChange((s) => setStore((x) => ({ voice: s, ...(s.state === 'listening' && x.voice?.state !== 'listening' ? { heard: null } : {}), ...(s.state === 'speaking' || x.caption?.who === 'owner' ? {} : { caption: null }) })));
     v.onCaption((text, who) => setStore({ caption: text ? { text, who } : null })); return v;
   }, (e: unknown) => { loading = null; setStore({ voiceHere: false }); throw e; }));
 }

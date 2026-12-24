@@ -105,6 +105,29 @@ export function buildBody(kind: WireKind, plan: boolean, r: StepRequest): { path
 }
 
 /* ---------- streaming ---------- */
+/** Some ChatGPT plan responses carry SSE with a missing or JSON Content-Type.
+ * Inspect a bounded prefix and replay the original bytes so split fields and UTF-8 survive. */
+async function readReply(chunks: AsyncGenerator<Buffer>, contentType = '') {
+  if (/event-stream/i.test(contentType)) return sse(chunks);
+  const parts: Buffer[] = [];
+  let size = 0, prefix = '';
+  for (;;) {
+    const next = await chunks.next();
+    if (next.done) break;
+    const chunk = next.value;
+    parts.push(chunk);
+    size += chunk.length;
+    if (prefix.length < 128) {
+      prefix += chunk.toString('latin1', 0, 128 - prefix.length);
+      if (/^(?:\xEF\xBB\xBF)?\s*(?:event:|data:|id:|retry:|:)/.test(prefix)) {
+        return sse((async function* () { yield* parts; yield* chunks; })());
+      }
+    }
+    if (size > 8_000_000) throw new WireError('The model reply was too large.', { code: 'cut' });
+  }
+  return Buffer.concat(parts, size).toString('utf8');
+}
+
 async function* sse(body: AsyncIterable<Buffer>): AsyncGenerator<Record<string, any>> {
   const dec = new TextDecoder(); let buf = '';
   for await (const chunk of body) {
@@ -207,9 +230,10 @@ export async function* step(w: Wire, r: StepRequest, by: string, sent: (body: Re
     if (res.status < 200 || res.status > 299) throw fromBody(res.status, await res.text(20_000), res.headers['retry-after']);
     const got = res; const live = async function* () { for await (const c of got.body.iterator({ destroyOnReturn: false })) { alive(); yield c as Buffer; } };
     let events: AsyncIterable<Record<string, any>>;
-    if (/event-stream/.test(res.headers['content-type'] ?? '')) events = sse(live());
+    const reply = await readReply(live(), res.headers['content-type']);
+    if (typeof reply !== 'string') events = reply;
     else { // a server that ignores stream:true
-      const raw = await res.text(8_000_000); let j: Record<string, any>; try { j = JSON.parse(raw) as Record<string, any>; } catch { throw fromBody(res.status, raw); } if (j.error) throw fromBody(400, raw);
+      const raw = reply; let j: Record<string, any>; try { j = JSON.parse(raw) as Record<string, any>; } catch { throw fromBody(res.status, raw); } if (j.error) throw fromBody(400, raw);
       events = (async function* () { if (w.kind === 'responses') { for (const [i, item] of ((j.output ?? []) as any[]).entries()) { for (const c of item.content ?? []) if (item.type === 'message' && c.text) yield { type: 'response.output_text.delta', delta: c.text }; yield { type: 'response.output_item.done', output_index: i, item }; } yield { type: j.status === 'incomplete' ? 'response.incomplete' : 'response.completed', response: j }; }
         else if (w.kind === 'chat') yield j;
         else { yield { type: 'message_start', message: j }; for (const [i, b] of ((j.content ?? []) as any[]).entries()) { yield { type: 'content_block_start', index: i, content_block: b.type === 'text' ? { type: 'text', text: '' } : b }; if (b.type === 'text') yield { type: 'content_block_delta', index: i, delta: { type: 'text_delta', text: b.text } }; } yield { type: 'message_delta', delta: { stop_reason: j.stop_reason }, usage: j.usage }; } })();

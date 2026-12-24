@@ -165,7 +165,7 @@ pub fn fact(u: &Uia, m: &Value) -> Value {
     let (i, h) = match r { Ok(x) => x, Err(v) => return v };
     let w = win::info(h); let i2 = if act == "key" && harmless_key(text) { None } else { i.as_ref() };
     let fp = if act == "win" { json!({"act":"close","app":w.app,"win":w.title.trim_start_matches(['*',' '])}) } else { print(act, i2, h, &what(act, text)) };
-    let at = i.as_ref().map(center); let (doc, fields) = eyes::around(h, at, i.as_ref().map(|i| i.id));
+    let at = i.as_ref().map(center); let (doc, fields) = eyes::around(h, at, i.as_ref().map(|i| i.id), if m["fresh"] == true { Some(u) } else { None });
     json!({"app":w.app,"title":w.title,"class":w.class,"hwnd":h,"item":i.as_ref().map(eyes::rec),"doc":doc,"fields":fields,"fp":fp,"free":act != "win" && harmless(act, i2, text, &w.app)})
 }
 fn what(act: &str, text: &str) -> String {

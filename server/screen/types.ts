@@ -23,8 +23,8 @@ export type Found = Fact & { ticket: { step?: Msg; fp?: unknown; x?: number; y?:
 export interface Driver {
   readonly lane: Lane;
   look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look>;
-  /** What this step would touch, read now. Touches nothing. */
-  fact(s: Step, signal: AbortSignal): Promise<Found>;
+  /** What this step would touch, read now. Touches nothing. `fresh`: for a question to the owner, so what is filled in is read again from the window itself. */
+  fact(s: Step, signal: AbortSignal, fresh?: boolean): Promise<Found>;
   /** Does it. Only control.ts may call this, from inside the gate. */
   emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal }): Promise<void>;
 }

@@ -23,7 +23,7 @@ before(async () => {
   app = await testApp([screenModule({ hands: (x) => { ctx = x; return d; }, browser: { launch: { ...chrome(), headless: true, args: ['--no-sandbox', '--no-proxy-server', '--window-size=1000,900'] } } })]); c = controlOf(ctx.services)!; await c.start(); assert.equal((await act({ do: 'open', url: home })).r, 'went');
   page = (c.browser as unknown as { page: Page }).page; page.setDefaultTimeout(5000);
 });
-after(async () => { await app.close(); srv.close(); srv.closeAllConnections(); });
+after(async () => { try { await app.close(); } finally { srv.close(); srv.closeAllConnections(); } });
 /** Each step gets a fresh run that has seen nothing, so only the rules for the step itself decide. */
 async function act(s: Step, yes: boolean | ((a: Approval) => boolean) = false): Promise<{ r: string; q: Approval[] }> {
   const run = app.core.runs.create({ origin: 'owner', ownerText: text }), q = autoAnswer(app, yes); let r = 'went';

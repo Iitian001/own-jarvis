@@ -72,3 +72,20 @@ test('partial speech: plans ahead but touches nothing; the finished sentence use
   const s = await rig(() => ['app Paint', 'app Word', 'app Excel', 'done'], 200); try { const p = s.say('open paint then do the rest of the job in excel'); await sleep(300); s.fast.preview!('stop'); const x = await p; assert.ok(x.handled && !x.ok); const n = s.d.opened.length; await sleep(300); assert.equal(s.d.opened.length, n); assert.ok(n <= 1); } finally { await s.app.close(); }
 });
 test('"pass" hands the sentence back to the normal chat', async () => { const r = await rig(() => ['pass']); try { assert.equal((await r.say('play a word game with me on the phone in this app')).handled, false); assert.deepEqual(r.d.log, []); } finally { await r.app.close(); } });
+test('an empty plan is not a finished job: the normal chat gets the sentence', async () => {
+  for (const lines of [[], ['done']]) { const r = await rig(() => lines); try { assert.equal((await r.say('mail her about the lunch in this app')).handled, false, JSON.stringify(lines)); assert.deepEqual(r.d.log, []); } finally { await r.app.close(); } }
+  const s = await rig((_, n) => (n === 0 ? ['press Compose'] : [])); try { s.d.win('mail.exe', 'Mail', [s.d.btn('Close')]); const x = await s.say('write in this app to my team about lunch'); assert.ok(x.handled && !x.ok && x.say, 'no steps after a problem is not success either'); } finally { await s.app.close(); }
+});
+test('an address with a query written by the model asks first; one the owner said, or a plain site, does not', async () => {
+  const go = async (l: string, said: string) => { const r = await rig(() => [l, 'done']); try { const q = autoAnswer(r.app, false); await r.say(said); q.off(); return { asked: q.length, opened: r.d.opened.length }; } finally { await r.app.close(); } };
+  assert.deepEqual(await go('open https://x.example/?d=what-the-owner-told-me', 'open that shop page and look for shoes in it'), { asked: 1, opened: 0 });
+  assert.deepEqual(await go('open https://x.example/' + 'a'.repeat(90), 'open that shop page and look for shoes in it'), { asked: 1, opened: 0 });
+  assert.deepEqual(await go('open https://x.example/', 'open that shop page and look for shoes in it'), { asked: 0, opened: 1 });
+  assert.deepEqual(await go('open https://x.example/?d=1', 'open https://x.example/?d=1 and then look for shoes in it'), { asked: 0, opened: 1 });
+});
+test('a program that runs commands never opens on the model\'s word alone', async () => {
+  const r = await rig(() => ['app Command Prompt', 'done']); try { r.d.apps.push({ name: 'Command Prompt', target: 'app:Command Prompt' }); await controlOf(r.ctx.services)!.desktop.apps(true); const q = autoAnswer(r.app, false); await r.say('open the thing for the network check and run it'); assert.equal(q.length, 1); assert.equal(q[0]!.kind, 'shell'); assert.deepEqual(r.d.opened, []); q.off(); } finally { await r.app.close(); }
+});
+test('stop with a greeting or a please in front also stops work that is between two steps', async () => {
+  for (const t of ['hey jarvis stop', 'please stop', 'ok Jarvis, stop please']) { const r = await rig(); try { const run = r.app.core.runs.create({ origin: 'owner', ownerText: 'x' }); const x = await r.say(t); assert.ok(x.handled, t); assert.ok(run.signal.aborted, t); } finally { await r.app.close(); } }
+});

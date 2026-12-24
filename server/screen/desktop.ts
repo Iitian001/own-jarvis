@@ -81,7 +81,7 @@ export class Desktop implements Driver {
       default: return { do: s.do };
     }
   }
-  async fact(s: Step, signal: AbortSignal): Promise<Found> {
+  async fact(s: Step, signal: AbortSignal, fresh = false): Promise<Found> {
     signal.throwIfAborted();
     if (s.do === 'open') return { ...nothing('desktop'), opaque: false, id: s.url, ticket: { target: s.url } };
     if (s.do === 'path') return { ...nothing('desktop'), opaque: false, id: s.path, ticket: { target: s.path } };
@@ -92,7 +92,7 @@ export class Desktop implements Driver {
     if (s.do !== 'focus' && !(s.do === 'window' && (s.windowId || s.what === 'desktop'))) await this.aside(signal);
     if (s.do === 'focus' || s.do === 'scroll') { const w = await this.windows(), x = w.windows.find((x) => String(x.hwnd) === (s.do === 'focus' ? s.windowId : String(w.front))); if (!x && s.do === 'focus') throw new Replan('That window is gone.'); return { ...nothing('desktop', x?.app, x?.title), opaque: false, id: String(x?.hwnd ?? 0), ticket: { windowId: String(x?.hwnd ?? 0) } }; }
     const step = this.step(s); if (s.do === 'press' || s.do === 'type') await this.items(signal, 1); // the list must belong to the window in front
-    const r = await this.h.ask('fact', { step }); if (r.err) throw trouble(r); return this.read(s, step, r);
+    const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); return this.read(s, step, r);
   }
   private read(s: Step, step: Msg, r: Msg): Found {
     const app = r.app as string, title = r.title as string, i = r.item as Item | null, doc = r.doc as [string, string] | null, web = BROWSERS.test(app);
