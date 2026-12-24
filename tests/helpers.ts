@@ -10,7 +10,8 @@ import type { JarvisModule } from '../server/core/module.ts';
 import type { Approval, ClientMessage, ServerEvent, ServerEventType, Wire } from '../shared/index.ts';
 
 process.env.JARVIS_KEYSTORE ??= 'file';
-export const tempDir = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-'));
+/** The full name of the folder: Windows may give a short one (RUNNER~1), which the app then shows in full. */
+export const tempDir = (): string => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-')));
 
 /** A real app on a free port with its own data folder. modules: [] = bare core; undefined = all parts. */
 export async function testApp(modules?: JarvisModule[], dataDir = tempDir(), over: Partial<Config> = {}): Promise<App & { close(): Promise<void>; dir: string }> {

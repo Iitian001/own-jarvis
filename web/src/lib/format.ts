@@ -1,5 +1,5 @@
 import type { JobWhen } from '../../../shared/index.ts';
-export const ms = (n: number): string => (n < 1000 ? `${Math.round(n)} ms` : n < 60_000 ? `${(n / 1000).toFixed(1)} s` : `${Math.floor(n / 60_000)}:${String(Math.floor(n / 1000) % 60).padStart(2, '0')}`);
+export const ms = (n: number): string => ((n = Math.max(0, n)) < 1000 ? `${Math.round(n)} ms` : n < 60_000 ? `${(n / 1000).toFixed(1)} s` : `${Math.floor(n / 60_000)}:${String(Math.floor(n / 1000) % 60).padStart(2, '0')}`);
 export const gb = (b: number): string => `${(b / 1e9).toFixed(b > 1e11 ? 0 : 1)} GB`;
 export const num = (n: number): string => (n < 10_000 ? n.toLocaleString() : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`);
 export const clock = (t: number): string => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

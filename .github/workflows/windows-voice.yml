@@ -23,7 +23,7 @@ jobs:
       - uses: actions/cache@v4
         with: { path: "voice models", key: "voice-${{ hashFiles('server/voice/manifest.json') }}" }
       - run: npm ci --no-audit --no-fund
-      - run: New-Item -ItemType Directory -Force 'voice models'; New-Item -ItemType Junction 'jarvis voice ü' -Target 'voice models' # the kept folder has a plain name, Jarvis sees the odd one
+      - run: New-Item -ItemType Directory -Force 'voice models'; New-Item -ItemType Junction 'jarvis voice ü' -Target (Resolve-Path 'voice models').Path # the kept folder has a plain name, Jarvis sees the odd one
       - run: node tests/windows/voice-smoke.mjs
       - if: inputs.conversations
         run: npm run test:e2e -- tests/voice

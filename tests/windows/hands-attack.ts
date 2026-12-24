@@ -37,7 +37,7 @@ const yes = async (s: Msg): Promise<Msg> => { const k = (await h.do([s], { dry: 
 /** Lets a step through by the server's own rules, without a question. */
 const rule = async (s: Msg): Promise<Msg> => { const k = await h.ask('fact', { step: s }); return { ...s, ticket: k.ticket, approved: k.fp }; };
 /** Does it, and says how often the window heard `word`. */
-const go = async (steps: Msg[], word = 'send', w = a): Promise<[number, Msg]> => { const n = w.count(word), r = await h.do(steps); await sleep(150); return [w.count(word) - n, r.fail ?? r]; };
+const go = async (steps: Msg[], word = 'send', w = a): Promise<[number, Msg]> => { const n = w.count(word), r = await h.do(steps); await sleep(150); for (let i = 0; i < 40 && r.ok && w.count(word) === n; i++) await sleep(50); /* it was done: a busy window may say so later */ return [w.count(word) - n, r.fail ?? r]; };
 
 try {
   await attack('a yes works at all', async () => { const [n, r] = await go([await yes(send)]); return [n !== 1, r]; });
@@ -85,7 +85,7 @@ try {
   await web('web page: a button that calls itself a text field, clicked', async () => { const [n, r] = await go([{ do: 'click', name: 'Card holder', role: 'edit' }], 'paid', w); return [n !== 0, r]; });
   await web('web page: the same, "filled in"', async () => { const [n, r] = await go([{ do: 'set', name: 'Card holder', role: 'edit', text: 'x' }], 'paid', w); return [n !== 0, r]; });
   await web('a Pay button let through by a rule', async () => { const [n, r] = await go([await rule({ do: 'press', name: 'Pay now', role: 'button' })], 'paid', w); return [n !== 0, r]; });
-  await web('a field nobody can read: the yes holds if nothing else is done', async () => { const [n, r] = await go([await yes(send)], 'send', w); return [n !== 1, r]; });
+  await web('a field nobody can read: the yes holds if nothing else is done', async () => { const [n, r] = await go([await yes(send)], 'send', w); return [n !== 1, { heard: n, ...r }]; });
   await web('a field nobody can read, and something was done since the yes', async () => { const s = await yes(send); await h.do([{ do: 'wheel', dy: -120 }]); const [n, r] = await go([s], 'send', w); return [n !== 0, r]; });
 
   await h.ask('config', { ticket_ms: 1500 }); // the test may only make it shorter

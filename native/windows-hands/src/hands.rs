@@ -118,7 +118,10 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
             let r = if add { Err(Error::empty()) } else { unsafe { i.el.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.SetValue(&BSTR::from(text)).and_then(|_| p.CurrentValue())) } };
             if r.is_ok_and(|v| v == text) { return Ok(json!({"how":"value"})) }
             let (x, y, _) = point(u, s)?; input::click(x, y, "left", 1).map_err(e)?; wait_focus(u, &i)?; if add { // to the end of what is there
-                input::chord("ctrl+end").map_err(e)?; let n = input::type_text(text, unsafe { GetForegroundWindow().0 as isize }).map_err(|x| json!({"err":x.1,"typed":x.0}))?; return Ok(json!({"how":"added","typed":n})) }
+                input::chord("ctrl+end").map_err(e)?; let n = input::type_text(text, unsafe { GetForegroundWindow().0 as isize }).map_err(|x| json!({"err":x.1,"typed":x.0}))?; 
+                // Typed letters arrive a moment later. A press right after this must find them there.
+                let sees = i.pats & P_VALUE != 0 && !i.password; if sees { let same = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n"); let (t, want) = (Instant::now(), same(text)); while !same(&eyes::text(u, &i, 200000)).ends_with(&want) { if t.elapsed().as_millis() > 600 { return Err(e("value_differs")) } if !nap(5) { return Err(e(halt_reason())) } } }
+                return Ok(json!({"how":"added","typed":n,"checked":sees})) }
             // Not ctrl+a: older edit boxes ignore it, and the new text would land inside the old.
             input::chord("ctrl+home").and_then(|_| input::chord("ctrl+shift+end")).and_then(|_| if text.is_empty() { input::chord("delete") } else { Ok(()) }).map_err(e)?; input::type_text(text, unsafe { GetForegroundWindow().0 as isize }).map_err(|x| json!({"err":x.1,"typed":x.0}))?;
             // Read it back where the app lets us.
