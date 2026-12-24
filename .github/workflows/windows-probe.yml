@@ -57,3 +57,31 @@ jobs:
             } else { "Text box: not found" }
           } else { "Notepad window: not found" }
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+      - name: Real mouse click and typing in a test window
+        shell: powershell
+        run: |
+          $app = @'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $f = New-Object Windows.Forms.Form; $f.Text='JarvisTest'; $f.StartPosition='Manual'; $f.Location='200,150'; $f.Size='420,220'; $f.TopMost=$true
+          $x = New-Object Windows.Forms.TextBox; $x.Name='box'; $x.Location='20,20'; $x.Width=300
+          $c = New-Object Windows.Forms.Button; $c.Name='go'; $c.Text='Count'; $c.Location='20,70'; $script:n=0
+          $c.Add_Click({ $script:n++; $c.Text = "Count $script:n" })
+          $f.Controls.AddRange(@($x,$c)); [void]$f.ShowDialog()
+          '@
+          $app | Set-Content "$env:TEMP\app.ps1"
+          $p = Start-Process powershell -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$env:TEMP\app.ps1" -WindowStyle Hidden -PassThru
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+          Add-Type 'using System.Runtime.InteropServices; public class M { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,System.UIntPtr e); public static void Click(int x,int y){ SetCursorPos(x,y); mouse_event(2,0,0,0,System.UIntPtr.Zero); mouse_event(4,0,0,0,System.UIntPtr.Zero);} }'
+          $A = [Windows.Automation.AutomationElement]; $T = [Windows.Automation.TreeScope]
+          function Find($root, $prop, $val, $scope) { $root.FindFirst($scope, (New-Object Windows.Automation.PropertyCondition($prop, $val))) }
+          $w = $null; for ($i=0; $i -lt 40 -and -not $w; $i++) { Start-Sleep -Milliseconds 250; $w = Find $A::RootElement $A::NameProperty 'JarvisTest' $T::Children }
+          if (-not $w) { "RESULT window: not found"; exit 1 }
+          $box = Find $w $A::AutomationIdProperty 'box' $T::Descendants; $btn = Find $w $A::AutomationIdProperty 'go' $T::Descendants
+          $r = $box.Current.BoundingRectangle; [M]::Click($r.X + 20, $r.Y + $r.Height/2); Start-Sleep -Milliseconds 200
+          [Windows.Forms.SendKeys]::SendWait('hello from jarvis'); Start-Sleep -Milliseconds 300
+          $typed = $box.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+          $r = $btn.Current.BoundingRectangle; [M]::Click($r.X + $r.Width/2, $r.Y + $r.Height/2); Start-Sleep -Milliseconds 300
+          $btn2 = Find $w $A::AutomationIdProperty 'go' $T::Descendants
+          "RESULT typed: '$typed'"; "RESULT button after click: '$($btn2.Current.Name)'"
+          Stop-Process -Id $p.Id -Force
+          if ($typed -ne 'hello from jarvis' -or $btn2.Current.Name -ne 'Count 1') { exit 1 }
