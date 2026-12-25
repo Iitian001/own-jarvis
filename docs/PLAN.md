@@ -56,8 +56,8 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Pictures and times on real Windows
 
 ## ⬜ Faults that are known
-- [ ] Windows 11 Notepad: with several lines typed at once, a line break landed in the wrong place ("at 5 / pmPay"). Filmed on 25 Dec; check with the newest helper first
-- [ ] Windows 11 checks (`programs11`) are not green yet. The set-up screen of GitHub's machine covered the programs in the last run
+- [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
+- [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
 - [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four"
 - [ ] "Save it as my house in pictures" is not understood without the AI
 - [ ] A page that does not load is still answered with "Done"
