@@ -27,7 +27,7 @@ type Cover = { run: RunHandle; list: { s: Step; f: Found }[]; i: number; until: 
 
 export class ScreenControl {
   readonly desktop: Desktop; readonly browser: BrowserLane; readonly hands: HandsApi; private x: ModuleContext;
-  private task?: Task; /** work that holds still because nobody watches yet; Stop ends it too */ private waiting?: Task; private queue: Promise<unknown> = Promise.resolve(); private state: ScreenState = 'off'; private note?: string; private broken?: string; private held = false; private stoppedRuns = new WeakSet<RunHandle>();
+  private task?: Task; private queue: Promise<unknown> = Promise.resolve(); private state: ScreenState = 'off'; private note?: string; private broken?: string; private held = false; private stoppedRuns = new WeakSet<RunHandle>();
   /** How long a prepared page may take to show the message and its Send button. */ pageWaitMs = 15_000;
   /** How long a program may take to come to the front after it was opened. */ openWaitMs = 10_000;
   /** How long the screen may stay locked, or a permission window of Windows open, before the work ends. */ lockWaitMs = 30_000;
@@ -89,7 +89,7 @@ export class ScreenControl {
   get heldByOwner(): boolean { return this.held; }
   /** Owner's Stop, Esc twice, kill switch. Ends the running work, also the chat turn that asked for it. */
   stop(why: string): void {
-    this.halts++; void this.hands.ask('stop'); const t = this.task ?? this.waiting ?? (this.lately && { run: this.lately, ctl: undefined }); this.held = false; this.lately = undefined; this.cover = undefined;
+    this.halts++; void this.hands.ask('stop'); const t = this.task ?? (this.lately && { run: this.lately, ctl: undefined }); this.held = false; this.lately = undefined; this.cover = undefined;
     if (t) { this.stoppedRuns.add(t.run); t.ctl?.abort(new Stopped(why)); t.run.stop(why); this.x.audit.add('owner', 'screen.stop', { why }, { runId: t.run.id }); }
     this.set('stopped', why);
   }
@@ -111,8 +111,8 @@ export class ScreenControl {
       await Promise.race([before, new Promise((_, no) => { const f = () => no(new Stopped()); if (signal.aborted) f(); else signal.addEventListener('abort', f, { once: true }); })]);
       if (this.stoppedRuns.has(run)) throw new Stopped('You stopped this. Ask again to start over.');
       if (!this.x.settings.get().screen.enabled) throw new Refused('now', 'Screen control is switched off in Settings.');
-      const ctl = new AbortController(); if (!this.hands.watching) { this.waiting = { run, label, ctl }; try { if (!(await this.start())) { await this.sight(AbortSignal.any([signal, ctl.signal])); ctl.signal.throwIfAborted(); this.broken = undefined; this.set('ready'); } ctl.signal.throwIfAborted(); } finally { this.waiting = undefined; } }
-      clearTimeout(this.linger); this.task = { run, label, ctl }; this.held = false; if (this.lately !== run) this.opening = this.cover = undefined;
+      if (!this.hands.watching && !(await this.start())) { await this.sight(signal); this.broken = undefined; this.set('ready'); }
+      clearTimeout(this.linger); const ctl = new AbortController(); this.task = { run, label, ctl }; this.held = false; if (this.lately !== run) this.opening = this.cover = undefined;
       if (this.lately && this.lately !== run) this.stale.add(this.lately); if (!this.used.has(run)) { this.used.add(run); run.signal.addEventListener('abort', () => { if (this.lately === run) this.lately = undefined; }, { once: true }); } this.lately = run;
       await this.hands.ask('task', { on: true }); const now = await this.hands.ask('status'); this.inputs = (now.owner ?? 0) + (now.foreign ?? 0); this.warm(); this.set('running');
       try { return await fn(AbortSignal.any([signal, ctl.signal, run.signal])); }
@@ -143,7 +143,7 @@ export class ScreenControl {
       if (this.held) { waited = 'owner'; await sleep(80, signal); continue; }
       if (!s.paused && s.owner + s.foreign === this.inputs) { if (this.state === 'owner-has-control' && this.task) this.set('running'); return waited; }
       waited = 'owner'; if (this.state !== 'owner-has-control') this.set('owner-has-control', 'You have control. I go on when you stop moving.');
-      for (let n = s.owner + s.foreign, still = Date.now(); Date.now() - still < REST; ) { await sleep(60, signal); const t = await this.hands.ask('status'); if (t.stopped) throw new Stopped('Stopped.'); if (t.err) break; if (t.owner + t.foreign !== n) { n = t.owner + t.foreign; still = Date.now(); } this.inputs = n; }
+      for (let n = s.owner + s.foreign, still = Date.now(); Date.now() - still < REST; ) { await sleep(60, signal); const t = await this.hands.ask('status'); if (t.stopped) throw new Stopped('Stopped.'); if (t.owner + t.foreign !== n) { n = t.owner + t.foreign; still = Date.now(); } this.inputs = n; }
       if (!this.held) await this.hands.ask('resume');
     }
   }
