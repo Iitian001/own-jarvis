@@ -3,13 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { HandsApi, Msg } from '../../server/screen/hands.ts';
 
-export type Ctl = { id: number; /** ticked or chosen */ state?: string; /** the helper insists on a yes */ must?: string; role: string; name: string; value?: string; flags?: number; on?: (d: FakeDesk) => void; /** where it is; a column without it */ box?: [number, number, number, number]; /** after text was put in */ onSet?: (d: FakeDesk) => void };
+export type Ctl = { id: number; /** ticked or chosen */ state?: string; /** the helper insists on a yes */ must?: string; role: string; name: string; value?: string; flags?: number; on?: (d: FakeDesk) => void; /** where it is; a column without it */ box?: [number, number, number, number]; /** after text was put in */ onSet?: (d: FakeDesk) => void; /** a press that leaves the screen as it was */ still?: boolean };
 export type FakeWin = { /** fields the helper finds only when it reads the whole form for a question */ deep?: [string, string][]; hwnd: number; app: string; title: string; class?: string; min?: boolean; url?: string; ctl: Ctl[]; focus?: number; path?: string; pkg?: string; /** where the web page is inside the window */ page?: [number, number, number, number] };
 const TEXT = 64, PRESS = 16; /** The list of controls shortens long texts, as the real helper does. The question and the fields in a fact have them whole. */ const clip = (s: string, n: number): string => { const x = s.replace(/[\r\n\t]/g, ' '); return x.length > n ? x.slice(0, n) + '…' : x; };
 type Ticket = { show: string; secret: string; form?: string; asked: boolean; acts: number; until: number };
 const FREE_KEYS = /^(shift\+)?(tab|up|down|left|right|home|end)$|^page(up|down)$|^ctrl\+(shift\+)?(home|end)$|^ctrl\+[acf]$/;
 export class FakeDesk extends EventEmitter implements HandsApi {
-  watching = false; wins: FakeWin[] = []; log: string[] = []; effects: string[] = []; opened: string[] = []; /** ms the helper needs to read the Start menu */ appsAfter = 0; volume = 40; muted = false; playing = true; seq = 100;
+  watching = false; wins: FakeWin[] = []; log: string[] = []; effects: string[] = []; opened: string[] = []; /** ms the helper needs to read the Start menu */ appsAfter = 0; volume = 40; muted = false; playing = true; seq = 100; gen = 1; /** each helper `do` call: how many steps, and whether observe was asked */ calls: { n: number; observe?: number }[] = [];
   paused = false; stopped = false; owner = 0; foreign = 0; watched = true; on1: Record<string, (d: FakeDesk) => void> = {}; closed = false; armed = false; /** a pretend browser: takes web addresses, and keys it knows */ web?: { open(url: string): void; key(keys: string): boolean };
   apps = ['Google Chrome', 'Microsoft Edge', 'Notepad', 'Calculator', 'WhatsApp', 'Word', 'Excel', 'PowerPoint', 'Spotify', 'File Explorer', 'Paint', 'VLC media player', 'Settings', 'Microsoft Teams'].map((name) => ({ name, target: 'app:' + name }));
   get front(): FakeWin | undefined { return this.wins.find((w) => !w.min); }
@@ -39,7 +39,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
   }
   private target(s: Msg): Ctl | Msg | undefined { return s.do === 'key' || s.do === 'type' ? this.front?.ctl.find((c) => c.id === this.front!.focus) : s.do === 'win' ? undefined : this.find(s); }
   private item(c: Ctl): unknown[] { const w = this.front!, i = w.ctl.indexOf(c); return [c.id, c.role, clip(c.name, 160), c.flags && c.flags & 4 ? '' : clip(c.value ?? '', 200), c.state ?? '', (c.flags ?? 0) | (w.focus === c.id ? 1 : 0), ...(c.box ?? [100, 100 + i * 40, 80, 30])]; }
-  private tickets = new Map<string, Ticket>(); private acts = 0;
+  private tickets = new Map<string, Ticket>(); private acts = 0; private batch = Number.MAX_SAFE_INTEGER;
   /** The helper's own list of words that always need a yes, as `grave` in tickets.rs. */
   private must(s: Msg, c?: Ctl): string | undefined {
     if (!c || c.must || !['press', 'click', 'key'].includes(s.do) || ['edit', 'combo', 'document', 'spinner'].includes(c.role)) return c?.must; const page = this.front?.url ?? '', v = c.value ?? '';
@@ -56,7 +56,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
   private pass(s: Msg, c: Ctl | undefined, must: string | undefined, asked: boolean): Msg { if (must && !asked) return { free: false, mustAsk: must }; const id = randomUUID(); this.tickets.set(id, { show: this.show(s, c), secret: s.text ?? '', ...(asked && s.do !== 'open' && s.do !== 'win' ? { form: this.form() } : {}), asked, acts: this.acts, until: Date.now() + (asked ? 120_000 : 5000) }); return { free: false, ticket: id, asked, ...(must ? { mustAsk: must } : {}) }; }
   private redeem(s: Msg, c: Ctl | undefined, must?: string): string | undefined {
     if (!s.ticket) return 'needs_approval'; const t = this.tickets.get(s.ticket); if (!t) return 'ticket_unknown_or_spent'; this.tickets.delete(s.ticket); if (Date.now() > t.until) return 'ticket_expired';
-    if (t.show !== this.show(s, c) || t.secret !== (s.text ?? '')) return 'changed'; if (!t.asked) return must ? 'must_ask' : t.acts !== this.acts ? 'ticket_expired' : undefined; return t.form !== undefined && t.form !== this.form() ? 'form_changed' : undefined;
+    if (t.show !== this.show(s, c) || t.secret !== (s.text ?? '')) return 'changed'; if (!t.asked) return must ? 'must_ask' : t.acts !== this.acts && t.acts !== this.batch ? 'ticket_expired' : undefined; return t.form !== undefined && t.form !== this.form() ? 'form_changed' : undefined;
   }
   /** Plain pages open without a ticket; a program, or an address with room to carry something, needs one unless the server vouches for it. */
   private opens(s: Msg): boolean { return /^ms-settings:/.test(s.target) || s.from === 'recipe' || s.from === 'owner' || (/^https:\/\/[^?#]*$/.test(s.target) && new URL(s.target).pathname.length <= 60); }
@@ -67,7 +67,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
       case 'resume': this.paused = false; return {}; case 'pause': this.paused = true; return {}; case 'stop': this.stopped = true; return {}; case 'task': if (m.on) { this.tickets.clear(); this.stopped = false; this.paused = false; } return {};
       case 'arm': this.armed = m.on === true; return { ok: true, armed: this.armed };
       case 'windows': return { front: w?.hwnd ?? 0, windows: this.wins.map((x) => ({ hwnd: x.hwnd, title: x.title, app: x.app, class: x.class ?? '', pid: 1, min: !!x.min, ...(x.path ? { path: x.path } : {}), ...(x.pkg ? { pkg: x.pkg } : {}), admin: false, rect: [0, 0, 800, 600] })) };
-      case 'apps': if (this.appsAfter) await new Promise((r) => setTimeout(r, this.appsAfter)); return { apps: this.apps }; case 'list': return w ? { hwnd: w.hwnd, app: w.app, title: w.title, items: [...(w.url ? [[1, 'document', w.title, w.url, '', 32, ...(w.page ?? [0, 0, 800, 600])]] : []), ...w.ctl.map((c) => this.item(c))].slice(0, m.max ?? 400) } : { err: 'no_window', items: [] };
+      case 'apps': if (this.appsAfter) await new Promise((r) => setTimeout(r, this.appsAfter)); return { apps: this.apps }; case 'list': return w ? { gen: this.gen, hwnd: w.hwnd, app: w.app, title: w.title, items: [...(w.url ? [[1, 'document', w.title, w.url, '', 32, ...(w.page ?? [0, 0, 800, 600])]] : []), ...w.ctl.map((c) => this.item(c))].slice(0, m.max ?? 400) } : { err: 'no_window', items: [], gen: this.gen };
       case 'fact': { const c = this.target(m.step); if (c && 'err' in c) return c; if (!w) return { err: 'no_window' }; return { app: w.app, title: w.title, class: '', hwnd: w.hwnd, item: c ? this.item(c as Ctl) : null, doc: w.url ? [w.title, w.url] : null, fields: [...w.ctl.filter((x) => (x.flags ?? 0) & TEXT).map((x) => [x.name, x.value ?? '']), ...w.ctl.filter((x) => x.state && x.role !== 'tab').map((x) => [x.name, x.state]), ...(m.fresh ? w.deep ?? [] : [])], ...(this.free(m.step, c as Ctl) ? { free: true } : this.pass(m.step, c as Ctl, this.must(m.step, c as Ctl | undefined), !!m.fresh)) }; }
       case 'ticket': return this.opens(m.step) ? { free: true } : this.pass(m.step, undefined, undefined, !!m.asked);
       case 'volume': if (m.set !== undefined) this.volume = m.set; if (m.by) this.volume += m.by; if (m.mute !== undefined) this.muted = m.mute; return { level: this.volume, mute: this.muted };
@@ -75,19 +75,25 @@ export class FakeDesk extends EventEmitter implements HandsApi {
       default: return {};
     }
   }
-  async do(steps: Msg[]): Promise<Msg> {
-    for (const s of steps) {
-      await new Promise((r) => setImmediate(r)); if (this.stopped) return { fail: { err: 'stopped' } }; if (this.paused) return { fail: { err: 'paused' } }; if (!this.watched) return { fail: { err: 'no_watcher' } };
-      if (s.do === 'open') { if (!this.opens(s)) { const bad = this.redeem(s, undefined); if (bad) return { fail: { err: bad } }; } this.acts++; this.opened.push(s.target); this.log.push('open ' + s.target); if (this.web && /^https/.test(s.target)) this.web.open(s.target); else if (this.on1[s.target]) this.on1[s.target]!(this); else if (s.target.startsWith('app:')) { const n = s.target.slice(4), exe = { 'Google Chrome': 'chrome.exe', 'Microsoft Edge': 'msedge.exe', Word: 'winword.exe' }[n as string] ?? n.toLowerCase().replaceAll(' ', '') + '.exe'; this.win(exe, n); } else if (/^https/.test(s.target)) { const k = Object.keys(this.on1).find((k) => s.target.includes(k)); if (k) this.on1[k]!(this); else this.win('chrome.exe', 'Page - Google Chrome', [], { url: s.target }); } continue; }
-      if (s.do === 'front') { const w = this.wins.find((x) => x.hwnd === s.hwnd); if (!w) return { fail: { err: 'no_window' } }; w.min = false; this.wins = [w, ...this.wins.filter((x) => x !== w)]; this.log.push('front ' + w.app); continue; }
-      const w = this.front; if (!w && s.do !== 'win') return { fail: { err: 'no_window' } };
-      const c = s.do === 'wheel' || s.do === 'win' ? undefined : this.target(s); if (c && 'err' in c) return { fail: c }; if (s.do !== 'wheel' && !this.free(s, c as Ctl)) { const bad = this.redeem(s, c as Ctl, this.must(s, c as Ctl | undefined)); if (bad) return { fail: { err: bad } }; } this.acts++;
-      if (s.do === 'wheel') { this.log.push('wheel'); continue; }
-      if (s.do === 'win') { this.log.push('win ' + s.what); const x = s.hwnd ? this.wins.find((y) => y.hwnd === s.hwnd) : w; if (s.what === 'close') this.wins = this.wins.filter((y) => y !== x); if (s.what === 'min' && x) x.min = true; continue; }
+  async do(steps: Msg[], m: Msg = {}): Promise<Msg> {
+    this.calls.push({ n: steps.length, ...(m.observe !== undefined ? { observe: m.observe as number } : {}) }); this.batch = this.acts; let done = 0;
+    const fail = (err: Msg, at: number): Msg => ({ ok: false, done, fail: { ...err, at }, ...(m.observe !== undefined ? { see: { gen: this.gen, lines: this.front?.ctl.map((c) => c.name) ?? [], gone: [] } } : {}) });
+    for (const [at, s] of steps.entries()) {
+      await new Promise((r) => setImmediate(r)); if (this.stopped) return fail({ err: 'stopped' }, at); if (this.paused) return fail({ err: 'paused' }, at); if (!this.watched) return fail({ err: 'no_watcher', clean: done === at }, at);
+      const before = this.gen;
+      if (s.do === 'open') { if (!this.opens(s)) { const bad = this.redeem(s, undefined); if (bad) return fail({ err: bad }, at); } this.acts++; this.gen++; this.opened.push(s.target); this.log.push('open ' + s.target); if (this.web && /^https/.test(s.target)) this.web.open(s.target); else if (this.on1[s.target]) this.on1[s.target]!(this); else if (s.target.startsWith('app:')) { const n = s.target.slice(4), exe = { 'Google Chrome': 'chrome.exe', 'Microsoft Edge': 'msedge.exe', Word: 'winword.exe' }[n as string] ?? n.toLowerCase().replaceAll(' ', '') + '.exe'; this.win(exe, n); } else if (/^https/.test(s.target)) { const k = Object.keys(this.on1).find((k) => s.target.includes(k)); if (k) this.on1[k]!(this); else this.win('chrome.exe', 'Page - Google Chrome', [], { url: s.target }); } done++; continue; }
+      if (s.do === 'front') { const w = this.wins.find((x) => x.hwnd === s.hwnd); if (!w) return fail({ err: 'no_window' }, at); w.min = false; this.wins = [w, ...this.wins.filter((x) => x !== w)]; this.gen++; this.log.push('front ' + w.app); done++; continue; }
+      const w = this.front; if (!w && s.do !== 'win') return fail({ err: 'no_window' }, at);
+      const c = s.do === 'wheel' || s.do === 'win' ? undefined : this.target(s); if (c && 'err' in c) return fail(c, at); if (s.do !== 'wheel' && !this.free(s, c as Ctl)) { const bad = this.redeem(s, c as Ctl, this.must(s, c as Ctl | undefined)); if (bad) return fail({ err: bad }, at); } this.acts++;
+      if (s.do === 'wheel') { this.log.push('wheel'); this.gen++; done++; continue; }
+      if (s.do === 'win') { this.log.push('win ' + s.what); const x = s.hwnd ? this.wins.find((y) => y.hwnd === s.hwnd) : w; if (s.what === 'close') this.wins = this.wins.filter((y) => y !== x); if (s.what === 'min' && x) x.min = true; this.gen++; done++; continue; }
       const k = c as Ctl | undefined;
-      if (s.do === 'set') { w!.focus = k!.id; k!.value = s.add ? (k!.value ?? '') + s.text : s.text; this.log.push(`set ${k!.name}`); k!.onSet?.(this); } else if (s.do === 'type') { if (!k) return { fail: { err: 'focus_failed' } }; k.value = (k.value ?? '') + s.text; this.log.push(`type ${k.name}`); }
-      else if (s.do === 'key') { this.log.push('key ' + s.keys); if (this.web?.key(s.keys)) continue; if (/enter/.test(s.keys)) this.effects.push('enter'); } else { this.log.push('press ' + k!.name); if ((k!.flags ?? 0) & TEXT) w!.focus = k!.id; else k!.on?.(this); }
+      if (s.do === 'set') { w!.focus = k!.id; k!.value = s.add ? (k!.value ?? '') + s.text : s.text; this.log.push(`set ${k!.name}`); k!.onSet?.(this); this.gen++; }
+      else if (s.do === 'type') { if (!k) return fail({ err: 'focus_failed' }, at); k.value = (k.value ?? '') + s.text; this.log.push(`type ${k.name}`); this.gen++; }
+      else if (s.do === 'key') { this.log.push('key ' + s.keys); if (this.web?.key(s.keys)) { done++; continue; } if (/enter/.test(s.keys)) this.effects.push('enter'); this.gen++; }
+      else { this.log.push('press ' + k!.name); if ((k!.flags ?? 0) & TEXT) w!.focus = k!.id; else k!.on?.(this); if (!k!.still) this.gen++; if (this.gen === before) return fail({ err: 'unchanged' }, at); }
+      done++;
     }
-    return { ok: true };
+    this.batch = Number.MAX_SAFE_INTEGER; return { ok: true, done, ...(m.observe !== undefined ? { see: { gen: this.gen, lines: this.front?.ctl.map((c) => `${c.role} ${c.name} ${c.value ?? ''}`) ?? [], gone: [] } } : {}) };
   }
 }

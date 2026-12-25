@@ -9,6 +9,8 @@ struct Ticket { id: String, show: Value, secret: String, form: Option<Form>, ask
 static OPEN: Mutex<Vec<Ticket>> = Mutex::new(Vec::new());
 /// How often our hands did something. Waiting, moving the pointer and switching windows do not count.
 pub static ACTS: AtomicU64 = AtomicU64::new(0);
+/// Acts at the start of the current `do` call. Tickets issued for later steps of that same call stay good until that step runs, as long as the target is still the same. `u64::MAX` = no batch running.
+pub static BATCH: AtomicU64 = AtomicU64::new(u64::MAX);
 /// Life of an asked ticket. The self-test may make it shorter, nothing can make it longer.
 pub static LIFE: AtomicU64 = AtomicU64::new(120_000);
 const QUICK: u64 = 5_000;
@@ -28,7 +30,7 @@ pub fn redeem(id: &str, show: &Value, secret: &str, must: Option<&str>, form: &d
     let t = { let mut g = all(); match g.iter().position(|t| t.id == id) { Some(k) => g.remove(k), None => return bad("ticket_unknown_or_spent") } };
     if t.until <= now_ms() { return bad("ticket_expired") } if t.task != TASK_NO.load(SeqCst) { return bad("old_task") }
     if t.show != *show || t.secret != secret { return Err(json!({"err":"changed","target":show,"approved":t.show})) }
-    if !t.asked { return if let Some(m) = must { Err(json!({"err":"must_ask","why":m})) } else if t.acts != ACTS.load(SeqCst) { bad("ticket_expired") } else { Ok(0.0) } }
+    if !t.asked { return if let Some(m) = must { Err(json!({"err":"must_ask","why":m})) } else if t.acts != ACTS.load(SeqCst) && t.acts != BATCH.load(SeqCst) { bad("ticket_expired") } else { Ok(0.0) } }
     let Some(was) = t.form else { return Ok(0.0) }; let now = form(); let moved = t.acts != ACTS.load(SeqCst);
     // A slider that moves by itself is a video or a song playing. One that moved after our own hands did something is not.
     if was.rows != now.rows || was.page != now.page || (moved && was.sliders != now.sliders) { return Err(json!({"err":"form_changed","approved":was.rows,"now":now.rows})) }

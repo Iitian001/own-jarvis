@@ -31,6 +31,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/approval-key` adds Ctrl+Alt+Y / Ctrl+Alt+N.
 - **Cloud:** `work/overlay-bar` adds the command bar and glass display.
 - **Cloud:** `work/contacts` adds a contact list the owner edits.
+- **Cloud:** `work/batch-steps` sends steps that need no new question as one helper batch, with a check after each step.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -143,6 +144,13 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [x] Store, Contacts page, lookup only when exactly one person fits, sending still asks, outside text cannot save a contact, WhatsApp is not scraped
 - [ ] Owner tries it on the laptop
 
+### 13. Helper batch for steps that need no question. Branch `work/batch-steps`
+`screen_do` used to send one helper step at a time. Steps that need no new question now go as one helper call, with a look at the end. The helper checks each press, and stops at the first pause, approval, changed target, or failed check. A half-done step is never tried again. One-use approvals, mouse pause and Esc twice stay as they were.
+- [x] Node sends a group of harmless desktop steps as one helper batch with `observe` (`server/screen/module.ts`, `control.ts`, `desktop.ts`)
+- [x] Helper keeps tickets for later steps of the same call, and fails a press that left the screen as it was (`hands.rs`, `tickets.rs`)
+- [x] Linux tests on a pretend desktop (`tests/screen/batch-steps.test.ts`): calculator batch, Send stays out, mouse pause, Esc twice, unchanged press, changed target, half-done type, one-use yes
+- [ ] Real Windows: a 6-step Calculator or Notepad task as one helper batch; pause mid-batch; a press that changes nothing; Send still asks once
+
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
 - [x] Swarm core stayed idle while agents were working. It shows working as soon as agents are live. Branch `work/swarm-ui`
@@ -163,6 +171,7 @@ Phone access · Outlook sign-in · world map · a race against Skydive (never cl
 - [ ] `npm run doctor`: everything fine, and it sees the real mouse
 - [ ] "open youtube and play jadugarni song": a song really plays (GitHub's machine is asked to sign in)
 - [ ] "open notepad and type hello", "open calculator and work out 12 plus 30"
+- [ ] A 6-step Calculator task as one helper batch: pause mid-batch stops, a press that changes nothing stops, later steps do not run
 - [ ] Move the mouse while Jarvis works: it pauses. Esc twice: it stops
 - [ ] Sleep and wake; a whole day without a stop
 - [ ] Voice with the real microphone

@@ -8,6 +8,7 @@ import { controlOf, ScreenControl, setControl } from './control.ts';
 import { Hands, helperLog, type HandsApi } from './hands.ts';
 import { OwnerMoved, Refused, Replan, sleep, WINDOW_DO, type At, type Step, type Who } from './types.ts';
 import { one } from './review.ts';
+import { findControl } from './find.ts';
 import { broken, fieldHolds, loaded } from '../fastlane/pages.ts';
 
 /** Reasons it cannot run on this system at all. Windows has the helper; other systems have no input watcher, so nothing moves. */
@@ -85,10 +86,31 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
         run: (a, t) => task(t, 'Working on the screen', async (w) => {
           const done: string[] = []; let note = '';
           let was: { front: number; gen?: number } | undefined;
-          for (const [i, s] of a.steps.entries()) { t.report(`${s.do} ${'name' in s ? s.name ?? '' : ''}`); try {
-            for (let tries = 0; ; tries++) try { let x = toStep(s), into = ''; const at = x.do === 'press' ? x.at : x.do === 'type' ? x.into : undefined; if (at && 'name' in at) { const { title, ...ref } = await c.byName(a.lane, at, x.do === 'type', w.signal); into = title; x = x.do === 'press' ? { ...x, at: ref } : { ...(x as Extract<Step, { do: 'type' }>), into: ref }; }
+          const bind = async (s: StepIn, wait: boolean): Promise<{ x: Step; into: string } | undefined> => {
+            let x = toStep(s), into = ''; const at = x.do === 'press' ? x.at : x.do === 'type' ? x.into : undefined;
+            if (at && 'name' in at) {
+              if (!wait) { const l = await c.look(a.lane, { signal: w.signal, run: w.run }), { hit } = findControl(l, at.name, { type: x.do === 'type', role: at.role }); if (!hit) return undefined; into = l.title; x = x.do === 'press' ? { ...x, at: { ref: hit.ref } } : { ...(x as Extract<Step, { do: 'type' }>), into: { ref: hit.ref } }; }
+              else { const named = await c.byName(a.lane, at, x.do === 'type', w.signal); into = named.title; x = x.do === 'press' ? { ...x, at: { ref: named.ref } } : { ...(x as Extract<Step, { do: 'type' }>), into: { ref: named.ref } }; }
+            }
+            return { x, into };
+          };
+          for (let i = 0; i < a.steps.length; ) { const s = a.steps[i]!; t.report(`${s.do} ${'name' in s ? s.name ?? '' : ''}`); try {
+            if (a.lane === 'desktop') {
+              const group: Step[] = []; for (const later of a.steps.slice(i)) { const b = await bind(later, false).catch(() => undefined); if (!b) break; group.push(b.x); }
+              if (group.length >= 2) {
+                if (i + group.length === a.steps.length) was = await c.desktop.mark().catch(() => undefined);
+                const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }, r = await c.together(group, who);
+                if (r.n > 0 || r.err) {
+                  for (let k = 0; k < r.n; k++) done.push(a.steps[i + k]!.do); i += r.n;
+                  if (r.err) { note = `Step ${done.length + 1} (${a.steps[i]?.do ?? s.do}) was not done: ${r.err.message}`; break; }
+                  const typed = a.steps.slice(i - r.n, i).filter((x) => x.do === 'type'); if (typed.length) { const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch(() => null); if (l) for (const x of typed) if (x.do === 'type' && x.text && !fieldHolds(l, { text: x.text, replace: x.append !== true, ...('name' in x && x.name ? { name: x.name } : {}) })) { note = 'Not finished: the field shows something else than I typed.'; break; } }
+                  if (note) break; continue;
+                }
+              }
+            }
+            for (let tries = 0; ; tries++) try { const b = await bind(s, true); if (!b) throw new Replan('I cannot find that on the screen.'); const { x, into } = b;
             if (a.lane === 'desktop' && i === a.steps.length - 1) was = await c.desktop.mark().catch(() => undefined);
-            const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }; if (x.do === 'type') await c.write(x, into, a.lane, who); else await c.steady(x, a.lane, who); done.push(s.do); break;
+            const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }; if (x.do === 'type') await c.write(x, into, a.lane, who); else await c.steady(x, a.lane, who); done.push(s.do); i++; break;
             // A page that is still being drawn swaps its controls. Refused for that reason, nothing was pressed: find the name again.
             } catch (e) { if (!(e instanceof Replan) || tries > 2 || !('name' in s && s.name) || !/^(That is no longer on the screen|The target changed)/.test(e.message)) throw e; await sleep(150, w.signal); } } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
           if (!note) await settle(w.signal, a.lane, was, a.steps.some((s) => s.do === 'keys' && /ctrl\+(shift\+)?[sop]$|f12$/i.test(s.chord)) ? 2000 : 700); // a window for saving, opening or printing takes its time
