@@ -42,4 +42,4 @@ export type ScreenStatus = {
   lanes: Partial<Record<Lane, 'works' | string>>; task?: string;
 };
 /** Result of trying to answer without a model. */
-export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro' | 'plan'; say?: string; ok: boolean; ms: number; /** Set when `say` was made after looking at the screen: the chat it goes into takes these on. */ labels?: Labels };
+export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro' | 'plan' | 'protocol'; say?: string; ok: boolean; ms: number; /** Set when `say` was made after looking at the screen: the chat it goes into takes these on. */ labels?: Labels };

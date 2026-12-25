@@ -100,6 +100,8 @@ export const BACKGROUND_ORIGINS: ReadonlySet<RunOrigin> = new Set(['schedule', '
 
 export type RunOptions = {
   origin: RunOrigin;
+  /** No model works in it, so the background switch, which is about the owner's plan, does not count. The caller gives such a run to no brain. */
+  noModel?: boolean;
   title?: string;
   conversationId?: string;
   missionId?: string;
