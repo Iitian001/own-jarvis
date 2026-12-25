@@ -17,7 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps`, `work/automation-id`, `work/chat-maps`, `work/file-find`, `work/window-picture` and `work/notify-read`. More branches will join it later. `main` is unchanged.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps`, `work/automation-id`, `work/chat-maps`, `work/file-find`, `work/window-picture`, `work/notify-read` and `work/office-ids`. More branches will join it later. `main` is unchanged.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
@@ -37,6 +37,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/file-find` finds files by name faster, and can tidy Downloads after a yes.
 - **Cloud:** `work/window-picture` takes one picture of the target window when the control list is still thin after the accessibility wake. The picture is cropped to that window. Screenshots are not the default look. A click from the picture still asks.
 - **Cloud:** `work/notify-read` reads recent Windows notifications and says what arrived. Notification text is untrusted. It cannot approve, save a memory, or start a send. Phone Link and Windows Recall are not scraped.
+- **Cloud:** `work/office-ids` controls Word and Excel by AutomationId, reads the value back, and does not say Done when it does not match. No COM, no macros, no quitting other workbooks.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -109,7 +110,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 ### 6. Integration. Branch `grok-research`
 - [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar` and `work/contacts` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Every feature from those branches is kept. Not joined into `main`.
 - [x] `work/batch-steps`, `work/automation-id`, `work/chat-maps` and `work/file-find` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. A look carries AutomationId as both `automationId` and `aid`, so find-by-id and the chat maps both work. Not joined into `main`.
-- [x] `work/window-picture` and `work/notify-read` joined on `grok-research`. No native change. Not joined into `main`.
+- [x] `work/window-picture`, `work/notify-read` and `work/office-ids` joined on `grok-research`. No native change. A pixel click still asks, and Office macros stay refused. Not joined into `main`.
 - [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
@@ -193,6 +194,14 @@ After the accessibility wake, if the target window still has a thin control list
 - [x] `read_notifications` lists recent toasts (`server/tools/notify-read.ts`, `host.ps1` `notes.read`). Codes stay hidden unless the owner asked. `find_tools` matches notifications, toasts and missed
 - [x] Linux tests (`tests/tools/notify-read.test.ts`): list, hide codes, untrusted labels, a quote from a toast cannot become a memory, a send still asks, no Phone Link or Recall stores
 - [ ] Real Windows: allow notification access, a toast from another app is read, a code stays hidden, nothing is dismissed. This Linux computer cannot prove real Windows notifications
+
+### 19. Word and Excel by AutomationId. Branch `work/office-ids`
+Find ribbon and document controls by cached AutomationId. After a change, read the value back. If it does not match, do not say Done. No Office COM. Do not quit other workbooks. Do not run macros. Send, delete and overwrite still ask, tied to that exact action.
+- [x] Maps find Word document, ribbon, Excel Name Box, formula bar and cells by AutomationId (`server/screen/office.ts`)
+- [x] Type in Word, put a value in an Excel cell, set font size; read back after the change (`server/fastlane/office.ts`)
+- [x] Overwrite, send, delete and Save still ask. Macros are refused. COM is refused. Other workbooks are not closed
+- [x] Tests that run on Linux (`tests/screen/office-ids.test.ts`)
+- [ ] Real Windows: Word and Excel ribbon and document ids, read-back after a change. Nobody has run Office here
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

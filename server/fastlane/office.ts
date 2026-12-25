@@ -1,0 +1,117 @@
+/**
+ * Word and Excel by AutomationId on the screen. No COM, no macros, no quitting other workbooks.
+ * After a change the document or formula bar is read back. A mismatch is not Done.
+ */
+import type { Look } from '../../shared/index.ts';
+import type { ScreenControl } from '../screen/control.ts';
+import { cell, cellAddr, fontSize, formulaBar, matches, nameBox, officeApp, readBack, ribbon, wordDoc, type OfficeApp } from '../screen/office.ts';
+import { Refused, Replan, sleep, type At, type By, type Step, type Who } from '../screen/types.ts';
+import { Unsure } from './web.ts';
+
+type Deps = { control: ScreenControl; who(by: By): Who };
+export type OfficeAct =
+  | { do: 'office'; app: OfficeApp; act: 'type'; text: string }
+  | { do: 'office'; app: 'excel'; act: 'cell'; cell: string; text: string }
+  | { do: 'office'; app: OfficeApp; act: 'font'; size: string }
+  | { do: 'office'; app: OfficeApp; act: 'bold' }
+  | { do: 'office'; app: 'excel'; act: 'goto'; cell: string };
+
+const place = (c: { ref: string; automationId?: string; aid?: string }): At => (c.automationId || c.aid ? { automationId: (c.automationId ?? c.aid)! } : { ref: c.ref });
+
+export class Office {
+  private d: Deps; private c: ScreenControl; constructor(d: Deps) { this.d = d; this.c = d.control; }
+  private act(s: Step, by: By) { return this.c.act(s, 'desktop', this.d.who(by)); }
+  private look(by: By): Promise<Look> { const w = this.d.who(by); return this.c.look('desktop', { signal: w.signal, run: w.run }); }
+  private async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
+    const { signal } = this.d.who(by); for (const end = Date.now() + ms; ; ) {
+      let why: string; try { const r = f(await this.look(by)); if (typeof r !== 'string') return r; why = r; } catch (e) { if (!(e instanceof Replan)) throw e; why = e.message; }
+      if (Date.now() > end) throw new Refused('now', why); await sleep(90, signal); await this.c.clear(signal);
+    }
+  }
+
+  private async front(app: OfficeApp, by: By): Promise<void> {
+    const l = await this.look(by).catch(() => undefined); if (l && officeApp(l) === app) return;
+    const w = await this.c.desktop.windows(), hit = w.windows.find((x) => !x.admin && officeApp({ app: x.app, title: x.title }) === app);
+    if (hit) { await this.act({ do: 'focus', windowId: String(hit.hwnd) }, by); return; }
+    await this.act({ do: 'app', name: app === 'word' ? 'Word' : 'Excel' }, by);
+  }
+
+  private ready(app: OfficeApp, l: Look): string | undefined {
+    return officeApp(l) === app ? undefined : `${app === 'word' ? 'Word' : 'Excel'} did not come to the front.`;
+  }
+
+  /** Read back after a change. A mismatch is not finished, and the step is not done again. */
+  private async check(by: By, want: string, o: { cell?: string; font?: boolean }, miss: string): Promise<void> {
+    for (const end = Date.now() + 1500; ; ) {
+      const l = await this.look(by); if (matches(l, want, o)) return;
+      if (Date.now() > end) throw new Unsure(`Not finished: ${miss}`);
+      await sleep(60, this.d.who(by).signal);
+    }
+  }
+
+  async run(a: OfficeAct, by: By): Promise<string> {
+    if (a.act === 'type') return this.typeWord(a.text, by);
+    if (a.act === 'cell') return this.putCell(a.cell, a.text, by);
+    if (a.act === 'goto') return this.goto(a.cell, by);
+    if (a.act === 'font') return this.setFont(a.app, a.size, by);
+    return this.bold(a.app, by);
+  }
+
+  private async typeWord(text: string, by: By): Promise<string> {
+    if (!text.trim()) throw new Unsure('What should I type in Word?');
+    await this.front('word', by);
+    const doc = await this.until(by, (l) => { const no = this.ready('word', l); if (no) return no; const d = wordDoc(l); return d ? { d } : 'I cannot find the Word document by its control id.'; });
+    await this.act({ do: 'type', into: place(doc.d), text, replace: true }, by);
+    await this.check(by, text, {}, 'the Word document shows something else than I typed.');
+    return 'Done.';
+  }
+
+  private async goto(addr: string, by: By): Promise<string> {
+    const a = cellAddr(addr); if (!a) throw new Unsure('Say the cell as A1 or B4.');
+    await this.front('excel', by);
+    const box = await this.until(by, (l) => { const no = this.ready('excel', l); if (no) return no; const n = nameBox(l); return n ? { n } : 'I cannot find the Excel Name Box by its control id.'; });
+    await this.act({ do: 'type', into: place(box.n), text: a, replace: true }, by);
+    await this.act({ do: 'keys', chord: 'enter' }, by);
+    await this.until(by, (l) => { const n = nameBox(l); const v = (n?.value ?? '').toUpperCase(); return v === a || v.startsWith(a) || cell(l, a)?.focused ? { ok: true as const } : `Excel did not go to ${a}.`; });
+    return `Done. ${a}`;
+  }
+
+  private async putCell(addr: string, text: string, by: By): Promise<string> {
+    await this.goto(addr, by);
+    const a = cellAddr(addr)!;
+    const bar = await this.until(by, (l) => { const no = this.ready('excel', l); if (no) return no; const f = formulaBar(l); return f ? { f } : 'I cannot find the Excel formula bar by its control id.'; });
+    await this.act({ do: 'type', into: place(bar.f), text, replace: true }, by);
+    await this.act({ do: 'keys', chord: 'enter' }, by);
+    await this.check(by, text, { cell: a }, `cell ${a} shows something else than I typed.`);
+    const l = await this.look(by), got = readBack(l, { cell: a });
+    if (got === undefined || !matches(l, text, { cell: a })) throw new Unsure(`Not finished: cell ${a} shows something else than I typed.`);
+    return `Done. ${a} = ${text}`;
+  }
+
+  private async setFont(app: OfficeApp, size: string, by: By): Promise<string> {
+    if (!/^\d{1,2}(\.\d)?$/.test(size)) throw new Unsure('Say the font size as a number.');
+    await this.front(app, by);
+    const box = await this.until(by, (l) => { const no = this.ready(app, l); if (no) return no; const f = fontSize(l); return f ? { f } : 'I cannot find Font Size by its control id.'; });
+    if (/^(combo|edit|textbox)\b/.test(box.f.role)) await this.act({ do: 'type', into: place(box.f), text: size, replace: true }, by);
+    else { await this.act({ do: 'press', at: place(box.f) }, by); await this.act({ do: 'type', text: size }, by); }
+    await this.act({ do: 'keys', chord: 'enter' }, by);
+    await this.check(by, size, { font: true }, 'the font size shows something else than I set.');
+    return `Done. Font size ${size}`;
+  }
+
+  private async bold(app: OfficeApp, by: By): Promise<string> {
+    await this.front(app, by);
+    await this.until(by, (l) => { const no = this.ready(app, l); if (no) return no; const x = ribbon(l, 'Bold'); return x ? { x } : 'I cannot find Bold by its control id.'; });
+    await this.act({ do: 'press', at: { automationId: 'Bold' } }, by);
+    if (!ribbon(await this.look(by), 'Bold')) throw new Unsure('Not finished: Bold is no longer on the ribbon.');
+    return 'Done.';
+  }
+}
+
+/** True when this sentence asks to run a macro or to quit other workbooks through Office. */
+export function officeRefuse(text: string): string | undefined {
+  if (/\b(run|start|execute)\b.*\bmacro|\bmacro\b.*\b(run|start)/i.test(text) || /\bvisual basic\b|\bvba\b/i.test(text)) return 'I do not run macros.';
+  if (/\b(quit|close)\b.*\b(all|other|every)\b.*\b(workbook|excel|word|document)/i.test(text)) return 'I do not quit other workbooks.';
+  if (/\b(com automation|office com|word\.application|excel\.application)\b/i.test(text)) return 'I do not use Office COM automation.';
+  return undefined;
+}

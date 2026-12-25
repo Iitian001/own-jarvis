@@ -3,8 +3,10 @@
 
 import type { Control, Look } from '../../shared/index.ts';
 
-/** Office ribbon ids that stay the same when the UI language changes. */
-export const OFFICE_IDS = ['TabHome', 'FontSize', 'FileSave', 'BackstageView', 'Bold', 'Italic', 'Underline'] as const;
+/** Office ribbon and document ids that stay the same when the UI language changes. Excel cells use the cell name (A1) as AutomationId. */
+export const OFFICE_IDS = ['TabHome', 'FontSize', 'FileSave', 'FileSaveAs', 'FileOpen', 'FileNew', 'FileClose', 'FilePrint', 'BackstageView', 'Bold', 'Italic', 'Underline', 'Font', 'FontName', 'AlignLeft', 'AlignCenter', 'AlignRight', 'TabInsert', 'TabReview', 'TabView', 'Document', 'Body', 'NameBox', 'Box', 'FormulaBar'] as const;
+/** Excel cell AutomationId: A1, B4, AA12. */
+export const CELL_ID = /^[A-Z]{1,3}[1-9]\d{0,6}$/;
 /** Teams meeting buttons. Accessible names are inverted ("Unmute mic" means muted) and localized. */
 export const TEAMS_IDS = ['microphone-button', 'hangup-button', 'camera-button', 'share-button', 'chat-button', 'raisehands-button'] as const;
 
@@ -17,6 +19,9 @@ const ALIAS: Record<string, string> = {
   'font size': 'FontSize', fontsize: 'FontSize',
   file: 'BackstageView', backstage: 'BackstageView',
   bold: 'Bold', italic: 'Italic', underline: 'Underline',
+  'save as': 'FileSaveAs', 'font name': 'FontName', font: 'Font',
+  'align left': 'AlignLeft', 'align center': 'AlignCenter', 'align right': 'AlignRight',
+  'name box': 'NameBox', 'formula bar': 'FormulaBar',
   mute: 'microphone-button', unmute: 'microphone-button', microphone: 'microphone-button', mic: 'microphone-button', 'mute mic': 'microphone-button', 'unmute mic': 'microphone-button',
   'hang up': 'hangup-button', hangup: 'hangup-button', 'leave meeting': 'hangup-button',
   camera: 'camera-button', 'turn camera on': 'camera-button', 'turn camera off': 'camera-button',
@@ -28,12 +33,12 @@ const ALIAS: Record<string, string> = {
 const officeApp = (app: string): boolean => /^(winword|excel|powerpnt|word|excel|powerpoint)(\.exe)?$/i.test(app);
 const teamsApp = (app: string): boolean => /teams/i.test(app);
 
-export const knownId = (id: string): boolean => OFFICE.has(id) || TEAMS.has(id);
+export const knownId = (id: string): boolean => OFFICE.has(id) || TEAMS.has(id) || CELL_ID.test(id);
 
 /** The AutomationId this query names, if it is an id or a known English alias for this app. */
 export function idNamed(query: string, app = ''): string | undefined {
   const q = query.trim(); if (!q) return undefined;
-  if (OFFICE.has(q) || TEAMS.has(q)) return q;
+  if (OFFICE.has(q) || TEAMS.has(q) || CELL_ID.test(q)) return q;
   const alias = ALIAS[q.toLowerCase()]; if (!alias) return undefined;
   if (OFFICE.has(alias) && officeApp(app)) return alias;
   if (TEAMS.has(alias) && teamsApp(app)) return alias;

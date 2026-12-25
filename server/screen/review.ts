@@ -86,7 +86,10 @@ const KEYS = /^(tab|shift\+tab|esc|f5|f11|(shift\+)?(up|down|left|right|home|end
 const ALIAS: Record<string, string> = { control: 'ctrl', cmd: 'win', command: 'win', meta: 'win', super: 'win', option: 'alt', return: 'enter', escape: 'esc', ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 export const chord = (s: string): string => { const k = s.trim().toLowerCase().replace(/(^|\+)\+$/, '$1plus').split('+').map((x) => x.trim() || 'plus').map((x) => ALIAS[x] ?? x); const mods = ['ctrl', 'alt', 'shift', 'win']; return [...mods.filter((m) => k.includes(m)), ...k.filter((x) => !mods.includes(x))].join('+'); };
 
-type Seen = Fact & { program?: Program; class?: string; within?: boolean; saveAs?: string };
+type Seen = Fact & { program?: Program; class?: string; within?: boolean; saveAs?: string; value?: string; automationId?: string };
+const OFFICE = /^(winword|excel|powerpnt)$/i;
+const MACRO = /\b(macros?|visual basic|vba|run macro|record macro)\b/i;
+const OFFICE_ENTER = /^(NameBox|Box|FormulaBar|FontSize)$/;
 /** A line that only shows something, whatever words a stranger put into its name: a video in YouTube's results, a chat in the list of WhatsApp Web or Telegram Web. Page and link are judged by their real addresses. */
 const shows = (f: Seen): boolean => {
   if (f.lane !== 'desktop' || !/^https:/.test(f.url ?? '')) return false; const h = host(f.url);
@@ -152,13 +155,21 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (!f.editable) return { level: 'block', why: 'No text field has the cursor. Loose letters would act as shortcuts.' };
     if (secretText(a.text)) return { level: 'handoff', why: 'This looks like a card number or key. Please type it yourself.' };
     if (/[\n\t\r]/.test(a.text) && !f.multiline) return { level: 'block', why: 'Enter and Tab must be separate steps here.' };
-    const who = a.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|https?:\/\/[^\s"')]+|\+?\d[\d ()-]{7,}\d/g)?.find((v) => !said(p.ownerText, v)); return who ? ask('send', `"${who}" did not come from you`) : GO;
+    const who = a.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|https?:\/\/[^\s"')]+|\+?\d[\d ()-]{7,}\d/g)?.find((v) => !said(p.ownerText, v)); if (who) return ask('send', `"${who}" did not come from you`);
+    // Word and Excel: replacing what is already in the document or a cell asks, tied to that exact overwrite.
+    if (desk && OFFICE.test(app) && a.replace !== false) {
+      const now = (f.value ?? '').trim(), nav = /^(NameBox|Box)$/i.test(f.automationId ?? '') || /^(name box|namenfeld)$/i.test(f.name);
+      if (!nav && now && now !== a.text.trim()) return ask('unclear', `this would overwrite "${one(now, 80)}"`);
+    }
+    return GO;
   }
   if (a.do === 'drag') {
     if (!desk || !f.within) return ask('unclear', 'it drags something from one place to another'); if (/^mspaint$/i.test(app) || calm || (LOCAL.test(app) && f.editable)) return GO; // drawing, marking text
     return ask('unclear', `it drags ${f.name ? `"${f.name}"` : 'what is at this spot'}`);
   }
   if (a.do === 'press') {
+    if (desk && (MACRO.test(f.name) || /^(Macros|MacroRecord|VisualBasic|RunMacro)$/i.test(f.automationId ?? ''))) return { level: 'block', why: 'I do not run macros.' };
+    if (desk && OFFICE.test(app) && (f.automationId === 'FileClose' || /^(close|close workbook)$/i.test(norm(f.name)))) return ask('unclear', `closing "${f.name || 'this workbook'}" can lose unsaved work`);
     // A click by pixel, including one chosen from a window picture, is never shown to be safe. The yes is tied to that exact point.
     if ('x' in a.at) return ask('unclear', desk && /^(whatsapp(\.root)?|telegram|ms-teams|msteams|teams)(\.exe)?$/i.test(f.app) ? 'a point click in this chat app is not shown to be safe' : 'a click from a picture is not shown to be safe');
     if (desk && !a.button && a.count !== 2 && LOCAL.test(app) && f.class === '#32770' && /^save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'Save' && wants(SAVE, p.ownerText) && plainSave(f.saveAs)) return GO;
@@ -177,8 +188,10 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (inFolder(f) && (/^(ctrl\+shift\+n|f2)$/.test(k) || (k === 'enter' && f.editable && p.naming))) return GO; // a new folder, and the name just written
   }
   if (k === 'backspace' || k === 'delete') return f.editable ? GO : ask('delete', `${k} outside a text field`);
+  if (desk && OFFICE.test(app) && (k === 'alt+f8' || MACRO.test(k))) return { level: 'block', why: 'I do not run macros.' };
   if (k === 'enter' || k === 'space') {
     if (desk && (LAUNCH.test(app) || (/^explorer$/i.test(app) && (/^run$/i.test(f.title) || /address/i.test(f.name))))) return ask('shell', 'Enter here starts whatever is typed');
+    if (desk && OFFICE.test(app) && k === 'enter' && (OFFICE_ENTER.test(f.automationId ?? '') || /^(name box|formula bar|font size|schriftgrad)$/i.test(f.name))) return GO;
     if (k === 'space' && f.editable) return GO; if (!f.editable) return pressing(f.role === 'none' ? { ...f, opaque: true } : f); if (f.search) return GO;
     return ask('send', `Enter in "${f.name || 'this field'}" may send it`);
   }

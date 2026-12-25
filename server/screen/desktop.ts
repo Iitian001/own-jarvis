@@ -188,9 +188,10 @@ export class Desktop implements Driver {
     const base: Found = { ...nothing('desktop', app, title), ...(web && doc && /^https?:/.test(doc[1]) ? { url: doc[1] } : {}), ...(content ? { content } : {}), ...(r.path || r.pkg ? { program: { path: r.path as string, pkg: r.pkg as string } } : {}), ...(r.mustAsk ? { mustAsk: r.mustAsk as string } : {}), ...(r.blind ? { blind: true } : {}), ...(r.class ? { class: r.class as string } : {}), ...(r.same ? { within: true } : {}),
       ticket: { step, ...(r.ticket ? { pass: r.ticket as string, asked: r.asked as boolean } : {}), windowId: String(r.hwnd) } };
     if (s.do === 'window') return { ...base, opaque: false, id: String(r.hwnd) }; if (!i) return base;
-    const [id, role, raw, value, , f, x, y, w, h] = i, name = one(raw), pw = !!(f & F.password);
+    const [id, role, raw, value, , f, x, y, w, h, aid] = i, name = one(raw), pw = !!(f & F.password);
     const editable = !pw && !(f & F.readonly) && (/^(edit|combo|spinner)$/.test(role) || (role === 'document' && (!!(f & F.text) || EDITORS.test(app)) && !/^https?:/.test(value)));
     return { ...base, role: role === 'edit' ? 'textbox' : role, name, labels: [name].filter(Boolean), editable, secret: pw || (editable && /\b(cvv|cvc|security code|card.?number|otp|one.time (code|password)|pin)\b/i.test(name)), multiline: editable && EDITORS.test(app), disabled: !!(f & F.disabled),
+      ...(pw ? {} : { value }), ...(aid ? { automationId: one(aid, 160) } : {}),
       ...(role === 'link' && /^https?:/.test(value) ? { href: value } : {}), expands: !!(f & F.opens) && !(f & F.press), search: editable && /^(search|find)\b|\bsearch( box)?$/i.test(name.trim()),
       opaque: !editable && !pw && /^(pane|window|custom|other|group|image|document|titlebar)$/.test(role) && !(f & F.press), id: String(id), ticket: { ...base.ticket, box: [x, y, w, h] } };
   }

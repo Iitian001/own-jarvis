@@ -18,6 +18,10 @@ export type Fact = {
   editable: boolean; multiline: boolean; secret: boolean; disabled: boolean; href?: string; expands?: boolean;
   /** The page only says it is a tab, slider or row; how it is built does not show it. */
   claimed?: boolean; inForm?: boolean; search?: boolean; submits?: 'get' | 'post' | 'search'; content?: string;
+  /** Current value of the field, when the helper can read it. Used to see an overwrite. */
+  value?: string;
+  /** UI Automation AutomationId of this control, empty when the app gives none. */
+  automationId?: string;
   /** Canvas, cross-site frame, or nothing found: we cannot tell what it is. */
   opaque: boolean;
   /** Same control in the same place gives the same id. */
