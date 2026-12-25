@@ -20,7 +20,7 @@ type Look = { state?: Agent['state']; doing?: string; result?: string; error?: s
 export type Crew = {
   id: string; goal: string; data: unknown; conversationId?: string; signal: AbortSignal; root: RunHandle; msLeft(): number; tokensLeft(): number; toolsLeft(): number; most: number;
   agent(slug: string, name: string, task: string, parent?: string): string; set(id: string, x: Look): void; running(title?: string): void;
-  ask<S extends z.ZodType>(id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number }): Promise<z.output<S>>;
+  ask<S extends z.ZodType>(id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number; /** shown to the model before the text */ images?: Block[] }): Promise<z.output<S>>;
   write(id: string, o: { system: string; input: string; tier: Tier; max: number; private?: boolean; ms?: number; onText?(d: string): void }): Promise<string>;
   once<T>(key: string, agentId: string, fn: () => Promise<T>): Promise<T>; readers: Swarm['readers'];
   scout(lead: string, t: Task, i: number, share: number, calls: number, keep: number): Promise<ScoutOut>; verify(id: string, claims: Claim[]): Promise<Claim[]>;
@@ -36,7 +36,7 @@ class Pause extends Error { unsure?: string; /** a usage limit is the reason */ 
 
 const CLOSING = 'Jarvis is closing', NO_LABELS: Labels = { untrusted: false, private: false, urls: [], sites: [] };
 /** Never given to an agent: tools that start more agents, change skills, or talk to the owner directly. */
-export const NOT_FOR_AGENTS = new Set(['ask_council', 'build_project', 'change_project', 'look_at_project', 'open_project', 'start_project', 'undo_project', 'start_mission', 'stop_mission', 'continue_mission', 'mission_status', 'mission_report', 'make_skill', 'enable_skill', 'use_skill', 'find_tools', 'ask_owner', 'show_card', 'read_artifact', 'read_clipboard']);
+export const NOT_FOR_AGENTS = new Set(['ask_council', 'project_status', 'build_project', 'change_project', 'look_at_project', 'open_project', 'start_project', 'undo_project', 'start_mission', 'stop_mission', 'continue_mission', 'mission_status', 'mission_report', 'make_skill', 'enable_skill', 'use_skill', 'find_tools', 'ask_owner', 'show_card', 'read_artifact', 'read_clipboard']);
 const today = (): string => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const cut = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 /** Re-read cached text costs about a tenth, so it counts as a tenth. */
@@ -127,7 +127,7 @@ export class Swarm implements SwarmService {
     const r = this.row(id); if (!r) return undefined; const rep = this.step(id, 'report') as { artifactId?: string } | undefined;
     const agents = (this.c.db.prepare('select * from agents where mission_id=? order by rowid').all(id) as AgentRow[]).map(toAgent), labels = this.live.get(id)?.root.labels ?? merge([(JSON.parse(r.plan ?? '{}') as Setup).labels ?? NO_LABELS, ...agents.map((a) => a.labels ?? NO_LABELS)]);
     const open = r.state === 'needs-owner' ? this.c.db.prepare("select key from steps where mission_id=? and effect='outside' and state='started'").get(id) as { key: string } | undefined : undefined;
-    return { id, goal: r.goal, finishTest: r.finish_test ?? undefined, state: r.state, budget: JSON.parse(r.budget) as Budget, spent: JSON.parse(r.spent) as Spent, created: r.created, ended: r.ended ?? undefined, agents, answer: r.answer ?? undefined, error: r.error ?? undefined, conversationId: r.conversation_id ?? undefined, reportId: rep?.artifactId, labels: { ...labels, urls: [] }, ...(open ? { unsure: (this.step(id, 'plan') as Plan | undefined)?.action ?? 'The last action' } : {}) };
+    return { id, goal: r.goal, ...((k) => (k ? { kind: k } : {}))((JSON.parse(r.plan ?? '{}') as Setup).kind), finishTest: r.finish_test ?? undefined, state: r.state, budget: JSON.parse(r.budget) as Budget, spent: JSON.parse(r.spent) as Spent, created: r.created, ended: r.ended ?? undefined, agents, answer: r.answer ?? undefined, error: r.error ?? undefined, conversationId: r.conversation_id ?? undefined, reportId: rep?.artifactId, labels: { ...labels, urls: [] }, ...(open ? { unsure: (this.step(id, 'plan') as Plan | undefined)?.action ?? 'The last action' } : {}) };
   }
 
   /** After a start: missions that were cut off. They go on by themselves only when the owner allows background work. */
@@ -355,8 +355,8 @@ export class Swarm implements SwarmService {
     room.seen(cost(r.usage)); this.tokens(l, id, room.used); return { ...r, kind: kindOf(failed) || undefined };
   }
   /** One call without tools. One retry; a usage limit pauses the whole mission. */
-  private async call(l: Live, id: string, o: { system: string; input: string; schema?: object; tier: Tier; max: number; private?: boolean; /** for long answers */ ms?: number; onText?(d: string): void }): Promise<CompleteResult> {
-    const signal = l.root.signal, input: string | Block[] = o.input;
+  private async call(l: Live, id: string, o: { system: string; input: string; schema?: object; tier: Tier; max: number; private?: boolean; /** for long answers */ ms?: number; images?: Block[]; onText?(d: string): void }): Promise<CompleteResult> {
+    const signal = l.root.signal, input: string | Block[] = o.images?.length ? [...o.images, { type: 'text', text: o.input }] : o.input;
     for (let go = 1; ; go++) {
       const room = l.meter.reserve(guess(o.system + o.input) + o.max, guess(o.system + o.input) + 400), start = this.agentRow(id)?.tokens ?? 0; let est = guess(o.system + o.input);
       try {
@@ -368,7 +368,7 @@ export class Swarm implements SwarmService {
       }
     }
   }
-  private async ask<S extends z.ZodType>(l: Live, id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number }): Promise<Out<S>> {
+  private async ask<S extends z.ZodType>(l: Live, id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number; images?: Block[] }): Promise<Out<S>> {
     const schema = schemaOf(o.schema); let r = await this.call(l, id, { ...o, schema }), v = readJson(o.schema, r.text, r.json); if (v) return v as Out<S>;
     r = await this.call(l, id, { ...o, schema, input: `${o.input}\n\nYour last answer could not be read. Answer with one JSON object that fits this schema and nothing else:\n${JSON.stringify(schema)}` }); v = readJson(o.schema, r.text, r.json);
     if (!v) throw new Error('The model did not give an answer in the right form.'); return v as Out<S>;

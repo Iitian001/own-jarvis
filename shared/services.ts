@@ -96,7 +96,14 @@ export interface ImproveService {
   /** "Go back to yesterday's version", understood without a model. Undefined = these words are about something else. */
   heard(text: string): { ok: boolean; say: string } | undefined;
 }
+/** server/workshop: projects Jarvis builds */
+export interface WorkshopService {
+  /** "Build me a website for my shop", "ask the council whether ...": started without a model. Undefined = about something else, or not clear enough. */
+  heard(o: { text: string; conversationId: string }): Promise<{ ok: boolean; say: string } | undefined>;
+  /** Words about building something, or about the project of this chat: the thinking part answers them, not the quick screen planner. */
+  near(text: string, conversationId: string): boolean;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; workshop: WorkshopService;
 }

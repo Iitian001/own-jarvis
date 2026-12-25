@@ -86,12 +86,13 @@ export default defineModule({
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
       const back = ctx.services.tryGet('improve')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
+      const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key)) { drop(); return no; }
       if (c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
       o.signal.throwIfAborted(); if (!ready()) { drop(); return no; }
       if (Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
       const hit: Hit = instant(o.text, context()), mac = hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
-      const planned = !hit && !mac && brain && PLANISH.test(key) && !notPlan(key); if (!hit && !mac && !planned) { drop(); return no; }
+      const planned = !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!hit && !mac && !planned) { drop(); return no; }
       if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, ms: ms() }; }
       const lane: 'instant' | 'recipe' | 'macro' | 'plan' = hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });

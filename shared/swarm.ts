@@ -10,7 +10,7 @@ export type Agent = {
   doing?: string; tokens: number; /** who does the thinking, e.g. "ChatGPT plan" */ model?: string; labels?: Labels; result?: string; error?: string; started?: number; ended?: number;
 };
 export type Mission = {
-  id: string; goal: string; finishTest?: string; state: MissionState; budget: Budget; spent: Spent; created: number; ended?: number;
+  id: string; goal: string; /** 'council' or 'workshop'; left out = research */ kind?: string; finishTest?: string; state: MissionState; budget: Budget; spent: Spent; created: number; ended?: number;
   agents: Agent[]; answer?: string; error?: string; conversationId?: string;
   /** Saved report (GET /api/artifacts/:id). `answer` holds the same text. */
   reportId?: string;
