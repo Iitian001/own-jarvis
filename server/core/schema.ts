@@ -73,4 +73,11 @@ export const coreMigrations: Migration[] = [
   { id: 'core-3', sql: 'alter table approvals add column extra text' },
   /* page and server now prove to each other that they know the session key; the old rows cannot do that */
   { id: 'core-4', sql: 'delete from auth_sessions; alter table auth_sessions add column sealed text' },
+  /* one row per thing asked (server/journal). Deleting a chat takes its rows with it. journal_days keeps only numbers of the days whose rows are gone. */
+  { id: 'journal-1', sql: `
+  create table journal(id text primary key, ts int not null, day text not null, source text not null, own int not null, text text not null, key text not null, way text not null, result text not null, reason text not null default '', fault text not null default '', ms int not null, waited int not null default 0, slow int not null default 0, steps text not null default '[]', apps text not null default '', speech text, again text, again_text text, version text not null, run_id text, conversation_id text, mission_id text);
+  create index journal_ts on journal(ts); create index journal_day on journal(day); create index journal_key on journal(key, ts); create index journal_chat on journal(conversation_id); create index journal_mission on journal(mission_id);
+  create table journal_days(day text not null, version text not null, way text not null, asked int not null, done int not null, failed int not null, unclear int not null, slow int not null, spoken int not null, again int not null, ms int not null, primary key(day, version, way)) without rowid;
+  create trigger journal_chat_gone after delete on conversations begin delete from journal where conversation_id=old.id; end;
+  ` },
 ];

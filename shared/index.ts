@@ -17,5 +17,6 @@ export * from './services.ts';
 export * from './part-api.ts';
 export * from './prove.ts';
 export * from './improve.ts';
+export * from './journal.ts';
 export * from './mail.ts';
 export * from './protocols.ts';

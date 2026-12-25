@@ -73,6 +73,22 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] **Never run on real Windows.** To look at there: transparency, focus in programs run as administrator (keys and clicks there do not reach us), several screens and scales, the microphone key, screen control with the glass on, CPU while it moves
 - [ ] The touch keyboard, Win+H dictation and input methods (Chinese, Japanese) cannot type into the bar: only real keys count
 
+### 4. Journal: what was asked, how it went, why not, how long. Branch `work/journal`
+SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Linux with a practice AI and a pretend desk; never run on Windows.**
+- [x] A line holds: time, typed / spoken / by itself, the sentence, the way (instant, recipe, plan, protocol, chat, mission), the result, the reason in Jarvis's own words, times in total and per step, programs, Jarvis's version, links to run and chat. For speech also what was heard. Said again or corrected within a minute is noted. A crash in the middle becomes a line at the next start
+- [x] Written after the answer (`collect.ts` only listens to the event bus). Measured on Linux: far below 1 ms in the instant lane
+- [x] Never private chats. Typed text, messages, passwords, codes and keys are cut out before anything is saved (`words.ts`)
+- [x] 30 days, at most 10,000 lines or about 5 MB; older ones become numbers per day, kept 400 days. Deleting a chat deletes its lines. One switch with "learn"
+- [x] Page "Journal": search, filters, the last 7 days, before and after an update, delete a line, a day or all. "What went wrong today", "show me the journal", "aaj kya galat hua", "journal dikhao"
+- [x] The Improve page gets ideas from it: failed or not understood twice, said again, or broken by an update. A goal only from the owner's own whole sentences
+- [x] A report: the button on the page, or `npm run report`. Masked by a list of allowed words. Nothing sends it, git ignores it
+- [x] Second look by somebody who tried to break it (`tests/journal/holes.test.ts`). Repaired: a password said in front of the word ("swordfish is my password"), spelled-out numbers, Hindi digits and Hindi messages, the last words heard by voice, bare answers to "what should I write?", "write my ..." as text, everyday words of a window's name or of typed text in the steps, private chats that start several tasks at once, notes with message texts in them, lines of the same moment missing on the page
+- [x] Deleted is gone everywhere: the line, "you then said" in the line before, the ideas and notes from it, and reports written after it. Notes that have nothing to do with it stay
+- [ ] On the laptop: use it for a day, then look at the lines. Is something in there that should not be? Is a reason empty or of no use?
+- [ ] What the rules for cutting out cannot know: private things said as a normal order or question ("create a folder named Divorce") stay readable in the journal. The masked report hides them
+- [ ] A chat answer that was wrong counts as "done" unless the owner says it again or corrects it. Speech that Jarvis did not take as meant for it is not written down
+- [ ] Deleted lines stay up to 7 days in the daily copies of the database (`<data>/backups`)
+
 ## ⬜ Faults that are known
 All of these are changed in the code. Nothing here was seen on Windows yet: a point is done when it works on the laptop.
 - [ ] **First: the new Notepad of Windows 11 lost words while Jarvis typed.** In the logs always the end of one group of up to 8 keys was gone, and later groups arrived. Most likely, not proven: Notepad drops waiting keys while something reads its text. Now nothing reads while keys are on their way, every piece is checked before the next one, only what is missing is added, and the clipboard is the last way (what was in it is given back). Typing begins only when the cursor rests, and nothing is typed again across an Enter in a program where Enter can send. Where the text box takes text directly, no keys are used. Code: `native/windows-hands/src/sure.rs`, `typed.rs` (rules, with tests), `clip.rs`. Other programs keep the fast way
