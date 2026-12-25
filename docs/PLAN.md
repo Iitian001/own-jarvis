@@ -16,9 +16,12 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
 ## Who works on what now (25 Dec 2026)
-- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone. Swarm names and the working core: `work/swarm-ui`.
-- **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status. Not joined yet.
-- **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only". It is not pushed.
+- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps` and `work/honest-done`. More branches will join it later. `main` is unchanged.
+- **Cloud:** Swarm names and the working core: `work/swarm-ui`.
+- **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
+- **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
+- **Cloud:** Honest Done check: `work/honest-done`.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -74,6 +77,10 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [x] Everyday names: ms paint, charmap, word pad, stickies, one note, windows media player
 - [ ] Owner's Windows laptop: real programs and real sites in the list below
 
+### 6. Integration. Branch `grok-research`
+- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps` and `work/honest-done` joined on `grok-research`. Conflicts were only in `docs/PLAN.md`; every feature from those branches is kept. Not joined into `main`.
+- [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
+
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
 - [x] Swarm core stayed idle while agents were working. It shows working as soon as agents are live. Branch `work/swarm-ui`
@@ -81,7 +88,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
 - [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four". On `work/more-apps`, unnamed buttons now stop with "this calculator's buttons have no names I can press." The laptop still has to prove a real old Calculator.
 - [ ] "Save it as my house in pictures" is not understood without the AI
-- [ ] A page that does not load is still answered with "Done"
+- [x] A page that does not load is still answered with "Done" — a screen job says Done only after a fresh look shows the asked-for result; a page that did not load, or a field that does not match, is not finished. A half-done step is never retried. Approvals stay. Branch `work/honest-done`.
 - [ ] Own names for own sites ("open my music app"), and "open <address> and play a song" there
 - [ ] A small black spot in the middle of the core of light on computers without a graphics chip
 - [ ] `tests/improve/slower.test.ts` fails now and then: the same code can measure more than 10% faster. The measurement needs more rounds
