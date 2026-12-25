@@ -113,7 +113,14 @@ export interface OverlayService {
   /** The owner is typing into the command bar right now, so keys of ours would land there. */
   readonly typing: boolean;
 }
+/** server/journal: what was asked and how it went */
+export interface JournalService {
+  /** "Show me the journal", "what went wrong today", understood without a model. Undefined = something else. */
+  heard(text: string): { ok: boolean; say: string } | undefined;
+  /** Words the microphone understood that were meant for Jarvis, just before they are sent. */
+  spoken(s: { text: string; ms: number; engine: string }): void;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; journal: JournalService;
 }

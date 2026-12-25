@@ -3,7 +3,10 @@ import type { FastResult, ImproveGoal, ImproveIdea } from '../../shared/index.ts
 import { visible } from '../../shared/index.ts';
 import type { Db } from '../core/db.ts';
 import type { ModuleContext } from '../core/module.ts';
+import { instant } from '../fastlane/grammar.ts';
 import { clean } from '../fastlane/text.ts';
+import { Book } from '../journal/book.ts';
+import { keyOf, whole } from '../journal/words.ts';
 
 const DAY = 864e5, KEEP = 30 * DAY, SLOW = 1500;
 type NoteRow = { key: string; kind: 'planner' | 'slow'; text: string; n: number; ms: number; first: number; last: number };
@@ -20,7 +23,8 @@ export class Records {
   private ctx: ModuleContext; private db: Db; private now: () => number;
   constructor(ctx: ModuleContext, now: () => number) { this.ctx = ctx; this.db = ctx.db; this.now = now; }
   private get on(): boolean { return this.ctx.settings.get().improve.learn; }
-  private private(conversationId: string): boolean { return !!this.db.prepare('select incognito from conversations where id=?').pluck().get(conversationId); }
+  /** A private chat lives in memory only, so it has no row at all. */
+  private private(conversationId: string): boolean { return !this.db.prepare('select 1 from conversations where id=? and incognito=0').get(conversationId); }
 
   /** One sentence the fast lane handled. */
   lane(e: { conversationId: string; text: string; result: FastResult }): void {
@@ -48,6 +52,8 @@ export class Records {
     for (const j of db.prepare("select j.id, j.title, count(*) n from fires f join jobs j on j.id=f.job_id where f.state='failed' and f.started>? group by j.id having n>=3").all(now - 14 * DAY) as { id: string; title: string; n: number }[]) add({ key: `job:${j.id}`, kind: 'note', times: j.n, title: `"${short(j.title, 60)}" did not work ${j.n} times`, why: 'It is on the Reminders page. A change there helps more than new code.', words: j.title });
     for (const t of db.prepare("select name, count(*) n from tool_calls where state='failed' and started>? and name not like 'code\\_%' escape '\\' and name not like 'mcp\\_\\_%' escape '\\' group by name having n>=5 order by n desc limit 5").all(now - 14 * DAY) as { name: string; n: number }[]) { const title = this.ctx.tools.info().find((x) => x.name === t.name)?.title ?? t.name; add({ key: `tool:${t.name}`, kind: 'note', times: t.n, title: `"${title}" failed ${t.n} times in two weeks`, why: 'The Activity page shows what went wrong each time.', words: title }); }
 
+    this.fromJournal(add);
+
     // The same kind of job again and again: a skill, not code. Only words the owner typed or said, never pasted text.
     const seen = new Map<string, { days: Set<string>; text: string }>();
     for (const m of db.prepare("select m.text, m.ts from messages m join conversations c on c.id=m.conversation_id where m.role='user' and m.origin='owner' and c.incognito=0 and m.ts>? and length(m.text) between 20 and 300 order by m.ts").all(now - KEEP) as { text: string; ts: number }[]) {
@@ -55,6 +61,26 @@ export class Records {
     }
     for (const [k, s] of [...seen].filter(([, s]) => s.days.size >= 4).slice(0, 5)) add({ key: `skill:${k}`, kind: 'skill', times: s.days.size, title: `A skill for "${short(k, 60)}…"`, why: `You asked for this on ${s.days.size} days. I can write down the way of working, so it goes faster and always the same. You look at it before it is switched on.`, words: s.text });
     return fresh;
+  }
+  /**
+   * The journal: what failed or was not understood twice, what had to be said again, and what an update broke. Only the owner's own sentences,
+   * and only whole ones. Why it failed is shown as numbers here and never becomes a part of the goal: that text can come from a page.
+   */
+  private fromJournal(add: (i: Parameters<Records['put']>[0]) => void): void {
+    this.gone(false); const book = new Book(this.db), has = (key: string) => !!this.db.prepare('select 1 from improve_ideas where key=?').get(key), known = (t: string) => !!instant(t, { apps: [], open: [], people: () => [], files: [] }), fits = (t: string) => whole(t) && t.length <= 120 && t.split(/\s+/).length <= 14;
+    const cmp = book.compare(); for (const t of (cmp?.broke ?? []).filter(fits).slice(0, 5)) add({ key: `broke:${cmp!.after.version}:${keyOf(t)}`, kind: 'code', times: 1, title: `"${short(t, 60)}" worked before the last update`, why: `With version ${cmp!.before.version} it worked, with version ${cmp!.after.version} it mostly does not.`, words: t, goal: { kind: 'test', text: `This sentence works again as it did before the last update: ${t}` } });
+    for (const s of book.sentences(this.now() - KEEP, { most: 60 })) {
+      const own = s.rows.filter((r) => r.own && !r.fault), bad = own.filter((r) => ['failed', 'unclear'].includes(r.result)), again = own.filter((r) => r.again); if (!s.own || !fits(s.text) || (bad.length < 2 && !again.length) || has(`planner:${clean(s.text)}`)) continue;
+      const unclear = bad.filter((r) => r.result === 'unclear').length, plan = own.some((r) => r.way === 'plan' || r.way === 'chat') && (unclear > 0 || again.length > 0), n = (x: number) => (x === 1 ? 'once' : x === 2 ? 'twice' : `${x} times`), why = [bad.length > unclear && `did not work ${n(bad.length - unclear)}`, unclear && `was not understood ${n(unclear)}`, again.length && `had to be said again or was corrected ${n(again.length)}`].filter(Boolean).join(', ');
+      const text = `You asked this ${n(own.length)} in 30 days. It ${why}. The Journal page shows each time.`, base = { key: `heard:${s.key}`, times: bad.length + again.length, title: `"${short(s.text, 60)}" ${unclear ? 'is not understood' : bad.length ? 'often does not work' : 'had to be said again'}`, words: s.text };
+      if (plan && !known(s.text)) add({ ...base, kind: 'code', why: text, goal: { kind: 'sentence', sentences: [s.text], text: 'This sentence is understood at once, without a model, and does what the owner means.' } }); else add({ ...base, kind: 'note', why: text });
+    }
+  }
+  /** What the owner deletes from the journal goes from the ideas and notes too. */
+  gone(notes: boolean): void {
+    const keys = new Set(this.db.prepare('select distinct key from journal').pluck().all() as string[]);
+    for (const i of this.db.prepare("select id, words from improve_ideas where state='open' and (key like 'heard:%' or key like 'broke:%')").all() as { id: string; words: string }[]) if (!keys.has(keyOf(i.words))) this.db.prepare('delete from improve_ideas where id=?').run(i.id);
+    if (notes) for (const n of this.db.prepare('select key, text from improve_notes').all() as { key: string; text: string }[]) if (!keys.has(keyOf(n.text))) { this.db.prepare('delete from improve_notes where key=?').run(n.key); this.db.prepare("delete from improve_ideas where key=? and state='open'").run(n.key); }
   }
   open(): ImproveIdea[] { return (this.db.prepare("select id,title,why,kind,times,created from improve_ideas where state='open' order by kind='note', times desc, created desc limit 40").all() as ImproveIdea[]); }
   get(id: string): IdeaRow | undefined { const r = this.db.prepare('select * from improve_ideas where id=?').get(id) as (Omit<IdeaRow, 'goal'> & { goal: string | null }) | undefined; return r && { ...r, goal: r.goal ? (JSON.parse(r.goal) as ImproveGoal) : null }; }

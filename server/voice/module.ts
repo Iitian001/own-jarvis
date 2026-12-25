@@ -103,7 +103,7 @@ class Voice implements VoiceService {
   private begin(conn: Conn): void {
     if (this.session?.conn === conn) { conn.send({ type: 'voice.turn', do: 'ready' }); return; }
     if (this.session) { this.session.conn.send({ type: 'voice.turn', do: 'taken' }); this.end(); }
-    const turn = (e: VoiceTurn) => conn.send({ type: 'voice.turn', ...e });
+    const turn = (e: VoiceTurn) => { if (e.do === 'heard' && e.action === 'command' && e.text) this.ctx.services.tryGet('journal')?.spoken({ text: e.text, ms: e.sttMs, engine: this.remotes.stt?.id ?? this.host?.sttId ?? '' }); conn.send({ type: 'voice.turn', ...e }); };
     const s = new VoiceSession({
       engines: () => this.engines(), brain: (t, sig) => this.ask(t, sig), send: turn, options: () => ({ wakeWord: this.cfg.wakeWord, speakReplies: this.cfg.speakReplies }),
       transcript: (transcript) => { conn.send({ type: 'voice.transcript', transcript }); this.ctx.ws.toAsides({ type: 'voice.transcript', transcript }); }, // the command bar shows the words as well

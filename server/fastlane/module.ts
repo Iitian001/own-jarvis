@@ -92,7 +92,7 @@ export default defineModule({
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }; clearTimeout(timer); const key = command(o.text);
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
-      const back = ctx.services.tryGet('improve')?.heard(o.text) ?? ctx.services.tryGet('overlay')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
+      const back = ctx.services.tryGet('improve')?.heard(o.text) ?? ctx.services.tryGet('overlay')?.heard(o.text) ?? ctx.services.tryGet('journal')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
       const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key)) { drop(); return no; }
       if (c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
@@ -100,10 +100,10 @@ export default defineModule({
       if (Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
       const hit: Hit = instant(o.text, context()), mac = hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       const planned = !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!hit && !mac && !planned) { drop(); return no; }
-      if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, ms: ms() }; }
+      if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, why: 'unclear', ms: ms() }; }
       const lane: 'instant' | 'recipe' | 'macro' | 'plan' = hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
-      let ok = false, say: string | undefined, pass = false, saw = false; // saw: `say` may hold words from the screen
+      let ok = false, say: string | undefined, why: Exclude<FastResult, { handled: false }>['why'], pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
         const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text: o.text, signal });
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
@@ -116,13 +116,14 @@ export default defineModule({
         if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
       } catch (e) {
         if (e instanceof Unsure || e instanceof Replan) saw = run.labels.untrusted;
+        why = e instanceof Stopped || e instanceof OwnerMoved || run.signal.aborted ? 'stopped' : e instanceof GateRefused ? (e.code === 'owner' ? 'no' : e.code === 'rule' ? 'refused' : undefined) : e instanceof Refused && e.level !== 'now' ? 'refused' : e instanceof Unsure && /\?|do not know/.test(e.message) ? 'unclear' : undefined;
         if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
         else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }
       }
       if (hit?.kind === 'do' && ['save', 'folder'].includes(hit.tag)) void files.scan(); // so the new name is known at once
       winsAt = 0; // our own step may have changed the windows
       run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return no;
-      c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
+      c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
     lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose }, { run, text, signal }) });

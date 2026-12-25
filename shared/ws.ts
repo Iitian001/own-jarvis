@@ -92,6 +92,8 @@ export type ServerEvent =
   | { type: 'skill.changed'; name: string }
   /** Ideas, updates or versions of Jarvis's own code changed: read GET /api/improve again. */
   | { type: 'improve.changed' }
+  /** Something was written into the journal: read GET /api/journal again. */
+  | { type: 'journal.changed'; /** the owner deleted something */ deleted?: boolean }
   /** The list or a draft changed: read GET /api/protocols again. */
   | { type: 'protocols.changed' }
   /** One protocol at work: sent again with every step that starts or ends. */

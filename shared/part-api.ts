@@ -6,6 +6,7 @@
  */
 import type { BrainMode, ProviderInfo, ProviderKind, ProviderModels, Usage } from './brain.ts';
 import type { ImproveQuestion, ImproveStatus } from './improve.ts';
+import type { JournalFilter, JournalNumbers, JournalReport, JournalRow } from './journal.ts';
 import type { MailAccountInfo, NewMailAccount } from './mail.ts';
 import type { Conversation, Memory, MemoryArea, StoredMessage } from './memory.ts';
 import type { Job, JobRun, NewJob } from './schedule.ts';
@@ -139,6 +140,15 @@ export type PartApi = {
   /** 0 = the original: the owner's own download. */
   'POST /api/improve/version': { body: { n: number }; reply: { ok: boolean; say: string } };
   'POST /api/improve/seen': { reply: { ok: boolean } };
+  // JOURNAL
+  /** Newest first. query: q, only, before (time of the last row shown), limit. */
+  'GET /api/journal': { reply: JournalRow[] };
+  'GET /api/journal/numbers': { reply: JournalNumbers };
+  'POST /api/journal/delete': { body: { id: string } | { day: string } | { all: true }; reply: { deleted: number } };
+  /** Writes a report into the data folder and gives its text back. Nothing is sent. */
+  'POST /api/journal/report': { body: { plain?: boolean }; reply: JournalReport };
+  'GET /api/journal/reports': { reply: Omit<JournalReport, 'text'>[] };
+  'DELETE /api/journal/reports/:name': { reply: { ok: boolean } };
   // VOICE
   'GET /api/voice': { reply: VoiceInfo };
   /** Replies with a WAV file. Only for voices whose engine is loaded. */
