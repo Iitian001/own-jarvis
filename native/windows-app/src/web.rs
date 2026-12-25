@@ -2,7 +2,7 @@
 //! links to other places go to the owner's normal browser, and only that page may use the microphone.
 use crate::conf::{conf, log};
 use std::{cell::{Cell, RefCell}, rc::Rc};
-use webview2_com::{take_pwstr, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, DocumentTitleChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebMessageReceivedEventHandler, Microsoft::Web::WebView2::Win32::*};
+use webview2_com::{take_pwstr, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, DocumentTitleChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, WebMessageReceivedEventHandler, Microsoft::Web::WebView2::Win32::*};
 use windows::{core::{Result, *}, Win32::{Foundation::*, UI::{Shell::ShellExecuteW, WindowsAndMessaging::*}}};
 
 /// What the window has to know.
@@ -26,17 +26,17 @@ impl Web {
     pub fn make(self: &Rc<Self>, hwnd: HWND, tell: Tell) {
         if self.there() || self.making.replace(true) { return }
         let me = self.clone(); let t = tell.clone(); let o = CoreWebView2EnvironmentOptions::default();
-        // The page may speak without a click first, and it keeps hearing "Hey Jarvis" while the window is closed.
-        unsafe { o.set_additional_browser_arguments("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=IntensiveWakeUpThrottling,msSmartScreenProtection".into()); o.set_exclusive_user_data_folder_access(true); }
+        // The page may speak without a click first, and it keeps hearing "Hey Jarvis" while the window is closed. It never needs the internet, only our server: no other name is even looked up.
+        unsafe { o.set_additional_browser_arguments("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=IntensiveWakeUpThrottling,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1\"".into()); o.set_exclusive_user_data_folder_access(true); }
         let r = unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &HSTRING::from(conf().data.join("app").join("window").as_path()), &ICoreWebView2EnvironmentOptions::from(o), &CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |r, env| {
             let env = match (r, env) { (Ok(()), Some(e)) => e, (r, _) => { me.making.set(false); t(Told::Failed(format!("{r:?}"))); return Ok(()) } };
-            let (m, tt) = (me.clone(), t.clone());
-            let r = env.CreateCoreWebView2Controller(hwnd, &CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |r, c| { m.making.set(false); match (r, c) { (Ok(()), Some(c)) => match m.ready(c, tt.clone()) { Ok(()) => tt(Told::Made), Err(e) => tt(Told::Failed(e.to_string())) }, (r, _) => tt(Told::Failed(format!("{r:?}"))) } Ok(()) })));
+            let (m, tt, e) = (me.clone(), t.clone(), env.clone());
+            let r = env.CreateCoreWebView2Controller(hwnd, &CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |r, c| { m.making.set(false); match (r, c) { (Ok(()), Some(c)) => match m.ready(c, e, tt.clone()) { Ok(()) => tt(Told::Made), Err(e) => tt(Told::Failed(e.to_string())) }, (r, _) => tt(Told::Failed(format!("{r:?}"))) } Ok(()) })));
             if let Err(e) = r { me.making.set(false); t(Told::Failed(e.to_string())) } Ok(())
         }))) };
         if let Err(e) = r { self.making.set(false); tell(Told::Failed(e.to_string())) }
     }
-    fn ready(&self, c: ICoreWebView2Controller, tell: Tell) -> Result<()> { unsafe {
+    fn ready(&self, c: ICoreWebView2Controller, env: ICoreWebView2Environment, tell: Tell) -> Result<()> { unsafe {
         let v = c.CoreWebView2()?; let s = v.Settings()?; let mut tok = 0i64;
         s.SetAreDevToolsEnabled(false)?; s.SetIsStatusBarEnabled(false)?; s.SetAreHostObjectsAllowed(false)?; s.SetIsBuiltInErrorPageEnabled(false)?;
         if let Ok(s) = s.cast::<ICoreWebView2Settings3>() { s.SetAreBrowserAcceleratorKeysEnabled(false)?; }
@@ -48,6 +48,9 @@ impl Web {
         v.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let u = text(|p| a.Uri(p)); if !own(&u, port.get()) { a.SetCancel(true)?; if yes(|b| a.IsUserInitiated(b)) { outside(&u, port.get()) } else { log("something else wanted to open in the window: refused") } } Ok(()) })), &mut tok)?;
         let port = self.port.clone(); // frames: our own page, or what it made itself
         v.add_FrameNavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let u = text(|p| a.Uri(p)); if !(own(&u, port.get()) || u.starts_with(&format!("blob:http://127.0.0.1:{}/", port.get())) || u == "about:blank" || u == "about:srcdoc") { a.SetCancel(true)? } Ok(()) })), &mut tok)?;
+        // Refusing alone is too late: the first request is already on its way then (seen on real Windows). So a page from elsewhere gets its answer here and never leaves the window.
+        let port = self.port.clone(); v.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)?;
+        v.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let q = a.Request()?; if !own(&text(|p| q.Uri(p)), port.get()) { a.SetResponse(&env.CreateWebResourceResponse(None, 403, w!("No"), w!(""))?)? } Ok(()) })), &mut tok)?;
         let port = self.port.clone();
         v.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; a.SetHandled(true)?; let u = text(|p| a.Uri(p)); if yes(|b| a.IsUserInitiated(b)) { outside(&u, port.get()) } else { log("a link opened itself: refused") } Ok(()) })), &mut tok)?;
         let port = self.port.clone();

@@ -24,7 +24,7 @@ const show = () => { const p = spawn(exe, [], { detached: true, stdio: 'ignore',
 export async function install() {
   check(); quit(); fs.mkdirSync(to, { recursive: true, mode: 0o700 }); if (!same()) for (const f of FILES) again(() => fs.copyFileSync(path.join(from, f), path.join(to, f)));
   fs.writeFileSync(path.join(to, 'app.json'), note()); if (call('--setup') !== 0) console.log('The Start menu entry could not be made. Everything else works.'); const first = !fs.existsSync(path.join(to, 'settings.json')); await show();
-  console.log(`Jarvis is open in its own window. You also find it in the Start menu, next to the clock, and with Ctrl+Alt+J.${first ? '\nIt starts by itself when you sign in to Windows. Right-click its icon next to the clock to turn that off.\nWhile the laptop sleeps, nothing runs.' : ''}`); return 0;
+  console.log(`Jarvis is open in its own window. You also find it in the Start menu, next to the clock (maybe behind the small arrow), and with Ctrl+Alt+J.${first ? '\nIt starts by itself when you sign in to Windows. Right-click its icon next to the clock to turn that off.\nWhile the laptop sleeps, nothing runs.' : ''}`); return 0;
 }
 /** "npm start": opens the window. Sets the program up when it is not there yet, or when the download is newer than what runs. */
 export async function open() {

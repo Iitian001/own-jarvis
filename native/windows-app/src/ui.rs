@@ -62,7 +62,7 @@ impl Ui {
     } }
     fn hide(&self) { unsafe {
         self.keep_place(); let _ = ShowWindow(self.hwnd, SW_HIDE); self.layout();
-        if !conf::is("closed") { conf::put("closed", json!(true)); self.say("Jarvis keeps running", "It is next to the clock now. Right-click it there to quit.") }
+        if !conf::is("closed") { conf::put("closed", json!(true)); self.say("Jarvis keeps running", "Its icon is next to the clock, maybe behind the small arrow. Right-click it to quit.") }
     } }
     fn keep_place(&self) { unsafe { let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() }; if self.told.get() && GetWindowPlacement(self.hwnd, &mut p).is_ok() { let r = p.rcNormalPosition; conf::put("window", json!([r.left, r.top, r.right, r.bottom, (p.showCmd == SW_SHOWMAXIMIZED.0 as u32) as i32])) } } }
     /// Is there a page to look at? Short breaks are shown by the page itself; it finds its way back.
@@ -88,7 +88,7 @@ impl Ui {
         let write = |t: &str, f: HFONT, c: COLORREF, mut a: RECT, how: DRAW_TEXT_FORMAT| { SelectObject(dc, f.into()); SetTextColor(dc, c); let mut w: Vec<u16> = t.encode_utf16().collect(); DrawTextW(dc, &mut w, &mut a, how | DT_NOPREFIX); };
         if self.strip.get() {
             let h = self.strip_height(); let b = CreateSolidBrush(PANEL); FillRect(dc, &RECT { bottom: h, ..r }, b); let _ = DeleteObject(b.into()); let mut o = RECT::default(); if let Ok(b) = GetDlgItem(Some(self.hwnd), B_OFF as i32) { let _ = GetWindowRect(b, &mut o); let mut q = [POINT { x: o.left, y: 0 }]; MapWindowPoints(None, Some(self.hwnd), &mut q); o.left = q[0].x }
-            write(FIRST, self.font.get(), TEXT, RECT { left: s(18), top: s(8), right: o.left - s(16), bottom: h - s(4) }, DT_WORDBREAK | DT_END_ELLIPSIS);
+            write(FIRST, self.font.get(), TEXT, { let mut a = RECT { left: s(18), top: 0, right: o.left - s(16), bottom: h }; let mut w: Vec<u16> = FIRST.encode_utf16().collect(); let mut z = a; SelectObject(dc, self.font.get().into()); a.top = ((h - DrawTextW(dc, &mut w, &mut z, DT_WORDBREAK | DT_CALCRECT)) / 2).max(s(4)); a }, DT_WORDBREAK | DT_END_ELLIPSIS);
         }
         if !self.page() {
             let (head, line) = self.words(); let top = self.strip_height(); write(&head, self.big.get(), AMBER, RECT { left: s(48), top: top + s(48), right: r.right - s(48), bottom: top + s(100) }, DT_SINGLELINE | DT_END_ELLIPSIS); write(&line, self.font.get(), DIM, RECT { left: s(48), top: top + s(100), right: r.right - s(48), bottom: s(224).max(top + s(120)) }, DT_WORDBREAK | DT_END_ELLIPSIS);
