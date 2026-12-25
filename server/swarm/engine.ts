@@ -256,7 +256,7 @@ export class Swarm implements SwarmService {
   }
   private deliver(l: Live, o: { md: string; title: string; source: string; result?: string; log?: object }): void {
     const id = l.m.id, lab = l.root.labels, { md } = o;
-    const a = this.c.artifacts.save({ name: `${l.title.replace(/[^\p{L}\p{N} -]+/gu, '').trim().slice(0, 60) || 'report'}.md`, mime: 'text/plain', data: md, runId: l.root.id, untrusted: lab.untrusted, private: lab.private });
+    const a = this.c.artifacts.save({ name: `${l.title.replace(/[^\p{L}\p{M}\p{N} -]+/gu, '').trim().slice(0, 60) || 'report'}.md`, mime: 'text/plain', data: md, runId: l.root.id, untrusted: lab.untrusted, private: lab.private });
     this.c.db.prepare("insert into steps(id,mission_id,key,effect,state,out) values(?,?,'report','none','done',?) on conflict(mission_id,key) do update set state='done', out=excluded.out").run(randomUUID(), id, JSON.stringify({ artifactId: a.id }));
     this.agent(`${id}:lead`, { state: 'done', doing: undefined, ended: Date.now(), result: o.result ?? 'Ready.' });
     this.set(id, 'done', { answer: md, error: null }); this.c.audit.add('jarvis', 'mission.end', { id, state: 'done', spent: l.meter.spent, ...o.log });

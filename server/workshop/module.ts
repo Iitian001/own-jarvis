@@ -9,6 +9,7 @@ import { build } from './flow.ts';
 import { Shop, type Rec } from './shop.ts';
 import { hear, near } from './words.ts';
 
+const named = z.string().min(1).max(100).describe('Name or id of the project. When it is not clear which one, look with project_status first.');
 const which = z.string().max(100).optional().describe('Name of the project. Leave it out for the one this chat is about, or the newest one.'), words = z.string().trim().min(3).max(6000);
 /** One for each running app. */
 const mine = new WeakMap<object, { shop: Shop; plugged(): boolean }>();
@@ -61,17 +62,17 @@ export default defineModule({
     }));
     T.register(defineTool({
       name: 'start_project', title: 'Start this program?', description: 'Starts a program that the Workshop made, for real. Asks the owner every time. folder: the folder of the owner it shall work in, for example "Pictures/Holiday"; left out = its own empty folder. options: what comes after the name of the program, as its "how to use it" says; programs that change files only show what they would do until the option --go is given. So first start it without --go and show the owner the list.',
-      input: z.object({ project: which, options: z.string().max(1000).default(''), folder: z.string().max(1000).optional() }), risk: 3, kind: 'shell', reversible: false, flow: { readsPrivate: true, returnsUntrusted: true }, timeoutMs: 120_000, bind: (a) => { const r = shop.find(a.project), p = shop.plan(r, a.options, a.folder); return `${r.id} ${p.mark}`; }, preview: (a) => shop.plan(shop.find(a.project), a.options, a.folder).preview,
+      input: z.object({ project: named, options: z.string().max(1000).default(''), folder: z.string().max(1000).optional() }), risk: 3, kind: 'shell', reversible: false, flow: { readsPrivate: true, returnsUntrusted: true }, timeoutMs: 120_000, bind: (a) => { const r = shop.find(a.project), p = shop.plan(r, a.options, a.folder); return `${r.id} ${p.mark}`; }, preview: (a) => shop.plan(shop.find(a.project), a.options, a.folder).preview,
       run: (a, c) => shop.start(shop.find(a.project), a.options, a.folder, 60_000, c.signal),
     }));
     T.register(defineTool({
-      name: 'undo_project', title: 'Undo a change', description: 'Brings a project of the Workshop back to how it was before the last change, or to a version number from project_status. Nothing is lost: later versions stay in the list.', input: z.object({ project: which, version: z.number().int().min(0).optional() }), risk: (a) => { try { return shop.find(a.project).kind === 'folder' ? 2 : 1; } catch { return 1; } }, kind: 'write', reversible: true, bind: (a) => { const r = shop.find(a.project); return `${r.id} ${r.version}`; }, preview: (a) => `Undo ${a.version === undefined ? 'the last change' : `back to version ${a.version}`} of ${known(a.project)}`, run: (a) => Promise.resolve(shop.back(shop.find(a.project), a.version)),
+      name: 'undo_project', title: 'Undo a change', description: 'Brings a project of the Workshop back to how it was before the last change, or to a version number from project_status. Nothing is lost: later versions stay in the list.', input: z.object({ project: named, version: z.number().int().min(0).optional() }), risk: (a) => { try { return shop.find(a.project).kind === 'folder' ? 2 : 1; } catch { return 1; } }, kind: 'write', reversible: true, bind: (a) => { const r = shop.find(a.project); return `${r.id} ${r.version}`; }, preview: (a) => `Undo ${a.version === undefined ? 'the last change' : `back to version ${a.version}`} of ${known(a.project)}`, run: (a) => Promise.resolve(shop.back(shop.find(a.project), a.version)),
     }));
     T.register(defineTool({
       name: 'project_status', title: 'Look at the projects', description: 'The projects of the Workshop. With a name: what it is, how to use it, where it is, its versions, and what works.', input: z.object({ project: z.string().max(100).optional() }), risk: 0, kind: 'read', reversible: true, parallel: true, preview: (a) => a.project ?? 'all projects',
       run: (a, c) => {
-        if (!a.project) return Promise.resolve(shop.list().slice(0, 30).map((p) => `- ${p.name} (${p.kind}${p.busy ? `, ${p.busy.state === 'needs-owner' ? 'waits for the owner' : 'work is going on'}` : ''}), version ${p.version}`).join('\n') || 'There is no project yet.');
-        const r = shop.find(a.project, c.conversationId), p = shop.view(r), t = [`${p.name}: ${p.kind}, version ${p.version}, in ${p.dir || '(no folder yet)'}`, p.summary, p.how && `How to use it: ${p.how}`, p.busy && `Now: ${p.busy.state}, ${p.busy.doing ?? ''}`, 'Rounds, newest first:', ...p.rounds.slice(0, 12).map((x) => `- version ${x.version}: ${x.words.slice(0, 200)} (${x.state}${x.checks.length ? `, ${x.checks.filter((k) => k.ok).length} of ${x.checks.length} checks passed` : ''})${x.note ? ` ${x.note}` : ''}`)].filter(Boolean).join('\n');
+        if (!a.project) return Promise.resolve(shop.list().slice(0, 30).map((p) => `- ${p.name} (${p.kind}${p.busy ? `, ${p.busy.state === 'needs-owner' ? 'waits for the owner' : 'work is going on'}` : ''}), version ${p.version}, id ${p.id}`).join('\n') || 'There is no project yet.');
+        const r = shop.find(a.project, c.conversationId), p = shop.view(r), t = [`${p.name} (id ${p.id}): ${p.kind}, version ${p.version}, in ${p.dir || '(no folder yet)'}`, p.summary, p.how && `How to use it: ${p.how}`, p.busy && `Now: ${p.busy.state}, ${p.busy.doing ?? ''}`, 'Rounds, newest first:', ...p.rounds.slice(0, 12).map((x) => `- version ${x.version}: ${x.words.slice(0, 200)} (${x.state}${x.checks.length ? `, ${x.checks.filter((k) => k.ok).length} of ${x.checks.length} checks passed` : ''})${x.note ? ` ${x.note}` : ''}`)].filter(Boolean).join('\n');
         if (r.kind !== 'folder') return Promise.resolve(t); c.mark({ private: true, untrusted: true, sites: ['laptop'] }); return Promise.resolve(wrapOutside(t, 'about a folder of the owner'));
       },
     }));

@@ -25,6 +25,7 @@ async function shop(answer: (r: Seen, role: string) => Step) {
 test('a page is written side by side, tried in a real browser, repaired, changed and undone', async () => {
   let writing = 0, most = 0; const s = await shop((r, w) => {
     if (w === 'plan') return j(PAGE); if (w === 'eyes') return j({ ok: true, problems: [] }); if (w === 'mend') return { chunks: [`=== EDIT: app.js ===\n--- OLD ---\nn += 2\n--- NEW ---\nn += 1\n${END}`] };
+    if (w === 'replan') fs.appendFileSync(path.join(home, 'Documents', 'Jarvis Projects', 'Tiny Counter', 'index.html'), '<!-- by hand -->'); // the owner, in the middle of the work
     if (w === 'replan') return j({ ...PAGE, title: 'Tiny Counter', summary: 'It is blue now.', parts: [{ name: 'Colour', task: 'make it blue', files: ['style.css'] }], page_checks: [] });
     if (/YOUR TASK \(Colour\)/.test(r.text)) return { chunks: [`=== EDIT: style.css ===\n--- OLD ---\ncolor: red\n--- NEW ---\ncolor: blue\n${END}`] };
     writing++; most = Math.max(most, writing); setTimeout(() => { writing--; }, 250); return { chunks: [...(/YOUR TASK \(Page\)/.test(r.text) ? [file('index.html', HTML), file('style.css', 'body { color: red; }')] : [file('app.js', GOOD.replace('n += 1', 'n += 2'))]), END], gapMs: 100 };
@@ -36,6 +37,8 @@ test('a page is written side by side, tried in a real browser, repaired, changed
     await s.call('POST', `/api/workshop/${id}/change`, { words: 'change the colour to blue' }); const q = await s.idle(id), css = path.join(p.dir, 'style.css'); assert.equal(q.rounds[0]!.state, 'done', JSON.stringify(q.rounds[0])); assert.match(fs.readFileSync(css, 'utf8'), /blue/); assert.ok(q.rounds[1]!.own);
     const c = await s.call<{ changes: { path: string }[] }>('GET', `/api/workshop/${id}/changes/${q.version}`); assert.deepEqual(c.changes.map((x) => x.path), ['style.css']);
     await s.call('POST', `/api/workshop/${id}/back`, { version: q.rounds[0]!.from }); assert.match(fs.readFileSync(css, 'utf8'), /red/); assert.equal(fs.readFileSync(path.join(p.dir, 'note.txt'), 'utf8'), 'mine'); await s.call('POST', `/api/workshop/${id}/back`, { version: q.version }); assert.match(fs.readFileSync(css, 'utf8'), /blue/);
+    const hand = q.rounds.find((x) => x.own && /index\.html yourself/.test(x.words)); assert.ok(hand, 'his own change is kept'); await s.call('POST', `/api/workshop/${id}/back`, { version: hand.version }); assert.match(fs.readFileSync(path.join(p.dir, 'index.html'), 'utf8'), /by hand/);
+    s.app.core.safety.setMode('locked'); assert.equal((await s.page.api('POST', `/api/workshop/${id}/change`, { words: 'make it green' })).status, 409, 'locked means only looking'); s.app.core.safety.setMode('ask');
     assert.equal((await s.page.api('GET', `/api/workshop/${id}/file?path=${encodeURIComponent('../../../secret')}`)).status, 409);
   } finally { await s.end(); }
 });

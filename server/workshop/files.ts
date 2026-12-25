@@ -19,8 +19,8 @@ export const isText = (p: string, folder = false): boolean => (folder ? SOURCE :
 export function safePath(p: string, folder = false): string {
   const s = p.trim().replace(/\\/g, '/').replace(/^\.\//, ''), parts = s.split('/'), bad = (why: string): never => { throw new Error(`"${p.slice(0, 120)}" ${why}`); };
   if (!s || s.length > 160 || path.win32.isAbsolute(s) || path.posix.isAbsolute(s) || parts.some((x) => x === '..')) return bad('is outside the project folder, so it was not written.');
-  if (parts.length > 6 || parts.some((x) => !x || x === '.' || !/^[\p{L}\p{N}_()+@ .[\]-]+$/u.test(x) || /^[ .]|[ .]$/.test(x) || RESERVED.test(x))) return bad('is not a plain file name.');
-  if (parts.some((x) => /^(node_modules|results)$/i.test(x)) || /^(package(-lock)?|npm-shrinkwrap)\.json$/i.test(s)) return bad('is written by Jarvis itself, not by an agent.');
+  if (parts.length > 6 || parts.some((x) => !x || x === '.' || !/^[\p{L}\p{M}\p{N}_()+@ .[\]-]+$/u.test(x) || /^[ .]|[ .]$/.test(x) || RESERVED.test(x))) return bad('is not a plain file name.');
+  if (parts.some((x) => /^(node_modules|results)$/i.test(x)) || /^(package(-lock)?|npm-shrinkwrap)\.json$/i.test(s)) return bad(folder ? 'is a file that I do not change in a folder of yours.' : 'is written by Jarvis itself, not by an agent.');
   if (!isText(s, folder)) return bad('is a kind of file that agents may not write.'); return s;
 }
 
@@ -45,7 +45,8 @@ export function readAnswer(text: string): Answer {
 export function apply(files: Files, a: Answer, o: { only?: string[]; folder?: boolean } = {}): { files: Files; problems: string[]; touched: string[] } {
   const out = { ...files }, problems: string[] = [], touched = new Set<string>(), low = new Map(Object.keys(out).map((k) => [k.toLowerCase(), k]));
   const place = (p: string): string | undefined => { try { const s = safePath(p, o.folder), k = low.get(s.toLowerCase()) ?? s; if (o.only && !o.only.some((x) => x.toLowerCase() === k.toLowerCase())) { problems.push(`${k} belongs to another agent, so it was left as it is.`); return undefined; } return k; } catch (e) { problems.push((e as Error).message); return undefined; } };
-  for (const f of a.files) { const p = place(f.path); if (!p) continue; if (f.text.length > MOST.one) { problems.push(`${p} is too long.`); continue; } out[p] = f.text; low.set(p.toLowerCase(), p); touched.add(p); }
+  for (const f of a.files) { const p = place(f.path); if (!p) continue; if (f.text.length > MOST.one) { problems.push(`${p} is too long.`); continue; } out[p] = out[p]?.includes('\r\n') ? f.text.replace(/\n/g, '\r\n') : f.text; // the line ends stay as they were
+    low.set(p.toLowerCase(), p); touched.add(p); }
   for (const e of a.edits) {
     const p = place(e.path); if (!p) continue; const t = out[p]; if (t === undefined) { problems.push(`${p} does not exist, so it could not be edited.`); continue; } const crlf = t.includes('\r\n'), was = crlf ? t.replace(/\r\n/g, '\n') : t;
     const n = e.old ? was.split(e.old).length - 1 : 0; if (n !== 1) { problems.push(`In ${p} the text to replace was found ${n} times instead of once: "${e.old.slice(0, 80)}"`); continue; } const now = was.replace(e.old, () => e.now); if (now.length > MOST.one) { problems.push(`${p} is too long.`); continue; } out[p] = crlf ? now.replace(/\n/g, '\r\n') : now; touched.add(p);
@@ -54,10 +55,12 @@ export function apply(files: Files, a: Answer, o: { only?: string[]; folder?: bo
   return { files: out, problems, touched: [...touched] };
 }
 
-const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
+export const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 /** The place of a file in a folder. No link on the way may lead out of it. */
 export function place(dir: string, p: string): string { const top = real(dir), f = path.join(top, ...p.split('/')); if (!inside(f, top) || !inside(real(f), top) || (fs.existsSync(f) && real(f).toLowerCase() !== f.toLowerCase())) throw new Error(`${p} leads out of the project folder, so I left it alone.`); return f; }
-export function put(dir: string, p: string, text: string): void { const f = place(dir, p); fs.mkdirSync(path.dirname(f), { recursive: true }); place(dir, p); const part = `${f}.${process.pid}.part`; try { fs.writeFileSync(part, text); fs.renameSync(part, f); } catch (e) { try { fs.rmSync(part, { force: true }); } catch { /* gone */ } throw new Error(`${p} could not be saved. Is it open in another program?`, { cause: e }); } }
+/** On Windows a file that was just written is often held for a moment by the virus scanner or OneDrive. */
+function rename(from: string, to: string): void { for (let go = 1; ; go++) try { fs.renameSync(from, to); return; } catch (e) { if (go >= 8 || !/^(EPERM|EACCES|EBUSY)$/.test((e as NodeJS.ErrnoException).code ?? '')) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * go); } }
+export function put(dir: string, p: string, text: string): void { const f = place(dir, p); fs.mkdirSync(path.dirname(f), { recursive: true }); place(dir, p); const part = `${f}.${process.pid}.part`; try { fs.writeFileSync(part, text); rename(part, f); } catch (e) { try { fs.rmSync(part, { force: true }); } catch { /* gone */ } throw new Error(`${p} could not be saved. Is it open in another program?`, { cause: e }); } }
 const SKIP = /^(node_modules|results|dist|build|out|target|vendor|bower_components|__pycache__|venv|coverage)$/i;
 /** Text files below a folder. Links, hidden files and what `no` names are left out. */
 export function readAll(dir: string, o: { folder?: boolean; no?(name: string): boolean; most?: number } = {}): { files: Files; left: string[] } {
@@ -74,8 +77,8 @@ export type Version = Record<string, string | null>;
 export class Versions {
   private dir: string; constructor(dir: string) { this.dir = dir; }
   private at(h: string): string { return path.join(this.dir, h.slice(0, 2), h); }
-  keep(files: Files): Version { const out: Version = {}; for (const [p, t] of Object.entries(files)) { const h = sha(t), f = this.at(h); if (!fs.existsSync(f)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t, { mode: 0o600 }); } out[p] = h; } return out; }
-  text(h: string): string { const t = fs.readFileSync(this.at(h), 'utf8'); if (sha(t) !== h) throw new Error('An old version was damaged on the disk, so I did not use it.'); return t; }
+  keep(files: Files): Version { const out: Version = {}; for (const [p, t] of Object.entries(files)) { const h = sha(t), f = this.at(h); if (fs.statSync(f, { throwIfNoEntry: false })?.size !== Buffer.byteLength(t)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(`${f}.part`, t, { mode: 0o600 }); rename(`${f}.part`, f); } out[p] = h; } return out; }
+  text(h: string): string { let t: string | undefined; try { t = fs.readFileSync(this.at(h), 'utf8'); } catch { /* said below */ } if (t === undefined || sha(t) !== h) throw new Error('An old version is missing or damaged on the disk, so I did not use it.'); return t; }
   files(v: Version): Files { return Object.fromEntries(Object.entries(v).filter((x): x is [string, string] => x[1] !== null).map(([p, h]) => [p, this.text(h)])); }
   /** Makes the folder look like `to`. Reads everything first, so a damaged version changes nothing. */
   write(dir: string, from: Version, to: Version): string[] { const next = this.files(to), changed: string[] = []; for (const [p, t] of Object.entries(next)) { if (this.now(dir, p) === t) continue; put(dir, p, t); changed.push(p); } for (const [p, h] of Object.entries(from)) if (h !== null && next[p] === undefined) { fs.rmSync(place(dir, p), { force: true }); changed.push(p); } return changed; }
@@ -84,7 +87,9 @@ export class Versions {
 export type Row = { id: string; data: string };
 /** Small JSON records in the database. */
 export class Records<T extends { id: string }> { private db: Db; private table: string; constructor(db: Db, table: string) { this.db = db; this.table = table; }
-  all(): T[] { return (this.db.prepare(`select data from ${this.table} order by updated desc`).pluck().all() as string[]).map((d) => JSON.parse(d) as T); }
-  get(id: string): T | undefined { const d = this.db.prepare(`select data from ${this.table} where id=?`).pluck().get(id) as string | undefined; return d ? JSON.parse(d) as T : undefined; }
+  all(): T[] { return (this.db.prepare(`select data from ${this.table} order by updated desc`).pluck().all() as string[]).flatMap((d) => { const x = this.read(d); return x ? [x] : []; }); }
+  /** One damaged line must not hide all the others. */
+  private read(d: string): T | undefined { try { const x = JSON.parse(d) as T | null; return x && typeof x === 'object' && x.id ? x : undefined; } catch { return undefined; } }
+  get(id: string): T | undefined { const d = this.db.prepare(`select data from ${this.table} where id=?`).pluck().get(id) as string | undefined; return d ? this.read(d) : undefined; }
   save(x: T & { updated: number }): void { this.db.prepare(`insert into ${this.table}(id,updated,data) values(?,?,?) on conflict(id) do update set updated=excluded.updated, data=excluded.data`).run(x.id, x.updated, JSON.stringify(x)); }
   drop(id: string): void { this.db.prepare(`delete from ${this.table} where id=?`).run(id); } }

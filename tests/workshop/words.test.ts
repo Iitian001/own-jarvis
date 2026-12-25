@@ -23,3 +23,9 @@ test('agents write only their own plain files', async () => {
 });
 test('the question about a change shows every line', () => { const t = lines('a.txt', Array.from({ length: 30 }, (_, i) => `l${i}`).join('\n'), Array.from({ length: 30 }, (_, i) => (i === 20 ? 'new' : `l${i}`)).join('\n')); assert.match(t, /- l20\n\+ new/); assert.match(t, /lines as before/); assert.match(lines('b', null, 'x\ny'), /new file\)\n\+ x\n\+ y/); });
 test('names and options', () => { assert.equal(folderName('Con'), 'Project'); assert.equal(folderName('My "Shop": <best>/..'), 'My Shop best'); assert.deepEqual(splitArgs('--go --name "a b" \'c d\''), ['--go', '--name', 'a b', 'c d']); });
+test('Hindi names stay whole; line ends stay as they were; a damaged record or text hides nothing else', async () => {
+  const { default: fs } = await import('node:fs'), { default: path } = await import('node:path'), { default: Database } = await import('better-sqlite3'), { tempDir } = await import('../helpers.ts'), { apply, Records, Versions } = await import('../../server/workshop/files.ts');
+  assert.equal(folderName('मेरी दुकान'), 'मेरी दुकान'); assert.equal(apply({ 'a.txt': 'x\r\ny\r\n' }, { files: [{ path: 'a.txt', text: 'x\nz\n' }], edits: [], wrong: [], cut: false }).files['a.txt'], 'x\r\nz\r\n');
+  const db = new Database(':memory:'); db.exec("create table projects(id text primary key, updated integer, data text); insert into projects values('bad',2,'{oh'),('good',1,'{\"id\":\"good\"}')"); const l = new Records<{ id: string }>(db as never, 'projects'); assert.deepEqual([l.all().map((x) => x.id), l.get('bad')], [['good'], undefined]);
+  const v = new Versions(tempDir()), h = v.keep({ a: 'hello' }).a!, f = path.join((v as unknown as { dir: string }).dir, h.slice(0, 2), h); fs.writeFileSync(f, ''); assert.throws(() => v.text(h), /missing or damaged/); v.keep({ a: 'hello' }); assert.equal(v.text(h), 'hello');
+});

@@ -29,4 +29,4 @@ export function near(text: string, names: string[], lately: boolean): boolean {
 /** What the owner typed after a program: words, with "quotes" for words that belong together. */
 export function splitArgs(s: string): string[] { return [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]!); }
 /** A folder name that Windows accepts too. */
-export function folderName(s: string): string { const n = s.normalize('NFKC').replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40).trim(); return !n || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n) ? 'Project' : n; }
+export function folderName(s: string): string { const n = s.normalize('NFKC').replace(/[^\p{L}\p{M}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40).trim(); return !n || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n) ? 'Project' : n; }

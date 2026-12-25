@@ -41,7 +41,7 @@ async function start(): Promise<Browser> {
   const { chromium } = await import('playwright-core'), env = Object.fromEntries(Object.entries(process.env).filter((x): x is [string, string] => x[1] !== undefined && !/^JARVIS_|KEY|TOKEN|SECRET|PASSW/i.test(x[0]))); let last: unknown;
   const args = ['--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--js-flags=--max-old-space-size=512', '--mute-audio'];
   // As root (only on the build computer) a browser has no walls of its own; everywhere else they stay on.
-  for (const channel of win ? ['msedge', 'chrome'] : ['chrome', 'chromium', undefined]) try { return await chromium.launch({ ...(channel ? { channel } : process.env.JARVIS_CHECK_BROWSER ? { executablePath: process.env.JARVIS_CHECK_BROWSER } : {}), headless: true, chromiumSandbox: process.getuid?.() !== 0, args, env, timeout: 30_000 }); } catch (e) { last = e; }
+  for (const channel of win ? ['msedge', 'chrome'] : ['chrome', 'chromium', undefined]) try { return await chromium.launch({ ...(channel ? { channel } : process.env.JARVIS_CHECK_BROWSER ? { executablePath: process.env.JARVIS_CHECK_BROWSER } : {}), headless: true, chromiumSandbox: process.getuid?.() !== 0, args, env, timeout: 30_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false }); } catch (e) { last = e; }
   throw new Error('I found no Edge or Chrome that I can use for looking at the page.', { cause: last });
 }
 async function step(page: Page, s: PageCheck['steps'][number]): Promise<void> {
@@ -78,7 +78,7 @@ export async function tryPage(o: { files: Files; /** the real folder, for pictur
 
 /** Every check gets its own folder with the made-up files, and the program must do the right thing with them. */
 export async function tryProgram(box: Box, o: { files: Files; entry: string; checks: ProgramCheck[]; signal: AbortSignal; note(s: string): void }): Promise<Tried> {
-  const results: CheckResult[] = [];
+  const results: CheckResult[] = [], no = await box.works(o.signal); if (no) return { results, blind: no };
   for (const k of o.checks) {
     o.signal.throwIfAborted(); o.note(k.name); const d = room();
     try {

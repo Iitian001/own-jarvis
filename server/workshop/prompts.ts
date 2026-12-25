@@ -42,7 +42,7 @@ ${KINDS}
 ${DATA}
 Rules:
 - Change only what the owner asked for, and what must change with it. Everything else stays as it is, also what the owner changed by hand. Keep the kind and the entry.
-- parts: as few as possible, 1 for a small change, at most ${parts}. They work at the same time. Each file belongs to one part; list only files that really change, and new ones. Say exactly what to change, with the names that are used in the files.
+- parts: as few as possible, 1 for a small change, at most ${parts}. None at all ([]) only when the files are already right and just the test is missing. They work at the same time. Each file belongs to one part; list only files that really change, and new ones. Say exactly what to change, with the names that are used in the files.
 - contract: the old contract with the changes put in, complete.
 - title: keep it, unless the owner gives a new name. summary: one sentence that says what this change does. how: the complete new text.
 - page_checks or program_checks: only NEW checks for this change, 1 to 3. The old ones are run too. drop_checks: names of old checks that this change makes wrong.

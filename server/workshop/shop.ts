@@ -10,7 +10,7 @@ import { pick } from '../fastlane/text.ts';
 import { laptop } from '../tools/os/os.ts';
 import { inside, Places, real } from '../tools/places.ts';
 import { Box } from './box.ts';
-import { place, readAll, Records, Versions, type Files, type Version } from './files.ts';
+import { place, readAll, Records, sha, Versions, type Files, type Version } from './files.ts';
 import { folderName, splitArgs } from './words.ts';
 
 /** One state of a project. For a folder of the owner `files` holds only what Jarvis changed; null = it was not there. */
@@ -63,7 +63,7 @@ export class Shop {
     if (r.kind === 'page') return ['A page runs only inside your browser. It cannot open your files. The test looks at it in a hidden browser without internet.', 'When you open it yourself, it is an ordinary page on your computer and could use the internet like any page.'];
     return ['Tests use made-up files only.', ...this.box.walls('closed'), 'When you start it for real, I ask every time:', ...this.box.walls('folders', ['the folder you choose'])];
   }
-  text(r: Rec, p: string): string { const keys = [...Object.keys(this.now(r).files), ...this.also(r)]; if (!keys.includes(p)) throw new Error('That file is not part of the project.'); const t = this.texts.now(r.dir, p); if (t === null) throw new Error('That file is gone.'); return t.length > 400_000 ? t.slice(0, 400_000) + '\n…' : t; }
+  text(r: Rec, p: string): string { const keys = [...Object.keys(this.now(r).files), ...this.also(r)]; if (!keys.includes(p)) throw new Error('That file is not part of the project.'); const t = this.texts.now(r.dir, p); if (t === null) throw new Error('That file is gone.'); if (t.includes('\0') || t.includes('\uFFFD')) return '(This is not a text file. Press "Show its folder" to look at it.)'; return t.length > 400_000 ? t.slice(0, 400_000) + '\n…' : t; }
   /** Text files the owner added, and pictures and other things that no agent writes. */
   private also(r: Rec): string[] { if (r.kind === 'folder' || !fs.existsSync(r.dir)) return []; const a = readAll(r.dir, { no: (n) => this.places.hidden(n) }); return [...Object.keys(a.files).filter((p) => this.now(r).files[p] === undefined), ...a.left.filter((p) => !p.endsWith('/'))].slice(0, 200); }
   others(r: Rec): string[] { return fs.existsSync(r.dir) && r.kind !== 'folder' ? readAll(r.dir, { no: (n) => this.places.hidden(n) }).left.filter((p) => !p.endsWith('/')).slice(0, 100) : []; }
@@ -81,7 +81,10 @@ export class Shop {
   lately(conversationId: string): boolean { const r = this.recs.all().find((x) => x.conversationId === conversationId); return !!r && Date.now() - r.updated < 45 * 60_000; }
 
   /* ---------- starting work ---------- */
+  /** Writing files is more than looking, also when the owner clicks. */
+  private mayWork(): void { this.c.safety.check(); if (this.c.safety.state.mode === 'locked') throw new Error('Jarvis is locked, so it may only look. Unlock it first.'); }
   private async launch(r: Rec, job: Omit<Job, 'project'>, w: Who): Promise<Rec> {
+    if (job.mode !== 'look') this.mayWork();
     if (w.conversationId) r.conversationId = w.conversationId; this.recs.save(r); const o: LaunchOptions = { goal: job.words, by: w.by, parent: w.parent, conversationId: w.conversationId, kind: 'workshop', data: { project: r.id, ...job } satisfies Job };
     await this.swarm.launch(o); return this.need(r.id);
   }
@@ -100,7 +103,7 @@ export class Shop {
   async change(r: Rec, words: string, w: Who): Promise<Rec> { this.free(r); this.sync(r); return this.launch(r, { words, mode: r.kind !== 'folder' && !r.version ? 'new' : 'change' }, w); }
   /** Go on after a limit, a stop, or a result that was not good enough. */
   async goOn(r: Rec, w: Who): Promise<Rec> {
-    this.settle(r); if (r.busy) { this.swarm.resume(r.busy.missionId); this.told(r.id); return r; } const x = r.rounds.find((y) => !y.own); if (!x || x.state === 'done') throw new Error('Nothing is unfinished here.');
+    this.settle(r); if (r.busy) { if (!this.swarm.get(r.busy.missionId) || this.swarm.get(r.busy.missionId)!.state === 'needs-owner') this.sync(r); this.swarm.resume(r.busy.missionId); this.told(r.id); return r; } const x = r.rounds.find((y) => !y.own); if (!x || x.state === 'done') throw new Error('Nothing is unfinished here.');
     if (r.kind === 'folder' && /^Read the folder /.test(x.words)) return this.look(r.dir, w); if (x.version === x.from) return this.change(r, x.words, w); const bad = x.checks.filter((k) => !k.ok);
     return this.change(r, `This was begun and is not finished yet. Finish it: ${x.words.replace(/^This was begun and is not finished yet\. Finish it: /, '').split('\n\nThese checks')[0]}${bad.length ? `\n\nThese checks failed:\n${bad.map((k) => `- ${k.name}: ${k.detail ?? ''}`).join('\n')}` : ''}`, w);
   }
@@ -111,7 +114,7 @@ export class Shop {
   /** What the owner changed himself becomes a version of its own, so no undo can lose it. */
   sync(r: Rec): void {
     const v = this.now(r); if (!r.version && r.kind !== 'folder') return; if (!r.dir || !fs.existsSync(r.dir) || !r.versions.length) return; const next: Files = {}; let same = true;
-    for (const [p, h] of Object.entries(v.files)) { const t = this.texts.now(r.dir, p); if (t !== null) next[p] = t; if ((h === null) !== (t === null) || (h && t !== null && this.texts.text(h) !== t)) same = false; }
+    for (const [p, h] of Object.entries(v.files)) { const t = this.texts.now(r.dir, p); if (t !== null) next[p] = t; if ((h === null) !== (t === null) || (h && t !== null && sha(t) !== h)) same = false; }
     if (r.kind !== 'folder') for (const [p, t] of Object.entries(readAll(r.dir, { no: (n) => this.places.hidden(n) }).files)) if (next[p] === undefined) { next[p] = t; same = false; }
     if (same) return; const n = this.next(r), files: Version = { ...(r.kind === 'folder' ? Object.fromEntries(Object.keys(v.files).map((p) => [p, null])) : {}), ...this.texts.keep(next) };
     r.versions.push({ ...v, n, files, picture: undefined }); r.rounds.unshift({ version: n, words: 'You changed files yourself', state: 'done', made: Date.now(), from: r.version, files: Object.keys({ ...v.files, ...files }).filter((p) => (v.files[p] ?? null) !== (files[p] ?? null)).length, checks: [], own: true }); r.version = n; this.save(r);
@@ -124,13 +127,19 @@ export class Shop {
   }
   /** Puts files into the folder as the version of this round. Called again and again while agents work, so a stop keeps what is there. */
   put(r: Rec, x: ProjectRound, files: Files, more: Partial<Omit<Ver, 'n' | 'files'>>): void {
+    this.mayWork(); if (r.kind === 'folder') { this.sync(r); if (x.version === x.from) x.version = x.from = r.version; } else this.rescue(r, x, files); // what the owner changed while the agents worked is never lost
     const was = this.now(r).files, base = r.kind === 'folder' ? was : {}, next: Version = { ...base, ...this.texts.keep(files) }; let v = x.version !== x.from ? r.versions.find((y) => y.n === x.version) : undefined;
     if (!v) { v = { ...(r.versions.find((y) => y.n === x.from) ?? { ...EMPTY }), n: this.next(r), files: {}, picture: undefined }; r.versions.push(v); x.version = v.n; } this.texts.write(r.dir, was, next);
     Object.assign(v, more, { files: next }); r.version = v.n; const before = r.versions.find((y) => y.n === x.from)?.files ?? {}; x.files = Object.keys({ ...before, ...next }).filter((p) => (before[p] ?? null) !== (next[p] ?? null)).length; this.save(r);
   }
+  /** The owner changed a file himself in the middle of the work, and it would be written over now: his text becomes a version of its own first. */
+  private rescue(r: Rec, x: ProjectRound, files: Files): void {
+    const was = this.now(r).files, mine: Files = {}; for (const p of new Set([...Object.keys(was), ...Object.keys(files)])) { const t = this.texts.now(r.dir, p); if (t !== null && t !== files[p] && sha(t) !== was[p]) mine[p] = t; } if (!Object.keys(mine).length) return;
+    const n = this.next(r); r.versions.push({ ...this.now(r), n, files: { ...was, ...this.texts.keep(mine) }, picture: undefined }); r.rounds.splice(r.rounds.indexOf(x) + 1, 0, { version: n, words: `You changed ${Object.keys(mine).slice(0, 3).join(', ')} yourself while the agents were working`, state: 'done', made: Date.now(), from: r.version, files: Object.keys(mine).length, checks: [], own: true, note: 'The agents wrote over it. Your text is kept in this version.' });
+  }
   /** One step back, or to any version. What the owner changed since then is kept as a version first. */
   back(r: Rec, version?: number): string {
-    this.free(r); this.sync(r); const to = version ?? r.rounds.find((x) => x.version === r.version && x.from !== x.version)?.from, v = r.versions.find((x) => x.n === to);
+    this.mayWork(); this.free(r); this.sync(r); const to = version ?? r.rounds.find((x) => x.version === r.version && x.from !== x.version)?.from, v = r.versions.find((x) => x.n === to);
     if (to === undefined || !v) throw new Error('There is no earlier version of this project.'); if (to === r.version) return `${r.name} is already like that.`;
     const n = this.texts.write(r.dir, this.now(r).files, v.files).length; r.version = v.n; this.save(r); this.c.audit.add('owner', 'workshop.back', { id: r.id, version: v.n }); return `${r.name} is back to ${v.n ? `version ${v.n}` : 'how it was before I changed anything'}. ${n} ${n === 1 ? 'file' : 'files'} changed.`;
   }
@@ -142,7 +151,7 @@ export class Shop {
   }
   /** Everything the yes is for: what runs, with which options, in which folder, and what it could do there. */
   plan(r: Rec, args: string, folder?: string): { line: string[]; work: string; preview: string; mark: string } {
-    if (r.kind !== 'program' || !r.version) throw new Error(r.kind === 'page' ? 'This is a page. Open it instead.' : 'This is not a program I can start.'); const v = this.now(r), work = folder ? this.places.allow(folder) : path.join(r.dir, 'results');
+    if (r.kind !== 'program' || !r.version) throw new Error(r.kind === 'page' ? 'This is a page. Open it instead.' : 'This is not a program I can start.'); this.settle(r); if (r.busy) throw new Error('The agents are still working on this program. Wait until it is ready, or stop them first.'); const v = this.now(r), work = folder ? this.places.allow(folder) : path.join(r.dir, 'results');
     if (folder && !fs.statSync(work, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`There is no folder "${folder}".`); if (inside(real(this.c.config.dataDir), work)) throw new Error('That folder holds the files of Jarvis itself.'); const line = splitArgs(args), now = readAll(r.dir).files, bad = r.rounds.find((x) => x.version === r.version)?.checks.filter((k) => !k.ok) ?? [];
     return { line, work, mark: hash([now, work, v.entry]), preview: [`Start the program "${r.name}" that Jarvis wrote.`, `Command: node ${[v.entry, ...line].join(' ')}`, `It works in: ${work}`, '', 'What it could do on this computer:', ...this.box.walls('folders', [work]).map((x) => `- ${x}`), '- I cannot undo what it does to files there.', ...(bad.length ? ['', `Careful: ${bad.length} of its checks failed.`] : []), ...(r.rounds.find((x) => x.version === r.version)?.own ? ['', 'Its files were changed by hand since the last checks.'] : [])].join('\n') };
   }

@@ -52,6 +52,7 @@ All three hold the newest `main` and pass the type check. None of them can be us
 - [x] The page for projects (`web/src/views/workshop`); council in the agents view, with its own box to ask
 - [x] A folder the owner already has: read, explained, changed only after a yes to every line
 - [x] Reached plan limit and Stop in the middle: what is there stays, "Go on" continues (tested with a practice AI)
+- [x] Second reading: files the owner changes during the work are kept, a locked Jarvis builds nothing, a held file is tried again (virus scanner, OneDrive), Hindi names, damaged records, and the box proves itself first, so a box that Windows does not start is said plainly and not "repaired"
 - [ ] One whole project on real Windows with a real AI: a page, a program with photos, a folder. **Nobody has done that yet**
 - [ ] Only plain pages and single Node programs without packages. No React, no Python, no programs with a window
 

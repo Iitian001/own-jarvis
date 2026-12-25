@@ -22,7 +22,7 @@ export function share(parts: Part[], most: number, folder = false): Part[] {
   while (out.length > most) { const x = out.pop()!, l = out.at(-1)!; l.files.push(...x.files); l.task += `\nAlso: ${x.task}`; } return out;
 }
 /** Made-up files for a test stay in the test folder. */
-const plain = (p: string): boolean => /^(?!.*(?:^|\/)\.\.?(?:\/|$))[\p{L}\p{N}_()+@ .\-/]{1,120}$/u.test(p) && !p.startsWith('/') && !p.endsWith('/');
+const plain = (p: string): boolean => /^(?!.*(?:^|\/)\.\.?(?:\/|$))[\p{L}\p{M}\p{N}_()+@ .\-/]{1,120}$/u.test(p) && !p.startsWith('/') && !p.endsWith('/');
 export const goodChecks = (l: ProgramCheck[]): ProgramCheck[] => l.filter((k) => k.name.trim() && k.files.every((f) => plain(f.path)) && [...k.after.map((a) => a.path), ...k.gone].every(plain)).slice(0, 8);
 /** Every line that changes, with a little around it. Nothing is left out. */
 export function lines(p: string, before: string | null, after: string | null): string {
@@ -30,8 +30,9 @@ export function lines(p: string, before: string | null, after: string | null): s
   return `${head}\n${bits.map((b, i) => { const l = b.text.replace(/\n$/, '').split('\n'); if (b.is !== 'same') return l.map((x) => `${b.is === 'old' ? '-' : '+'} ${x}`).join('\n'); const top = i ? 2 : 0, end = i < bits.length - 1 ? 2 : 0; return (l.length > top + end + 1 ? [...l.slice(0, top), `  … ${l.length - top - end} lines as before …`, ...(end ? l.slice(-end) : [])] : l).map((x) => (x.startsWith('  …') ? x : `  ${x}`)).join('\n'); }).join('\n')}`;
 }
 
-export const build = (shop: Shop) => async (c: Crew): Promise<void> => {
-  const job = c.data as Job, r = shop.need(job.project), folder = r.kind === 'folder', most = Math.min(6, c.most); r.busy = { missionId: c.id };
+export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
+  // The page of the project shows what the lead does, so it hears of every change.
+  const c: Crew = { ...crew, set: (id, x) => { crew.set(id, x); if (id.endsWith(':lead')) shop.told((crew.data as Job).project); } }, job = c.data as Job, r = shop.need(job.project), folder = r.kind === 'folder', most = Math.min(6, c.most); r.busy = { missionId: c.id };
   let x = r.rounds.find((y) => y.missionId === c.id); if (!x) { x = { version: r.version, words: job.words, state: 'working', made: Date.now(), from: r.version, files: 0, checks: [], missionId: c.id }; r.rounds.unshift(x); } x.state = 'working'; shop.save(r); c.running(job.words);
   if (folder) c.root.mark({ untrusted: true, private: true, sites: ['laptop'] }); // whoever wrote these files, it was not the owner speaking now
   const lead = c.agent('lead', folder ? 'Reader' : 'Planner', job.words); c.set(lead, { state: 'running', doing: job.mode === 'look' ? 'reading the folder' : 'making a plan', started: Date.now() });
@@ -95,13 +96,14 @@ export const build = (shop: Shop) => async (c: Crew): Promise<void> => {
       const kind = fresh ? p.kind : r.kind as 'page' | 'program', entry = fresh ? safe(p.entry) ?? (kind === 'page' ? 'index.html' : 'main.mjs') : from.entry, parts = share(p.parts, most); if (parts.length && fresh && !parts.some((q) => q.files.some((y) => y.toLowerCase() === entry.toLowerCase()))) parts[0]!.files.unshift(entry);
       return { ...p, kind, entry, parts };
     });
-    if (plan.cannot?.trim() || !plan.parts.length) { const why = plan.cannot?.trim() || 'I could not make a plan for that.'; return finish('failed', { note: why, md: `# ${r.name}\n\n${why}` }); }
+    // "Go on" can mean that only the test is missing.
+    const only = !plan.parts.length && !fresh && job.words.startsWith('This was begun'); if (plan.cannot?.trim() || (!plan.parts.length && !only)) { const why = plan.cannot?.trim() || 'I could not make a plan for that.'; return finish('failed', { note: why, md: `# ${r.name}\n\n${why}` }); }
     if (fresh && !r.dir) { r.name = folderName(plan.title); r.kind = plan.kind; r.dir = shop.newDir(r.name); shop.save(r); } else if (plan.title.trim() && fresh) r.kind = plan.kind;
-    c.running(fresh ? r.name : `${r.name}: ${job.words}`); c.set(lead, { doing: `${plan.parts.length} ${plan.parts.length === 1 ? 'agent writes' : 'agents write'}` });
+    c.running(fresh ? r.name : `${r.name}: ${job.words}`); if (!only) c.set(lead, { doing: `${plan.parts.length} ${plan.parts.length === 1 ? 'agent writes' : 'agents write'}` });
     const page = r.kind === 'page', dropped: string[] = []; let checks: ProjectCheck[] = [...from.checks.filter((k) => !plan.drop_checks.includes(k.name)), ...(page ? plan.page_checks.filter((k) => k.name.trim() && k.steps.length).slice(0, 8) : goodChecks(plan.program_checks))].filter((k, i, l) => l.findIndex((y) => y.name === k.name) === i).slice(-14);
     const meta = () => ({ contract: plan.contract || from.contract, checks, summary: fresh ? plan.summary : from.summary, how: plan.how || from.how, entry: plan.entry, open: plan.open }); let files: Files = { ...old }, problems: string[] = [];
     const use = (a: Answer, only?: string[]) => { const o = apply(files, a, { only }); files = o.files; problems.push(...o.problems); if (o.touched.length) shop.put(r, x!, files, meta()); };
-    await write(plan.parts, meta().contract, old, (a, p) => use(a, p.files), say.writer); if (!Object.keys(files).length) throw new Error('The agents wrote no files.');
+    if (!only) await write(plan.parts, meta().contract, old, (a, p) => use(a, p.files), say.writer); if (!Object.keys(files).length) throw new Error('The agents wrote no files.');
 
     // Now it has to prove itself. A program is new code on this computer, so the first run asks.
     const test = c.agent('tester', 'Tester', page ? 'Open the page in a hidden browser without internet, use it, and look at it.' : 'Run the program with made-up files.', lead); c.set(lead, { doing: 'waiting for the tester' }); let blind = '';
@@ -111,8 +113,8 @@ export const build = (shop: Shop) => async (c: Crew): Promise<void> => {
       catch (e) { if (!(e instanceof GateRefused) || c.signal.aborted) throw e; blind = e.code === 'owner' ? 'You did not want a test run, so nobody has tried it yet.' : 'Nobody answered the question about a test run, so nobody has tried it yet.'; return false; }
     };
     type Seen = { results: CheckResult[]; picture?: string; blind?: string };
-    const look = async (key: string): Promise<Seen> => { const s = await c.once(key, test, () => trial()); blind = s.blind ?? ''; return s; }, trial = async (): Promise<Seen> => {
-      c.set(test, { state: 'running', doing: 'reading the code', started: Date.now() }); const slips = [...problems.splice(0), ...(await faults(files, { kind: page ? 'page' : 'program', entry: plan.entry, also }))]; const first: CheckResult = { name: 'The code is complete and can be read', ok: !slips.length, ...(slips.length ? { detail: slips.join('\n') } : {}) };
+    const look = async (key: string): Promise<Seen> => { const slip = problems.splice(0), s = await c.once(key, test, () => trial(slip)); /* taken out also when this step was done before a break */ blind = s.blind ?? ''; return s; }, trial = async (slip: string[]): Promise<Seen> => {
+      c.set(test, { state: 'running', doing: 'reading the code', started: Date.now() }); const slips = [...slip, ...(await faults(files, { kind: page ? 'page' : 'program', entry: plan.entry, also }))]; const first: CheckResult = { name: 'The code is complete and can be read', ok: !slips.length, ...(slips.length ? { detail: slips.join('\n') } : {}) };
       if (slips.length && !page) return { results: [first, ...checks.map((k) => ({ name: k.name, ok: false, detail: 'Not tried, because the code has mistakes.' }))] }; if (!(await allowed())) return { results: [first], blind }; const note = (s: string) => c.set(test, { state: 'running', doing: `trying: ${s}` }); let t: Tried;
       try { t = page ? await tryPage({ files, dir: r.dir, also, entry: plan.entry, checks: checks as never, signal: c.signal, note }) : await tryProgram(shop.box, { files, entry: plan.entry, checks: checks as ProgramCheck[], signal: c.signal, note }); } catch (e) { c.signal.throwIfAborted(); t = { results: [], blind: errorText(e) }; } 
       const picture = t.picture && shop.c.artifacts.save({ name: `${r.name}.jpg`, mime: 'image/jpeg', data: Buffer.from(t.picture, 'base64') }).id; return { results: [first, ...t.results], ...(picture ? { picture } : {}), ...(t.blind ? { blind: t.blind } : {}) };

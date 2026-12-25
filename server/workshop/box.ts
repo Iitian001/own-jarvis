@@ -50,6 +50,16 @@ export class Box {
     const part = `${f}.${process.pid}`; fs.copyFileSync(process.execPath, part); fs.renameSync(part, f); return f;
   }
 
+  private proved = false;
+  /** Does the closed box work on this computer at all? Otherwise the program would be blamed and "repaired" for nothing. Undefined = yes. */
+  async works(signal: AbortSignal): Promise<string | undefined> {
+    if (this.proved) return undefined; const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-box-try-')));
+    try {
+      fs.mkdirSync(path.join(d, 'code')); fs.mkdirSync(path.join(d, 'work')); fs.writeFileSync(path.join(d, 'code', 'main.mjs'), "import fs from 'node:fs'; import { word } from './word.mjs'; fs.writeFileSync('a.txt', word); fs.renameSync('a.txt', 'b.txt'); console.log(fs.readFileSync('b.txt', 'utf8'));"); fs.writeFileSync(path.join(d, 'code', 'word.mjs'), "export const word = 'box-works';");
+      const r = await this.run({ args: [path.join(d, 'code', 'main.mjs')], cwd: path.join(d, 'work'), read: [path.join(d, 'code')], write: [path.join(d, 'work')], wall: 'closed', ms: 60_000, signal }); if (r.code === 0 && r.out.includes('box-works')) { this.proved = true; return undefined; }
+      return `The closed box for tests does not work on this computer, so nobody has tried the program yet. ${r.note ?? r.out.replace(/\s+/g, ' ').trim().slice(0, 300)}`.trim();
+    } catch (e) { signal.throwIfAborted(); return e instanceof Error ? e.message : String(e); } finally { void fs.promises.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {}); }
+  }
   run(o: BoxRun): Promise<Ran> {
     return new Promise((ok, no) => {
       if (o.signal.aborted) return no(new Error('Stopped.')); const mb = o.memoryMb ?? 512, programs = o.programs ?? (o.wall === 'tool' ? 24 : 4), most = o.most ?? 200_000, mark = `BOX_MARK=${randomUUID()}`, room = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-box-')), inside = path.join(fs.realpathSync.native(room), 'in'), report = path.join(room, 'end'); fs.mkdirSync(inside);
