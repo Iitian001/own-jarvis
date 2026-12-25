@@ -3,6 +3,7 @@
 // Every job is tried twice: by the sentence an owner says ("said"), and by the steps a chat model sends through screen_do ("steps"). No model is asked here; the steps are written in this file.
 // It answers Jarvis's questions by itself and counts them, works in files with a name of its own, removes them, and closes what it opened. Keep your hands off the mouse for about three minutes. Ends with exit code 1 if anything fails.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,10 +23,12 @@ const bin = path.join(import.meta.dirname, '../../native/bin'); let ctx!: Module
 ctx.db.prepare("insert into conversations(id,title,created,updated) values('live','t',0,0)").run(); const c = controlOf(ctx.services)!, fast = ctx.services.get('fastlane'), places = new Places(ctx); await places.learn();
 const docs = places.expand('Documents'), id = `jarvis${Date.now().toString(36).slice(-5)}`, dir = path.join(docs, `${id} practice`); fs.mkdirSync(dir, { recursive: true });
 
+/** GitHub's machines open command windows by themselves, and Jarvis rightly does nothing with one in front. They are moved out of the way, never closed: they are not ours. */
+const calm = async (): Promise<void> => { const { front: w } = await windows().catch(() => ({ front: undefined })); if (w && /^(windowsterminal|wsl|conhost|openconsole|wwahost|hosted-compute-agent)\.exe$/i.test(w.app)) { console.log('     moved out of the way:', w.app); execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Name W -Namespace J -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr h, int n);'; [J.W]::ShowWindowAsync([System.IntPtr]${w.hwnd}, 6)`], { windowsHide: true }); await sleep(600); } };
 type Row = { program: string; job: string; how: 'said' | 'steps'; result: string; ms: number; asked: number }; const rows: Row[] = []; let bad = 0, spent = 0, q = autoAnswer(app, true);
 /** One job. The time is what Jarvis itself needed, without the checking afterwards. */
 const check = async (program: string, job: string, how: 'said' | 'steps', f: () => Promise<string | void>): Promise<void> => {
-  spent = 0; q.length = 0; let result = 'works'; try { const n = await f(); if (n) result = n; } catch (e) { bad++; result = `FAILS: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 700)}`; }
+  await calm(); spent = 0; q.length = 0; let result = 'works'; try { const n = await f(); if (n) result = n; } catch (e) { bad++; result = `FAILS: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 700)}`; }
   rows.push({ program, job, how, result, ms: Math.round(spent), asked: q.length }); console.log(result.startsWith('FAILS') ? 'FAIL' : result.startsWith('SKIP') ? 'SKIP' : 'ok  ', `${program}: ${job} (${how}) ${Math.round(spent)} ms, ${q.length} questions`, result === 'works' ? '' : result);
   if (result.startsWith('FAILS')) { for (const a of q) console.log('     asked:', a.title, '/', a.preview.replace(/\s+/g, ' ').slice(0, 300)); console.log((await see().catch((e: unknown) => `cannot look: ${String(e)}`)).split('\n').slice(0, 45).map((l) => `     | ${l}`).join('\n')); }
 };
