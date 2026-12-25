@@ -1,1 +1,1 @@
-[{"name":"media-look","run":"node --import tsx tests/windows/tmp-look.ts","os":"ubuntu-latest"}]
+[{"name": "media11", "os": "windows-11-arm", "run": "Stop-Process -Name WWAHost -Force -ErrorAction SilentlyContinue; $null = Start-Job { while (1) { Stop-Process -Name wsl, WWAHost -Force -ErrorAction SilentlyContinue; Start-Sleep 1 } }; node --import tsx --test-timeout 30000 --test tests/media/media.test.ts; node --import tsx tests/windows/media-live.ts pictures"}]

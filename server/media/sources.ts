@@ -37,8 +37,8 @@ export async function commons(q: string, kind: Kind, o: Ask): Promise<Item[]> {
       const size = (x: Record<string, unknown>): number => (num(x.bandwidth) * seconds) / 8, small = list(i.derivatives).filter((x) => /^video\/(webm|mp4)/.test(String(x.type)) && num(x.height) <= 1080 && num(x.height) >= 360 && x.transcodekey && size(x) < 90e6).sort((a, b) => num(b.height) - num(a.height)).flatMap((x) => web(x.src) ?? []);
       urls = [...(/^video\/(webm|mp4)$/.test(mime) && bytes < 70e6 ? [url] : []), ...small];
     } else { if (!/^image\/(jpeg|png|webp)$/.test(mime)) return []; const thumb = web(i.thumburl); urls = bytes > 9e6 && thumb ? [thumb, url] : [url, ...(thumb ? [thumb] : [])]; }
-    if (!urls.length) return []; const good = v('Assessments', 300), title = plain(String(g.title).replace(/^File:/, '').replace(/\.\w{2,5}$/, '').replace(/_/g, ' ')); const thumb = web(i.thumburl)?.replace(/\/1920px-/, '/330px-');
-    return [{ kind, title, author: v('Artist', 120) || 'not named', licence, ...(web(obj(m.LicenseUrl).value) ? { licenceUrl: web(obj(m.LicenseUrl).value) } : {}), page, from: 'Wikimedia Commons', urls, ...(thumb && (!video || thumb.endsWith('.jpg')) ? { thumb } : {}), width, height, ...(seconds ? { seconds } : {}), ...(bytes ? { bytes } : {}), text: `${v('ObjectName')} ${v('ImageDescription', 600)} ${v('Categories', 1500)}`, plus: /featured|potd/i.test(good) ? 5 : /quality|valued/i.test(good) ? 4 : 0 }];
+    if (!urls.length) return []; const good = v('Assessments', 300), title = plain(String(g.title).replace(/^File:/, '').replace(/\.\w{2,5}$/, '').replace(/_/g, ' ')); const thumb = video ? (/^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/\w\/\w\w\/[^/]+$/.test(url) ? `${url.replace('/commons/', '/commons/thumb/')}/330px--${url.split('/').at(-1)!}.jpg` : undefined) : web(i.thumburl)?.replace(/\/\d+px-/, '/330px-');
+    return [{ kind, title, author: v('Artist', 120) || 'not named', licence, ...(web(obj(m.LicenseUrl).value) ? { licenceUrl: web(obj(m.LicenseUrl).value) } : {}), page, from: 'Wikimedia Commons', urls, ...(thumb ? { thumb } : {}), width, height, ...(seconds ? { seconds } : {}), ...(bytes ? { bytes } : {}), text: `${v('ObjectName')} ${v('ImageDescription', 600)} ${v('Categories', 1500)}`, plus: /featured|potd/i.test(good) ? 5 : /quality|valued/i.test(good) ? 4 : 0 }];
   });
 }
 export async function nasa(q: string, kind: Kind, o: Ask): Promise<Item[]> {
@@ -66,7 +66,7 @@ export async function openverse(q: string, kind: Kind, o: Ask): Promise<Item[]> 
 
 /* ---------- what fits ---------- */
 /** Things that are not a clean picture or clip of the thing itself. Allowed only when the owner asks for them. */
-const NOT = ['logos?', 'films?|movies?|cinema|trailers?|actors?|actress|premiere|cosplay\\w*|comic ?con|marvel|avengers|video ?games?|characters?|superhero\\w*', 'posters?', 'maps?|diagrams?|charts?|graphs?|infographics?|schematic|coat of arms|flags?|icons?|screenshots?|stamps?|banknotes?', 'books?|page \\d+|scan(?:ned)?|manuscripts?|newspapers?|engravings?|lithographs?|sketch(?:es)?', 'drawings?|illustrations?|paintings?|cartoons?|clip ?art|artwork|woodcuts?|etchings?|frescos?|icon', 'portraits?|selfies?', 'whats ?up|interviews?|briefings?|press materials|this week|sciencecasts?|episodes?|podcasts?|lectures?|webinars?|recap|broadcast|explained|tutorials?|how to|news|b.?roll|press conference|speech|live (?:launch|coverage)|science live|how|why|studying|studies|studied|missions?|models?|presentation|aircraft|mapping|satellites?|cubesat|reveal(?:s|ed)?|years of|rocket|launch(?:es|ed)?|spacecraft|perspective view|radar|expeditions?|researchers?|mission overview'].map((x) => new RegExp(`(?<![\\p{L}])(?:${x})(?![\\p{L}])`, 'iu'));
+const NOT = ['logos?', 'films?|movies?|cinema|trailers?|actors?|actress|premiere|cosplay\\w*|comic ?con|marvel|avengers|video ?games?|characters?|superhero\\w*', 'posters?', 'maps?|diagrams?|charts?|graphs?|infographics?|schematic|coat of arms|flags?|icons?|screenshots?|stamps?|banknotes?', 'books?|page \\d+|scan(?:ned)?|manuscripts?|newspapers?|engravings?|lithographs?|sketch(?:es)?', 'drawings?|illustrations?|paintings?|cartoons?|clip ?art|artwork|3d|renders?|ai.generated|collages?|woodcuts?|etchings?|frescos?|icon', 'portraits?|selfies?', 'whats ?up|interviews?|briefings?|press materials|this week|sciencecasts?|episodes?|podcasts?|prendre|geschichte|translation|animations?|101|ratings?|cctv|eclipses?|dash ?cam\\w*|lectures?|webinars?|recap|broadcast|explained|tutorials?|how to|news|b.?roll|press conference|speech|live (?:launch|coverage)|science live|how|why|studying|studies|studied|missions?|models?|presentation|aircraft|mapping|satellites?|cubesat|reveal(?:s|ed)?|years of|rocket|launch(?:es|ed)?|spacecraft|perspective view|radar|expeditions?|researchers?|mission overview'].map((x) => new RegExp(`(?<![\\p{L}])(?:${x})(?![\\p{L}])`, 'iu'));
 /** Museum pieces and very old photographs are not what anybody expects as a picture of a storm. */
 const OLD = /(?<![\p{L}\p{N}])(?:mezzotint|etching|engraving|lithograph|woodcut|oil on canvas|gouache|watercolou?r|wellcome|1[4-8]\d\d|19[0-6]\d)(?![\p{L}\p{N}])/iu;
 const NEVER = /(?<![\p{L}])(?:nud(?:e|es|ity|ism)|naked|sex\p{L}*|erotic\p{L}*|porn\p{L}*|genital\p{L}*|topless|corpses?|dead bod(?:y|ies)|victims?|casualt(?:y|ies)|executions?|massacres?|holocaust|beheading)(?![\p{L}])/iu;
@@ -74,31 +74,39 @@ const SAD = /(?<![\p{L}])(?:wars?|warfare|killed|deaths?|refugees?|bomb(?:ed|ing
 const root = (w: string): string => w.toLowerCase().replace(/(?:ies)$/, 'y').replace(/(?:ing|ed|es|s)$/, ''), LITTLE = new Set(['the', 'and', 'over', 'with', 'from', 'near', 'into', 'under', 'for', 'filetype', 'very']);
 export const terms = (q: string): string[] => [...new Set((q.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !LITTLE.has(w)).map(root))];
 /** 0 = leave it out. Higher = fits better. */
-export function fits(it: Item, words: string[], asked: string, o: { shape?: 'wide' | 'tall'; mood?: boolean } = {}): number {
+export function fits(it: Item, words: string[], asked: string, o: { shape?: 'wide' | 'tall'; mood?: boolean; must?: RegExp } = {}): number {
   const all = `${it.title} ${it.text}`, title = it.title.toLowerCase(), text = all.toLowerCase(); if (NEVER.test(all) || (o.mood && (SAD.test(all) || DOOM.test(it.title.toLowerCase())))) return 0;
+  if (o.must && !o.must.test(it.title)) return 0;
   for (const [i, r] of NOT.entries()) if (r.test(i < 5 || i > 6 ? all : it.title) && !r.test(asked) && (i !== 2 || r.test(it.title))) { if (i === 3 || i === 4) { if (r.test(it.title)) return 0; continue; } return 0; }
   if (!OLD.test(asked) && (OLD.test(it.title) || /mezzotint|engraving|oil on canvas|wellcome/i.test(all))) return 0;
   const has = (t: string, w: string): boolean => new RegExp(`(?<![\\p{L}])${w}`, 'u').test(t), inTitle = words.filter((w) => has(title, w)).length, inText = words.filter((w) => has(text, w)).length; if (words.length && inText < Math.ceil(words.length * 0.6)) return 0;
   if (it.from === 'NASA' && words.length && inTitle < Math.ceil(words.length / 2)) return 0; // their long texts name many things that are not to be seen
   let s = 2 + (inTitle * 3 + inText * 2) / Math.max(1, words.length) + it.plus * 0.6 - (it.from === 'Wikimedia Commons' ? 0 : 1);
   if (it.width && it.height) { const r = it.width / it.height, small = Math.min(it.width, it.height); if (it.kind === 'picture') { if (small < (it.from === 'Wikimedia Commons' ? 700 : 600) || r > 2.6 || r < 0.4) return 0; if (o.shape === 'tall' ? r > 0.85 : o.shape === 'wide' || o.mood ? r < 1.2 : false) return 0; if (Math.max(it.width, it.height) >= 1900) s += 1; } else { if (small < 360) return 0; if (small >= 700) s += 1; if (r < 1) s -= 1; } } else if (o.shape === 'tall') s -= 2;
-  if (it.kind === 'video' && it.seconds) { if (it.seconds < 3 || it.seconds > 900) return 0; if (it.seconds <= 120) s += 1; } return s;
+  if (it.kind === 'video' && it.seconds) { if (it.seconds < 3 || it.seconds > 900) return 0; if (it.seconds >= 8 && it.seconds <= 90) s += 1; } return s;
 }
-/** One scene of the mood: a name for the file, and search words for pictures and videos. */
-export type Scene = { name: string; pictures: string[]; videos: string[] };
+/**
+ * One scene of the mood: a name for the file, where to look, and the words of an owner who asks for just that. Looked at by hand in December 2026.
+ * "Category:" is a drawer of Wikimedia Commons, "Openverse:" and "NASA:" are words for that source alone, anything else goes to all.
+ */
+export type Scene = { name: string; said: RegExp; /** what the title of a video must name: drawers hold strange things too */ must: RegExp; pictures: string[]; videos: string[] };
 export const SCENES: Scene[] = [
-  { name: 'burning sky', pictures: ['red sky sunset clouds', 'burning sky'], videos: [] },
-  { name: 'volcano', pictures: ['volcano eruption night', 'volcano lava eruption'], videos: ['volcano eruption lava', 'volcano eruption'] },
-  { name: 'lightning storm', pictures: ['lightning night storm', 'lightning city'], videos: ['lightning storm', 'thunderstorm'] },
-  { name: 'ruins', pictures: ['abandoned factory ruins', 'abandoned building ruins'], videos: [] },
-  { name: 'meteor', pictures: ['meteor night sky', 'meteor shower'], videos: ['meteor shower', 'meteor fireball'] },
-  { name: 'storm clouds', pictures: ['supercell storm', 'mammatus clouds'], videos: ['storm clouds timelapse', 'storm clouds'] },
-  { name: 'wildfire', pictures: ['wildfire night', 'forest fire smoke'], videos: ['wildfire', 'forest fire'] },
-  { name: 'solar storm', pictures: ['solar flare', 'solar eruption'], videos: ['solar flare', 'solar eruption'] },
+  { name: 'burning sky', said: /^(?:(?:burning|fiery|red|blood red|bloody|flaming|orange) sk(?:y|ies)|sk(?:y|ies) on fire|fire in the sky)$/, must: /./, pictures: ['Category:Red clouds', 'Openverse:fiery sunset', 'Openverse:red sky'], videos: [] },
+  { name: 'lightning storm', said: /^(?:lightnings?|lightning (?:storms?|strikes?|bolts?)|thunder(?:storms?)?|thunder and lightning)$/, must: /lightning|thunder|orage|foudre|\u00e9clair|gewitter|blitz/i, pictures: ['Category:Quality images of lightning', 'Openverse:lightning storm', 'Category:Featured pictures of lightning'], videos: ['Category:Videos of lightning', 'Category:Videos of thunderstorms'] },
+  { name: 'volcano', said: /^(?:volcano(?:es)?|volcan(?:o|ic) eruptions?|erupting volcano(?:es)?|lava)$/, must: /volcan|erupt|lava|fissure|spatter|k\u012blauea|kilauea|etna/i, pictures: ['Category:Volcanic eruptions at night', 'Openverse:lava volcano'], videos: ['Category:Videos of volcanic eruptions'] },
+  { name: 'ruins', said: /^(?:(?:ruined|destroyed|abandoned|broken|dead|empty) (?:city|cities|buildings?|towns?|factory|factories|houses?)|ruins|city (?:in|of) ruins)$/, must: /./, pictures: ['Openverse:abandoned building', 'Category:Quality images of abandoned buildings', 'Category:Abandoned factories'], videos: [] },
+  { name: 'wildfire', said: /^(?:wild ?fires?|forest fires?|burning forests?|bush ?fires?)$/, must: /wild ?fire|forest fire|bush ?fire|burning|flames|incendi/i, pictures: ['Openverse:wildfire', 'Openverse:forest fire'], videos: ['Category:Videos of wildfires'] },
+  { name: 'storm clouds', said: /^(?:storms?|storm clouds?|dark clouds?|dark sk(?:y|ies)|big storms?|heavy storms?)$/, must: /storm|orage|gewitter|cumulonimbus|arcus|shelf|mammatus/i, pictures: ['Category:Shelf clouds', 'Openverse:storm clouds'], videos: ['Category:Videos of thunderstorms', 'Category:Videos of clouds'] },
+  { name: 'meteor', said: /^(?:meteors?|meteor (?:showers?|rain)|meteorites?|falling stars?|shooting stars?|asteroids? falling)$/, must: /meteor|perse[i\u00e9]d|geminid|leonid|fireball|bolide/i, pictures: ['Category:Perseids', 'Category:Meteors'], videos: ['Category:Videos of meteors'] },
+  { name: 'solar storm', said: /^(?:solar (?:flares?|storms?|eruptions?)|sun (?:storm|flares?|explosion))$/, must: /flare|eruption|prominence|ejection/i, pictures: [], videos: ['NASA:solar flare'] },
 ];
+/** What the drawers for these words are probably called: "burning sky" -> "Burning sky", "Burning skies". */
+export const drawers = (q: string, kind: Kind): string[] => { const c = q.charAt(0).toUpperCase() + q.slice(1), many = /s$/i.test(c) ? c.slice(0, -1) : /[^aeiou]y$/.test(c) ? `${c.slice(0, -1)}ies` : `${c}s`; return kind === 'video' ? [`Category:Videos of ${many.toLowerCase()}`, `Category:Videos of ${q}`] : [`Category:Quality images of ${q}`, `Category:${c}`, `Category:${many}`]; };
 /** All sources together. One that does not answer is left out; only when none answers is it an error. */
 export async function look(q: string, kind: Kind, o: Ask & { note?(name: string, why: string): void }): Promise<Item[]> {
-  const from = ([['Wikimedia Commons', commons], ['NASA', nasa], ['Openverse', openverse]] as const).filter(([n]) => kind === 'picture' || n !== 'Openverse'), r = await Promise.allSettled(from.map(([, f]) => f(q, kind, o))); o.signal.throwIfAborted();
+  const one = /^(Category|Openverse|NASA):/.exec(q)?.[1]; if (one) return one === 'Category' ? commons(q, kind, o) : (one === 'NASA' ? nasa : openverse)(q.slice(one.length + 1), kind, o);
+  const library = async (): Promise<Item[]> => { let why: unknown; try { const l = await commons(q, kind, o); if (l.length) return l; } catch (e) { why = e; } o.signal.throwIfAborted(); const more = (await Promise.allSettled(drawers(q, kind).map((c) => commons(c, kind, o)))).flatMap((x) => (x.status === 'fulfilled' ? x.value : [])).map((i) => ({ ...i, text: `${i.text} ${q}` })); if (!more.length && why) throw why as Error; return more; };
+  const from = ([['Wikimedia Commons', library], ['NASA', () => nasa(q, kind, o)], ...(kind === 'picture' ? [['Openverse', () => openverse(q, kind, o)]] : [])] as [string, () => Promise<Item[]>][]), r = await Promise.allSettled(from.map(([, f]) => f())); o.signal.throwIfAborted();
   r.forEach((x, i) => { if (x.status === 'rejected') o.note?.(from[i]![0], x.reason instanceof Error ? x.reason.message : String(x.reason)); });
   if (r.every((x) => x.status === 'rejected')) throw new Error('None of the free picture sources answered. Is the internet on?'); return r.flatMap((x) => (x.status === 'fulfilled' ? x.value : []));
 }
