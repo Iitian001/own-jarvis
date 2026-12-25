@@ -2,7 +2,7 @@
 use crate::state::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::*};
 use std::sync::{Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -41,6 +41,9 @@ static WARM: Mutex<Vec<Model>> = Mutex::new(Vec::new()); // last few windows, sh
 /// When we last did something ourselves. A program answers a moment later, and not every one tells.
 static ACTED: AtomicU64 = AtomicU64::new(0);
 pub fn acted() { ACTED.store(now_us(), SeqCst); dirty(0); kick() }
+/// While keys are on their way to a program, nobody reads it.
+static HUSH: AtomicBool = AtomicBool::new(false);
+pub fn hush(on: bool) { HUSH.store(on, SeqCst) }
 pub fn kick() { *WAKE.0.lock().unwrap() = true; WAKE.1.notify_all(); }
 pub fn foreground(h: isize) { FG.store(h, SeqCst); event(json!({"ev":"front","hwnd":h,"t":now_ms()})); if WATCH.load(Relaxed) { kick() } }
 pub fn dirty(h: isize) {
@@ -229,6 +232,7 @@ pub fn start() {
             } continue }
             let d = DIRTY_AT.load(SeqCst); if d == 0 || cur == 0 { continue }
             while now_us() - LAST_DIRTY.load(Relaxed) < 15_000 && now_us() - d < 60_000 { std::thread::sleep(Duration::from_millis(3)) }
+            { let t = Instant::now(); while HUSH.load(SeqCst) && t.elapsed().as_secs() < 60 { std::thread::sleep(Duration::from_millis(10)) } }
             DIRTY_AT.store(0, SeqCst);
             let m = build(&u, cur); let cost = m.build_us; if m.err.is_empty() { publish(m) }
             // Never spend more than about half of one core on a window that repaints forever.

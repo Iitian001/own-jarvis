@@ -54,6 +54,16 @@ test('closed while it is starting: nothing is left running', async () => {
 test('ended for ever by an antivirus: with nobody waiting, the tries become rare; work tries at once', () => {
   const h = new Hands({ bin: '.' }) as unknown as { idle(n: number): number; soon(n: number): number }; assert.equal(h.idle(1), 80); assert.ok(h.idle(7) <= 6000); assert.equal(h.idle(50), 60_000); assert.equal(h.soon(50), 5000);
 });
+test('half-typed text is never typed again by itself', async () => {
+  const r = rig(), d = new Desktop(r.h) as unknown as { run(s: object[], signal: AbortSignal): Promise<unknown> }; try {
+    await r.h.ensure(); await r.h.ask('task', { on: true }); let n = 0; const real = r.h.do.bind(r.h);
+    r.h.do = async () => { n++; return { ok: false, done: 0, fail: { err: 'value_differs', typed: 8, at: 0 } }; };
+    await assert.rejects(d.run([{ do: 'type', text: 'Milk and bread' }], sg()), /do not type it again/); assert.equal(n, 1, 'typed twice');
+    n = 0; r.h.do = async () => { n++; return { ok: false, err: 'timeout' }; };
+    await assert.rejects(d.run([{ do: 'type', text: 'Milk and bread' }], sg()), /do not type it again/); assert.equal(n, 1, 'typed twice after a timeout'); assert.equal((await r.h.ask('status')).paused, true);
+    r.h.do = real;
+  } finally { await r.done(); }
+});
 test('stopping ends the wait at once; codes become words', async () => {
   const r = rig(); try { await r.h.ensure(); r.life('mute'); await wait(500); const c = new AbortController(), t = Date.now(); setTimeout(() => c.abort(new Error('stop')), 100); await assert.rejects(r.h.steady(c.signal)); assert.ok(Date.now() - t < 1000); } finally { await r.done(); }
   assert.match(whyEnded(1, null), /Antivirus/); assert.match(whyEnded(-1073741819, null), /crashed \(0xC0000005\)/); assert.match(whyEnded(0xC0000005, null), /crashed/); assert.match(whyEnded(0x40010004, null), /signing out/); assert.match(whyEnded(null, 'SIGKILL'), /from outside/); assert.equal(whyEnded(1, null, 'x'), 'x');

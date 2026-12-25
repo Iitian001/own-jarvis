@@ -17,6 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud, this typing fix:** `work/notepad-typing` (Windows 11 Notepad only; not joined into `main`).
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -61,8 +62,8 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Pictures and times on real Windows
 
 ## ⬜ Faults that are known
-- [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
-- [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
+- [ ] **First: the new Notepad of Windows 11 lost words while Jarvis typed.** Code is on `work/notepad-typing`, not proven on Windows yet. Nothing reads the window while keys are on their way, every piece is read back before the next, only what is missing is added, and the clipboard is the last way (what was in it is given back). Typing begins only when the cursor rests. Where the Notepad text box takes text directly, no keys are used. A half-typed field is never typed again by itself. Rules: `native/windows-hands/src/typed.rs` (tests on any computer), `sure.rs`, `clip.rs`. The laptop still has to show "Milk and bread", a second line, and Hindi
+- [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec. This typing branch has not been run there
 - [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four"
 - [ ] "Save it as my house in pictures" is not understood without the AI
 - [ ] A page that does not load is still answered with "Done"
