@@ -16,3 +16,4 @@ export * from './part-api.ts';
 export * from './prove.ts';
 export * from './improve.ts';
 export * from './mail.ts';
+export * from './contacts.ts';

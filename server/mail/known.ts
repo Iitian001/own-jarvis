@@ -26,11 +26,12 @@ export class Known {
     if (this.acc.list().some((x) => x.address.toLowerCase() === a)) return true;
     if ((db.prepare("select text from messages where role='user' and origin='owner' and text like ? escape '\\' order by ts desc limit 20").pluck().all(esc) as string[]).some(has)) return true;
     if ((db.prepare("select to_all from mail_out where state='sent' and to_all like ? escape '\\' limit 20").pluck().all(esc) as string[]).some(has)) return true;
+    try { if ((this.ctx.services.tryGet('contacts')?.emails() ?? []).some((e) => e === a)) return true; } catch { /* contacts part missing */ }
     try { return (this.ctx.services.tryGet('memory')?.recall(address, 8) ?? []).some((m) => has(m.text)); } catch { return false; }
   }
   private list(): string[] {
     if (this.cache && Date.now() - this.cache.at < 5000) return this.cache.list; const db = this.ctx.db, out = new Set(this.acc.list().map((a) => a.address.toLowerCase())), from = (l: string[]) => { for (const t of l) for (const m of t.slice(0, 20_000).matchAll(/[\w.+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,6}/gi)) if (out.size < 800) out.add(m[0].toLowerCase().replace(/\.+$/, '')); };
-    from(db.prepare("select to_all from mail_out where state='sent' order by at desc limit 500").pluck().all() as string[]); from(db.prepare("select text from messages where role='user' and origin='owner' and text like '%@%' order by ts desc limit 300").pluck().all() as string[]); this.cache = { at: Date.now(), list: [...out] }; return this.cache.list;
+    from(db.prepare("select to_all from mail_out where state='sent' order by at desc limit 500").pluck().all() as string[]); from(db.prepare("select text from messages where role='user' and origin='owner' and text like '%@%' order by ts desc limit 300").pluck().all() as string[]); try { for (const e of this.ctx.services.tryGet('contacts')?.emails() ?? []) if (out.size < 800) out.add(e); } catch { /* contacts part missing */ } this.cache = { at: Date.now(), list: [...out] }; return this.cache.list;
   }
   /** A known address that this one could be taken for. `writing`: also a slip inside the same domain. */
   twin(address: string, writing = false): string | undefined { const a = address.toLowerCase(), l = this.list(), d = a.split('@')[1]; return l.includes(a) ? undefined : l.find((b) => (writing || b.split('@')[1] !== d) && alike(a, b)); }

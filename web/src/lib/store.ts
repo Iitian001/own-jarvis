@@ -27,7 +27,7 @@ type State = {
   voice?: VoiceStatus; voiceHere?: boolean; caption: { text: string; who: 'owner' | 'jarvis' } | null; heard: { text: string; final: boolean } | null;
   screen?: ScreenStatus; screenActs: { text: string; ms: number; ok: boolean; at: number }[];
   notes: { id: string; kind: 'reminder' | 'nudge'; title: string; text: string; late?: boolean; at: number }[];
-  toasts: Toast[]; memoryTick: number; jobsTick: number; skillsTick: number; providersTick: number;
+  toasts: Toast[]; memoryTick: number; jobsTick: number; skillsTick: number; providersTick: number; contactsTick: number;
 };
 const KEEP = 'jarvis.conversation';
 const remembered = (() => { try { return localStorage.getItem(KEEP); } catch { return null; } })();
@@ -36,7 +36,7 @@ export const newId = (): string => crypto.randomUUID();
 export const useStore = create<State>()(() => ({
   conn: 'connecting', everOpen: false, version: '', platform: '', dataDir: '', safety: { mode: 'ask', halted: false }, health: [], approvals: [], tele: [],
   view: 'talk', section: '', palette: false, incognito: false, conversationId: remembered || newId(), talks: {}, missions: {}, missionsState: 'loading', brainKnown: false, usage: {},
-  caption: null, heard: null, screenActs: [], notes: [], toasts: [], memoryTick: 0, jobsTick: 0, skillsTick: 0, providersTick: 0,
+  caption: null, heard: null, screenActs: [], notes: [], toasts: [], memoryTick: 0, jobsTick: 0, skillsTick: 0, providersTick: 0, contactsTick: 0,
 }));
 const set = useStore.setState, get = useStore.getState;
 export const setStore = set; export const store = get;
@@ -188,6 +188,7 @@ export function handle(e: ServerEvent): void {
     case 'safety': set({ safety: e.state }); break;
     case 'stopped': set((s) => ({ approvals: [], talks: Object.fromEntries(Object.entries(s.talks).map(([id, t]) => [id, { ...t, turns: t.turns.map((x) => (x.id.startsWith('run:') && x.status !== 'ended' ? { ...x, status: 'ended' as const } : x)) }])) })); void api('GET /api/approvals').then((approvals) => set({ approvals }), () => {}); break;
     case 'memory.changed': set((s) => ({ memoryTick: s.memoryTick + 1 })); if (e.fresh || e.action === 'saved') toast(`${e.area === 'corrections' ? 'Learned' : 'Saved to memory'}: ${e.text ?? 'a note about you'}`, 'info', { label: 'Undo', run: () => { void (e.fresh ? part('POST /api/memory/:id/undo', { params: { id: e.id } }) : part('DELETE /api/memory/:id', { params: { id: e.id } })).then((r) => toast(r.ok ? 'Forgotten.' : 'That was already changed.'), fail); } }); break;
+    case 'contacts.changed': set((s) => ({ contactsTick: s.contactsTick + 1 })); break;
     case 'schedule.changed': set((s) => ({ jobsTick: s.jobsTick + 1 })); break;
     case 'reminder': set((s) => ({ jobsTick: s.jobsTick + 1, notes: [{ id: `${e.jobId}:${e.slot}`, kind: 'reminder' as const, title: e.title, text: e.text, late: e.late, at: Date.now() }, ...s.notes.filter((n) => n.id !== `${e.jobId}:${e.slot}`)].slice(0, 30) })); toast(e.text && e.text !== e.title ? `${e.title}: ${e.text}` : e.title, 'info', { label: 'Open', run: () => go('reminders') }, 30_000); break;
     case 'nudge': set((s) => ({ notes: [{ id: e.id, kind: 'nudge' as const, title: 'Jarvis noticed', text: e.text, at: Date.now() }, ...s.notes.filter((n) => n.id !== e.id)].slice(0, 30) })); if (e.level !== 'badge') toast(e.text, 'info', { label: 'Less of this', run: () => { void answerNudge(e.id, 'less'); } }, 30_000); break;
