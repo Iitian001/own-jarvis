@@ -97,7 +97,7 @@ pub fn start() {
             // from the watcher process
             if m.message == crate::guard::M_PAUSE { OWNER_LAST.store(now_ms(), Relaxed); if ACTING.load(SeqCst) || TASK.load(SeqCst) { pause("owner") } }
             if m.message == crate::guard::M_STOP && (TASK.load(SeqCst) || ACTING.load(SeqCst)) { stop("esc esc") }
-            if m.message == crate::guard::M_BEAT { BEAT.store(now_ms().max(1), SeqCst) }
+            if m.message == crate::guard::M_BEAT { beat() }
             let _ = TranslateMessage(&m); DispatchMessageW(&m);
         }
     });

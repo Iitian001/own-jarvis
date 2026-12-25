@@ -23,6 +23,10 @@ pub static TALK_VK: AtomicU32 = AtomicU32::new(0); // push-to-talk key: never pa
 pub static HOOK_OK: AtomicBool = AtomicBool::new(false);
 pub static WATCHER: AtomicBool = AtomicBool::new(false); // this process is the watcher, not the hands
 pub static BEAT: AtomicU64 = AtomicU64::new(0); // last sign of life from the watcher process, ms
+pub static GAP: AtomicU64 = AtomicU64::new(0); // longest time between two of them since somebody asked, ms
+pub fn beat() { let t = now_ms().max(1); let b = BEAT.swap(t, SeqCst); if b != 0 { GAP.fetch_max(t.saturating_sub(b), SeqCst); } }
+/// (age of the last one, longest gap so far); none yet = (null, 0)
+pub fn beats(fresh: bool) -> (Value, u64) { let b = BEAT.load(SeqCst); if b == 0 { return (Value::Null, 0) } let age = now_ms().saturating_sub(b); (json!(age), if fresh { GAP.swap(0, SeqCst) } else { GAP.load(SeqCst) }.max(age)) }
 pub fn watched() -> bool { let b = BEAT.load(SeqCst); b != 0 && now_ms().saturating_sub(b) < 800 }
 pub static WATCH: AtomicBool = AtomicBool::new(false); // keep the control list warm
 
