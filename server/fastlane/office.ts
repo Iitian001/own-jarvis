@@ -115,7 +115,9 @@ export class Office {
 }
 
 /** True when this sentence asks to run a macro or to quit other workbooks through Office. */
-export function officeRefuse(text: string): string | undefined {
+export function officeRefuse(said: string): string | undefined {
+  // A video or a lesson about macros is something to watch, and a macro lens is a thing to buy. Only that phrase is left out: the rest of the sentence is still checked.
+  const text = said.replace(/\b(?:excel |word )?(?:macros?|vba|visual basic)(?: (?:programming|coding|recording|training|beginners?|basics|editing))? (?:lessons?|videos?|tutorials?|courses?|class(?:es)?|guides?|playlists?|songs?|movies?|films?|channels?|photos?|photography|lens(?:es)?|shots?)\b/gi, ' ');
   if (/\b(run|start|execute)\b.*\bmacro|\bmacro\b.*\b(run|start)/i.test(text) || /\bvisual basic\b|\bvba\b/i.test(text)) return 'I do not run macros.';
   if (/\b(quit|close)\b.*\b(all|other|every)\b.*\b(workbook|excel|word|document)/i.test(text)) return 'I do not quit other workbooks.';
   if (/\b(com automation|office com|word\.application|excel\.application)\b/i.test(text)) return 'I do not use Office COM automation.';

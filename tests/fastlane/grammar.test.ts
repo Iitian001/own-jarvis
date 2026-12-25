@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { instant, windowNames, type Contact, type Ctx } from '../../server/fastlane/grammar.ts';
+import { officeRefuse } from '../../server/fastlane/office.ts';
 import { dates, recipe } from '../../server/fastlane/recipes.ts';
 import { pick } from '../../server/fastlane/text.ts';
 
@@ -40,4 +41,15 @@ test('anything unusual, negative, conditional or harmful goes on to the model', 
 test('recipes: values are encoded, and dates come from the day', () => {
   const now = new Date(2026, 11, 24, 10, 0); assert.equal(dates('tomorrow 17:00', 60, now), '20261225T170000/20261225T180000'); assert.equal(dates('friday 09:30', 30, now), '20261225T093000/20261225T100000'); assert.equal(dates('thursday 09:30', 30, now).slice(0, 8), '20261231'); assert.throws(() => dates('soon'));
   const u = new URL(recipe('mail.compose')!.url({ to: 'a@b.c', subject: 'x&to=evil@x.y', body: '50% & more' })); assert.equal(u.searchParams.getAll('to').join(), 'a@b.c'); assert.equal(u.searchParams.get('body'), '50% & more'); assert.throws(() => recipe('settings.page')!.url({ page: 'x:../y' })); assert.equal(recipe('constructor'), undefined);
+});
+
+test('a cell is an Excel job only when Excel is in front or named', () => {
+  const excel: Ctx = { ...x, open: [{ hwnd: '3', app: 'excel.exe', names: windowNames('excel.exe', 'Book1 - Excel') }, ...x.open] }, act = (s: string, c: Ctx): unknown => { const h = instant(s, c); return h?.kind === 'act' || (h && 'acts' in h) ? (h as { acts: unknown[] }).acts[0] : null; };
+  const cell = (cell: string, text: string) => ({ do: 'office', app: 'excel', act: 'cell', cell, text });
+  assert.notEqual((act('put milk in a4', x) as { do?: string } | null)?.do, 'office'); assert.notEqual((act('write excel is slow in b2', x) as { do?: string } | null)?.do, 'office', 'the word in the text does not name the program');
+  assert.deepEqual(act('put milk in a4', excel), cell('A4', 'milk')); assert.deepEqual(act('type 500 into cell B2', excel), cell('B2', '500')); assert.deepEqual(act('put milk in a4 in excel', x), cell('A4', 'milk')); assert.deepEqual(act('in excel put milk in a4', x), cell('A4', 'milk'));
+});
+test('a video about macros may be watched; running one stays refused', () => {
+  for (const s of ['start the macro lesson video on youtube', 'run the VBA tutorial video', 'start the visual basic course']) assert.equal(officeRefuse(s), undefined, s);
+  for (const s of ['run macro1', 'run the macro', 'start the macro in this workbook', 'execute the excel macro', 'run the macro and play a macro video', 'write some vba', 'run the macro on my videos']) assert.equal(officeRefuse(s), 'I do not run macros.', s);
 });

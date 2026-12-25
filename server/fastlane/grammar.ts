@@ -183,7 +183,7 @@ function officeWords(t: string, raw: string, x: Ctx): Hit {
   let m!: RegExpExecArray; const R = (re: RegExp): boolean => { const k = re.exec(t); if (k) m = k; return !!k; };
   if (R(/^(?:in |into )?(?:microsoft )?word[,:]? (?:type|write) (.+)$/) || R(/^(?:type|write) (.+) (?:in|into) (?:microsoft )?word$/) || (wordOn && R(/^(?:type|write) (.+) (?:in|into) (?:the |this )?(?:document|word)$/))) {
     const text = asSaid(raw, m[1]!); return text ? one([{ do: 'office', app: 'word', act: 'type', text }], 'office') : null; }
-  if (R(/^(?:put|type|write|enter) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})(?: (?:in|of|on) (?:microsoft )?excel)?$/) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:put|type|write) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)) {
+  if (R(/^(?:put|type|write|enter) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6}) (?:in|of|on) (?:microsoft )?excel$/) || (excelOn && R(/^(?:put|type|write|enter) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:put|type|write) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)) {
     const text = asSaid(raw, m[1]!), cell = m[2]!.toUpperCase(); return text ? one([{ do: 'office', app: 'excel', act: 'cell', cell, text }], 'office') : null; }
   if ((excelOn || /\bexcel\b/.test(t)) && (R(/^(?:go to|select|jump to) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})(?: (?:in|on) (?:microsoft )?excel)?$/) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:go to|select) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)))
     return one([{ do: 'office', app: 'excel', act: 'goto', cell: m[1]!.toUpperCase() }], 'office');
