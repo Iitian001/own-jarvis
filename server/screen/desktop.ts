@@ -161,7 +161,8 @@ export class Desktop implements Driver {
     if (s.do === 'focus' || s.do === 'scroll') { const w = await this.windows(), x = w.windows.find((x) => String(x.hwnd) === (s.do === 'focus' ? s.windowId : String(w.front))); if (!x && s.do === 'focus') throw new Replan('That window is gone.'); return { ...nothing('desktop', x?.app, x?.title), opaque: false, id: String(x?.hwnd ?? 0), ticket: { windowId: String(x?.hwnd ?? 0) } }; }
     let spot: Step = s; if (s.do === 'drag') { const at = async (a: At): Promise<At> => { if (!('ref' in a)) return a; const i = (await this.items(signal, MANY)).items.find((i) => `d${i[0]}` === a.ref); if (!i) throw new Replan('That is no longer on the screen.'); return { x: i[6] + i[8] / 2, y: i[7] + i[9] / 2 }; }; spot = { ...s, from: await at(s.from), to: await at(s.to) }; }
     const step = this.step(spot); if (s.do === 'press' || s.do === 'type') await this.items(signal, 1); // the list must belong to the window in front
-    const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); return this.read(s, step, r);
+    const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); const f = this.read(s, step, r);
+    if (s.do === 'press' && f.class === '#32770' && /^save as$/i.test(f.title)) { const v = (await this.items(signal, MANY)).items.filter((i) => i[1] === 'edit' && /^file name:?$/i.test(i[2])); if (v.length === 1) f.saveAs = v[0]![3]; } return f;
   }
   private read(s: Step, step: Msg, r: Msg): Found {
     const app = r.app as string, title = one(r.title as string), i = r.item as Item | null, doc = r.doc as [string, string] | null, web = BROWSERS.test(app) || /^https?:\/\/(127\.|localhost|\[::1\])/i.test(doc?.[1] ?? ''); // our own page counts as a page in whatever shows it

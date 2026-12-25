@@ -137,11 +137,12 @@ pub fn line(i: &Item) -> String {
     if !i.value.is_empty() && i.value != i.name { s += &format!(" ={:?}", i.value) } if !i.state.is_empty() { s += " "; s += i.state } if !i.enabled { s += " disabled" } if i.focus { s += " focus" } if i.pats & P_READONLY != 0 && i.role == "edit" { s += " readonly" }
     s + &format!(" @{},{}", (i.rect.left + i.rect.right) / 2, (i.rect.top + i.rect.bottom) / 2)
 }
-fn roots(h: isize) -> Vec<isize> { // the window plus its open menus, drop-downs and dialogs
-    let mut v: (Vec<isize>, isize, u32) = (vec![h], h, 0);
+/// `usable`: without windows that wait for a dialog. Nothing in them can be pressed, and their "Save" is not the "Save" of the dialog.
+fn roots(h: isize, usable: bool) -> Vec<isize> { // the window plus its open menus, drop-downs and dialogs
+    let mut v: (Vec<isize>, isize, u32, bool) = (vec![h], h, 0, usable);
     unsafe extern "system" fn cb(w: HWND, l: LPARAM) -> BOOL {
-        let v = &mut *(l.0 as *mut (Vec<isize>, isize, u32));
-        if w.0 as isize != v.1 && IsWindowVisible(w).as_bool() && v.0.len() < 4 {
+        let v = &mut *(l.0 as *mut (Vec<isize>, isize, u32, bool));
+        if w.0 as isize != v.1 && IsWindowVisible(w).as_bool() && v.0.len() < 4 && (!v.3 || windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(w).as_bool()) {
             let mut c = [0u16; 32]; let n = GetClassNameW(w, &mut c) as usize; let c = String::from_utf16_lossy(&c[..n]);
             let mut pid = 0; GetWindowThreadProcessId(w, Some(&mut pid));
             if pid == v.2 && (c == "#32768" || c == "ComboLBox" || GetAncestor(w, GA_ROOTOWNER) == GetAncestor(HWND(v.1 as _), GA_ROOTOWNER)) { v.0.push(w.0 as isize) }
@@ -154,7 +155,7 @@ fn roots(h: isize) -> Vec<isize> { // the window plus its open menus, drop-downs
 pub fn build(u: &Uia, h: isize) -> Model { unsafe {
     let t = Instant::now(); let started = now_ms(); let mut items = vec![]; let mut err = String::new();
     let mut ok = false;
-    for r in roots(h) {
+    for r in roots(h, true) {
         match u.0.ElementFromHandle(HWND(r as _)).and_then(|e| e.FindAllBuildCache(TreeScope_Descendants, &u.2, &u.1)) {
             Ok(a) => { ok = true; for k in 0..a.Length().unwrap_or(0).min(3000) { if let Ok(e) = a.GetElement(k) { let i = item(e); if useful(&i) { items.push(i) } } } }
             // An empty result comes back as a null pointer, which the bindings report as an error with code 0.
@@ -242,7 +243,7 @@ impl Form {
 }
 pub fn form(u: &Uia, h: isize, at: Option<(i32, i32)>) -> Form { unsafe {
     let t = Instant::now(); let mut f = Form::default(); let mut area = 0i64; let every = u.0.CreateTrueCondition().ok();
-    for r in roots(h) {
+    for r in roots(h, false) {
         let all = u.0.ElementFromHandle(HWND(r as _)).and_then(|e| match (&u.4, &every) { (Some(c), _) => e.FindAllBuildCache(TreeScope_Descendants, c, &u.3).or_else(|x| if x.code().is_ok() { Err(x) } else if let Some(a) = &every { e.FindAllBuildCache(TreeScope_Descendants, a, &u.3) } else { Err(x) }), (None, Some(a)) => e.FindAllBuildCache(TreeScope_Descendants, a, &u.3), _ => Err(Error::from(E_FAIL)) });
         let a = match all { Ok(a) => a, Err(x) if x.code().is_ok() => continue, Err(_) => { f.rows.push(("part of this window".into(), UNREAD.into())); f.blind = true; continue } };
         let len = a.Length().unwrap_or(0); if len > 5000 { f.rows.push(("this window".into(), "has too many fields to read".into())); f.blind = true }

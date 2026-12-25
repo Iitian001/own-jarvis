@@ -35,8 +35,8 @@ export const fileName = (s: string): boolean => /^[^\\/:*?"<>|\r\n\t]{1,200}$/.t
 const wants = (re: RegExp, words: string): boolean => re.test(words) && !/\b(don'?t|dont|do not|never|without|not|mat|nahi|na)\b|n[’']t\b/i.test(words);
 const SAVE = /\b(save|saved|bachao|bacha lo|bacha do)\b|सेव/i, PASTE = /\b(paste|copy|chipka\w*)\b|पेस्ट|कॉपी/i;
 /** A new document under an ordinary name in an ordinary place. Never something Windows could start, and never the places where programs keep theirs. Replacing a file is another window, and that asks. */
-const plainSave = (content = ''): boolean => {
-  const v = [...new Set([...content.matchAll(/^ {2}File name:?: (.+)$/gm)].map((m) => m[1]!.trim().replace(/^"(.*)"$/, '$1')))]; if (v.length !== 1) return false; const n = v[0]!;
+const plainSave = (as = ''): boolean => {
+  const n = as.trim().replace(/^"(.*)"$/, '$1'); if (!n || n.includes('…')) return false;
   return /^([a-z]:\\([^\\/:*?"<>|.][^\\/:*?"<>|]*\\)*)?[^\\/:*?"<>|.]+(\.(txt|md|csv|rtf|docx|xlsx|pptx|png|jpe?g|bmp|gif|pdf))?$/i.test(n) && !/\\(startup|appdata|programdata|windows|program files[^\\]*|xlstart|templates)(\\|$)/i.test(n);
 };
 export { BROWSERS };
@@ -86,7 +86,7 @@ const KEYS = /^(tab|shift\+tab|esc|f5|f11|(shift\+)?(up|down|left|right|home|end
 const ALIAS: Record<string, string> = { control: 'ctrl', cmd: 'win', command: 'win', meta: 'win', super: 'win', option: 'alt', return: 'enter', escape: 'esc', ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 export const chord = (s: string): string => { const k = s.trim().toLowerCase().replace(/(^|\+)\+$/, '$1plus').split('+').map((x) => x.trim() || 'plus').map((x) => ALIAS[x] ?? x); const mods = ['ctrl', 'alt', 'shift', 'win']; return [...mods.filter((m) => k.includes(m)), ...k.filter((x) => !mods.includes(x))].join('+'); };
 
-type Seen = Fact & { program?: Program; class?: string; within?: boolean };
+type Seen = Fact & { program?: Program; class?: string; within?: boolean; saveAs?: string };
 /** A line that only shows something, whatever words a stranger put into its name: a video in YouTube's results, a chat in the list of WhatsApp Web or Telegram Web. Page and link are judged by their real addresses. */
 const shows = (f: Seen): boolean => {
   if (f.lane !== 'desktop' || !/^https:/.test(f.url ?? '')) return false; const h = host(f.url);
@@ -159,7 +159,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     return ask('unclear', `it drags ${f.name ? `"${f.name}"` : 'what is at this spot'}`);
   }
   if (a.do === 'press') {
-    if (desk && !a.button && a.count !== 2 && LOCAL.test(app) && f.class === '#32770' && /^save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'Save' && wants(SAVE, p.ownerText) && plainSave(f.content)) return GO;
+    if (desk && !a.button && a.count !== 2 && LOCAL.test(app) && f.class === '#32770' && /^save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'Save' && wants(SAVE, p.ownerText) && plainSave(f.saveAs)) return GO;
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
     if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
     return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);

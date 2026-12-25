@@ -88,7 +88,8 @@ pub fn arrange(h: isize, what: &str) -> std::result::Result<(), String> { unsafe
     let w = HWND(h as _); if what != "desktop" && !IsWindow(Some(w)).as_bool() { return Err("no_window".into()) }
     match what { "min" => { let _ = ShowWindowAsync(w, SW_MINIMIZE); } "max" => { let _ = ShowWindowAsync(w, SW_MAXIMIZE); } "restore" => { let _ = ShowWindowAsync(w, SW_RESTORE); }
         "close" => PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|e| e.to_string())?,
-        "desktop" => crate::input::chord("win+d")?,
+        // What "Show desktop" in the taskbar's menu does. Without the Windows key: when something swallows the D, Windows opens the search instead.
+        "desktop" => match FindWindowW(w!("Shell_TrayWnd"), None) { Ok(t) => PostMessageW(Some(t), WM_COMMAND, WPARAM(419), LPARAM(0)).map_err(|e| e.message())?, Err(_) => crate::input::chord("win+d")? },
         "left" | "right" | "top" | "bottom" | "topleft" | "topright" | "bottomleft" | "bottomright" | "center" | "next" => place(w, what)?, _ => return Err(format!("unknown window action {what}")) } Ok(())
 } }
 /// Puts a window on a half, a quarter or the middle of its screen, or in the middle of the next screen. By numbers, not with Windows key shortcuts: those depend on settings and open a chooser that takes the keyboard.
