@@ -15,5 +15,7 @@ test('find_tools matches mail, email and inbox, returns at most eight, and keeps
   const live = new ToolRegistry(); for (const [n, t, d] of MAIL) live.register(tool(n, t, d)); for (const [n, t, d] of OTHER) live.register(tool(n, t, d));
   for (const q of ['mail', 'email', 'inbox', 'any new mail?', 'check my email', 'look in the inbox']) { const hit = live.search(q); assert.ok(hit.length > 0 && hit.length <= 8, q); assert.ok(hit.some((x) => x.name === 'mail_list' || x.name === 'mail_search'), `${q}: ${hit.map((x) => x.name).join()}`); }
   assert.equal(live.search('weather forecast').some((x) => x.name === 'weather'), true); assert.ok(live.search('mail weather inbox email').length <= 8);
+  live.register(tool('read_notifications', 'Read Windows notifications', 'Recent Windows notifications: which app, title, text, time'));
+  for (const q of ['notifications', 'what did I miss', 'any toasts']) { const hit = live.search(q); assert.ok(hit.some((x) => x.name === 'read_notifications'), `${q}: ${hit.map((x) => x.name).join()}`); }
   assert.equal(live.get('mail_send')!.kind, 'send'); assert.equal(live.get('mail_send')!.risk, 3);
 });

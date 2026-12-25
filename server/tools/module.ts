@@ -12,6 +12,7 @@ import { homeTools } from './home.ts';
 import { infoTools } from './info.ts';
 import { laptopTools } from './laptop.ts';
 import { notesMigration, noteTools } from './notes.ts';
+import { notifyReadTool } from './notify-read.ts';
 import { closeLaptop, laptop } from './os/os.ts';
 import { Places } from './places.ts';
 import { shellTool } from './shell.ts';
@@ -24,7 +25,7 @@ export default defineModule({
   register(ctx) {
     const before = new Set(ctx.tools.names()), heavy = new Heavy(), places = new Places(ctx), cals = new Calendars(ctx, heavy);
     ctx.onStop(() => heavy.close()); ctx.onStop(closeLaptop);
-    webTools(ctx, heavy); infoTools(ctx); calendarTools(ctx, cals); eventTool(ctx, places); briefingTool(ctx, cals); fileTools(ctx, places, heavy); laptopTools(ctx, places); noteTools(ctx); shellTool(ctx); const home = homeTools(ctx);
+    webTools(ctx, heavy); infoTools(ctx); calendarTools(ctx, cals); eventTool(ctx, places); briefingTool(ctx, cals); fileTools(ctx, places, heavy); laptopTools(ctx, places); notifyReadTool(ctx); noteTools(ctx); shellTool(ctx); const home = homeTools(ctx);
     shareTools(ctx, { cals, heavy, home, places });
 
     ctx.tools.register(defineTool({

@@ -35,6 +35,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/automation-id` caches AutomationId on each control and finds by id. Office ribbon and Teams meeting buttons stay findable when the name changes.
 - **Cloud:** `work/chat-maps` adds control maps for WhatsApp Desktop, Telegram Desktop and Teams. Send still asks. Chat history is not given to the model. The web fast lane stays where it already works.
 - **Cloud:** `work/file-find` finds files by name faster, and can tidy Downloads after a yes.
+- **Cloud:** `work/notify-read` reads recent Windows notifications and says what arrived. Notification text is untrusted. It cannot approve, save a memory, or start a send. Phone Link and Windows Recall are not scraped.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -176,6 +177,12 @@ Find a file by name in the usual folders. On Windows, Windows Search is tried fi
 - [x] Windows Search (`SystemIndex`) through the existing helper, then the name list, then the walk. Linux uses the name list and the walk
 - [x] Downloads tidy: preview, always asks, Undo, no delete, programs and folders stay, outside text refused, agents cannot start it
 - [ ] Owner tries a real Documents folder and Downloads on the laptop. Windows Search itself is unproven here
+
+### 17. Windows notification read. Branch `work/notify-read`
+"What arrived?" Jarvis reads recent Windows toasts through the official notification listener and says which app and what they said. The text is untrusted. It cannot approve an action, save a memory, or start a send. Nothing is dismissed or clicked. Phone Link and Windows Recall are not scraped.
+- [x] `read_notifications` lists recent toasts (`server/tools/notify-read.ts`, `host.ps1` `notes.read`). Codes stay hidden unless the owner asked. `find_tools` matches notifications, toasts and missed
+- [x] Linux tests (`tests/tools/notify-read.test.ts`): list, hide codes, untrusted labels, a quote from a toast cannot become a memory, a send still asks, no Phone Link or Recall stores
+- [ ] Real Windows: allow notification access, a toast from another app is read, a code stays hidden, nothing is dismissed. This Linux computer cannot prove real Windows notifications
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

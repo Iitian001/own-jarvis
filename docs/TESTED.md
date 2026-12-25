@@ -53,6 +53,7 @@
 | Jarvis for days without a break, laptop asleep in between | ❌ | Only with a made-up clock |
 | Faster than Skydive | ❌ | Never raced. Do not claim it |
 | Find files by name, Files page, Downloads tidy asks and Undo | 🟡 | Linux tests (`tests/tools/find.test.ts`) and the Files page. Windows Search needs the laptop |
+| Windows notification read | 🟡 | Linux tests with a pretend list (`tests/tools/notify-read.test.ts`). Real Windows notifications were not read here |
 
 ## Try these on the laptop, in this order
 1. **Update:** close Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
