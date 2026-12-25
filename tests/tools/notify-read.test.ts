@@ -86,3 +86,8 @@ test('on this computer without a pretend list, the tool says Windows only or ask
     else { assert.ok(r.ok || /allow|Windows|notification/i.test(r.text), r.text); }
   } finally { await app.close(); }
 });
+
+test('the time is the owner\'s own, not UTC', () => {
+  const n: Note[] = [{ id: '1', app: 'Mail', title: 'Priya', body: 'Lunch?', at: Date.UTC(2026, 0, 5, 20, 0) }];
+  assert.match(sayNotes(n, false, 'Asia/Kolkata'), /1\. 2026-01-06 01:30 {2}Mail/); assert.match(sayNotes(n, false, 'America/New_York'), /2026-01-05 15:00/);
+});

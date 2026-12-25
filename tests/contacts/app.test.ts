@@ -54,3 +54,18 @@ test('WhatsApp is not a source of contacts', async () => {
   const { readFileSync } = await import('node:fs'); const src = readFileSync(new URL('../../server/contacts/module.ts', import.meta.url), 'utf8') + readFileSync(new URL('../../server/contacts/store.ts', import.meta.url), 'utf8');
   assert.equal(/web\.whatsapp|contacts\.google|scrape/i.test(src), false); assert.match(src, /Never copy people from WhatsApp/);
 });
+
+test('undo of an edit puts the old contact back; undo of a new one removes it; one changed since is left alone', async () => {
+  const app = await testApp([contacts, memory, fastlane]); try {
+    const said = 'Priya phone is 9876543210, no wait it is 9123456780'; app.ctx.db.prepare("insert into conversations(id,title,created,updated) values('u','t',0,0)").run(); app.ctx.db.prepare("insert into messages(id,conversation_id,role,origin,text,ts) values('m1','u','user','owner',?,1)").run(said);
+    const run = app.ctx.runs.create({ origin: 'owner', conversationId: 'u' }), list = () => app.ctx.services.get('contacts').list(), yes = autoAnswer(app, true); let n = 0;
+    const save = async (phone: string, id?: string) => { const callId = `c${++n}`, r = await run.exec({ callId, name: 'save_contact', input: { name: 'Priya', phone, quote: said, ...(id ? { id } : {}) } }); assert.equal(r.ok, true, JSON.stringify(r)); return callId; };
+    const first = await save('9876543210'), id = list()[0]!.id, again = await save('9876543210'), edit = await save('9123456780', id); assert.equal(list()[0]!.phone, '9123456780');
+    assert.equal((await app.core.runs.undo(again)).ok, false, 'saving the same again changed nothing'); assert.equal(list().length, 1);
+    assert.deepEqual(await app.core.runs.undo(edit), { ok: true }); assert.equal(list()[0]!.phone, '9876543210'); assert.equal(list()[0]!.id, id);
+    const e2 = await save('9123456780', id), p = await pairedPage(app); await new Promise((r) => setTimeout(r, 5)); await p.api('PATCH', `/api/contacts/${id}`, { name: 'Priya', phone: '9000000001' });
+    const no = await app.core.runs.undo(e2); assert.equal(no.ok, false); assert.match(no.why ?? '', /changed again/); assert.equal(list()[0]!.phone, '9000000001');
+    const f2 = await run.exec({ callId: 'x', name: 'forget_contact', input: { id } }); assert.equal(f2.ok, true); assert.equal((await app.core.runs.undo(first)).ok, false); 
+    const f = await save('9876543210'); assert.deepEqual(await app.core.runs.undo(f), { ok: true }); assert.equal(list().length, 0); yes.off();
+  } finally { await app.close(); }
+});

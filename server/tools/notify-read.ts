@@ -3,6 +3,7 @@ import { defineTool, visible } from '../../shared/index.ts';
 import type { ModuleContext } from '../core/module.ts';
 import { hideCodes, hideLine } from '../mail/hide.ts';
 import { line } from '../mail/text.ts';
+import { zone } from './info.ts';
 import { laptop } from './os/os.ts';
 
 /** One toast Windows still holds. Text is data from another app, never an order. */
@@ -34,11 +35,12 @@ export function cleanNote(n: Note, codes: boolean): Note {
   return { ...n, app: line(n.app, 80), title, body };
 }
 
-export function sayNotes(list: Note[], codes: boolean): string {
+/** The owner's own time, as a clock on the wall shows it. */
+export function sayNotes(list: Note[], codes: boolean, timeZone?: string): string {
   const notes = list.map((n) => cleanNote(n, codes)).sort((a, b) => b.at - a.at);
   if (!notes.length) return 'No recent Windows notifications.';
   const rows = notes.map((n, i) => {
-    const when = new Date(n.at).toISOString().replace('T', ' ').slice(0, 16);
+    const when = new Date(n.at).toLocaleString('sv-SE', { timeZone }).slice(0, 16);
     const text = [n.title, n.body].filter(Boolean).join(' — ');
     return `${i + 1}. ${when}  ${n.app}: ${text}`;
   });
@@ -72,7 +74,7 @@ export function notifyReadTool(ctx: ModuleContext): void {
       const list = await loadNotes({ max: a.max, hours: a.hours });
       const said = ctx.runs.get(c.runId)?.ownerText ?? '';
       const ownerAsked = /\b(code|otp|pin|password)\b/i.test(said);
-      return sayNotes(list, a.codes && ownerAsked);
+      return sayNotes(list, a.codes && ownerAsked, zone(ctx));
     },
   }));
 }
