@@ -25,6 +25,7 @@ Stop it with `Ctrl+C`. Your data is in `%LOCALAPPDATA%\Jarvis`, not in this fold
 - **Jarvis can improve its own code** (page Improve). It asks once, tests the change and restarts. Go back on that page, or with `npm start -- --previous` or `npm start -- --original` if the page does not open.
 - **Email** works with an app password for Gmail, Yahoo, iCloud and some Zoho accounts. Paste it only in Settings, Mail. Outlook does not work yet.
 - Windows may block `native/bin/jarvis-hands.exe`, because it is not signed. Screen control of other apps is then unavailable.
+- Something does not work? `npm run doctor` says in plain words what works on this laptop and what does not. It prints nothing private.
 
 ## Continue the work with Claude Code
 In this folder run `claude`, then say: **Read docs/HANDOFF.md and continue.**
@@ -37,6 +38,7 @@ In this folder run `claude`, then say: **Read docs/HANDOFF.md and continue.**
 | `npm run test:e2e` | Tests with a browser |
 | `node tests/windows/start-smoke.mjs` | Start, key storage, clean stop |
 | `node --import tsx tests/windows/hands-selftest.ts` | The Windows helper. Hands off the mouse for about a minute |
+| `node --import tsx tests/windows/hands-watch.ts` | The watcher for the mouse and keyboard under heavy load, frozen and ended. Hands off the mouse for about a minute |
 | `node --import tsx tests/windows/hands-attack.ts` | Attacks the Windows helper. Hands off the mouse for about a minute |
 | `node --import tsx tests/windows/screen-live.ts` | The whole of screen control |
 | `node tests/windows/tools-smoke.mjs` | Volume, clipboard, apps and other laptop tools |
