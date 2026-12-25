@@ -35,7 +35,7 @@ export type Program = { path?: string; pkg?: string };
 export type Found = Fact & { program?: Program; /** Windows' own name for the kind of window: #32770 is a dialog, CabinetWClass a folder in File Explorer */ class?: string; /** a drag that ends in the window it began in */ within?: boolean; /** what stands in "File name" of a window for saving */ saveAs?: string; /** The helper itself insists on a yes for this ("deletes something"). Without a yes just now, emit() refuses. */ mustAsk?: string; /** Some field in the window cannot be read, so the question cannot show it. `content` says which. */ blind?: boolean; ticket: { /** the helper's one-use ticket for exactly this; `asked`: made while preparing a question, so it covers everything filled in */ pass?: string; asked?: boolean; step?: Msg; x?: number; y?: number; box?: [number, number, number, number]; windowId?: string; target?: string } };
 export interface Driver {
   readonly lane: Lane;
-  look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look>;
+  look(o: { picture?: boolean; picturesOk?: boolean; signal: AbortSignal }): Promise<Look>;
   /** What this step would touch, read now. Touches nothing. `fresh`: for a question to the owner, so what is filled in is read again from the window itself. */
   fact(s: Step, signal: AbortSignal, fresh?: boolean): Promise<Found>;
   /** Does it. Only control.ts may call this, from inside the gate, so the step is allowed: by a rule, a trusted button, a yes for the whole plan, or a yes just now. `approved` is true only for the last one. Helper tickets are needed in every case: take them from the fact this step was judged by. */

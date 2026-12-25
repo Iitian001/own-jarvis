@@ -3,6 +3,7 @@ import type { Control, Look } from '../../shared/index.ts';
 import type { HandsApi, Msg } from './hands.ts';
 import { block, BROWSERS, chord, one, OWN_APP, OWN_TITLE } from './review.ts';
 import { Moved, nothing, OwnerMoved, Refused, Replan, sleep, Stopped, type At, type Driver, type Found, type Step } from './types.ts';
+import { isThin, jpegOf, shotOfWindow, windowRect } from './window-picture.ts';
 
 type Item = [id: number, role: string, name: string, value: string, state: string, flags: number, x: number, y: number, w: number, h: number, aid?: string];
 const F = { focus: 1, disabled: 2, password: 4, opens: 8, press: 16, readonly: 32, text: 64 };
@@ -139,14 +140,17 @@ export class Desktop implements Driver {
   async mark(): Promise<{ front: number; gen?: number }> { const [w, l] = await Promise.all([this.windows(), this.h.ask('list', { items: true, max: 0 })]); return { front: w.front, gen: l.gen as number | undefined }; }
   /** Has another window come to the front, or has anything in this one changed since then? undefined: cannot be told. */
   async changed(m: { front: number; gen?: number }): Promise<boolean | undefined> { if ((await this.windows()).front !== m.front) return true; if (m.gen === undefined) return undefined; const l = await this.h.ask('list', { since: m.gen, max: 1 }); return !!l.lines?.length || !!l.gone?.length || l.stale === true; }
-  async look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look> {
+  async look(o: { picture?: boolean; picturesOk?: boolean; signal: AbortSignal }): Promise<Look> {
     await this.aside(o.signal); const r = await this.items(o.signal), all = await this.windows();
     const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h, aid]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(aid ? { automationId: one(aid, 160), aid: one(aid, 160) } : {}), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));
     const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) ? page : undefined;
     const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls,
       windows: all.windows.filter((w) => w.hwnd !== r.hwnd && !isOwnPage(w) && w.class !== 'Progman').slice(0, 15).map((w) => ({ id: String(w.hwnd), title: one(w.title, 80), app: w.app, min: w.min })) };
-    if (o.picture) {
-      const s = await this.h.ask('shot', { full: true, half: true, q: 60 }); if (s.jpeg) look.jpeg = { data: s.jpeg as string, width: s.w as number, height: s.h as number, ...(s.rect ? { x: s.rect[0] as number, y: s.rect[1] as number, scale: 2 } : {}) };
+    // The helper already woke Chrome, Edge and Electron before this list. A picture is only the fallback when that list is still thin.
+    // Never the whole desktop, and never live video. A rich list stays text.
+    if (isThin(controls) && o.picturesOk !== false) {
+      const rect = windowRect(all.windows.find((w) => w.hwnd === r.hwnd)?.rect);
+      if (rect) { const s = await this.h.ask('shot', shotOfWindow(rect)), jpeg = jpegOf(s, rect); if (jpeg) look.jpeg = jpeg; }
     }
     return look;
   }
