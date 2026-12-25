@@ -109,7 +109,7 @@ export class JarvisCore {
   setTheme(t: ThemeId, now = false) { if (t !== this.theme) this.touch(); this.theme = t; const T = THEMES[t]; for (const k of ['bg', 'bg2', 'deep', 'mid', 'hot', 'alt', 'attn'] as const) { const c = new THREE.Color(); c.setStyle(T[k], T.ink ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace); this.pal[k] = c; }
     this.u.uInk.value = T.ink ? 1 : 0; if (now) { this.applyPal(1); this.fracture = T.fracture; } }
   private applyPal(k: number) { const m = { uBg: 'bg', uBg2: 'bg2', uDeep: 'deep', uMid: 'mid', uHotC: 'hot', uAlt: 'alt', uAttnC: 'attn' } as const; for (const u in m) (this.u[u].value as THREE.Color).lerp(this.pal[m[u as keyof typeof m]], k); }
-  setState(s: CoreState) { if (s === this.state) { this.queue = null; return; } if (this.u.uMix.value < .55) { this.queue = s; return; }  // finish the current morph first, then go: never a pop
+  setState(s: CoreState) { if (s === this.state) { this.queue = null; return; } if (s !== 'working' && this.state !== 'working' && this.u.uMix.value < .55) { this.queue = s; return; }  // finish the current morph first, then go: never a pop. Working agents show at once.
     this.state = s; this.queue = null; this.touch(); const sh = LOOKS[s].shape; if (sh !== this.u.uB.value) { this.u.uA.value = this.u.uB.value; this.u.uB.value = sh; this.u.uMix.value = this.reduced ? 1 : 0; } }
   /** Feed real audio: 32 bands 0..1 and an overall level 0..1. Call every frame or whenever you have data. */
   setAudio(bands: ArrayLike<number>, level: number) { for (let i = 0; i < 32; i++) this.specT[i] = bands[i] ?? 0; this.levelT = level; }
