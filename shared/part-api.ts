@@ -9,6 +9,7 @@ import type { ImproveQuestion, ImproveStatus } from './improve.ts';
 import type { MailAccountInfo, NewMailAccount } from './mail.ts';
 import type { Conversation, Memory, MemoryArea, StoredMessage } from './memory.ts';
 import type { Job, JobRun, NewJob } from './schedule.ts';
+import type { Protocol, ProtocolDraft, ProtocolRun, ProtocolTry } from './protocols.ts';
 import type { ScreenStatus } from './screen.ts';
 import type { Mission, Skill, SkillState } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
@@ -55,6 +56,16 @@ export type PartApi = {
   'POST /api/jobs/when': { body: { text: string }; reply: { ok: boolean; when?: Job['when']; nextAt?: number; why?: string } };
   'PATCH /api/jobs/:id': { body: Partial<Pick<Job, 'title' | 'text' | 'when' | 'enabled'>>; reply: { ok: boolean } };
   'DELETE /api/jobs/:id': { reply: { ok: boolean } };
+  'GET /api/protocols': { reply: { protocols: Protocol[]; drafts: ProtocolDraft[]; /** newest first */ runs: ProtocolRun[] } };
+  /** A whole sentence ("when I say work mode, open Chrome and Spotify"), or `of` and the changed lines of one. Makes a draft. Nothing is saved. */
+  'POST /api/protocols/draft': { body: { words: string } | { of?: string; name: string; phrases: string[]; steps: string[]; starts: string[] }; reply: { draft?: ProtocolDraft; why?: string } };
+  'POST /api/protocols/draft/:id': { body: { save: boolean }; reply: { ok: boolean; id?: string } };
+  'PATCH /api/protocols/:id': { body: { on: boolean }; reply: { ok: boolean; notes: string[] } };
+  'DELETE /api/protocols/:id': { reply: { ok: boolean } };
+  'POST /api/protocols/:id/run': { reply: { ok: boolean; why?: string } };
+  /** Looks what would happen. Does nothing. */
+  'POST /api/protocols/:id/try': { reply: ProtocolTry };
+  'POST /api/protocols/stop': { reply: { ok: boolean } };
   'GET /api/mcp': { reply: McpServerInfo[] };
   /** One server, or the usual {"mcpServers": {...}} text in `json`. Nothing starts yet. */
   'POST /api/mcp': { body: { json: string } | { name: string; command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string> }; reply: { ids: string[] } };

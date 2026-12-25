@@ -1,0 +1,4 @@
+.v-protocols-steps{counter-reset:s;font-size:var(--t-sm);margin-top:var(--s2)}.v-protocols-steps li{counter-increment:s;position:relative;padding:3px 0 3px 26px;overflow-wrap:anywhere}.v-protocols-steps li::before{content:counter(s);position:absolute;left:2px;color:var(--text-3);font-family:var(--mono);font-size:12px}.v-protocols-steps i{display:block;font-style:normal;color:var(--text-3)}.v-protocols-steps .bad i{color:var(--attn)}
+.v-protocols-draft{padding:var(--s4);border:1px solid var(--accent);border-radius:var(--r2);background:var(--raised)}.v-protocols-draft>*+*{margin-top:var(--s3)}.v-protocols-draft .bad{color:var(--attn)}
+.list>li.v-protocols-one{display:block}.v-protocols-top{display:flex;align-items:center;gap:var(--s3)}.v-protocols-top>div{flex:1;min-width:0}.v-protocols-one>.row{margin-top:var(--s2)}.v-protocols-one .fold,.v-protocols-one .form{margin-top:var(--s2)}
+.v-protocols-one.dim .v-protocols-top>div{opacity:.7}

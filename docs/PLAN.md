@@ -36,12 +36,17 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 All three hold the newest `main` and pass the type check. None of them can be used yet.
 
 ### 1. Protocols: one sentence starts many things. Branch `work/protocols`
-"When I say work mode, open Chrome, VS Code and Spotify ..."
-- [x] Shapes and rules (`shared/protocols.ts`), saving (`store.ts`), reading the owner's sentence (`words.ts`), running side by side (`run.ts`), starting by itself (`starts.ts`), clean desk with Undo (`sort.ts`), ready-made ones (`ready.ts`)
-- [ ] `server/protocols/module.ts` and its line in `server/main.ts`: nothing calls the files above yet
-- [ ] The page: list, make, change, try without effect, run, delete
-- [ ] Tests (there are none yet), then one sentence that opens and places several programs on real Windows
-- [ ] Try to break it: a start by itself never sends, pays, deletes or takes the mouse from the owner
+"When I say work mode, open Chrome, VS Code and Spotify ..." **Built, ready to try on the laptop. Nobody ran it on Windows yet.** On Linux the new tests (`tests/protocols`) passed on a pretend desktop, and the page was looked at once.
+- [x] Registered (`server/protocols/module.ts`). `server/brain/chat.ts` asks it before the fast lane, only with the owner's own words
+- [x] Make by saying it (English, Hinglish), see the steps, "yes" or "no". Steps the rules do not know go to the model once (`draft.ts`); what it writes is read by the same rules
+- [x] By voice or text: run, "try work mode", "what does work mode do", "add paint to work mode", "remove ...", "start work mode every weekday at 9", "never start work mode by itself", "turn on the good night protocol", "delete work mode" (asks)
+- [x] Several tasks in one sentence without saving: up to 30, programs start together, also without commas when every name is known
+- [x] Page "Protocols": make, change as lines, try without effect, run, on and off, delete, earlier runs. The steps of what runs now stand over the input on every page, with Stop and Undo
+- [x] Starts by itself: time, laptop start, wake, program opens or closes, battery, charger, download, network. It waits up to 10 minutes for the owner's hands to rest, asks before closing, and leaves out steps that write, press or send
+- [x] Tools for the chat model: `do_together`, `protocol_list`, `protocol_run`, `protocol_draft`. They refuse once the chat has seen outside text
+- [x] Read once more from the owner's sentence to the end, and repaired: a start by itself gave up for 10 minutes after one touch of the mouse; "open Spotify, WhatsApp and Google Chrome" was not understood; long lists of files made a sentence slow; the yes for Clean desk became worthless when a download ended meanwhile; Esc twice did not end the answer of the model that had started it; damaged rows closed the page; the chat kept "working" after a protocol; what is said by "Run now" was not shown or spoken
+- [ ] On the laptop: windows really land left and right; start with Windows "fast startup" (read from the Windows log); wake after sleep; network names; brightness and lock
+- [ ] A timer or reminder as a step; choosing between two programs of the same name by voice; a "say it again differently" for a draft (today: change it on the page)
 
 ### 2. Workshop and council. Branch `work/workshop`
 "Build me a website for my shop." "Ask the council whether I should ..."

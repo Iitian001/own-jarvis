@@ -29,6 +29,7 @@ The page knows it is in the program by `web/src/lib/app.ts` and can say two thin
 | SWARM | `server/swarm`, `server/skills` | `mission.start`, `mission.stop` | missions, agents, steps, skills | `swarm`, `skills` |
 | VOICE | `web/src/voice`, `server/voice` | `voice.control`, binary `mic` | speech_log | `voice` |
 | SCREEN | `server/screen`, `server/fastlane`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
+| PROTOCOLS | `server/protocols`, `web/src/views/protocols`, `web/src/parts/doing.tsx` | | protocols, protocol_runs | `protocols` |
 | MAIL | `server/mail`, `web/src/views/settings/mail.tsx` | | mail_accounts, mail_out | `mail` |
 | IMPROVE | `server/improve`, `web/src/views/improve`, `scripts/start.mjs`, `scripts/changeable.mjs` | | none, it keeps files in `<data>/versions` | `improve` |
 | UI | everything else in `web/` | | | |

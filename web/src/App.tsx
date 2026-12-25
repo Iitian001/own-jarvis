@@ -10,6 +10,7 @@ import { views } from './lib/views.ts';
 import { autoVoice } from './lib/voice.ts';
 import { Approvals } from './parts/approval.tsx';
 import { Composer, Using } from './parts/composer.tsx';
+import { Doing } from './parts/doing.tsx';
 import { Palette } from './parts/palette.tsx';
 import { Setup, setupDone } from './parts/setup.tsx';
 import { CoreCanvas, Stage } from './parts/stage.tsx';
@@ -72,5 +73,5 @@ export function App() {
   if (conn === 'signed-out') return <><CoreCanvas /><div className="boot"><div className="stage" /><div className="signed-out"><h1>This page is not connected</h1>{inApp ? <p>One moment, the window signs itself in.</p> : <p>For your safety, Jarvis opens only from its own link. Go to the Jarvis folder and run <code>npm start</code>. It opens a new page.</p>}</div></div></>;
   const Current = (views.find((v) => v.id === view) ?? views[0])!.Component;
   return <><CoreCanvas />{!ever || setup === null ? <Connecting /> : setup ? <div className="hud in-setup" data-view="setup"><header><h1>Jarvis</h1><p className="state">First start</p></header><div className="stage" /><Setup close={() => setSetup(false)} /><Toasts /></div>
-    : <div className={'hud' + (asks ? ' asking' : '')} data-view={view}><Header /><Guard what="The picture"><Stage>{boot ? <Start done={endBoot} /> : null}</Stage></Guard><main><Lost /><Halted /><div className="scroll" key={view}><Guard what="This page"><Current /></Guard></div><Approvals /><Composer /><Using /></main><Toasts /></div>}<Palette /></>;
+    : <div className={'hud' + (asks ? ' asking' : '')} data-view={view}><Header /><Guard what="The picture"><Stage>{boot ? <Start done={endBoot} /> : null}</Stage></Guard><main><Lost /><Halted /><div className="scroll" key={view}><Guard what="This page"><Current /></Guard></div><Doing /><Approvals /><Composer /><Using /></main><Toasts /></div>}<Palette /></>;
 }

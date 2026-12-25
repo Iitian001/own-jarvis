@@ -19,7 +19,7 @@ const KIND = /^(?:(?:new|word|pdf|text|excel|image|picture|separate|plain) )*(?:
 const SAME = /^(same|other|new|first|last|previous|original|usual|current|old|different|final|latest|next)\b/i;
 const THIS = /^(this|it|that|the window|this window|the current window|window|isko|ise|ye|yeh|is window)$/;
 /** "left", "the right half of the screen", "top left corner", "beech". */
-const place = (s: string): WindowDo | undefined => {
+export const place = (s: string): WindowDo | undefined => {
   const w = s.replace(/^the /, '').replace(/ of (the |my )?(screen|display|monitor)$/, '').replace(/ (half|side|corner|taraf|edge|hisse|hisse me)$/, ''), LEFT = /^(left|baye|bayi|baen)$/, RIGHT = /^(right|daye|dayi|daen)$/;
   if (LEFT.test(w)) return 'left'; if (RIGHT.test(w)) return 'right'; if (/^(top|upar)$/.test(w)) return 'top'; if (/^(bottom|neeche|niche)$/.test(w)) return 'bottom'; if (/^(middle|center|centre|beech|bich)$/.test(w)) return 'center';
   if (/^(other|second|next|dusri|doosri|dusre) (screen|monitor|display)$/.test(w)) return 'next'; const c = /^(top|upper|bottom|lower|upar|neeche) (left|right)$/.exec(w); return c ? (`${/top|upper|upar/.test(c[1]!) ? 'top' : 'bottom'}${c[2]!}` as WindowDo) : undefined;
