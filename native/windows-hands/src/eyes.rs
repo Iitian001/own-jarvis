@@ -202,8 +202,8 @@ pub fn start() {
         let (mut sub, mut cur, mut focus_on): (Option<IUIAutomationElement>, isize, bool) = (None, 0, false); let mut since = Instant::now();
         loop {
             // Settings, File Explorer and other programs put their content in a moment after the window, and do not always tell. So a window that is new in front, or still almost empty, is read again by itself.
-            let young = cur != 0 && since.elapsed().as_secs() < 12 && (since.elapsed().as_millis() < 1500 || MODEL.read().unwrap().as_ref().is_some_and(|m| m.hwnd == cur && thin(m)));
-            { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(if young { 250 } else { 1000 })).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
+            let empty = MODEL.read().unwrap().as_ref().is_some_and(|m| m.hwnd == cur && thin(m)); let young = cur != 0 && (since.elapsed().as_millis() < 1500 || empty);
+            { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(if young && since.elapsed().as_secs() < 12 { 250 } else { 1000 })).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
             let on = WATCH.load(SeqCst); if young && on && DIRTY_AT.load(SeqCst) == 0 { dirty(0) }
             let fg = if on { let h = unsafe { GetForegroundWindow().0 as isize }; FG.store(h, SeqCst); h } else { 0 };
             if fg != cur { unsafe {
