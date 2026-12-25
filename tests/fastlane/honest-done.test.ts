@@ -94,3 +94,15 @@ test('a lost watcher in the middle of a step is not finished, and the step is no
     const x = await r.say('fill hello in this notepad'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say ?? '', /Not finished|middle of a step/); assert.equal(typed, 1); await sleep(20);
   } finally { await r.app.close(); }
 });
+
+test('text longer than the list shows is read whole: right is done, a wrong end is not', async () => {
+  const long = 'word '.repeat(60).trim(), clip = (s: string) => s.slice(0, 200) + '…', l = (value: string): Look => ({ epoch: 1, at: 0, lane: 'desktop', app: 'notepad.exe', title: 'a - Notepad', controls: [{ ref: 'd1', role: 'edit', name: 'Text editor', value, focused: true }] });
+  assert.equal(fieldHolds(l(clip(long)), { text: long, replace: true }), true); assert.equal(fieldHolds(l(clip('x' + long)), { text: long, replace: true }), false); assert.equal(fieldHolds(l('word word…'), { text: long, replace: true }), false);
+  for (const [spoil, before] of [[false, ''], [true, ''], [false, 'y'.repeat(230)]] as const) {
+    const r = await rig(() => [`fill * = ${long}`, 'done']); try {
+      const w = r.d.win('notepad.exe', 'a - Notepad', [r.d.edit('Text editor', before)]), e = w.ctl[0]!; w.focus = e.id;
+      if (spoil) { const real = r.d.do.bind(r.d); r.d.do = async (s, m) => { const x = await real(s, m); if (s.some((y) => y.do === 'type')) e.value = e.value!.slice(0, -4) + 'oops'; return x; }; }
+      const x = await r.say('fill this window with the story I like'); assert.ok(x.handled, JSON.stringify(x)); assert.equal(x.ok, !spoil, JSON.stringify([x, before.length])); if (spoil) assert.match(x.say ?? '', /Not finished/);
+    } finally { await r.app.close(); }
+  }
+});

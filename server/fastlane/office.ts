@@ -16,6 +16,7 @@ export type OfficeAct =
   | { do: 'office'; app: OfficeApp; act: 'bold' }
   | { do: 'office'; app: 'excel'; act: 'goto'; cell: string };
 
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const place = (c: { ref: string; automationId?: string; aid?: string }): At => (c.automationId || c.aid ? { automationId: (c.automationId ?? c.aid)! } : { ref: c.ref });
 
 export class Office {
@@ -60,10 +61,15 @@ export class Office {
   private async typeWord(text: string, by: By): Promise<string> {
     if (!text.trim()) throw new Unsure('What should I type in Word?');
     await this.front('word', by);
-    const doc = await this.until(by, (l) => { const no = this.ready('word', l); if (no) return no; const d = wordDoc(l); return d ? { d } : 'I cannot find the Word document by its control id.'; });
-    await this.act({ do: 'type', into: place(doc.d), text, replace: true }, by);
-    await this.check(by, text, {}, 'the Word document shows something else than I typed.');
-    return 'Done.';
+    const doc = await this.until(by, (l) => { const no = this.ready('word', l); if (no) return no; const d = wordDoc(l); return d ? { d, l } : 'I cannot find the Word document by its control id.'; });
+    // Added at the end, never in place of what stands there. A space keeps it apart from the last word.
+    const signal = this.d.who(by).signal, read = async (l: Look): Promise<string | undefined> => { const d = wordDoc(l); return d && this.c.whole(d, 'desktop', signal, true); }, count = (s: string): number => flat(s).split(flat(text)).length - 1;
+    const was = await read(doc.l), t = was && /\S$/.test(was) ? ` ${text}` : text;
+    await this.act({ do: 'type', into: place(doc.d), text: t, replace: false }, by);
+    for (const end = Date.now() + 1500; ; await sleep(60, signal)) {
+      const now = await read(await this.look(by)); if (now !== undefined && flat(now).startsWith(flat(was ?? '')) && count(now) > count(was ?? '')) return 'Done.';
+      if (Date.now() > end) throw new Unsure(now === undefined ? 'I typed it at the end, but I cannot read the Word document back, so please check it.' : 'Not finished: the Word document shows something else than I typed.');
+    }
   }
 
   private async goto(addr: string, by: By): Promise<string> {

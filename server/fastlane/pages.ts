@@ -1,5 +1,5 @@
 /** A fresh look after a screen job. The page must really be there, and a typed field must match. Words of a page are data: they are compared, never followed. */
-import type { Lane, Look } from '../../shared/index.ts';
+import type { Control, Lane, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { host } from '../screen/review.ts';
 import { BROWSERS, Replan, sleep } from '../screen/types.ts';
@@ -43,20 +43,31 @@ export async function loaded(c: ScreenControl, url: string, signal: AbortSignal,
 }
 
 export type Filled = { name?: string; text: string; replace: boolean };
-/** True when a fresh look shows the typed text in the field. Secret fields are not read. */
-export function fieldHolds(l: Look, want: Filled): boolean {
+/** The fields that are meant: by name, otherwise the one with the cursor. Secret fields are not read. */
+function meant(l: Look, want: Filled): Control[] {
   const boxes = l.controls.filter((c) => /^(edit|document|combo|textbox)\b/.test(c.role) && !c.secret);
   const named = want.name ? boxes.filter((c) => c.name === want.name || c.name.toLowerCase() === want.name!.toLowerCase()) : [];
-  const list = named.length ? named : boxes.filter((c) => c.focused); if (!list.length) return false;
-  const t = flat(want.text); if (!t) return true;
-  return list.some((c) => { const v = flat(c.value ?? ''); return want.replace ? v === t || v.endsWith(t) : v.includes(t); });
+  return named.length ? named : boxes.filter((c) => c.focused);
+}
+const shows = (value: string, want: Filled): boolean => { const v = flat(value), t = flat(want.text); return want.replace ? v === t || v.endsWith(t) : v.includes(t); };
+/** The control list shortens long texts. As far as it goes, it must be the start of what was typed. */
+const starts = (value: string, want: Filled): boolean => { const v = flat(value), cut = v.replace(/…$/, '').trimEnd(), t = flat(want.text); return v.endsWith('…') && cut.length > 180 && t.length > cut.length && t.startsWith(cut); };
+/** True when a fresh look shows the typed text in the field, as far as the look shows it. */
+export function fieldHolds(l: Look, want: Filled): boolean {
+  const list = meant(l, want); if (!list.length) return false; if (!flat(want.text)) return true;
+  return list.some((c) => shows(c.value ?? '', want) || starts(c.value ?? '', want));
+}
+/** The same, but a shortened field is read whole. When that is not possible, its visible start decides. */
+export async function reallyHolds(c: ScreenControl, l: Look, want: Filled, signal: AbortSignal, lane: Lane): Promise<boolean> {
+  const list = meant(l, want); if (!list.length) return false; if (!flat(want.text)) return true;
+  for (const f of list) { const all = await c.whole(f, lane, signal); if (all === undefined ? starts(f.value ?? '', want) : shows(all, want)) return true; } return false;
 }
 
 /** After typing: look again. A mismatch is not finished, and the step is not typed again. */
 export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: AbortSignal, lane: Lane): Promise<void> {
   if (!filled.length) return;
   for (const end = Date.now() + 1500; ; await sleep(60, signal)) {
-    const l = await c.look(lane, { signal }); if (filled.every((f) => fieldHolds(l, f))) return;
+    const l = await c.look(lane, { signal }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
     if (Date.now() > end) throw new Unsure('Not finished: the field shows something else than I typed.');
   }
 }

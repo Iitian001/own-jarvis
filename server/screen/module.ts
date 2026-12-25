@@ -9,7 +9,7 @@ import { Hands, helperLog, type HandsApi } from './hands.ts';
 import { OwnerMoved, Pressed, Refused, Replan, sleep, WINDOW_DO, type At, type Step, type Who } from './types.ts';
 import { one } from './review.ts';
 import { findPlace } from './find.ts';
-import { broken, fieldHolds, loaded } from '../fastlane/pages.ts';
+import { broken, reallyHolds, loaded } from '../fastlane/pages.ts';
 import { withoutHistory } from '../fastlane/maps.ts';
 
 /** Reasons it cannot run on this system at all. Windows has the helper; other systems have no input watcher, so nothing moves. */
@@ -105,7 +105,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
                 if (r.n > 0 || r.err) {
                   for (let k = 0; k < r.n; k++) done.push(a.steps[i + k]!.do); i += r.n;
                   if (r.err) { note = `Step ${done.length + 1} (${a.steps[i]?.do ?? s.do}) was not done: ${r.err.message}`; break; }
-                  const typed = a.steps.slice(i - r.n, i).filter((x) => x.do === 'type'); if (typed.length) { const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch(() => null); if (l) for (const x of typed) if (x.do === 'type' && x.text && !fieldHolds(l, { text: x.text, replace: x.append !== true, ...('name' in x && x.name ? { name: x.name } : {}) })) { note = 'Not finished: the field shows something else than I typed.'; break; } }
+                  const typed = a.steps.slice(i - r.n, i).filter((x) => x.do === 'type'); if (typed.length) { const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch(() => null); if (l) for (const x of typed) if (x.do === 'type' && x.text && !(await reallyHolds(c, l, { text: x.text, replace: x.append !== true, ...('name' in x && x.name ? { name: x.name } : {}) }, w.signal, a.lane))) { note = 'Not finished: the field shows something else than I typed.'; break; } }
                   if (note) break; continue;
                 }
               }
@@ -121,7 +121,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
             const last = a.steps[done.length - 1], bad = last?.do === 'open' ? broken(l) : undefined;
             if (bad) note = `Not finished: the page did not load: ${bad}.`;
             else if (last?.do === 'open' && last.url) try { await loaded(c, last.url, w.signal, a.lane); } catch (e) { note = e instanceof Error ? e.message : 'Not finished: the page did not load.'; }
-            else if (last?.do === 'type' && last.text && !fieldHolds(l, { text: last.text, replace: last.append !== true, ...('name' in last && last.name ? { name: last.name } : {}) })) note = 'Not finished: the field shows something else than I typed.';
+            else if (last?.do === 'type' && last.text && !(await reallyHolds(c, l, { text: last.text, replace: last.append !== true, ...('name' in last && last.name ? { name: last.name } : {}) }, w.signal, a.lane))) note = 'Not finished: the field shows something else than I typed.';
           }
           const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : (note || head);
         }),

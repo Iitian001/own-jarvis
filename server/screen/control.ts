@@ -4,7 +4,7 @@ import { normalUrl } from '../core/gate.ts';
 import type { ModuleContext, ServiceMap } from '../core/module.ts';
 import type { HandsApi, Msg } from './hands.ts';
 import { Desktop, isOwnPage, maybeDone, type Strip, type Tab, type Win } from './desktop.ts';
-import { extras } from './extras.ts';
+import { extras, fields } from './extras.ts';
 import { findPlace } from './find.ts';
 import { programId } from './programs.ts';
 import { block, BROWSERS, chord, describe, fileName, inFolder, gateAction, host, norm, offLimits, one, review, type Policy } from './review.ts';
@@ -252,6 +252,12 @@ export class ScreenControl {
     const l = await this.driver(lane).look({ ...o, picturesOk: !blocked }); if (lane === 'desktop' && offLimits(l)) throw new Refused('block', `${l.app} is off limits.`); this.labels(o.run, l); if (o.run) this.stale.delete(o.run);
     if (l.jpeg) this.x.ws.broadcastBinary(3, l.epoch, Buffer.from(l.jpeg.data, 'base64'));
     return l;
+  }
+  /** The text of a field. The control list shortens a long one, and then it is read whole from the window. undefined: it cannot be read. `deep`: also ask the window when the list shows no text at all, as with Word. */
+  async whole(c: Control, lane: Lane, signal: AbortSignal, deep = false): Promise<string | undefined> {
+    if (c.secret) return undefined; const v = c.value; if (v === undefined ? !deep : !/…$/.test(v)) return v; const cut = norm((v ?? '').replace(/…$/, ''));
+    const f = await this.driver(lane).fact({ do: 'type', into: { ref: c.ref }, text: '' }, signal, true).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; });
+    return fields(f?.content).find(([n, x]) => (n === norm(c.name) || n === 'field') && norm(x).startsWith(cut) && !/…$/.test(x) && x !== '(cannot read)')?.[1];
   }
   /** Whatever is on screen is private, and it is outside text. */
   labels(run: RunHandle | undefined, l: Pick<Look, 'url'>): void { run?.mark({ private: true, untrusted: true, sites: [host(l.url) || 'laptop'] }); }

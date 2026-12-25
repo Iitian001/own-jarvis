@@ -161,6 +161,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
       const now = (f.value ?? '').trim(), nav = /^(NameBox|Box)$/i.test(f.automationId ?? '') || /^(name box|namenfeld)$/i.test(f.name);
       if (!nav && now && now !== a.text.trim()) return ask('unclear', `this would overwrite "${one(now, 80)}"`);
     }
+    if (desk && OFFICE.test(app) && a.into && f.role === 'document' && (f.value ?? '').trim()) return ask('unclear', `this adds to the end of a document that already says "${one(f.value!.trim(), 80)}"`);
     return GO;
   }
   if (a.do === 'drag') {
