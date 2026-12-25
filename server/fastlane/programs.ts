@@ -14,7 +14,7 @@ const FOLDER = '(desktop|documents?|downloads?|pictures?|music|videos?)', full =
 /** A name Windows takes for a file or a folder, and that cannot reach another place. */
 const okName = (s: string): boolean => /^[^\\/:*?"<>|\p{Cc}]{1,100}$/u.test(s) && !/^[. ]|[. ]$/.test(s);
 /** "save it as a pdf", "as my template": a kind of file, not a name. */
-const KIND = /^(?:(?:new|word|pdf|text|excel|image|picture|separate|plain) )*(?:pdf|word|docx?|txt|text|template|image|picture|photo|jpe?g|png|draft|file|document|copy|backup|version|format|note|default|own|one)s?(?: (?:file|document|copy|version|format))?$/i;
+const KIND = /^(?:(?:new|word|pdf|text|excel|image|picture|separate|plain) )*(?:pdf|word|docx?|txt|text|template|image|picture|photo|jpe?g|png|draft|file|document|copy|backup|version|format|default|own|one)s?(?: (?:file|document|copy|version|format))?$/i;
 /** "as the same name", "as the original": that points at a file that is there already. */
 const SAME = /^(same|other|new|first|last|previous|original|usual|current|old|different|final|latest|next)\b/i;
 const THIS = /^(this|it|that|the window|this window|the current window|window|isko|ise|ye|yeh|is window)$/;

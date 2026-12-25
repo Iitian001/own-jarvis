@@ -35,6 +35,7 @@ export function wake(text: string, name = 'jarvis', acoustic = false): Wake {
     if (!a) return { hit: true, command: '' };                       // only "Hey" came through
     if (DECOY.test(a.w)) return { hit: false, command: '' };
     if (k && a.w[0] === name[0]) return { hit: true, command: rest(a.end) }; // "Hey jobys": the small model's favourite mistake
+    if (a.w.length > 7 && lev(a.w, 'hey' + name) <= 3) return { hit: true, command: rest(a.end) }; // heard as one word: "Hagearvis"
     if (lev(a.w, name) <= 3) return { hit: true, command: rest(a.end) };
     if (b && lev(a.w + b.w, name) <= 3) return { hit: true, command: rest(b.end) }; // "job is", "jar of us"
   }
