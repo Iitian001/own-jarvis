@@ -22,13 +22,13 @@ const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|
 const DOCS = /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|mp4|mp3|epub)$/i;
 /** Names of documents in the usual folders, so "open my resume" needs no search. Names only; nothing is read. */
 class Files {
-  private list: { names: string[]; path: string }[] = []; private at = 0; private busy = false;
-  get(): { names: string[]; path: string }[] { if (Date.now() - this.at > 60_000) void this.scan(); return this.list; }
+  private list: { names: string[]; path: string }[] = []; private at = 0; private busy = false; /** something changed while looking */ private stale = false;
+  get(): { names: string[]; path: string }[] { if (!this.busy && Date.now() - this.at > 60_000) void this.scan(); return this.list; }
   private folder: (name: string) => string | undefined; private learn: () => Promise<void>; private learned?: Promise<void>; constructor(folder: (name: string) => string | undefined, learn: () => Promise<void>) { this.folder = folder; this.learn = learn; }
   async scan(): Promise<void> {
-    if (this.busy) return; this.busy = true; this.at = Date.now(); await (this.learned ??= this.learn()); const dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => this.folder(d) ?? []); const out = new Map<string, { names: string[]; path: string }>();
+    if (this.busy) { this.stale = true; return; } this.busy = true; this.at = Date.now(); await (this.learned ??= this.learn()); const dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => this.folder(d) ?? []); const out = new Map<string, { names: string[]; path: string }>();
     for (const d of new Set(dirs)) for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) { if (e.isDirectory() && !/^[.$]/.test(e.name) && out.size < 3000) { out.set(path.join(d, e.name), { names: [e.name], path: path.join(d, e.name) + path.sep }); continue; } if (!e.isFile() || !DOCS.test(e.name) || out.size > 3000) continue; const n = path.parse(e.name).name.replace(/[_\-.]+/g, ' ').trim(); if (n.length > 2) out.set(path.join(d, e.name), { names: [n, e.name], path: path.join(d, e.name) }); }
-    this.list = [...out.values()]; this.busy = false;
+    this.list = [...out.values()]; this.busy = false; if (this.stale) { this.stale = false; await this.scan(); }
   }
 }
 /** Words with a capital that can stand between a name and its number without being another person. */
@@ -108,7 +108,7 @@ export default defineModule({
       const work = async (signal: AbortSignal): Promise<void> => {
         const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text: o.text, signal });
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = job.saidBack ? undefined : await job.seen(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag)) throw e; await plan(); } return; }
+        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = job.saidBack ? undefined : await job.seen(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again: ${e.message}`); await plan(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
