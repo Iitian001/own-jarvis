@@ -15,7 +15,7 @@ impl Dib {
 }
 impl Drop for Dib { fn drop(&mut self) { unsafe { SelectObject(self.dc, self.was); let _ = DeleteObject(self.bmp.into()); let _ = DeleteDC(self.dc); } } }
 
-pub struct Text { pub l: IDWriteTextLayout, pub w: f32, pub h: f32 }
+pub struct Text { pub l: IDWriteTextLayout, pub w: f32, pub h: f32, /** never outside its own lines */ cut: bool }
 /// What all pictures share.
 pub struct Art { draw: ID2D1Factory, write: IDWriteFactory, font: HSTRING }
 #[derive(Clone, Copy, PartialEq)]
@@ -29,7 +29,10 @@ impl Art {
     pub fn text(&self, t: &str, size: f32, bold: bool, width: f32, fit: Fit) -> Result<Text> { unsafe {
         let f = self.write.CreateTextFormat(&self.font, None, if bold { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL }, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en"))?; f.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, (size * 1.42).round(), (size * 1.1).round())?;
         if fit != Fit::Wrap { let s = self.write.CreateEllipsisTrimmingSign(&f)?; f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &s)?; } if fit == Fit::One { f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)? }
-        let u: Vec<u16> = t.encode_utf16().collect(); let max = if let Fit::Lines(n) = fit { (size * 1.42).round() * n as f32 } else { 1e6 }; let l = self.write.CreateTextLayout(&u, &f, width.max(1.0), max)?; let mut m = DWRITE_TEXT_METRICS::default(); l.GetMetrics(&mut m)?; Ok(Text { l, w: m.widthIncludingTrailingWhitespace.min(width), h: m.height.min(max) })
+        let u: Vec<u16> = t.encode_utf16().collect(); let max = if let Fit::Lines(n) = fit { (size * 1.42).round() * n as f32 } else { 1e6 }; let mut l = self.write.CreateTextLayout(&u, &f, width.max(1.0), max)?;
+        // Counted by hand: what does not fit is cut at the end of the last line, and that is shown.
+        if let Fit::Lines(n) = fit { let mut q = [DWRITE_LINE_METRICS::default(); 64]; let mut c = 0; let all = l.GetLineMetrics(Some(&mut q), &mut c); if c > n || all.is_err() { let end: usize = q[..(n as usize).min(64)].iter().map(|x| x.length as usize).sum(); let mut v = u[..end.min(u.len())].to_vec(); while v.last().is_some_and(|c| *c <= 32) { v.pop(); } v.truncate(v.len().saturating_sub(2)); if v.last().is_some_and(|c| (0xD800..0xDC00).contains(c)) { v.pop(); } v.push(0x2026); l = self.write.CreateTextLayout(&v, &f, width.max(1.0), max)?; } }
+        let mut m = DWRITE_TEXT_METRICS::default(); l.GetMetrics(&mut m)?; Ok(Text { l, w: m.widthIncludingTrailingWhitespace.min(width), h: m.height.min(max), cut: matches!(fit, Fit::Lines(_)) })
     } }
 }
 
@@ -41,7 +44,7 @@ fn color(c: Rgb, a: f32) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c[0], g: c[1], b: c
 pub fn rect(r: [f32; 4]) -> D2D_RECT_F { D2D_RECT_F { left: r[0], top: r[1], right: r[2], bottom: r[3] } }
 impl Pen<'_> {
     fn brush(&self, c: Rgb, a: f32) -> Option<ID2D1SolidColorBrush> { unsafe { self.rt.CreateSolidColorBrush(&color(c, a), None).ok() } }
-    pub fn text(&self, t: &Text, x: f32, y: f32, c: Rgb) { if let Some(b) = self.brush(c, 1.0) { unsafe { self.rt.DrawTextLayout(Vector2 { X: x, Y: y }, &t.l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) } } }
+    pub fn text(&self, t: &Text, x: f32, y: f32, c: Rgb) { if let Some(b) = self.brush(c, 1.0) { unsafe { self.rt.DrawTextLayout(Vector2 { X: x, Y: y }, &t.l, &b, if t.cut { D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP } else { D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT }) } } }
     pub fn fill(&self, r: [f32; 4], k: f32, c: Rgb, a: f32) { if let Some(b) = self.brush(c, a) { unsafe { self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(r), radiusX: k, radiusY: k }, &b) } } }
     pub fn frame(&self, r: [f32; 4], k: f32, c: Rgb, a: f32, thick: f32) { if let Some(b) = self.brush(c, a) { unsafe { self.rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: rect(r), radiusX: k, radiusY: k }, &b, thick, None) } } }
     pub fn line(&self, x0: f32, y0: f32, x1: f32, y1: f32, c: Rgb, a: f32, thick: f32) { if let Some(b) = self.brush(c, a) { unsafe { self.rt.DrawLine(Vector2 { X: x0, Y: y0 }, Vector2 { X: x1, Y: y1 }, &b, thick, None) } } }

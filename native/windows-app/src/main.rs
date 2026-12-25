@@ -13,7 +13,7 @@ fn go() -> i32 { unsafe {
     let arg = std::env::args().nth(1).unwrap_or_default();
     // These would let another program put a debugger or another browser behind our window.
     for (k, _) in std::env::vars_os() { if k.to_string_lossy().to_uppercase().starts_with("WEBVIEW2_") { std::env::remove_var(k) } }
-    if arg == "--top" { conf::SIDE.store(true, std::sync::atomic::Ordering::SeqCst) } let bad = conf::load(); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); std::panic::set_hook(Box::new(|p| conf::log(&format!("crash: {p}"))));
+    if arg == "--top" { conf::SIDE.store(true, std::sync::atomic::Ordering::SeqCst) } let bad = conf::load(); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); std::panic::set_hook(Box::new(|p| { conf::log(&format!("crash: {p}")); /* half a bar (without its connection, say) is worse than none: side.rs starts a new one */ if conf::SIDE.load(std::sync::atomic::Ordering::SeqCst) { std::process::exit(3) } }));
     match arg.as_str() {
         "--setup" => return match setup::start_menu() { Ok(()) => 0, Err(e) => { conf::log(&format!("Start menu: {e}")); 1 } },
         "--remove" => { setup::remove(); return 0 }
