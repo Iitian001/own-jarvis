@@ -4,7 +4,7 @@ import { inside, type Places } from './places.ts';
 import { laptop } from './os/os.ts';
 
 export const SKIP = new Set(['node_modules', '.git', 'appdata', '$recycle.bin', 'system volume information', '.cache', '__pycache__', '.venv', 'venv']);
-export const TEXT = /\.(txt|md|markdown|csv|tsv|log|json|jsonl|xml|ya?ml|toml|ini|cfg|conf|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|sql|sh|ps1|bat|cmd|tex|srt|vtt|ics|vcf|rtf|svg|env\.example)$/i;
+export const TEXT = /(?:\.(?:txt|md|markdown|csv|tsv|log|json|jsonl|xml|ya?ml|toml|ini|cfg|conf|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|sql|sh|ps1|bat|cmd|tex|srt|vtt|ics|vcf|rtf|svg|env\.example|vue|svelte|astro|mts|cts|kts|swift|dart|scala|less|sass|cshtml|razor|csproj|gradle|tf|erb|ejs|hbs|twig|graphql|prisma)|(?:^|[\\/])dockerfile)$/i;
 export const TYPES: Record<string, RegExp> = { document: /\.(pdf|docx?|odt|rtf|txt|md|epub)$/i, spreadsheet: /\.(xlsx?|xlsm|ods|csv)$/i, presentation: /\.(pptx?|odp)$/i, picture: /\.(jpe?g|png|gif|webp|bmp|heic|tiff?|svg)$/i, video: /\.(mp4|mkv|mov|avi|webm|wmv)$/i, music: /\.(mp3|wav|flac|m4a|ogg|aac|wma)$/i, archive: /\.(zip|7z|rar|tar|gz)$/i };
 
 export type FindAsk = { name?: string; containing?: string; type?: string; folder?: string; days?: number; max: number };

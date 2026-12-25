@@ -8,7 +8,7 @@ import { makeSkill } from './forge.ts';
 import { runSandboxed } from './sandbox.ts';
 import { Draft, Skills } from './store.ts';
 
-const Name = z.string().min(2).max(48), Sha = z.string().length(64);
+const Name = z.string().min(2).max(48), Part = z.string().max(60), Sha = z.string().length(64);
 
 export default defineModule({
   id: 'skills',
@@ -24,12 +24,18 @@ export default defineModule({
     ctx.http.route('PATCH /api/skills/:name', { body: z.object({ state: z.enum(['active', 'off']), sha: Sha }) }, (r) => { try { if (r.body.state === 'off') return { ok: skills.off(r.params.name!) }; skills.activate(r.params.name!, r.body.sha, 'page'); return { ok: true }; } catch (e) { return { ok: false, why: errorText(e) }; } });
     ctx.http.route('DELETE /api/skills/:name', {}, (r) => ({ ok: skills.remove(r.params.name!) }));
 
+    // Ready-made guides: only on and off, their text belongs to the code.
+    ctx.http.route('GET /api/skill-packs', {}, () => skills.packs.view());
+    ctx.http.route('GET /api/skill-packs/:name', {}, (r) => { const t = skills.packs.text(r.params.name!); if (!t) throw new HttpError(404, 'There is no such skill.'); return t; });
+    ctx.http.route('PATCH /api/skill-packs/:name', { body: z.object({ on: z.boolean() }) }, (r) => { if (!skills.packs.set(r.params.name!, r.body.on)) throw new HttpError(404, 'There is no such skill.'); return { ok: true }; });
+
     ctx.tools.register(defineTool({
-      name: 'use_skill', title: 'Use a skill', core: true, description: 'Use one of the skills listed in your instructions. A guide gives back steps to follow; other skills run and give back a result.',
-      input: z.object({ name: Name, args: z.record(z.string(), z.unknown()).default({}) }),
+      name: 'use_skill', title: 'Use a skill', core: true, description: 'Use one of the skills or guides you were told about. A guide gives back steps to follow; other skills run and give back a result. The name of a group (such as developer) lists its guides. part: one further part of a guide, when its text sends you there.',
+      input: z.object({ name: Name, args: z.record(z.string(), z.unknown()).default({}), part: Part.optional() }),
       risk: 1, kind: 'local', reversible: true, flow: { echoes: true }, timeoutMs: 20 * 60_000, // it may wait for the owner's OK inside
-      preview: (a) => `${a.name} ${JSON.stringify(a.args)}`, bind: (a) => { const s = skills.get(a.name); return s?.state === 'active' ? s.sha : ''; },
+      preview: (a) => `${a.name}${a.part ? `, ${a.part}` : ''} ${JSON.stringify(a.args)}`, bind: (a) => { const s = skills.get(a.name); return s?.state === 'active' ? s.sha : skills.packs.sha(a.name); },
       run: async (a, c) => {
+        if (!skills.inUse(a.name) && skills.packs.has(a.name)) return skills.packs.open(a.name, a.part); // addresses in it do not count as seen
         const parent = ctx.runs.get(c.runId); if (!parent) throw new Error('This work is already over.');
         const r = await skills.run(a.name, a.args, parent, c.callId, c.report, c.signal), t = typeof r.value === 'string' ? r.value : JSON.stringify(r.value); if (r.guide) c.mark({ urls: urlsIn(t) }); return r.untrusted ? wrapOutside(t, `skill ${a.name}`) : t;
       },
@@ -55,9 +61,10 @@ export default defineModule({
     }));
   },
   async start(ctx) {
+    const guides = (ctx.services.get('skills') as Skills).packs;
     const set = (status: 'ok' | 'broken', detail: string) => ctx.health.set({ part: 'skills', label: 'Skills', status, detail });
     // A real check: the sandbox starts, calculates, and has nothing to reach the outside with.
-    try { const r = await runSandboxed(ctx.safety, { code: 'export default (a) => [a.x * 2, typeof fetch, typeof process, typeof require].join()', args: { x: 21 }, signal: ctx.safety.signal }); if (r !== '42,undefined,undefined,undefined') throw new Error('the sandbox gave a wrong answer'); set('ok', 'The sandbox for self-made skills works.'); }
+    try { const r = await runSandboxed(ctx.safety, { code: 'export default (a) => [a.x * 2, typeof fetch, typeof process, typeof require].join()', args: { x: 21 }, signal: ctx.safety.signal }); if (r !== '42,undefined,undefined,undefined') throw new Error('the sandbox gave a wrong answer'); set(guides.problems.length ? 'broken' : 'ok', `${guides.count} ready-made guides.${guides.problems.length ? ` Left out, because of a mistake in the file: ${guides.problems.slice(0, 3).join('; ')}.` : ''} The sandbox for self-made skills works.`); }
     catch (e) { if (!ctx.safety.state.halted) set('broken', `Program skills are off: ${errorText(e)}`); }
   },
 });

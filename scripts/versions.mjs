@@ -18,7 +18,7 @@ export const sha = (x) => createHash('sha256').update(x).digest('hex');
 
 /* ---------- files ---------- */
 /** Only these are ever loaded, built or run. A note the owner drops into the folder changes nothing. */
-const CODE = new Set(['server', 'shared', 'web', 'native', 'scripts', 'tests', 'package.json', 'package-lock.json', 'tsconfig.json', '.npmrc']);
+const CODE = new Set(['server', 'shared', 'web', 'native', 'scripts', 'skills', 'tests', 'package.json', 'package-lock.json', 'tsconfig.json', '.npmrc']);
 export const matters = (rel) => CODE.has(rel.split('/')[0]);
 const NOT = new Set(['node_modules', '.git', 'data', 'models', 'prototypes', 'dist', 'web/dist', 'native/windows-hands/target', 'native/windows-app/target', 'docs/images']), JUNK = /(^\.(env|DS_Store)|\.(log|sqlite(-\w+)?|swp|tmp|key|pem)$|~$)/i;
 /** All files below `root` as path -> absolute path. Links are never followed: they are reported. */

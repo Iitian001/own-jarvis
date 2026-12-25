@@ -47,7 +47,11 @@
 | Other AI providers by address and key | 🟡 | Practice server |
 | Smart home, calendar entries, tool servers (MCP) | 🟡 | Practice servers |
 | Outlook mail | ❌ not possible yet | Microsoft needs its own sign-in |
-| Chrome, Edge and Electron controls after the accessibility wake | 🟡 | Linux tests of the rules and the helper source. The real wake needs Windows: `tests/windows/uia-wake-live.ts`. Never on the laptop |
+| Chrome, Edge and Electron controls after the accessibility wake | 🟡 | Windows, 25 Dec, branch `work/uia-wake` alone: `tests/windows/uia-wake-live.ts` passed with the browser that is there (24 controls). Chrome and VS Code by name, and the joined helper: not yet. Never on the laptop |
+| **`work/join` as a whole** (`grok-research`, `work/next`, skill packs, newly built Windows programs) | 🟡 | Linux, 25 Dec: type check, page build and all unit tests, one known failure in `tests/fastlane/grammar.test.ts` ("type 500 into cell B2"). **Not one line of it ran on Windows in this form**: GitHub's machines were blocked |
+| Command bar, five tasks in one sentence | 🟡 | Windows, 25 Dec, in films of an older build (`work/film`, `work/film2`). Faults seen there are repaired, the repairs were not all looked at again |
+| Own names, Play on any page, old Calculator with the keys of the number pad | 🟡 | Linux, pretend desktop |
+| Skill packs: 37 ready-made guides | 🟡 | Linux, practice AI |
 | Window picture when the control list stays thin | 🟡 | Linux tests (`tests/screen/window-picture.test.ts`): thin list takes one cropped window picture; rich list takes none; pixel click asks; outside text cannot approve. Real multi-monitor capture cannot be proven on this Linux machine |
 | AutomationId on Office ribbon and Teams meeting buttons | 🟡 | Linux tests of find-by-id, German names, and that hang-up and Send still ask. Real Word, Excel and Teams need Windows |
 | Second monitor, several screen scales | ❌ | |

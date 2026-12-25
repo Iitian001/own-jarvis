@@ -27,7 +27,7 @@ The page knows it is in the program by `web/src/lib/app.ts` and can say two thin
 | Approval key | `native/windows-hands` (`approve.rs`), `server/core/app.ts` | helper event `answer` with `via: hardware-key` | | |
 | BRAIN | `server/brain`, `server/auth`, `server/providers` | `chat.send`, `chat.stop` | conversations, messages, msg_fts, native_items, summaries, providers; writes usage | `brain`, `auth`, `providers` |
 | TOOLS | `server/tools`, `server/memory`, `server/contacts`, `server/schedule`, `server/mcp` | | memories, mem_fts, memory_tombstones, contacts, jobs, fires, nudges, mcp_servers, mcp_tools | `memory`, `contacts`, `schedule` |
-| SWARM | `server/swarm`, `server/skills` | `mission.start`, `mission.stop` | missions, agents, steps, skills | `swarm`, `skills` |
+| SWARM | `server/swarm`, `server/skills` | `mission.start`, `mission.stop` | missions, agents, steps, skills. Ready-made guides are files in `skills/packs`, read by `server/skills/packs.ts` | `swarm`, `skills` |
 | WORKSHOP | `server/workshop`, `native/windows-box` | | projects | `workshop` |
 | VOICE | `web/src/voice`, `server/voice` | `voice.control`, binary `mic` | speech_log | `voice` |
 | SCREEN | `server/screen`, `server/fastlane`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
