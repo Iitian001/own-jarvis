@@ -160,6 +160,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   }
   if (a.do === 'press') {
     if (desk && !a.button && a.count !== 2 && LOCAL.test(app) && f.class === '#32770' && /^save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'Save' && wants(SAVE, p.ownerText) && plainSave(f.saveAs)) return GO;
+    if (desk && !a.button && a.count !== 2 && f.class === '#32770' && /^confirm save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'No') return GO; // keeps the old file
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
     if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
     return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);

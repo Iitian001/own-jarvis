@@ -4,7 +4,7 @@
  */
 import type { BrainService, Lane, Look, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
-import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step } from '../screen/types.ts';
+import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
 import { findControl } from '../screen/find.ts';
 import { lookText } from '../screen/module.ts';
 import { appNames, type Act, type Contact } from './grammar.ts';
@@ -42,7 +42,8 @@ export class Job {
   /** The owner's own words. For a job the chat model wrote, that is not the text of the job: words of the model never count as the owner's. */ private ownerText: string;
   /** The steps after the running one, as far as they are single steps in the same place. */ private ahead?: () => Promise<Step[]>;
   constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; this.web = new Web({ control: d.control, who: (by) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }) }); }
-  private step(s: Step, by: By): Promise<unknown> { return this.d.control.act(s, this.lane, { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }); }
+  private who(by: By): Who { return { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }; }
+  private step(s: Step, by: By): Promise<unknown> { return this.d.control.act(s, this.lane, this.who(by)); }
 
   async act(a: Act, by: By): Promise<void> {
     this.signal.throwIfAborted();
@@ -90,7 +91,7 @@ export class Job {
     for (const end = Date.now() + waitMs; ; ) {
       const l = await this.d.control.look(this.lane, { signal: this.signal }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
       const { hit, many } = findControl(l, at.name, { type: a.do === 'type', role: at.role });
-      if (hit) { mark(); try { await this.step(a.do === 'press' ? { ...a, at: { ref: hit.ref } } : { ...a, into: { ref: hit.ref } }, by); return; } catch (e) { if (!(e instanceof Moved) || moved++ > 5) throw e; seen = ''; continue; } }
+      if (hit) { mark(); try { if (a.do === 'press') await this.step({ ...a, at: { ref: hit.ref } }, by); else await this.d.control.write({ ...a, into: { ref: hit.ref } }, l.title, this.lane, this.who(by)); return; } catch (e) { if (!(e instanceof Moved) || moved++ > 5) throw e; seen = ''; continue; } }
       if (many) { mark(); throw new Unsure(`I see more than one "${at.name}" here. Which one do you mean: ${many.slice(0, 4).join(', ')}?`); }
       if (Date.now() > end || Date.now() - still > 1500) { mark(); throw new Replan(`I cannot find "${at.name}" on the screen.`); } await sleep(40, this.signal); await this.d.control.clear(this.signal);
     }
@@ -113,7 +114,10 @@ export class Job {
     const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`);
     await this.named({ do: 'type', into: { name: 'File name:' }, text: dir + a.name, replace: true }, by, 5000); await this.named({ do: 'press', at: { name: 'Save', role: 'button' } }, by, 3000);
     const after = await this.when((l) => !Job.saving(l) || l.controls.some((c) => /already exists/i.test(c.name)), 5000); if (!after) throw new Unsure('The window for saving is still open. Please look at what it says.');
-    if (/^confirm save as$/i.test(after.title) || after.controls.some((c) => /already exists/i.test(c.name))) throw new Unsure(`There is already a file called ${a.name} there. Shall I replace it, or save under another name?`); this.saidBack = `Saved as ${a.name}${folder ? ` in ${folder}` : ''}.`;
+    if (/^confirm save as$/i.test(after.title) || after.controls.some((c) => /already exists/i.test(c.name))) {
+      // Back to the document: nothing is replaced, and no half-open window is left behind.
+      await this.named({ do: 'press', at: { name: 'No', role: 'button' } }, by); await this.when(Job.saving, 2000); await this.step({ do: 'keys', chord: 'esc' }, by); throw new Unsure(`There is already a file called ${a.name} there, so I did not save. Tell me another name.`);
+    } this.saidBack = `Saved as ${a.name}${folder ? ` in ${folder}` : ''}.`;
   }
   /** A name typed right into the list of the folder in front. */
   private async naming(a: { do: 'newFolder' | 'rename'; name: string }, by: By): Promise<void> {

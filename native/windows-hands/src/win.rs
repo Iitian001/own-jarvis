@@ -70,6 +70,8 @@ pub fn front(h: isize) -> std::result::Result<(), String> { unsafe {
     let w = HWND(h as _); if !IsWindow(Some(w)).as_bool() { return Err("no_window".into()) }
     if IsIconic(w).as_bool() { let _ = ShowWindow(w, SW_RESTORE); }
     if GetForegroundWindow() == w { return Ok(()) }
+    // An open Start menu or search keeps every other window behind it. Esc closes it, as the owner would.
+    let i = info(GetForegroundWindow().0 as isize); if matches!(i.app.as_str(), "searchhost.exe" | "searchapp.exe" | "startmenuexperiencehost.exe") { let _ = crate::input::chord("esc"); for _ in 0..30 { if GetForegroundWindow().0 as isize != 0 && info(GetForegroundWindow().0 as isize).app != i.app { break } std::thread::sleep(std::time::Duration::from_millis(10)) } }
     crate::input::nudge(); let _ = SetForegroundWindow(w);
     let t = std::time::Instant::now(); let mut tries = 0; while GetForegroundWindow() != w { let ms = t.elapsed().as_millis(); if ms > 400 { return Err("not_activated".into()) }
         if ms >= 60 && tries == 0 { tries = 1; let me = GetCurrentThreadId(); let f = GetWindowThreadProcessId(GetForegroundWindow(), None); let on = f != 0 && f != me && windows::Win32::System::Threading::AttachThreadInput(me, f, true).as_bool(); let _ = BringWindowToTop(w); let _ = SetForegroundWindow(w); if on { let _ = windows::Win32::System::Threading::AttachThreadInput(me, f, false); } }

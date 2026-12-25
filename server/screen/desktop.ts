@@ -124,7 +124,7 @@ export class Desktop implements Driver {
   /** Where the screen stands now, to see later whether anything happened. */
   async mark(): Promise<{ front: number; gen?: number }> { const [w, l] = await Promise.all([this.windows(), this.h.ask('list', { items: true, max: 0 })]); return { front: w.front, gen: l.gen as number | undefined }; }
   /** Has another window come to the front, or has anything in this one changed since then? undefined: cannot be told. */
-  async changed(m: { front: number; gen?: number }): Promise<boolean | undefined> { if ((await this.windows()).front !== m.front) return true; if (m.gen === undefined) return undefined; const l = await this.h.ask('list', { since: m.gen, max: 1 }); return !!l.lines?.length || !!l.gone?.length; }
+  async changed(m: { front: number; gen?: number }): Promise<boolean | undefined> { if ((await this.windows()).front !== m.front) return true; if (m.gen === undefined) return undefined; const l = await this.h.ask('list', { since: m.gen, max: 1 }); return !!l.lines?.length || !!l.gone?.length || l.stale === true; }
   async look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look> {
     await this.aside(o.signal); const r = await this.items(o.signal), all = await this.windows();
     const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));

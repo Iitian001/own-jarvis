@@ -216,10 +216,15 @@ export class ScreenControl {
       const big = l?.controls.filter((c) => /^document\b/.test(c.role)) ?? []; if (!tried && Date.now() - t0 > 700 && big.length === 1) { tried = true; await this.act({ do: 'press', at: { ref: big[0]!.ref } }, 'desktop', who); }
     }
   }
+  /** Puts text into a named field. A window for saving believes only real keys: text that is simply set there can be overlooked. */
+  async write(s: Extract<Step, { do: 'type' }>, title: string, lane: Lane, who: Who): Promise<void> {
+    const c = lane === 'desktop' && s.into && 'ref' in s.into && s.replace !== false && /^save as$/i.test(title) ? s.into : undefined; if (!c) { await this.act(s, lane, who); return; }
+    await this.act({ do: 'press', at: c }, lane, who); await this.act({ do: 'keys', chord: 'ctrl+a' }, lane, who); const { into: _, ...typed } = s; await this.act(typed, lane, who);
+  }
   /** The control with this name, waited for while the window is still being drawn. Never a guess between two. */
-  async byName(lane: Lane, at: { name: string; role?: string }, type: boolean, signal: AbortSignal, ms = 4000): Promise<{ ref: string }> {
+  async byName(lane: Lane, at: { name: string; role?: string }, type: boolean, signal: AbortSignal, ms = 4000): Promise<{ ref: string; title: string }> {
     for (const end = Date.now() + ms; ; await sleep(60, signal)) {
-      const { hit, many } = findControl(await this.look(lane, { signal }), at.name, { type, role: at.role }); if (hit) return { ref: hit.ref };
+      const l = await this.look(lane, { signal }), { hit, many } = findControl(l, at.name, { type, role: at.role }); if (hit) return { ref: hit.ref, title: l.title };
       if (many) throw new Replan(`More than one "${at.name}" is here${many.length > 1 ? `: ${many.slice(0, 4).join(', ')}` : ''}. Use its ref.`); if (Date.now() > end) throw new Replan(`I cannot find "${at.name}" on the screen.`);
     }
   }
