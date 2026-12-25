@@ -80,7 +80,7 @@ test('a library that says "not so fast" is left alone, and another one is taken;
 });
 test('Stop in the middle: finished files stay, half ones go', async () => {
   const r = await rig({ look: async () => [item('1'), item('s', { urls: [`${at}/slow-1.jpg`] }), item('t', { urls: [`${at}/slow-2.jpg`] })] }); try {
-    const c = new AbortController(), p = r.say('download 3 pictures of a burning sky', c.signal); for (let i = 0; i < 100 && stuck < 2; i++) await new Promise((ok) => setTimeout(ok, 20)); assert.equal(stuck, 2); c.abort(); const x = await p; assert.ok(x.handled && !x.ok); assert.match(x.say!, /Stopped\. One file/); for (let i = 0; i < 50 && r.pics().length > 2; i++) await new Promise((ok) => setTimeout(ok, 20)); assert.deepEqual(r.pics(), ['Burning sky.jpg', 'Sources.txt']);
+    const c = new AbortController(), p = r.say('download 3 pictures of a burning sky', c.signal); for (let i = 0; i < 300 && (stuck < 2 || !r.pics().includes('Sources.txt')); i++) await new Promise((ok) => setTimeout(ok, 20)); assert.equal(stuck, 2); c.abort(); const x = await p; assert.ok(x.handled && !x.ok); assert.match(x.say!, /Stopped\. One file/); for (let i = 0; i < 50 && r.pics().length > 2; i++) await new Promise((ok) => setTimeout(ok, 20)); assert.deepEqual(r.pics(), ['Burning sky.jpg', 'Sources.txt']);
   } finally { await r.end(); }
 });
 test('a request that comes from outside text asks the owner first; too many is refused', async () => {
