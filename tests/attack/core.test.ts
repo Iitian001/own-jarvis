@@ -81,6 +81,6 @@ test('two copies on one data folder are refused; started twice at once, the seco
   const root = path.resolve(import.meta.dirname, '../..'), kids: ChildProcess[] = [], out = ['', '']; // the port number only has to be free
   try {
     for (const i of [0, 1]) { const p = spawn(process.execPath, ['--import', 'tsx', path.join(root, 'server/main.ts')], { cwd: root, env: { ...process.env, JARVIS_DATA: dir, JARVIS_PORT: '24731', JARVIS_NO_BROWSER: '1', JARVIS_KEYSTORE: 'file' }, stdio: ['ignore', 'pipe', 'pipe'] }); kids.push(p); for (const s of [p.stdout!, p.stderr!]) s.on('data', (d: Buffer) => { out[i] += d.toString(); }); }
-    for (let i = 0; i < 300 && !out.some((x) => /already running\. Open/.test(x)); i++) await sleep(100); const all = out.join('\n---\n'); assert.equal((all.match(/Jarvis is running\./g) ?? []).length, 1, all); assert.match(all, /already running\. Open: http:\/\/127\.0\.0\.1:24731\/#ticket=/);
+    for (let i = 0; i < 1000 && !out.some((x) => /already running\. Open/.test(x)); i++) await sleep(100); const all = out.join('\n---\n'); assert.equal((all.match(/Jarvis is running\./g) ?? []).length, 1, all); assert.match(all, /already running\. Open: http:\/\/127\.0\.0\.1:24731\/#ticket=/);
   } finally { for (const k of kids) if (k.exitCode === null) { const gone = new Promise((r) => k.once('exit', r)); k.kill('SIGTERM'); await gone; } }
 });

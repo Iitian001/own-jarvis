@@ -29,7 +29,7 @@ async function reuse(): Promise<boolean> {
 // Let Windows finish closing the launch request before Node exits.
 // Started twice at the same moment (a double click): the second one waits for the first and only opens a page there.
 if (await reuse()) await tell({ type: 'busy' }); else try { await start(); } catch (e) {
-  if (!(e instanceof AlreadyRunning)) throw e; await tell({ type: 'busy' }); let ok = false; for (let i = 0; i < 40 && !ok; i++) { await new Promise((r) => setTimeout(r, 500)); ok = await reuse(); }
+  if (!(e instanceof AlreadyRunning)) throw e; await tell({ type: 'busy' }); let ok = false; /* as long as the starter gives a slow start: a busy laptop needs more than 20 seconds */ for (const end = Date.now() + 90_000; !ok && Date.now() < end; ) { await new Promise((r) => setTimeout(r, 500)); ok = await reuse(); }
   if (ok) setTimeout(() => process.exit(0), 1000);
   else { console.error('Jarvis is already running, but it does not answer. Close it first (Ctrl+C in its window, or end "node" in Task Manager), then start it again.'); process.exit(1); }
 }

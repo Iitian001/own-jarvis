@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { backupDaily, migrate, openDb } from '../../server/core/db.ts';
+import { Worker } from 'node:worker_threads';
+import { backupDaily, lockFolder, migrate, openDb } from '../../server/core/db.ts';
 import { coreMigrations } from '../../server/core/schema.ts';
 import { tempDir } from '../helpers.ts';
 
@@ -15,4 +16,11 @@ test('the whole schema is made once, survives reopening, and a failed step leave
 test('full-text search follows inserts, edits and deletes', () => {
   const dir = tempDir(), db = openDb(path.join(dir, 'x.sqlite')); const find = (q: string) => db.prepare('select m.text from mem_fts join memories m on m.rowid=mem_fts.rowid where mem_fts match ?').pluck().all(q);
   db.prepare("insert into memories(id,area,text,quote,source_msg,valid_from,created,updated) values('a','about','Allergic to nuts','q','m',0,0,0)").run(); assert.equal(find('nut').length, 1); db.exec("update memories set text='Likes tea'"); assert.equal(find('nut').length, 0); assert.equal(find('tea').length, 1); db.exec('delete from memories'); assert.equal(find('tea').length, 0); db.close(); fs.rmSync(dir, { recursive: true });
+});
+
+/** Two starts at the same instant could both be told "somebody else has it", and then no Jarvis started at all. */
+test('the folder lock: another start that only asked for a moment does not keep Jarvis out, one that runs does', async () => {
+  const dir = tempDir(), hold = (ms: number) => new Promise<Worker>((ok) => { const w = new Worker(`const D = require('better-sqlite3'), { parentPort } = require('node:worker_threads'), l = new D(${JSON.stringify(path.join(dir, 'running.lock'))}); l.exec('begin exclusive'); parentPort.postMessage('held'); setTimeout(() => l.close(), ${ms});`, { eval: true }); w.once('message', () => ok(w)); });
+  const short = await hold(40), free = lockFolder(dir); free(); await short.terminate();
+  const long = await hold(5000); assert.throws(() => lockFolder(dir), /already running/); await long.terminate();
 });
