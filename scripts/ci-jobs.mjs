@@ -20,6 +20,7 @@ const JOBS = [
   { name: 'gaps', file: 'tests/windows/watch-gaps.ts', byHand: true, when: /^$/ }, // only measures
   { name: 'attack', file: 'tests/windows/hands-attack', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
   { name: 'screen', file: 'tests/windows/screen-live.ts', when: /^(native|server\/(screen|fastlane|brain|tools))\/|^tests\/windows\/screen-live/ },
+  { name: 'uia', file: 'tests/windows/uia-wake-live.ts', when: /^(native|server\/screen)\// },
   { name: 'programs', file: 'tests/windows/programs-live.ts', when: /^(native|server\/(screen|fastlane|tools))\/|^tests\/windows\/programs-live/ },
   { name: 'programs11', run: `Stop-Process -Name WWAHost -Force -ErrorAction SilentlyContinue; $null = Start-Job { while (1) { Stop-Process -Name wsl, WWAHost -Force -ErrorAction SilentlyContinue; Start-Sleep 1 } }; node --import tsx tests/windows/programs-live.ts`, /* the set-up screen of GitHub's machine lies over everything */ os: 'windows-11-arm', when: /^(native|server\/(screen|fastlane|tools))\/|^tests\/windows\/programs-live/ }, // the real Windows 11 with its new Notepad, Paint and Calculator; the others are Windows Server
 ];

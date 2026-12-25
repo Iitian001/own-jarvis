@@ -2,7 +2,7 @@
 //! It opens no port, writes no file and starts no other process except what "open" is asked for.
 #![windows_subsystem = "windows"]
 #![allow(clippy::missing_safety_doc)]
-mod cap; mod eyes; mod guard; mod hands; mod hooks; mod input; mod overlay; mod routes; mod state; mod tickets; mod win;
+mod cap; mod eyes; mod guard; mod hands; mod hooks; mod input; mod overlay; mod routes; mod state; mod tickets; mod wake; mod win;
 use serde_json::{json, Value};
 use state::*;
 use std::sync::atomic::Ordering::*;

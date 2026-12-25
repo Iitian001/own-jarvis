@@ -43,6 +43,7 @@
 | Other AI providers by address and key | 🟡 | Practice server |
 | Smart home, calendar entries, tool servers (MCP) | 🟡 | Practice servers |
 | Outlook mail | ❌ not possible yet | Microsoft needs its own sign-in |
+| Chrome, Edge and Electron controls after the accessibility wake | 🟡 | Linux tests of the rules and the helper source. The real wake needs Windows: `tests/windows/uia-wake-live.ts`. Never on the laptop |
 | Second monitor, several screen scales | ❌ | |
 | Jarvis for days without a break, laptop asleep in between | ❌ | Only with a made-up clock |
 | Faster than Skydive | ❌ | Never raced. Do not claim it |

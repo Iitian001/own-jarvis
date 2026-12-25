@@ -17,13 +17,14 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines` and `work/mail-tools`. More branches will join it later. `main` is unchanged.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools` and `work/uia-wake`. More branches will join it later. `main` is unchanged.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
 - **Cloud:** Honest Done check: `work/honest-done`.
 - **Cloud:** Named routines: `work/routines`.
 - **Cloud:** `work/mail-tools` — mail search in the owner's own folders, and `find_tools` for mail / email / inbox.
+- **Cloud:** `work/uia-wake` wakes Chrome, Edge and Electron so the helper can read their controls.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -85,12 +86,18 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Owner's Windows laptop: real programs and real sites in the list below
 
 ### 6. Integration. Branch `grok-research`
-- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines` and `work/mail-tools` joined on `grok-research`. Conflicts were only in `docs/PLAN.md`; every feature from those branches is kept. Not joined into `main`.
+- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools` and `work/uia-wake` joined on `grok-research`. Conflicts were only in `docs/PLAN.md`; every feature from those branches is kept. Not joined into `main`.
 - [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
 - [x] `mail_search` looks in the owner's own folders when the usual places found fewer than the limit, not only when they found nothing. At most 25 own folders; the time cap stays
 - [x] `find_tools` matches mail, email and inbox, and includes mail tools when an account is connected. At most eight tools. Sending still asks
+
+### 8. Wake Chrome, Edge and Electron. Branch `work/uia-wake`
+Those apps can show only a title bar, so a click by name fails. The helper now sends `WM_GETOBJECT` to the render widget, waits until a Document exists, then reads. No global screen-reader flag. Chrome is not started with a debug port.
+- [x] The wake, the wait, and the read (`native/windows-hands/src/wake.rs`, `eyes.rs`)
+- [x] Tests that run on Linux (`tests/screen/uia-wake.test.ts`): the order of wake, wait and read; Notepad is left alone; no screen-reader flag; no debug port
+- [ ] Real Windows: stock Chrome, Edge and VS Code, no launch flags. Count controls before and after. Name-click a real button. The live check is `tests/windows/uia-wake-live.ts`
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
