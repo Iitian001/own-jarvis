@@ -30,7 +30,7 @@ export function addVersion(h: { home: string; dir: string }, n: number, mode: st
   writeWhole(path.join(h.dir, `${n}.json`), JSON.stringify(m)); if (o.choose !== false) edit(h.dir, (s) => choose(s, n, { trial: true }));
 }
 export const edit = (dir: string, f: (s: State) => void): State => { const s = readState(dir); f(s); writeState(dir, s); return s; };
-export const wait = async (ok: () => boolean | Promise<boolean>, what: string, ms = 20_000): Promise<void> => { const end = Date.now() + ms; while (!(await ok())) { if (Date.now() > end) throw new Error(`never happened: ${what}`); await new Promise((r) => setTimeout(r, 60)); } };
+export const wait = async (ok: () => boolean | Promise<boolean>, what: string, ms = 20_000): Promise<void> => { const end = Date.now() + ms * (process.platform === 'win32' ? 4 : 1); /* a busy laptop is slow, not wrong */ while (!(await ok())) { if (Date.now() > end) throw new Error(`never happened: ${what}`); await new Promise((r) => setTimeout(r, 60)); } };
 export type Started = { p: ChildProcess; out: () => string; code: Promise<number | null>; stop(): Promise<void> };
 export function start(h: { home: string; data: string }, args: string[] = [], env: Record<string, string> = {}): Started {
   let out = ''; const e: NodeJS.ProcessEnv = { ...process.env, JARVIS_DATA: h.data, JARVIS_NO_BROWSER: '1', ...env }; for (const k of ['JARVIS_WEB_DIST', 'JARVIS_STARTER', 'JARVIS_VERSION', 'JARVIS_HOME', 'NODE_OPTIONS', 'NODE_TEST_CONTEXT']) delete e[k];

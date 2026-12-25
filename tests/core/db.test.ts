@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import Database from 'better-sqlite3';
-import { backupDaily, migrate, openDb } from '../../server/core/db.ts';
+import { backupDaily, lockFolder, migrate, openDb } from '../../server/core/db.ts';
 import { coreMigrations } from '../../server/core/schema.ts';
 import { tempDir } from '../helpers.ts';
 
@@ -22,4 +23,11 @@ test('before a new version changes the database, a whole copy of the old one is 
   const dir = tempDir(), file = path.join(dir, 'jarvis.sqlite'), to = path.join(dir, 'backups'), l = () => (fs.existsSync(to) ? fs.readdirSync(to).filter((f) => f.startsWith('before-update-')).sort() : []); let db = openDb(file); migrate(db, [{ id: 'part-1', sql: 'create table part(a)' }]); db.exec("insert into part values('mine')"); db.close(); assert.deepEqual(l(), []);
   db = openDb(file); migrate(db, [{ id: 'part-1', sql: '' }]); assert.deepEqual(l(), [], 'nothing changes, so no copy'); db.close();
   for (let n = 2; n < 7; n++) { db = openDb(file); migrate(db, [{ id: `part-${n}`, sql: n === 2 ? 'drop table part' : 'select 1' }, { id: `other-${n}`, sql: '' }]); db.close(); if (n === 2) { assert.equal(l().length, 1); const old = new Database(path.join(to, l()[0]!)); assert.equal(old.prepare('select a from part').pluck().get(), 'mine'); old.close(); } } assert.equal(l().length, 3); assert.ok(!fs.readdirSync(to).some((f) => f.endsWith('.part')));
+});
+
+/** Two starts at the same instant could both be told "somebody else has it", and then no Jarvis started at all. */
+test('the folder lock: another start that only asked for a moment does not keep Jarvis out, one that runs does', async () => {
+  const dir = tempDir(), hold = (ms: number) => new Promise<Worker>((ok) => { const w = new Worker(`const D = require('better-sqlite3'), { parentPort } = require('node:worker_threads'), l = new D(${JSON.stringify(path.join(dir, 'running.lock'))}); l.exec('begin exclusive'); parentPort.postMessage('held'); setTimeout(() => l.close(), ${ms});`, { eval: true }); w.once('message', () => ok(w)); });
+  const short = await hold(40), free = lockFolder(dir); free(); await short.terminate();
+  const long = await hold(5000); assert.throws(() => lockFolder(dir), /already running/); await long.terminate();
 });
