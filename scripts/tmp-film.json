@@ -1,0 +1,1 @@
+[{"name":"film-server","run":"node --import tsx tests/windows/tmp-probe.ts; exit 0"},{"name":"film-11","os":"windows-11-arm","run":"Stop-Process -Name WWAHost -Force -ErrorAction SilentlyContinue; $null = Start-Job { while (1) { Stop-Process -Name wsl, WWAHost -Force -ErrorAction SilentlyContinue; Start-Sleep 1 } }; node --import tsx tests/windows/tmp-probe.ts; exit 0"}]
