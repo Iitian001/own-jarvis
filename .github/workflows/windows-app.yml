@@ -40,7 +40,7 @@ jobs:
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
-          list='[{"name":"record","run":"node --import tsx tests/windows/tmp-record.ts"},{"name":"record11","run":"Stop-Process -Name WWAHost -Force -ErrorAction SilentlyContinue; $null = Start-Job { while (1) { Stop-Process -Name wsl -Force -ErrorAction SilentlyContinue; Start-Sleep 1 } }; node --import tsx tests/windows/tmp-record.ts","os":"windows-11-arm"}]' # TEMPORARY
+          list='[{"name":"record","run":"node --import tsx tests/windows/tmp-music.ts"}]' # TEMPORARY
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
   types:
