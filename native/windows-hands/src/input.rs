@@ -96,7 +96,7 @@ pub fn type_text(s: &str, front: isize, arrived: &mut dyn FnMut(&str)) -> Result
             c => { let mut b = [0u16; 2]; for u in c.encode_utf16(&mut b) { v.push(ki(0, *u, KEYEVENTF_UNICODE)); v.push(ki(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)); } }
         }
         if c == '\n' || c == '\r' { sent.clear() } else { sent.push(c) } pending += 1;
-        if pending >= 8 || slow { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; pending = 0; v.clear(); }
+        if pending >= 8 || slow { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; pending = 0; v.clear(); if store { arrived(last(&sent)) } }
     }
     if !v.is_empty() { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; }
     arrived(last(&sent)); Ok(done)

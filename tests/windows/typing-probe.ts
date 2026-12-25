@@ -1,0 +1,8 @@
+import path from 'node:path'; import { spawn } from 'node:child_process'; import { Hands } from '../../server/screen/hands.ts'; import { sleep } from '../../server/screen/types.ts';
+const h = new Hands({ bin: path.join(import.meta.dirname, '../../native/bin') }); await h.ensure(); await h.ask('task', { on: true }); const p = spawn('notepad.exe'); await sleep(5000);
+const w = async () => { const x = await h.ask('windows'); return (x.windows as { hwnd: number; app: string }[]).find((y) => y.app === 'notepad.exe'); };
+const go = async (steps: Record<string, unknown>[]) => { for (const s of steps) { const f = await h.ask('fact', { step: s }); const r = await h.do([{ ...s, ...(f.ticket ? { ticket: f.ticket } : {}) }]); if (r.fail) console.log('  fail', JSON.stringify(r).slice(0, 300), JSON.stringify(f).slice(0, 200)); } };
+await h.do([{ do: 'front', hwnd: (await w())!.hwnd }]); await sleep(1500);
+for (const t of ['Rice and dal', 'The quick brown fox jumps over the lazy dog and runs away from the big bad wolf in the wood', '12 eggs, 3.5 kg (rice) & "dal" @ Rs 250!', 'नमस्ते दुनिया', '₹500 é', 'price ₹500 and café', 'The quick brown fox jumps over the lazy dog: 12 eggs, 3.5 kg (rice) & "dal" @ Rs 250! नमस्ते दुनिया ₹500 é'])
+  for (let n = 0; n < 2; n++) { await go([{ do: 'key', keys: 'ctrl+a' }]); await sleep(200); const t0 = Date.now(); await go([{ do: 'type', text: t }]); const ms = Date.now() - t0; await sleep(1500); const l = await h.ask('list', { items: true, max: 300 }); const v = (l.items as unknown[][]).find((i) => i[1] === 'document')?.[3]; console.log(v === t ? 'same' : 'DIFF', `${ms} ms`, JSON.stringify(v), l.err ?? ''); }
+p.kill(); h.close(); process.exit(0);
