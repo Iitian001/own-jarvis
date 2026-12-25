@@ -41,6 +41,8 @@ Texts, not program code. Each file names its source, the files used, the commit,
 | [Anthropic skills](https://github.com/anthropics/skills), only the folders listed in `packs.json` | `719bc4d` | Apache-2.0 | see `anthropic-Apache-2.0.txt` |
 | [Vercel agent skills](https://github.com/vercel-labs/agent-skills), only the folders listed in `packs.json` | `18e8440` | MIT, stated by the source without a licence file | Vercel |
 
+Skills whose header says `source: own text` hold, in the parts named there, text written for Jarvis and nothing of these sources.
+
 **CC BY-SA 4.0:** every skill whose header says `licence: CC-BY-SA-4.0` is a changed version of texts by Trail of Bits. Those files, and only those, may be passed on under the same licence. Nobody named here has checked or approved the skills.
 
 ## Projects studied for ideas

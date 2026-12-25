@@ -11,7 +11,7 @@ function Whole({ name }: { name: string }) {
 function One({ s, pack, set }: { s: PackSkill; pack: SkillPack; set(name: string, on: boolean): void }) {
   return <li className="skill"><div><Switch label={s.title} hint={s.description} on={s.on} set={(on) => set(s.name, on)} /><p className="say">Say: <q>{s.example}</q></p>{s.own ? <p>A skill of your own with this name is used instead.</p> : null}{!pack.on ? <p className="muted">Off with the whole group. Switching it on leaves the others off.</p> : null}
     <Fold title="More"><p>You get: {s.gives}</p><p>Tools it may ask for: {s.tools.join(', ') || 'none'}. Each use is checked as always, and asks you when needed.</p>
-      <p>Licence: {s.licence}. {s.changed}</p><ul>{s.sources.map((x) => <li key={x.name}>Based on <a href={`${x.url}/tree/${x.commit}`} target="_blank" rel="noreferrer noopener">{x.name}</a> ({x.by}, {x.licence}), version {x.commit.slice(0, 7)}</li>)}</ul></Fold>
+      <p>Licence: {s.licence}. {s.changed}</p>{!s.sources.length ? <p>Written for Jarvis, not taken from another text.</p> : null}<ul>{s.sources.map((x) => <li key={x.name}>Based on <a href={`${x.url}/tree/${x.commit}`} target="_blank" rel="noreferrer noopener">{x.name}</a> ({x.by}, {x.licence}), version {x.commit.slice(0, 7)}</li>)}</ul></Fold>
     <Fold title="Read it" note={s.parts.length ? `${s.parts.length} further parts` : undefined}><Whole name={s.name} /></Fold></div></li>;
 }
 export function SkillPacks() {

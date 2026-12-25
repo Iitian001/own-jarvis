@@ -29,7 +29,7 @@ export type GuidePlace = 'build' | 'change' | 'missions' | 'council';
 export type PackSkill = {
   name: string; title: string; pack: string; description: string; /** what the owner has at the end */ gives: string; /** a sentence that starts it */ example: string; on: boolean; /** a skill of the owner with this name is used instead */ own?: boolean;
   tools: string[]; parts: { name: string; about: string; size: number }[]; size: number;
-  sources: { name: string; url: string; commit: string; by: string; licence: string; files: string[] }[]; licence: string; /** what was changed from the sources */ changed: string;
+  /** empty when the whole text was written for Jarvis */ sources: { name: string; url: string; commit: string; by: string; licence: string; files: string[] }[]; licence: string; /** what was changed from the sources */ changed: string;
 };
 export type SkillPack = { id: string; title: string; about: string; on: boolean; skills: PackSkill[] };
 export type Skill = {

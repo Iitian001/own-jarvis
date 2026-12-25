@@ -91,6 +91,8 @@ All of these are changed in the code. Nothing here was seen on Windows yet: a po
 - [ ] The other skills of the four groups
 - [x] Designer group: `design-review`, `accessibility-check`, `posters-and-pictures`, `small-design-system`, `interface-texts` next to `design-craft`. Finding them and loading two of them from the chat is tested with the practice AI; saving a poster as PNG from a page opened from a folder was tried once in Chrome on Linux
 - [ ] Designer group on the laptop: Windows fonts in a poster, the zoom keys and Tab steps of `design-review` and `accessibility-check`, the PowerShell line of `small-design-system`
+- [x] Founder group: `plan-review`, `customer-talks`, `pricing-check`, `pitch-and-investors`, `launch-planner`, `weekly-review`, `first-hires`, `competitor-research` next to `idea-check`. Finding them, loading two of them in the chat, and handing them to a mission and the council is tested with the practice AI
+- [ ] Founder group on the laptop with the real model: one whole talk with each
 - [ ] With the real model: does it load the fitting guide by itself, and are the answers better with it?
 
 ## ⬜ Not started

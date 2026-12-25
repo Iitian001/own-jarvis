@@ -45,9 +45,9 @@ changed: What was changed from the source, in one or two sentences.
 | `example` | one sentence that starts it |
 | `agents` | optional. Agents that also get this guide as text: `build` (plans a new page or program), `change` (plans a change to a project or folder), `missions` (plans and writes a research report), `council` (picks the sides, writes the verdict). They get one guide, cannot load parts and cannot ask the owner. List a kind only when the guide helps there |
 | `tools` | every tool the guide names, or `none` |
-| `source` | `<id from packs.json> \| <file>, <file>`. Several sources: several `source` lines |
-| `licence` | the licence of the sources: `MIT`, `Apache-2.0`, or both as `Apache-2.0, MIT`. With any Trail of Bits text the whole file is `CC-BY-SA-4.0` |
-| `changed` | needed for every licence here, and shown to the owner |
+| `source` | `<id from packs.json> \| <file>, <file>`. Several sources: several `source` lines. For what you wrote yourself from general practice: `own text`, alone or as one more line |
+| `licence` | the licence of the sources: `MIT`, `Apache-2.0`, or both as `Apache-2.0, MIT`. With any Trail of Bits text the whole file is `CC-BY-SA-4.0`. With only `own text` it is `own text` |
+| `changed` | needed always, and shown to the owner. When own text stands beside a source, say which parts are own |
 
 A part has only `about` in its header: when to load it, at most 160 characters.
 
