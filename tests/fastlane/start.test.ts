@@ -29,8 +29,8 @@ test('"open calculator and work out 12 plus 30": no question, no model, and the 
 test('a calculator whose buttons are named with digits and signs still works out the sum', async () => {
   const r = await fresh(0, (d) => { d.on1['app:Calculator'] = () => { d.calculator(true, 'digits'); }; }); try { const q = autoAnswer(r.app, false), x = await r.say('open calculator and work out 12 plus 30'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.equal(x.say, '12 + 30 = 42'); assert.equal(q.length, 0); q.off(); } finally { await r.app.close(); }
 });
-test('a calculator whose buttons have no names says so, and presses nothing', async () => {
-  const r = await fresh(0, (d) => { d.on1['app:Calculator'] = () => { d.calculator(true, 'none'); }; }); try { const q = autoAnswer(r.app, true), x = await r.say('open calculator and work out 12 plus 30'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say!, /no names I can press/); assert.deepEqual(r.d.effects, []); q.off(); } finally { await r.app.close(); }
+test('an unknown calculator whose buttons have no names says so, and presses nothing', async () => {
+  const r = await fresh(0, (d) => { d.on1['app:Calculator'] = () => { d.calculator(false, 'none'); }; }); try { const q = autoAnswer(r.app, true), x = await r.say('open calculator and work out 12 plus 30'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say!, /no names I can press/); assert.deepEqual(r.d.effects, []); q.off(); } finally { await r.app.close(); }
 });
 test('without screen hands, opening a program says so instead of handing the sentence on', async () => {
   if (process.platform === 'win32') return;

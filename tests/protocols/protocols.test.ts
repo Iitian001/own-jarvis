@@ -111,3 +111,9 @@ test('one yes sorts Downloads and Undo puts every file back, also when a file is
     const a = (await new Runner(r.x).go(proto('sort my downloads'), { origin: 'owner' })).run; off(); assert.equal(a.state, 'done', a.summary); assert.deepEqual(fs.readdirSync(dir).sort(), ['Documents', 'Pictures', 'late.zip']); assert.deepEqual(await r.app.core.runs.undo(a.rows[0]!.callId!), { ok: true }); assert.deepEqual(fs.readdirSync(dir).sort(), ['a.pdf', 'b.jpg', 'late.zip']);
   } finally { await r.app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('a program that calls its window differently is found by its name; any other new window is no tick', async () => {
+  const r = await rig(); try {
+    r.d.on1['app:Microsoft Teams'] = (d) => { d.win('msthing.exe', 'Teams: chat'); }; r.d.on1['app:Spotify'] = (d) => { d.win('updater.exe', 'News for you'); };
+    await r.say('open notepad'); const a = says(await r.say('open paint, calculator, microsoft teams and spotify')); assert.match(a, /3 of 4 steps done/); assert.match(a, /Spotify \(its window did not come in time/);
+  } finally { await r.app.close(); }
+});

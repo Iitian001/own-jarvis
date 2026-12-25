@@ -18,6 +18,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
 - **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps`, `work/automation-id`, `work/chat-maps`, `work/file-find`, `work/window-picture`, `work/notify-read`, `work/office-ids` and `work/finish-memory`. This set of feature branches is joined. `main` is unchanged.
+- **Cloud:** `work/join` holds `grok-research`, `work/next` (faults, protocols, workshop, overlay, swarm) and the skill packs. New work starts from it.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
@@ -58,7 +59,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/more-apps` is a Linux pass on top of `main`. `work/approval-key` is built; Windows still has to prove the real key. The overlay bar is on `work/overlay-bar` and still needs a real Windows laptop. `work/contacts` is built; the owner still has to try it on the laptop. `work/chat-maps` is a Linux pass: WhatsApp Desktop, Telegram Desktop and Teams maps, Send still asks, chat history stays off the model. Signed-in apps still need the owner's laptop.
 
 ### 1. Named routines: one sentence starts many things. Branch `work/routines`
-"When I say work mode, open Chrome, VS Code and Spotify ..." **Built from `work/protocols`, ready to try on the laptop. Nobody ran it on Windows yet.** On Linux the tests (`tests/protocols`) passed on a pretend desktop, and the Routines page was opened.
+"When I say work mode, open Chrome, VS Code and Spotify ..." **Built from `work/protocols`, ready to try on the laptop.** An older build started five tasks at once on GitHub's Windows for a film. On Linux the tests (`tests/protocols`) passed on a pretend desktop, and the Routines page was opened.
 - [x] Registered (`server/protocols/module.ts`). `server/brain/chat.ts` asks it before the fast lane, only with the owner's own words
 - [x] Make by saying it (English, Hinglish), see the steps, "yes" or "no". Steps the rules do not know go to the model once (`draft.ts`); what it writes is read by the same rules
 - [x] By voice or text: run, "try work mode", "what does work mode do", "add paint to work mode", "remove ...", "start work mode every weekday at 9", "never start work mode by itself", "turn on the good night routine", "delete work mode" (asks)
@@ -93,7 +94,10 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [x] Native programs rebuilt here (`jarvis.exe`, `jarvis-hands.exe`). Typecheck, overlay tests, and Settings > On top on this Linux machine
 - [x] Screen control waits while the owner types in the bar. The helper skips `JarvisGlass`, `JarvisTop` and `JarvisOverlay`: they are left out of the window list, a point on them is the window under them, and if the bar is in front the helper names the real window behind it. Node `isOwnPage` treats those classes as our own
 - [x] Started under Wine: Ctrl+Alt+Space opened the bar and it took typed words. Wine cannot prove that the Linux server owns the port, so the bar said "Jarvis is starting" and did not connect. Wine has no see-through windows, and screen pictures there still show the glass
-- [ ] **Never run on real Windows.** To look at there: transparency, focus in programs run as administrator (keys and clicks there do not reach us), several screens and scales, the microphone key, screen control with the glass on, CPU while it moves, pictures and times
+- [x] Started once under Wine with a practice AI: opened, typed, answered, a question allowed and refused, ended with its parent. Wine has no see-through windows and no caret positions
+- [x] Read through a second time and repaired: a held Ctrl+Alt that Windows forgot (after Ctrl+Alt+Del or a locked screen) can no longer turn a typed Y into a yes; the bar does not close when it is opened during screen work, and always has Stop then; a bar that hangs is ended after about 30 seconds and started again; a crash in any part of it starts it again; the bar shows the words while the owner speaks, and why the microphone did not start; long texts end at their last line; the glass stays away from our own window and from the bar on narrow screens
+- [x] An older build ran on GitHub's Windows for films (`work/film`, `work/film2`, 25 Dec). What went wrong there is repaired: typing right after the command bar, saving right after it, "minimise everything" from the own window. A film shows, it does not check
+- [ ] **The joined programs never ran on real Windows.** To look at there: transparency, focus in programs run as administrator (keys and clicks there do not reach us), several screens and scales, the microphone key, screen control with the glass on, CPU while it moves, pictures and times
 - [ ] The touch keyboard, Win+H dictation and input methods (Chinese, Japanese) cannot type into the bar: only real keys count
 
 ### 4. Doctor and Status: voice and start health. Branch `work/doctor-voice`
@@ -113,6 +117,9 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [x] `work/batch-steps`, `work/automation-id`, `work/chat-maps` and `work/file-find` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. A look carries AutomationId as both `automationId` and `aid`, so find-by-id and the chat maps both work. Not joined into `main`.
 - [x] `work/window-picture`, `work/notify-read`, `work/office-ids` and `work/finish-memory` joined on `grok-research`. No native change. A pixel click still asks, Office macros stay refused, and a screen look stays private. This set of feature branches is joined. Not joined into `main`.
 - [x] This set of feature branches is joined on `grok-research`. `main` stays as it is until typecheck, tests and Windows checks are green.
+- [x] `work/join`: `grok-research` and `work/next` in one. Both sides kept; where two repairs did the same, the newer or the one seen on Windows stayed. Windows programs rebuilt from the joined source
+- [x] Repaired while joining: a name such as "Telegram Desktop" finds its window again (that line had become part of a comment), and any other new window is still no tick; a long text is not called "Not finished" because a look shows only 200 letters; a message to a second person on WhatsApp or Telegram Web goes again (see the faults)
+- [ ] **Nothing of the joined version ran on Windows**: GitHub's machines are blocked by billing since 25 Dec, about 12:45 UTC. Before that these ran, each branch alone: contacts, overlay-bar, workshop-join, uia-wake, routines, approval-key, honest-done, camera-still, mail-tools, doctor-voice, more-apps. Never on any Windows: notepad-typing with its check, batch-steps, automation-id, chat-maps, file-find, window-picture, notify-read, office-ids, finish-memory
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
 - [x] `mail_search` looks in the owner's own folders when the usual places found fewer than the limit, not only when they found nothing. At most 25 own folders; the time cap stays
@@ -122,7 +129,8 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 Those apps can show only a title bar, so a click by name fails. The helper now sends `WM_GETOBJECT` to the render widget, waits until a Document exists, then reads. No global screen-reader flag. Chrome is not started with a debug port.
 - [x] The wake, the wait, and the read (`native/windows-hands/src/wake.rs`, `eyes.rs`)
 - [x] Tests that run on Linux (`tests/screen/uia-wake.test.ts`): the order of wake, wait and read; Notepad is left alone; no screen-reader flag; no debug port
-- [ ] Real Windows: stock Chrome, Edge and VS Code, no launch flags. Count controls before and after. Name-click a real button. The live check is `tests/windows/uia-wake-live.ts`
+- [x] GitHub's Windows, 25 Dec, branch alone: `tests/windows/uia-wake-live.ts` green, the stock browser gave 24 controls with the page's button and heading
+- [ ] Chrome and VS Code on the laptop, and a name-click on a real button
 
 ### 9. Camera still. Branch `work/camera-still`
 The owner clicks, one photo is taken, the camera turns off. The picture is treated like a pasted picture. No live camera, no background camera.
@@ -138,15 +146,7 @@ Ctrl+Alt+Y allows the open question, Ctrl+Alt+N refuses. The Windows helper sees
 - [ ] Proven on Windows: real key answers, simulated key does not, mouse Allow still works
 
 ### 11. Command bar and glass display. Branch `work/overlay-bar`
-Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvis does.
-- [x] A process of its own (`jarvis.exe --top`, `top.rs`), started and restarted by `side.rs`. When it ends, the window, the icon and the server keeper go on. Its log is `logs/bar.log` in the data folder
-- [x] Command bar: type, paste, history, answer in the bar, Stop, Open in Jarvis, microphone key, focus back to the program that was in front. A taken shortcut falls back to the one with Shift and is said plainly
-- [x] Glass display: steps, the next target, light at the screen edges, questions. Only real input answers (`real.rs`); a long question must be read to its end first
-- [x] Server part `server/overlay`, page Settings > On top, sentences ("open the command bar", "turn off the glass display", "change the command bar shortcut to Ctrl Alt K")
-- [x] Native programs rebuilt from the joined source (`jarvis.exe`, `jarvis-hands.exe`). Typecheck and overlay tests on this Linux machine
-- [x] Screen control waits while the owner types in the bar. The helper skips `JarvisGlass`, `JarvisTop` and `JarvisOverlay`: they are left out of the window list, a point on them is the window under them, and if the bar is in front the helper names the real window behind it. Node `isOwnPage` treats those classes as our own
-- [ ] **Never run on real Windows.** To look at there: transparency, focus in programs run as administrator (keys and clicks there do not reach us), several screens and scales, the microphone key, screen control with the glass on, CPU while it moves, pictures and times
-- [ ] The touch keyboard, Win+H dictation and input methods (Chinese, Japanese) cannot type into the bar: only real keys count
+The same as part 3, brought in by its own branch. Points and what is open stand there.
 
 ### 12. Contacts: a list the owner edits. Branch `work/contacts`
 "Save Priya, then message Priya."
@@ -215,16 +215,20 @@ Keep a short plan with a finish test. Done only when that test passed on what th
 - [ ] Owner tries a spoken turn and a memory question on the laptop with a real ChatGPT sign-in
 
 ## ⬜ Faults that are known
+The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
 - [x] Swarm core stayed idle while agents were working. It shows working as soon as agents are live. Branch `work/swarm-ui`
-- [ ] **First: the new Notepad of Windows 11 lost words while Jarvis typed.** Code is on `work/notepad-typing`, not proven on Windows yet. Nothing reads the window while keys are on their way, every piece is read back before the next, only what is missing is added, and the clipboard is the last way (what was in it is given back). Typing begins only when the cursor rests. Where the Notepad text box takes text directly, no keys are used. A half-typed field is never typed again by itself. Rules: `native/windows-hands/src/typed.rs` (tests on any computer), `sure.rs`, `clip.rs`. The laptop still has to show "Milk and bread", a second line, and Hindi
-- [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec. This typing branch has not been run there
-- [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four". On `work/more-apps`, unnamed buttons now stop with "this calculator's buttons have no names I can press." The laptop still has to prove a real old Calculator.
-- [ ] "Save it as my house in pictures" is not understood without the AI
-- [x] A page that does not load is still answered with "Done" — a screen job says Done only after a fresh look shows the asked-for result; a page that did not load, or a field that does not match, is not finished. A half-done step is never retried. Approvals stay. Branch `work/honest-done`.
-- [ ] Own names for own sites ("open my music app"), and "open <address> and play a song" there
-- [ ] A small black spot in the middle of the core of light on computers without a graphics chip
-- [ ] `tests/improve/slower.test.ts` fails now and then: the same code can measure more than 10% faster. The measurement needs more rounds
+- [ ] **First: the new Notepad of Windows 11 lost words while Jarvis typed.** In the logs always the end of one group of up to 8 keys was gone, and later groups arrived. Most likely, not proven: Notepad drops waiting keys while something reads its text. Now nothing reads while keys are on their way, every piece is checked before the next one, only what is missing is added, and the clipboard is the last way (what was in it is given back). Typing begins only when the cursor rests, and nothing is typed again across an Enter in a program where Enter can send. Where the text box takes text directly, no keys are used. Code: `native/windows-hands/src/sure.rs`, `typed.rs` (rules, with tests), `clip.rs`. Other programs keep the fast way. The laptop still has to show "Milk and bread", a second line, and Hindi
+- [ ] The Windows 11 check (`programs11`) without that repair: 1 to 3 checks red in most runs of 25 Dec, almost always Notepad, all green once (`work/approval-key`). With the repair it never ran
+- [ ] Closing Task Manager: cannot be done, because it runs with higher rights. Jarvis says so
+- [ ] Old Calculator (`win32calc.exe`): gets keys of the number pad instead of buttons. Any other calculator whose buttons have no names is refused, and nothing is pressed. "work out 12 plus 30 and copy it" works in one sentence. Whether its answer can be read is not known; otherwise Jarvis tells its own count and says so
+- [ ] "Save it as my house in pictures" is understood without the AI. "as a pdf", "as my template", "as the same file" still go to the AI
+- [ ] A page that does not load, or a field that does not show the typed words, is no longer "Done": Jarvis says "Not finished" and why (`server/fastlane/pages.ts`). When the address is right but nothing on the page can be seen, it says that. A half-done step is never tried again
+- [ ] The check above broke messages by name on real Windows (`work/honest-done`, 25 Dec): emptying the search box of the name before read as "something else". Emptying a field may now be tried again, words never. Tested on the pretend desktop only
+- [ ] Own names: "call music.example.in my music app", "open my music app and play the top song", "show my names", "forget my music app", and the list in Settings. "Open <address> and play a song" presses a plain Play button (`server/fastlane/names.ts`)
+- [ ] Black spot in the middle of the core of light: could not be made to appear on Linux, neither before nor after. The places in the drawing that can give an impossible number are closed; look at it on a computer without a graphics chip
+- [ ] Drawing without a graphics chip is measured and gets at most about a quarter of the time, otherwise a still picture, also when the quality was chosen by hand; the owner is told. `jarvis.exe` gives a busy but living server 3 to 7 minutes instead of 30 seconds, and a little more priority
+- [ ] Measuring in `server/improve` takes 9 pairs in changing order (`compare.ts`), so the same code should no longer count as faster. It failed on Windows twice on 25 Dec with the old measuring; the new one has not run there
 
 ## ⬜ Not started
 Phone access · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)

@@ -17,6 +17,9 @@ const CALM: Duration = Duration::from_secs(600);
 /// The first start builds the page; a new version can need a minute and a half more. After this it hangs.
 const PATIENCE: Duration = Duration::from_secs(600);
 const MISSES: u32 = 4;
+/// A server that still works, or a computer that is busy with something else, gets this many usual pauses, 3 or 7 minutes: a long piece of work, a game, or drawing without a graphics chip is not a hang. After that it is ended all the same.
+const BUSY: u32 = 12;
+const BUSY_LONG: u32 = 28;
 
 impl Keeper {
     /// `tell` is called on every change, from another thread.
@@ -60,7 +63,7 @@ impl Work {
     /// Until it ends, hangs or the owner wants something else.
     fn watch(&mut self, kid: &mut Option<Kid>, extra: &mut Option<&'static str>) -> Why {
         let every = Duration::from_millis(std::env::var("JARVIS_APP_PING_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(15_000)); let me = kid.as_ref().map(|k| k.p.id());
-        let (mut misses, mut next, mut seen, mut ready, mut absent) = (0, Instant::now(), SystemTime::now(), false, Instant::now());
+        let (mut misses, mut next, mut seen, mut ready, mut absent) = (0, Instant::now(), SystemTime::now(), false, Instant::now()); let (mut load, mut working, mut lifted) = (None::<Load>, 0u32, 0u32);
         loop {
             match self.rx.recv_timeout(Duration::from_millis(if ready { 500 } else { 150 })) {
                 Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => return Why::Quit, Ok(Cmd::Bye) => return Why::Bye, Ok(Cmd::Restart) => { log("restart, asked by the owner"); return Why::Again } Ok(Cmd::Previous) => { *extra = Some("--previous"); return Why::Again }
@@ -71,9 +74,14 @@ impl Work {
             if let Some(k) = kid { if let Ok(Some(c)) = k.p.try_wait() { return Why::Fail(format!("Jarvis stopped by itself ({}).", c.code().map(|c| format!("code {c}")).unwrap_or("ended by Windows".into()))) } }
             if Instant::now() < next { continue }
             match net::run_file().filter(|r| me.is_none() || Some(r.starter) == me) {
-                Some(r) if net::answers(&r) => { if !ready || misses > 0 { log(&format!("answers on port {}, process {}", r.port, r.pid)) } ready = true; misses = 0; absent = Instant::now(); (self.set)(Phase::Ready(r)); next = Instant::now() + every }
+                Some(r) if net::answers(&r) => { if !ready || misses > 0 { log(&format!("answers on port {}, process {}", r.port, r.pid)) } ready = true; misses = 0; absent = Instant::now(); load = Load::now(r.pid); if me.is_some() && lifted != r.pid { lifted = r.pid; lift(r.pid) } (self.set)(Phase::Ready(r)); next = Instant::now() + every }
                 None if me.is_none() => return Why::Fail("The other Jarvis was closed.".into()),
-                Some(_) if ready || me.is_none() => { misses += 1; log(&format!("no answer ({misses} of {MISSES})")); if misses >= MISSES { return Why::Fail("Jarvis stopped answering.".into()) } next = Instant::now() + every.min(Duration::from_secs(5)) }
+                Some(r) if ready || me.is_none() => {
+                    if misses == 0 { working = 0 } misses += 1; let new = Load::now(r.pid); let (all, own) = match (&load, &new) { (Some(a), Some(b)) => a.until(b), _ => (0., 0.) }; load = new;
+                    // `all`: how busy the whole computer was since the last look. `own`: how much of one core the server used itself.
+                    if all > 0.85 || own > 0.02 { working += 1 } let quiet = absent.elapsed(); let time = if working * 2 < misses { Duration::ZERO } else if all > 0.85 { every * BUSY_LONG } else { every * BUSY };
+                    log(&format!("no answer ({misses}), {} s, computer {}% busy, server {}% of a core", quiet.as_secs(), (all * 100.) as u32, (own * 100.) as u32));
+                    if misses >= MISSES && quiet >= time { return Why::Fail("Jarvis stopped answering.".into()) } next = Instant::now() + every.min(Duration::from_secs(5)) }
                 // Nothing written yet, or it changes to another version right now.
                 _ => { if ready { ready = false; absent = Instant::now(); (self.set)(Phase::Starting) } if absent.elapsed() > PATIENCE { return Why::Fail("Jarvis did not start in ten minutes.".into()) } next = Instant::now() + Duration::from_millis(250) }
             }
@@ -112,6 +120,17 @@ fn parents() -> HashMap<u32, (u32, String)> { unsafe {
     let mut m = HashMap::new(); let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return m }; let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() }; let mut ok = Process32FirstW(s, &mut e).is_ok();
     while ok { let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(260); m.insert(e.th32ProcessID, (e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase())); ok = Process32NextW(s, &mut e).is_ok() } let _ = CloseHandle(s); m
 } }
+/// Drawing or a game must not starve the server: it needs little, but it needs it soon. What it starts keeps the usual place.
+fn lift(pid: u32) { unsafe { if let Ok(h) = OpenProcess(PROCESS_SET_INFORMATION, false, pid) { if let Err(e) = SetPriorityClass(h, ABOVE_NORMAL_PRIORITY_CLASS) { log(&format!("priority: {e}")) } let _ = CloseHandle(h); } } }
+/// Processor time so far, in units of 100 nanoseconds: idle and in all on every core, and of one process.
+struct Load { at: Instant, idle: u64, all: u64, own: u64 }
+impl Load {
+    fn now(pid: u32) -> Option<Load> { unsafe {
+        let n = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64; let (mut i, mut k, mut u, mut z) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default()); GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)).ok()?; let (idle, all) = (n(i), n(k) + n(u)); // the kernel's time holds the idle time
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?; let ok = GetProcessTimes(h, &mut z, &mut i, &mut k, &mut u).is_ok(); let _ = CloseHandle(h); ok.then(|| Load { at: Instant::now(), idle, all, own: n(k) + n(u) })
+    } }
+    fn until(&self, b: &Load) -> (f64, f64) { let all = b.all.saturating_sub(self.all).max(1) as f64; (1. - (b.idle.saturating_sub(self.idle) as f64 / all).min(1.), b.own.saturating_sub(self.own) as f64 / (b.at.duration_since(self.at).as_secs_f64() * 1e7).max(1.)) }
+}
 fn mine(pid: u32) -> bool { let f = path_of(pid).to_lowercase(); f == conf().node.to_string_lossy().to_lowercase() || f.ends_with("\\jarvis-hands.exe") }
 pub fn path_of(pid: u32) -> String { unsafe {
     let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() }; let mut b = [0u16; 1024]; let mut n = 1024; let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(b.as_mut_ptr()), &mut n).is_ok(); let _ = CloseHandle(h);

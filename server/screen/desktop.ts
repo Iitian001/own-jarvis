@@ -55,9 +55,11 @@ export class Desktop implements Driver {
       const task = this.bind(signal), r = await this.h.do(steps, { ...(task === undefined ? {} : { task }), ...more }); if (r.ok) return r;
       const ran = Number(r.done ?? r.fail?.at ?? 0), stop = (e: Error): never => { (e as Error & { done: number }).done = ran; throw e; };
       // Loose text that is already partly there. Whoever tries again would write it twice, so nobody does.
-      const failed = steps[Number(r.fail?.at ?? 0)] ?? steps[0]!, loose = failed.do === 'type' || (failed.do === 'set' && failed.add === true), half = !loose ? undefined : r.err === 'timeout' ? r : r.fail && (r.fail.err === 'value_differs' || r.fail.typed > 0) && ['value_differs', 'window_changed', 'focus_failed'].includes(r.fail.err) ? r.fail as Msg : undefined;
+      const failed = steps[Number(r.fail?.at ?? 0)] ?? steps[0]!, loose = failed.do === 'type' || (failed.do === 'set' && failed.add === true), half = r.err === 'timeout' ? (steps.some((s) => s.do === 'type' || (s.do === 'set' && s.add === true)) ? r : undefined) : !loose ? undefined : r.fail && (r.fail.err === 'value_differs' || r.fail.typed > 0) && ['value_differs', 'window_changed', 'focus_failed'].includes(r.fail.err) ? r.fail as Msg : undefined;
       if (half && r.err === 'timeout') await this.h.ask('pause'); // it may still be typing
       if (half) stop(new Refused('now', `${trouble(half).message} I stopped there and do not type it again by myself. Please look at the field.`));
+      // Only emptying a field: doing it again can neither double nor lose a word. In a real Edge a page that puts its hint back reads as "something else", and the message to a second person ended there.
+      if (steps.length === 1 && failed.do === 'set' && failed.add !== true && failed.text === '' && r.fail?.err === 'value_differs') stop(new Replan('The field is not empty yet.'));
       // A later step of a batch already ran: never send the list again.
       if (ran > 0) stop(trouble(r.fail ?? r));
       // Nobody was watching the owner's hands for a moment. "blind": the helper holds still only because the watcher was lost.

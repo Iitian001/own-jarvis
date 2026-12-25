@@ -5,13 +5,16 @@ import type { CoreState, JarvisCore } from '../core/core.ts';
 import { feel } from '../lib/feel.ts';
 import { cap, gb } from '../lib/format.ts';
 import { link } from '../lib/link.ts';
-import { liveAgents, mood, themeNow, useStore, type Mood } from '../lib/store.ts';
+import { go, liveAgents, mood, themeNow, toast, useStore, type Mood } from '../lib/store.ts';
 import { theVoice } from '../lib/voice.ts';
 
 const LOOK: Record<Mood, CoreState> = { offline: 'offline', off: 'offline', alert: 'alert', listening: 'listening', speaking: 'speaking', screen: 'thinking', agents: 'working', tool: 'thinking', thinking: 'thinking', idle: 'idle' };
 let core: JarvisCore | null = null;
 export const theCore = (): JarvisCore | null => core;
 
+/** The picture was cut down although the owner chose more. Said once for each choice, not at every start. */
+const tellRelief = (how: 'slower' | 'still'): void => { const q = useStore.getState().settings?.look.quality ?? 'auto', key = 'jarvis.relief', now = `${q}:${how}`; try { if (localStorage.getItem(key) === now) return; localStorage.setItem(key, now); } catch { /* then it is said again */ }
+  toast(how === 'still' ? 'Drawing the moving picture took too much of this computer, so I show a still one. Everything else works as before.' : 'Drawing takes a lot of this computer, so the picture moves more slowly. Everything else works as before.', 'info', { label: 'Picture quality', run: () => go('settings') }); };
 /** Something that must follow the picture, like the names next to the agents. */
 const follow = new Set<() => void>();
 /** The canvas covers the page; the core is placed over whatever `.stage` is there. It loads after the page itself, so a slow computer shows the chat first. */
@@ -23,7 +26,7 @@ export function CoreCanvas() {
     const begin = (Core: typeof JarvisCore): void => {
       const zero = new Float32Array(32); let live = false;
       const ears = () => { const v = theVoice(), st = v?.status.state, hear = st === 'listening' || st === 'hearing' || st === 'speaking'; if (hear) { live = true; c.setAudio(v!.bands(), v!.level()); } else if (live) { live = false; c.setAudio(zero, 0); } };
-      let c: JarvisCore; try { c = core = new Core(cv.current!, { reducedMotion: reducedOS.matches, before: ears, after: () => follow.forEach((f) => f()), onQuality: () => root.toggleAttribute('data-still', c.quality === 'still') }); } catch { root.dataset.nogl = ''; return; } // no WebGL: words carry everything
+      let c: JarvisCore; try { c = core = new Core(cv.current!, { reducedMotion: reducedOS.matches, before: ears, after: () => follow.forEach((f) => f()), onRelief: tellRelief, onQuality: () => root.toggleAttribute('data-still', c.quality === 'still') }); } catch { root.dataset.nogl = ''; return; } // no WebGL: words carry everything
       let was = '', tied: Element | null = null, soon = 0; (window as unknown as { jarvisCore: JarvisCore }).jarvisCore = c; c.setState(LOOK[mood(useStore.getState())]); root.toggleAttribute('data-still', c.quality === 'still');
       const place = () => { const el = document.querySelector('.stage'); if (!el) return; const r = el.getBoundingClientRect(), box = `${innerWidth}x${innerHeight}`, fresh = box !== was; if (fresh) { was = box; c.resize(innerWidth, innerHeight); }
         const small = innerWidth < 760, foot = small ? 0 : Number(el.getAttribute('data-foot') ?? 0), h = r.height - foot; c.place(r.left + r.width / 2, r.top + h * (small ? .5 : .48), Math.max(34, Math.min(r.width * .42, h * (small ? .42 : .4)))); c.touch(); if (fresh && c.paused && !document.hidden) { c.step(0); c.render(); } };

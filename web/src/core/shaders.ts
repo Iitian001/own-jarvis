@@ -2,6 +2,7 @@
 // Every state is a different SHAPE (never just a different colour), so state is readable without colour.
 export const SHAPES = { halo: 0, iris: 1, knot: 2, voice: 3, swarm: 4, bipyramid: 5 } as const;
 
+// A root or a power of a number below zero is no number. Some drawing programs turn that into 0, others keep it, and then it stays as a black spot. The middle, where threads are seen from their end, is the place for it. So every such place is kept at 0 or above.
 export const strandVert = /* glsl */ `
 precision highp float;
 #define PI 3.14159265
@@ -38,7 +39,7 @@ vec3 iris(float t){                    // listening: opens toward you; sound fal
   float rho=mix(.1+.16*sh,.86+.5*sh*sh,pow(u,.9));
   float ph=iPhi+uSpin*.35+(1.-u)*(2.1+.5*uTwist)+sh*.12;
   float wave=sin(u*9.+uTime*3.6)*exp(-1.6*abs(u-.62));
-  float z=-1.05*pow(1.-u,1.7)+.28*sh + wave*uLevel*.2;
+  float z=-1.05*pow(max(0.,1.-u),1.7)+.28*sh + wave*uLevel*.2;
   rho*=1.+uLevel*.1*(1.-u)+wave*uLevel*.04;
   // rim petals carry the mic spectrum
   rho+=u*u*spec(abs(fract(iPhi/TAU*2.)*2.-1.))*.36;
@@ -108,15 +109,15 @@ void main(){
   vec4 c=uVP*vec4(p,1.), c2=uVP*vec4(p2,1.);
   vec2 s=c.xy/c.w*uRes, s2=c2.xy/c2.w*uRes; vec2 dir=s2-s; float dl=length(dir); dir=dl>1e-4?dir/dl:vec2(1,0);
   float z=distance(uCam,p); float near=smoothstep(7.4,4.9,z);
-  float taper=pow(sin(PI*clamp(aT,0.,1.)),.35);
+  float taper=pow(max(0.,sin(PI*clamp(aT,0.,1.))),.35);
   float w=uWidth*mix(.55,1.85,near)*mix(.7,1.35,iSeed.z*iSeed.z)*uPx*taper;
   float draw=max(w,1.15);                                         // never thinner than ~1px: fade instead
   vAAw=draw;
   c.xy+=vec2(-dir.y,dir.x)*aSide*(draw+1.)/uRes*c.w;
-  vec3 T=normalize(p2-p), V=normalize(uCam-p), Lg=normalize(vec3(-.5,.85,.55));
+  vec3 dp=p2-p; float dn=length(dp); vec3 T=dn>1e-6?dp/dn:vec3(0,1,0), V=normalize(uCam-p), Lg=normalize(vec3(-.5,.85,.55));
   float tl=dot(T,Lg), tv=dot(T,V);                                // Kajiya-Kay: silk, not neon tube
-  vSpec=pow(clamp(sqrt(1.-tl*tl)*sqrt(1.-tv*tv)-tl*tv,0.,1.),14.);
-  vRim=pow(1.-abs(dot(normalize(p+1e-4),V)),2.);
+  vSpec=pow(clamp(sqrt(max(0.,1.-tl*tl))*sqrt(max(0.,1.-tv*tv))-tl*tv,0.,1.),14.);
+  vRim=pow(max(0.,1.-abs(dot(normalize(p+1e-4),V))),2.);
   vEdge=0.; vT=aT; vSide=aSide*(draw+1.); vDepth=near*(w/draw); vSeed=iSeed.w; vPos=p;
   int n=max(uAgentCount,1); float share=float(n)*mix(.17,.1,clamp(float(n)/8.,0.,1.));
   vAgent=(uAgentCount>0&&iSeed.w<share)?uAgents[int(floor(iSeed.w/share*float(n)))].w:.55;
@@ -158,6 +159,7 @@ void main(){
   if(uInk>.5){ // daylight theme: ink on paper, not light on black
     vec3 ink=mix(uMid,uDeep,clamp(vSpec+vDepth*.6,0.,1.)); ink=mix(ink,uAttnC,uAttn*.8); ink=mix(ink,uAlt,clamp(pk+dot(ev,vec3(.4)),0.,1.));
     float ia=clamp(aa*ends*(.1+.55*vDepth*body*1.6+.5*vSpec+pk),0.,.92); o=vec4(ink*ia,ia); return; }
+  if(any(isnan(lit))||any(isinf(lit))||isnan(a)) discard;             // better one bit of a thread less than a black hole in the light
   o=vec4(lit*uGain*aa*ends,a*.8);      // premultiplied; alpha <1 keeps it luminous but gives real occlusion
 }`;
 
@@ -193,7 +195,7 @@ export const finalFrag = /* glsl */ `
 precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tScene,tBloom; uniform float uBloom,uClock,uInk; uniform vec2 uRes;
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
 float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-void main(){ vec2 uv=vUv*.5+.5; vec3 c=texture(tScene,uv).rgb;
+void main(){ vec2 uv=vUv*.5+.5; vec3 c=texture(tScene,uv).rgb; c=vec3(c.r>=0.?c.r:0.,c.g>=0.?c.g:0.,c.b>=0.?c.b:0.);
   if(uInk<.5){ c+=texture(tBloom,uv).rgb*uBloom; float pl=max(c.r,max(c.g,c.b)); vec3 hue=c/max(pl,1e-4); float tl=aces(vec3(pl)).r; c=mix(aces(c),hue*tl,.56); c=pow(c,vec3(1./2.2)); }
   c+=(h(gl_FragCoord.xy+fract(uClock)*61.)-.5)/255.*2.2; o=vec4(c,1.); }`;
 export const downFrag = /* glsl */ `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D tIn; uniform vec2 uTexel; uniform float uThresh;

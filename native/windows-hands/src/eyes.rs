@@ -235,7 +235,7 @@ pub fn start() {
             } continue }
             let d = DIRTY_AT.load(SeqCst); if d == 0 || cur == 0 { continue }
             while now_us() - LAST_DIRTY.load(Relaxed) < 15_000 && now_us() - d < 60_000 { std::thread::sleep(Duration::from_millis(3)) }
-            { let t = Instant::now(); while HUSH.load(SeqCst) && t.elapsed().as_secs() < 60 { std::thread::sleep(Duration::from_millis(10)) } }
+            { let t = Instant::now(); while HUSH.load(SeqCst) && t.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(10)) } }
             DIRTY_AT.store(0, SeqCst);
             let m = build(&u, cur); let cost = m.build_us; if m.err.is_empty() { publish(m) }
             // Never spend more than about half of one core on a window that repaints forever.

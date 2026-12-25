@@ -6,6 +6,7 @@ import type { Step } from '../screen/types.ts';
 import type { Args } from './recipes.ts';
 import { BROWSERS } from '../screen/types.ts';
 import { address, asked, choose, flat, isApp, searchUrl, siteNamed, SITES, type Choice } from './sites.ts';
+import { ANY_SONG, hostOf, keyOf, naming, type Own } from './names.ts';
 import { programs } from './programs.ts';
 import { officeRefuse } from './office.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
@@ -15,6 +16,7 @@ export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'fini
   | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
   | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: ChatService; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
   | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number }
+  | /** the owner's own name for a page or a program: made, taken away */ { do: 'name'; name: string; url?: string; target?: string } | { do: 'unname'; key: string } | { do: 'tell'; text: string } | /** presses Play on the page that was just opened */ { do: 'playHere'; q: string; name: string; id?: string; host: string }
   | { do: 'office'; app: 'word' | 'excel'; act: 'type'; text: string } | { do: 'office'; app: 'excel'; act: 'cell'; cell: string; text: string } | { do: 'office'; app: 'word' | 'excel'; act: 'font'; size: string } | { do: 'office'; app: 'word' | 'excel'; act: 'bold' } | { do: 'office'; app: 'excel'; act: 'goto'; cell: string } | { do: 'officeBan'; why: string };
 export type Service = 'whatsapp' | 'telegram';
 export type ChatService = Service | 'teams';
@@ -24,6 +26,7 @@ export type Ctx = {
   /** open windows, front first; the browser that shows Jarvis itself last */ open: { hwnd: string; app: string; names: string[]; mine?: boolean }[];
   /** what the owner saved about a person; asked only when a sentence needs it */ people(name: string): Contact[];
   files: (Named & { path: string })[];
+  /** the owner's own names */ own?: Own[];
   /** what the owner chose in Settings for a service, if anything */ prefer?(id: string): Choice | undefined;
 };
 export type Hit = { kind: 'do'; lane: 'instant' | 'recipe'; acts: Act[]; tag: string; say?: string } | { kind: 'which'; choices: string[] } | { kind: 'stop' } | null;
@@ -80,7 +83,9 @@ function service(what: string, x: Ctx): Hit {
   const other = x.apps.some((a) => !isApp(s, a) && appNames(a).some((n) => (sure ? flat(n) === flat(w.name) : pick(w.name, [{ names: [n] }]).kind === 'one'))); if (other && w.how !== 'web') return null;
   const c = choose(s, x, w.how); return one([c.act], 'open', 'instant', c.say);
 }
+const ownOf = (what: string, x: Ctx): Own | undefined => (x.own?.length ? x.own.find((o) => o.key === keyOf(what)) : undefined);
 function opening(what: string, x: Ctx, sites = true): Hit {
+  const mine = ownOf(what, x); if (mine) return mine.url ? one([{ do: 'site', id: `own:${mine.key}` }], 'open') : opening(mine.target!, { ...x, own: [] }, sites);
   const web = sites && service(what, x); if (web) return web;
   const own = [...x.apps, ...x.files.flatMap((f) => [...f.names, f.path.split(/[\\/]/).pop()!])].some((n) => flat(n) === flat(what)), at = sites && !own ? address(what) : undefined; if (at) return one([ 'site' in at ? { do: 'site', id: at.site.id } : { do: 'open', url: `https://${at.host}/` }], 'open');
   what = what.replace(/^(the|my|a|an) (?!document|new)/, ''); type Row = Named & { act?: Act; hit?: Hit };
@@ -124,6 +129,14 @@ function seek(t: string, raw: string, x: Ctx): Hit | undefined {
   if (RECIPE[s.id]) return rec(RECIPE[s.id]!, { q }); if (choose(s, x, web ? 'web' : w.how).act.do !== 'site' || !searchUrl(s, q)) return null; // its program has a search box of its own
   if (play && !SOUND.has(s.id)) return null; return one([{ do: 'site', id: s.id, q }], 'search', 'instant', play ? `I opened the search for "${q}" on ${s.name}. Press play on the one you want.` : undefined);
 }
+/** "open my music app and play the top song", "open music.example.in and play a song", "play some music on my music app": the page is opened and its own Play button pressed. */
+function playOn(t: string, raw: string, x: Ctx): Hit | undefined {
+  const a = /^(?:open|go to|launch|start)(?: up)? (.+?) (?:and then|and|then) (?:play|start|put on) (.+?)(?: there| (?:in|on) it)?$/.exec(t), b = a ? null : /^(?:play|put on|chalao) (.+) (?:on|in|from) (.+?)$/.exec(t), h = a || b ? null : /^(.+?) (?:kholo|khol do|khol ke|kholkar|open karo)(?: aur| and)? (.+?) (?:chalao|chala do|play karo|bajao|baja do|lagao|laga do)$/.exec(t) ?? /^(.+?) (?:pe|par|me|mein) (.+?) (?:chalao|chala do|play karo|bajao|baja do|lagao|laga do)$/.exec(t);
+  const at = a?.[1] ?? b?.[2] ?? h?.[1], what = a?.[2] ?? b?.[1] ?? h?.[2]; if (!at || !what) return undefined; const mine = ownOf(at, x); if (mine?.target) return seek(`open ${mine.target} and play ${what}`, raw, x) ?? playOn(`open ${mine.target} and play ${what}`, raw, { ...x, own: [] });
+  const to = mine ? undefined : address(at), s = to && 'site' in to ? to.site : siteNamed(asked(at).name, true); if (!mine && !(to && 'host' in to) && !(s && SOUND.has(s.id) && ANY_SONG.test(what))) return undefined; if (JOIN.test(what) || MORE.test(what)) return null; const q = ANY_SONG.test(what) ? what : asSaid(raw, what);
+  if (mine) return one([{ do: 'site', id: `own:${mine.key}` }, { do: 'playHere', q, name: mine.name, id: `own:${mine.key}`, host: hostOf(mine.url) }], 'play'); if (to && 'host' in to) return one([{ do: 'open', url: `https://${to.host}/` }, { do: 'playHere', q, name: to.host, host: hostOf(`https://${to.host}`) }], 'play');
+  const c = choose(s!, x, to ? 'web' : asked(at).how).act; return c.do === 'site' ? one([c, { do: 'playHere', q, name: s!.name, id: s!.id, host: hostOf(s!.url) }], 'play') : undefined; // its program has buttons of its own
+}
 /** "always use the web version of whatsapp", "whatsapp hamesha browser me kholo", "open spotify automatically". */
 function choice(t: string): Hit {
   let m = /^(?:from now on )?(?:always|hamesha) (?:use|open|prefer|start) (.+)$/.exec(t) ?? /^(?:use|open|prefer|start) (.+?) (?:always|from now on|every time|by default)$/.exec(t) ?? /^(?:hamesha )?(.+?) (?:use karo|kholo|khola karo)(?: hamesha)?$/.exec(/\bhamesha\b/.test(t) ? t.replace(/ hamesha /, ' ') : '');
@@ -137,7 +150,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
   const office = officeWords(t, raw, x); if (office) return office;
   if (R(/^(?:turn |put |set )?(?:the )?volume (?:to |at )?(\w+(?: hundred)?)(?: percent| %|%)?$/) && num(m[1]!) !== undefined && num(m[1]!)! <= 100) return one([{ do: 'volume', level: num(m[1]!)! }], 'volume');
   if (R(/^(?:turn )?(?:the )?(?:volume|sound|awaaz|awaz) (?:thoda |thodi )?(up|down|kam|badhao|badha do|kam karo|kam kar do)(?: karo| a (?:bit|little))?$/) || R(/^(increase|raise|lower|decrease|reduce) (?:the )?(?:volume|sound)$/) || R(/^turn (up|down) (?:the )?(?:volume|sound)$/) || R(/^(?:turn|make) it (up|down|louder|quieter|softer)(?: a (?:bit|little))?$/) || R(/^(louder|quieter|softer)$/)) return one([{ do: 'volume', by: /up|badha|incr|raise|loud/.test(m[1]!) ? 10 : -10 }], 'volume');
-  if (R(/^(?:open|launch|start|use) (?:up )?(?:the |my )?calc(?:ulator)?(?: app)? (?:and then|and|then|to) (?:work out |calculate |compute |do |find |type |enter |solve )?(.+?)(?: (?:in|on|with) it| there)?$/) || R(/^(?:work out|calculate|compute|do|solve) (.+?) (?:in|on|with|using) (?:the |my )?calc(?:ulator)?(?: app)?$/) || R(/^(add .+?) (?:in|on|with|using) (?:the |my )?calc(?:ulator)?(?: app)?$/)) { const a = sum(m[1]!); if (a && (x.apps.some((n) => /^calculator$/i.test(n)) || x.open.some((w) => w.names.includes('calculator')))) return one([a], 'sum'); }
+  if (R(/^(?:open|launch|start|use) (?:up )?(?:the |my )?calc(?:ulator)?(?: app)? (?:and then|and|then|to) (?:work out |calculate |compute |do |find |type |enter |solve )?(.+?)(?: (?:in|on|with) it| there)?$/) || R(/^(?:work out|calculate|compute|do|solve) (.+?) (?:in|on|with|using) (?:the |my )?calc(?:ulator)?(?: app)?$/) || R(/^(add .+?) (?:in|on|with|using) (?:the |my )?calc(?:ulator)?(?: app)?$/)) { const after = /^(.+?) (?:and then|and|then) (?:copy|paste) (?:it|the (?:answer|result)|that)(?: (?:in|into|to) (.+))?$/.exec(m[1]!), a = sum(after?.[1] ?? m[1]!), to = after?.[2] ? programs(`paste it in ${after[2]}`, raw, x, opening) : undefined; if (after?.[2] && to?.kind !== 'do') return null; if (a && (x.apps.some((n) => /^calculator$/i.test(n)) || x.open.some((w) => w.names.includes('calculator')))) return one([a, ...(after ? [{ do: 'keys', chord: 'ctrl+c' } as Act] : []), ...(to?.kind === 'do' ? to.acts : [])], 'sum'); }
   if (R(/^(mute|unmute)(?: (?:the )?(?:sound|volume|laptop|audio))?$/)) return one([{ do: 'volume', mute: m[1] === 'mute' }], 'volume');
   if (R(/^(pause|resume|play)(?: (?:the )?(?:music|song|video|it|gaana|gana))?$/)) return one([{ do: 'media', what: m[1] === 'pause' ? 'pause' : 'play' }], 'media');
   if (R(/^(gaana|gana|music) (?:band|roko|pause) ?(?:karo|kar do)?$/)) return one([{ do: 'media', what: 'pause' }], 'media');
@@ -152,6 +165,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
   if (R(/^close (?:this |the |current )?(window|this|it)$/)) return one([{ do: 'window', what: 'close' }], 'close');
   if (R(/^close (.+)$/) || R(/^(.+?) band (?:karo|kar do)$/)) {
     // What a browser window shows is one tab of many, so the window itself answers only to the browser's own name.
+    const mine = ownOf(m[1]!, x); if (mine) return mine.url ? one([{ do: 'closeSite', id: `own:${mine.key}` }], 'close') : single(`close ${clean(mine.target!)}`, `close ${mine.target}`, { ...x, own: [] });
     const said = m[1]!.replace(/^the /, ''), w = asked(said), wins = x.open.map((o) => ({ ...o, names: BROWSERS.test(o.app) ? windowNames(o.app, '') : o.names })), shut = (id: string): Hit => one([{ do: 'window', what: 'close', windowId: id }], 'close');
     const s = siteNamed(w.name, true) ?? (w.how ? siteNamed(w.name) : undefined), c = s && choose(s, x, w.how).act; if (c?.do === 'front') return shut(x.open.find((o) => o.app === c.app)!.hwnd);
     const p = pick(said, s ? wins.filter((o) => !/^explorer\.exe$/i.test(o.app)) : wins); if (s && !(p.kind === 'one' && p.exact && w.how !== 'web')) return wins.some((o) => BROWSERS.test(o.app)) ? one([{ do: 'closeSite', id: s.id }], 'close') : null;
@@ -164,6 +178,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
     if (service === 'whatsapp') { const p = who(msg.to, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind === 'one' && p.item.c.phone) return rec('whatsapp.write', { phone: p.item.c.phone, name: p.item.c.names[0]!, text: body }, true); }
     return one([{ do: 'chat', service, name: asSaid(raw, msg.to.replace(/^(my|to) /, '')), text: body }], 'chat'); }
   if (R(/^(?:send an? )?(?:email|mail) (?:to )?(.+?) (?:with )?subject (.+?) (?:saying|body|message) (.+)$/)) { if (JOIN.test(m[3]!)) return null; const p = who(m[1]!, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind !== 'one' || !p.item.c.email) return null; return rec('mail.compose', { to: p.item.c.email, name: p.item.c.names[0]!, subject: asSaid(raw, m[2]!), body: asSaid(raw, m[3]!, true) }, true); } // capitals and full stops as the owner wrote them
+  const on = playOn(t, raw, x); if (on !== undefined) return on;
   const f = seek(t, raw, x); if (f !== undefined) return f;
   const always = choice(t); if (always) return always;
   if (R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });
@@ -197,6 +212,7 @@ function officeWords(t: string, raw: string, x: Ctx): Hit {
 export function instant(raw: string, x: Ctx): Hit {
   if (STOP.test(raw.trim())) return { kind: 'stop' };
   const bare = /^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+(.+?)\W*$/i.exec(raw)?.[1]; if (bare && siteNamed(bare, true)) return service(clean(bare), x); // "Jarvis, YouTube"
+  if (raw.length < 300) { const n = naming(raw, { apps: x.apps, own: x.own, names: appNames }); if (n) return n; } // only as a whole sentence, never as a part of one
   const t = command(raw), full = clean(clean(raw).replace(/^((hey|ok|okay|hi) )?jarvis /, '').replace(/^(please|can you|could you) /, '')); if (!t || t.length > 300 || notPlan(t)) return null;
   // The exact words first ("click buy now"), then without polite endings ("open chrome please").
   const h = single(t, raw.trim(), x) ?? (full !== t ? single(full, raw.trim(), x) : null); if (h) return h;

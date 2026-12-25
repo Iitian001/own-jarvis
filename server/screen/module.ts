@@ -120,7 +120,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
           if (!note && l) {
             const last = a.steps[done.length - 1], bad = last?.do === 'open' ? broken(l) : undefined;
             if (bad) note = `Not finished: the page did not load: ${bad}.`;
-            else if (last?.do === 'open' && last.url) try { await loaded(c, last.url, w.signal, a.lane); } catch (e) { note = e instanceof Error ? e.message : 'Not finished: the page did not load.'; }
+            else if (last?.do === 'open' && last.url) try { note = await loaded(c, last.url, w.signal, a.lane) ?? note; } catch (e) { note = e instanceof Error ? e.message : 'Not finished: the page did not load.'; }
             else if (last?.do === 'type' && last.text && !fieldHolds(l, { text: last.text, replace: last.append !== true, ...('name' in last && last.name ? { name: last.name } : {}) })) note = 'Not finished: the field shows something else than I typed.';
           }
           const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : (note || head);

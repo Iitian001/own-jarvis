@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { Refused, Replan } from '../../server/screen/types.ts';
 import { Desktop } from '../../server/screen/desktop.ts';
 import { Hands, helperLog, LOG, whyEnded } from '../../server/screen/hands.ts';
 import { tempDir } from '../helpers.ts';
@@ -59,6 +60,7 @@ test('half-typed text is never typed again by itself', async () => {
     await r.h.ensure(); await r.h.ask('task', { on: true }); let n = 0; const real = r.h.do.bind(r.h);
     r.h.do = async () => { n++; return { ok: false, done: 0, fail: { err: 'value_differs', typed: 8, at: 0 } }; };
     await assert.rejects(d.run([{ do: 'type', text: 'Milk and bread' }], sg()), /do not type it again/); assert.equal(n, 1, 'typed twice');
+    r.h.do = async () => ({ ok: false, done: 0, fail: { err: 'value_differs', at: 0 } }); await assert.rejects(d.run([{ do: 'set', text: '' }], sg()), Replan, 'emptying a field may be tried again'); await assert.rejects(d.run([{ do: 'set', text: 'Asha' }], sg()), Refused, 'words are not');
     n = 0; r.h.do = async () => { n++; return { ok: false, err: 'timeout' }; };
     await assert.rejects(d.run([{ do: 'type', text: 'Milk and bread' }], sg()), /do not type it again/); assert.equal(n, 1, 'typed twice after a timeout'); assert.equal((await r.h.ask('status')).paused, true);
     r.h.do = real;
