@@ -24,7 +24,7 @@ export function trouble(m: Msg): Error {
 }
 
 export type Win = { hwnd: number; title: string; app: string; class: string; pid: number; min: boolean; admin: boolean; rect: number[] };
-export const isOwnPage = (w: { title: string; app: string }): boolean => OWN_APP.test(w.app) || (BROWSERS.test(w.app) && OWN_TITLE.test(w.title));
+export const isOwnPage = (w: { title: string; app: string; class?: string }): boolean => OWN_APP.test(w.app) || /^(JarvisGlass|JarvisTop|JarvisApp|JarvisOverlay)$/i.test(w.class ?? '') || (BROWSERS.test(w.app) && OWN_TITLE.test(w.title));
 /** One tab of one browser window. The number stays the same for as long as the tab lives. */
 export type Tab = { hwnd: number; id: number };
 /** The browser window in front: its own tabs, and the address of the page it shows. */

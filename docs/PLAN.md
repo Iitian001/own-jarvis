@@ -16,7 +16,7 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
 ## Who works on what now (25 Dec 2026)
-- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay`, `work/overlay-bar` and `work/faults` (the known faults below). Please do not change these branches on the laptop until this line is gone.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -33,7 +33,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 | **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
 
 ## 🟡 Half done, each on its own branch
-All three hold the newest `main` and pass the type check. None of them can be used yet.
+These hold the newest `main` and pass the type check. The overlay bar is on `work/overlay-bar` and still needs a real Windows laptop.
 
 ### 1. Protocols: one sentence starts many things. Branch `work/protocols`
 "When I say work mode, open Chrome, VS Code and Spotify ..."
@@ -52,13 +52,17 @@ All three hold the newest `main` and pass the type check. None of them can be us
 - [ ] The page for projects; council in the agents view
 - [ ] Reached plan limit and Stop in the middle; one whole project on real Windows
 
-### 3. Command bar and glass display in Rust. Branch `work/overlay`
+### 3. Command bar and glass display in Rust. Branch `work/overlay-bar` (ported from `work/overlay`)
 Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvis does.
-- [x] Written in `native/windows-app/src`: drawing (`draw.rs`, `pic.rs`, `glow.rs`), connection to the server (`live.rs`), only real clicks and keys of the owner count (`real.rs`), what Jarvis does now (`work.rs`)
-- [ ] **These six files were never compiled:** `main.rs` does not name them with `mod` yet. Expect errors first.
-- [ ] The windows themselves, the shortcut, focus back to the program that was in front
-- [ ] Screen control must not see it, press it, or count it as something in the way
-- [ ] Pictures and times on real Windows
+- [x] A process of its own (`jarvis.exe --top`, `top.rs`), started and restarted by `side.rs`. When it ends, the window, the icon and the server keeper go on. Its log is `logs/bar.log` in the data folder
+- [x] Command bar: type, paste, history, answer in the bar, Stop, Open in Jarvis, microphone key, focus back to the program that was in front. A taken shortcut falls back to the one with Shift and is said plainly
+- [x] Glass display: steps, the next target, light at the screen edges, questions. Only real input answers (`real.rs`); a long question must be read to its end first
+- [x] Server part `server/overlay`, page Settings > On top, sentences ("open the command bar", "turn off the glass display", "change the command bar shortcut to Ctrl Alt K")
+- [x] Native programs rebuilt here (`jarvis.exe`, `jarvis-hands.exe`). Typecheck, overlay tests, and Settings > On top on this Linux machine
+- [x] Screen control waits while the owner types in the bar. The helper skips `JarvisGlass`, `JarvisTop` and `JarvisOverlay`: they are left out of the window list, a point on them is the window under them, and if the bar is in front the helper names the real window behind it. Node `isOwnPage` treats those classes as our own
+- [x] Started under Wine: Ctrl+Alt+Space opened the bar and it took typed words. Wine cannot prove that the Linux server owns the port, so the bar said "Jarvis is starting" and did not connect. Wine has no see-through windows, and screen pictures there still show the glass
+- [ ] **Never run on real Windows.** To look at there: transparency, focus in programs run as administrator (keys and clicks there do not reach us), several screens and scales, the microphone key, screen control with the glass on, CPU while it moves, pictures and times
+- [ ] The touch keyboard, Win+H dictation and input methods (Chinese, Japanese) cannot type into the bar: only real keys count
 
 ## ⬜ Faults that are known
 - [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it

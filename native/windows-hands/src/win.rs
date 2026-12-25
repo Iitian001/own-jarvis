@@ -48,7 +48,24 @@ pub fn integrity(pid: Option<u32>) -> Option<u32> { unsafe {
     let sid = (*(b.as_ptr() as *const TOKEN_MANDATORY_LABEL)).Label.Sid; let c = *GetSidSubAuthorityCount(sid); Some(*GetSidSubAuthority(sid, c as u32 - 1))
 } }
 pub fn above_us(h: isize) -> bool { let mut pid = 0; unsafe { GetWindowThreadProcessId(HWND(h as _), Some(&mut pid)); } if pid == 0 { return false } match (integrity(Some(pid)), integrity(None)) { (Some(a), Some(b)) => a > b, (None, Some(_)) => true, _ => false } }
-pub fn at(x: i32, y: i32) -> isize { unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT).0 as isize } }
+/// Command bar, glass display, and the helper's own pointer ring. Screen control never sees these, never reads them, and never clicks them.
+pub fn glass(h: isize) -> bool { unsafe {
+    if h == 0 { return false }
+    let w = GetAncestor(HWND(h as _), GA_ROOT); let mut c = [0u16; 32]; let n = GetClassNameW(if w.0.is_null() { HWND(h as _) } else { w }, &mut c) as usize;
+    matches!(String::from_utf16_lossy(&c[..n]).as_str(), "JarvisGlass" | "JarvisTop" | "JarvisOverlay")
+} }
+/// The window the owner is working in. If the command bar is in front, the first real window behind it.
+pub fn work() -> isize { unsafe {
+    let mut h = GetForegroundWindow();
+    for _ in 0..40 { if h.0.is_null() { return 0 } if !glass(h.0 as isize) { return h.0 as isize } h = GetWindow(h, GW_HWNDNEXT).unwrap_or_default(); }
+    0
+} }
+pub fn at(x: i32, y: i32) -> isize { unsafe {
+    let p = POINT { x, y }; let mut h = GetAncestor(WindowFromPoint(p), GA_ROOT);
+    // Layered click-through windows should already be skipped. If Windows still names the bar, take the window under it.
+    for _ in 0..40 { if h.0.is_null() || !glass(h.0 as isize) { return h.0 as isize } h = GetWindow(h, GW_HWNDNEXT).unwrap_or_default(); if !h.0.is_null() { let mut r = RECT::default(); if GetWindowRect(h, &mut r).is_err() || p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom { h = GetAncestor(WindowFromPoint(p), GA_ROOT); if glass(h.0 as isize) { continue } return h.0 as isize } h = GetAncestor(h, GA_ROOT); } }
+    0
+} }
 /// False on the lock screen and on the administrator prompt, where no program of ours can see or act.
 pub fn normal_desktop() -> bool { unsafe {
     let Ok(d) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_ACCESS_FLAGS(1)) else { return false };
@@ -59,12 +76,13 @@ pub fn list() -> Value { unsafe {
     unsafe extern "system" fn cb(w: HWND, l: LPARAM) -> BOOL {
         let v = &mut *(l.0 as *mut Vec<Value>);
         if !IsWindowVisible(w).as_bool() || GetWindowTextLengthW(w) == 0 { return TRUE }
+        if glass(w.0 as isize) { return TRUE }
         let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32; if ex & WS_EX_TOOLWINDOW.0 != 0 { return TRUE }
         let mut cloak = 0u32; let _ = DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloak as *mut _ as _, 4); if cloak != 0 { return TRUE }
         let i = info(w.0 as isize);
         v.push(json!({"hwnd":w.0 as isize,"title":i.title,"app":i.app,"path":i.path,"pkg":i.pkg,"class":i.class,"pid":i.pid,"min":IsIconic(w).as_bool(),"rect":[i.rect.left,i.rect.top,i.rect.right-i.rect.left,i.rect.bottom-i.rect.top],"admin":above_us(w.0 as isize)})); TRUE
     }
-    let mut v: Vec<Value> = vec![]; let _ = EnumWindows(Some(cb), LPARAM(&mut v as *mut _ as isize)); json!({"front":GetForegroundWindow().0 as isize,"windows":v})
+    let mut v: Vec<Value> = vec![]; let _ = EnumWindows(Some(cb), LPARAM(&mut v as *mut _ as isize)); json!({"front":work(),"windows":v})
 } }
 pub fn front(h: isize) -> std::result::Result<(), String> { unsafe {
     let w = HWND(h as _); if !IsWindow(Some(w)).as_bool() { return Err("no_window".into()) }

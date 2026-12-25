@@ -85,7 +85,7 @@ export default defineModule({
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }; clearTimeout(timer); const key = command(o.text);
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
-      const back = ctx.services.tryGet('improve')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
+      const back = ctx.services.tryGet('improve')?.heard(o.text) ?? ctx.services.tryGet('overlay')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key)) { drop(); return no; }
       if (c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
       o.signal.throwIfAborted(); if (!ready()) { drop(); return no; }

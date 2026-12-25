@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetForegroundWindow, GA_ROOT};
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 type R<T> = std::result::Result<T, Value>;
 fn e(s: impl Into<String>) -> Value { json!({"err": s.into()}) }
@@ -89,6 +89,7 @@ fn root_of(i: &Item) -> isize { let (x, y) = center(i); let h = win::at(x, y); i
 fn seen() -> R<()> { if halted() { return Err(e(halt_reason())) } if watched() { Ok(()) } else { Err(json!({"err":"no_watcher","clean":true})) } }
 fn can_act(h: isize) -> R<()> {
     if !win::normal_desktop() { return Err(e("locked_or_admin_prompt")) }
+    if h != 0 && win::glass(h) { return Err(e("covered")) }
     if h != 0 && win::above_us(h) { return Err(e("admin_window")) } Ok(())
 }
 fn point(u: &Uia, s: &Value) -> R<(i32, i32, Option<Item>)> { // returns what is truly under the point
@@ -114,7 +115,7 @@ fn invoke(i: &Item) -> R<&'static str> {
 }
 fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
     let act = s["do"].as_str().unwrap_or(""); let text = s["text"].as_str().unwrap_or("");
-    let win_front = || unsafe { GetForegroundWindow().0 as isize };
+    let win_front = || win::work();
     match act {
         "click" => { let (x, y, i) = point(u, s)?; let ms = gate(u, s, dry, "click", i.as_ref(), win::at(x, y), &click_what(s, x, y))?; if dry { return Ok(json!({})) }
             crate::overlay::pointer(x, y); input::click(x, y, s["button"].as_str().unwrap_or("left"), s["count"].as_u64().unwrap_or(1) as u32).map_err(e)?; Ok(json!({"on":i.as_ref().map(line),"form_ms":ms})) }
@@ -177,7 +178,7 @@ fn wait_for(s: &Value) -> R<Value> {
     let t = Instant::now(); let ms = s["ms"].as_u64().unwrap_or(5000); let gone = s["gone"] == true; let mut seq = 0;
     loop {
         if halted() { return Err(e(halt_reason())) }
-        let ok = if let Some(w) = s["title"].as_str() { unsafe { win::info(GetAncestor(GetForegroundWindow(), GA_ROOT).0 as isize).title.to_lowercase().contains(&w.to_lowercase()) } } else { eyes::find(if s["q"].is_object() { &s["q"] } else { s }).is_some() != gone };
+        let ok = if let Some(w) = s["title"].as_str() { win::info(win::work()).title.to_lowercase().contains(&w.to_lowercase()) } else { eyes::find(if s["q"].is_object() { &s["q"] } else { s }).is_some() != gone };
         if ok { return Ok(json!({"after_ms":t.elapsed().as_millis() as u64})) }
         if t.elapsed().as_millis() as u64 > ms { return Err(e("timeout")) }
         seq = eyes::wait_change(seq, if s["title"].is_string() { 5 } else { 40 }); let _ = HWND::default();
@@ -216,9 +217,9 @@ pub fn fact(u: &Uia, m: &Value) -> Value {
     let r = (|| -> R<(Option<Item>, isize)> { match act {
         "click" => { let (x, y, i) = point(u, s)?; text = click_what(s, x, y); Ok((i, win::at(x, y))) }
         "press" | "set" => { let i = target(u, s, s["ms"].is_u64())?; let h = root_of(&i); can_act(h)?; Ok((Some(i), h)) }
-        "type" | "key" => { let h = unsafe { GetForegroundWindow().0 as isize }; can_act(h)?; Ok((eyes::focused(u), h)) }
+        "type" | "key" => { let h = win::work(); can_act(h)?; Ok((eyes::focused(u), h)) }
         "drag" => { let n = |k: &str, j: usize| s[k][j].as_i64().unwrap_or(0) as i32; let (a, b) = ((n("from", 0), n("from", 1)), (n("to", 0), n("to", 1))); let h = win::at(a.0, a.1); can_act(h)?; can_act(win::at(b.0, b.1))?; one = win::at(b.0, b.1) == h; text = drag_what(u, a, b); Ok((eyes::at(u, a.0, a.1), h)) }
-        "win" => Ok((None, match s["hwnd"].as_i64() { Some(h) if h != 0 => h as isize, _ => unsafe { GetForegroundWindow().0 as isize } })),
+        "win" => Ok((None, match s["hwnd"].as_i64() { Some(h) if h != 0 => h as isize, _ => win::work() })),
         o => Err(e(format!("unknown_step {o}"))) } })();
     let (i, h) = match r { Ok(x) => x, Err(v) => return v }; let text = text.as_str();
     let w = win::info(h); let i2 = if act == "key" && harmless_key(text) { None } else { i.as_ref() }; let at = i.as_ref().map(center); let fresh = m["fresh"] == true;
