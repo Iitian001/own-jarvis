@@ -99,7 +99,14 @@ export interface ImproveService {
 }
 /** server/protocols: one sentence starts many things. Asked before the fast lane, and only with the owner's own typed or spoken words. */
 export interface ProtocolsService { tryHandle(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult>; list(): Protocol[]; }
+/** server/workshop: projects Jarvis builds */
+export interface WorkshopService {
+  /** "Build me a website for my shop", "ask the council whether ...": started without a model. Undefined = about something else, or not clear enough. */
+  heard(o: { text: string; conversationId: string }): Promise<{ ok: boolean; say: string } | undefined>;
+  /** Words about building something, or about the project of this chat: the thinking part answers them, not the quick screen planner. */
+  near(text: string, conversationId: string): boolean;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService;
 }

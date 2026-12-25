@@ -8,19 +8,35 @@ import { BudgetError, Meter, Slots } from './budget.ts';
 import * as say from './prompts.ts';
 import { buildReport, Findings, hasQuote, hostOf, isUrl, pageKey, Plan, readJson, Review, schemaOf, sortClaims, type Claim } from './research.ts';
 
-type Setup = { by: 'owner' | 'model'; origin: RunOrigin; labels: Labels; width: number; /** paused because these providers were used up */ waitFor?: string[] };
+type Setup = { by: 'owner' | 'model'; origin: RunOrigin; labels: Labels; width: number; /** paused because these providers were used up */ waitFor?: string[]; /** another way of working than research, see plug() */ kind?: string; data?: unknown };
 type ScoutOut = { ok: boolean; summary: string; claims: Claim[]; problems: string[] };
 type Live = { m: Mission; setup: Setup; root: RunHandle; meter: Meter; runs: Map<string, RunHandle>; claims: Claim[]; problems: string[]; title: string };
 type Out<S extends z.ZodType> = z.output<S>;
 type Evidence = { url?: string; tool: string; text: string };
-export type LaunchOptions = StartMission & { by: Setup['by']; parent?: RunHandle };
+export type LaunchOptions = StartMission & { by: Setup['by']; parent?: RunHandle; kind?: string; data?: unknown };
+type Task = Plan['tasks'][number] & { /** other instructions than those of a scout */ how?: string; slug?: string; label?: string; input?: string };
+type Look = { state?: Agent['state']; doing?: string; result?: string; error?: string; started?: number; ended?: number };
+/** What another way of working gets: agents that are shown live, metered and stoppable, and steps that are not done twice after a break. */
+export type Crew = {
+  id: string; goal: string; data: unknown; conversationId?: string; signal: AbortSignal; root: RunHandle; msLeft(): number; tokensLeft(): number; toolsLeft(): number; most: number;
+  agent(slug: string, name: string, task: string, parent?: string): string; set(id: string, x: Look): void; running(title?: string): void;
+  ask<S extends z.ZodType>(id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number; /** shown to the model before the text */ images?: Block[] }): Promise<z.output<S>>;
+  write(id: string, o: { system: string; input: string; tier: Tier; max: number; private?: boolean; ms?: number; onText?(d: string): void }): Promise<string>;
+  once<T>(key: string, agentId: string, fn: () => Promise<T>): Promise<T>; readers: Swarm['readers'];
+  scout(lead: string, t: Task, i: number, share: number, calls: number, keep: number): Promise<ScoutOut>; verify(id: string, claims: Claim[]): Promise<Claim[]>;
+  /** What was found so far. When time or tokens run out, this much is still reported. */ found(claims: Claim[], problems: string[]): void;
+  report(o: { body?: string; left?: string[] }): void; done(o: { md: string; title: string; source: string; result?: string }): void;
+};
+export type Flow = (c: Crew) => Promise<void>;
+/** The mission waits for the owner, or Jarvis closes: nothing is over. */
+export const waits = (e: unknown, signal: AbortSignal): boolean => e instanceof Pause || (signal.aborted && errorText(signal.reason) === CLOSING);
 
 /** Work that must wait for the owner: a usage limit, or an action that may already have happened. */
 class Pause extends Error { unsure?: string; /** a usage limit is the reason */ full = false; constructor(message: string, unsure?: string) { super(message); this.name = 'Pause'; this.unsure = unsure; } }
 
 const CLOSING = 'Jarvis is closing', NO_LABELS: Labels = { untrusted: false, private: false, urls: [], sites: [] };
 /** Never given to an agent: tools that start more agents, change skills, or talk to the owner directly. */
-export const NOT_FOR_AGENTS = new Set(['start_mission', 'stop_mission', 'continue_mission', 'mission_status', 'mission_report', 'make_skill', 'enable_skill', 'use_skill', 'find_tools', 'ask_owner', 'show_card', 'read_artifact', 'read_clipboard']);
+export const NOT_FOR_AGENTS = new Set(['ask_council', 'project_status', 'build_project', 'change_project', 'look_at_project', 'open_project', 'start_project', 'undo_project', 'start_mission', 'stop_mission', 'continue_mission', 'mission_status', 'mission_report', 'make_skill', 'enable_skill', 'use_skill', 'find_tools', 'ask_owner', 'show_card', 'read_artifact', 'read_clipboard']);
 const today = (): string => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const cut = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 /** Re-read cached text costs about a tenth, so it counts as a tenth. */
@@ -34,7 +50,9 @@ const textOf = (r: ToolResult): string => r.content.map((b) => (b.type === 'text
 
 export class Swarm implements SwarmService {
   private c: ModuleContext; private live = new Map<string, Live>(); private slots: Slots; private late = new Map<string, NodeJS.Timeout>(); private agentOf = new Map<string, { missionId: string; id: string }>(); private waiting = new Map<string, string>();
-  /** Set in tests to shorten waits. */ callTimeoutMs = 240_000;
+  /** Set in tests to shorten waits. */ callTimeoutMs = 240_000; private flows = new Map<string, Flow>();
+  /** Another way of working with the same agents, limits, Stop and Continue. */
+  plug(kind: string, flow: Flow): void { this.flows.set(kind, flow); }
   constructor(c: ModuleContext) {
     this.c = c; this.slots = new Slots(() => {
       // A model on this laptop usually answers one request at a time.
@@ -67,7 +85,7 @@ export class Swarm implements SwarmService {
     // A model may ask for less than the owner's limits, never for more.
     const budget: Budget = { tokens: top(b.tokens, lim.missionTokens, lim.missionTokens), toolCalls: top(b.toolCalls, 80, 200), wallMs: top(b.wallMs, lim.missionMinutes * 60_000, lim.missionMinutes * 60_000), agents: top(b.agents, most + 4, 12), depth: 1 };
     const spent: Spent = { tokens: 0, toolCalls: 0, agents: 0, startedAt: Date.now(), activeMs: 0 }, id = randomUUID(), goal = o.goal.trim(); if (goal.length < 3) throw new Error('The goal is empty.');
-    const setup: Setup = { by: o.by, origin, labels: o.parent?.labels ?? NO_LABELS, width };
+    const setup: Setup = { by: o.by, origin, labels: o.parent?.labels ?? NO_LABELS, width, ...(o.kind ? { kind: o.kind, data: o.data } : {}) };
     c.db.prepare('insert into missions(id,goal,finish_test,plan,budget,spent,state,conversation_id,created,deadline) values(?,?,?,?,?,?,?,?,?,?)').run(id, goal, o.finishTest ?? null, JSON.stringify(setup), JSON.stringify(budget), JSON.stringify(spent), 'planning', o.conversationId ?? o.parent?.conversationId ?? null, Date.now(), Date.now() + budget.wallMs);
     c.audit.add(o.by === 'owner' ? 'owner' : 'jarvis', 'mission.start', { id, goal, budget });
     this.go(id); return this.get(id)!;
@@ -109,7 +127,7 @@ export class Swarm implements SwarmService {
     const r = this.row(id); if (!r) return undefined; const rep = this.step(id, 'report') as { artifactId?: string } | undefined;
     const agents = (this.c.db.prepare('select * from agents where mission_id=? order by rowid').all(id) as AgentRow[]).map(toAgent), labels = this.live.get(id)?.root.labels ?? merge([(JSON.parse(r.plan ?? '{}') as Setup).labels ?? NO_LABELS, ...agents.map((a) => a.labels ?? NO_LABELS)]);
     const open = r.state === 'needs-owner' ? this.c.db.prepare("select key from steps where mission_id=? and effect='outside' and state='started'").get(id) as { key: string } | undefined : undefined;
-    return { id, goal: r.goal, finishTest: r.finish_test ?? undefined, state: r.state, budget: JSON.parse(r.budget) as Budget, spent: JSON.parse(r.spent) as Spent, created: r.created, ended: r.ended ?? undefined, agents, answer: r.answer ?? undefined, error: r.error ?? undefined, conversationId: r.conversation_id ?? undefined, reportId: rep?.artifactId, labels: { ...labels, urls: [] }, ...(open ? { unsure: (this.step(id, 'plan') as Plan | undefined)?.action ?? 'The last action' } : {}) };
+    return { id, goal: r.goal, ...((k) => (k ? { kind: k } : {}))((JSON.parse(r.plan ?? '{}') as Setup).kind), finishTest: r.finish_test ?? undefined, state: r.state, budget: JSON.parse(r.budget) as Budget, spent: JSON.parse(r.spent) as Spent, created: r.created, ended: r.ended ?? undefined, agents, answer: r.answer ?? undefined, error: r.error ?? undefined, conversationId: r.conversation_id ?? undefined, reportId: rep?.artifactId, labels: { ...labels, urls: [] }, ...(open ? { unsure: (this.step(id, 'plan') as Plan | undefined)?.action ?? 'The last action' } : {}) };
   }
 
   /** After a start: missions that were cut off. They go on by themselves only when the owner allows background work. */
@@ -170,8 +188,17 @@ export class Swarm implements SwarmService {
     if (again.length) setImmediate(() => { try { this.wake(again); } catch (x) { c.log.warn('wake', x); } });
   }
 
+  private crew(l: Live): Crew {
+    const id = l.m.id, { root, meter } = l;
+    return { id, goal: l.m.goal, data: l.setup.data, conversationId: l.m.conversationId, signal: root.signal, root, most: this.most, msLeft: () => meter.msLeft, tokensLeft: () => meter.left, toolsLeft: () => meter.toolsLeft,
+      agent: (slug, name, task, parent) => this.spawn(l, slug, name, task, parent ? 1 : 0, parent), set: (a, x) => this.agent(a, x), running: (title) => { if (title) l.title = cut(title, 100); this.set(id, 'running'); },
+      ask: (a, o) => this.ask(l, a, o), write: async (a, o) => (await this.call(l, a, o)).text, once: (key, a, fn) => this.once(l, key, a, 'none', fn), readers: (r) => this.readers(r), scout: (lead, t, i, share, calls, keep) => this.scout(l, lead, t, i, share, calls, keep), verify: (a, claims) => this.verify(l, a, claims),
+      found: (claims, problems) => { l.claims = claims; l.problems = problems; }, report: (o) => this.finish(l, o), done: (o) => { l.title = cut(o.title, 100); this.deliver(l, o); } };
+  }
+
   private async flow(l: Live): Promise<void> {
     const { m, root, meter } = l, id = m.id, c = this.c; this.set(id, 'planning', { error: null });
+    if (l.setup.kind) { const own = this.flows.get(l.setup.kind); if (!own) throw new Error('The part of Jarvis for this work is not running.'); return own(this.crew(l)); }
     const lead = this.spawn(l, 'lead', 'Lead', m.goal, 0); this.agent(lead, { state: 'running', doing: 'making a plan' });
     const canWeb = this.readers('web'), canLocal = this.readers('laptop');
     if (!canWeb.length && !canLocal.length) throw new Error('No tools for looking things up are working right now, so I cannot do this.');
@@ -224,16 +251,20 @@ export class Swarm implements SwarmService {
 
   /** Writes the report, saves it, and tells the owner. No model involved. */
   private finish(l: Live, o: { body?: string; left?: string[]; did?: string; partial?: string }): void {
-    const id = l.m.id, sorted = sortClaims(l.claims), lab = l.root.labels, md = buildReport({ title: l.title, body: o.body, sorted, problems: [...(o.left ?? []), ...l.problems], done: o.did, partial: o.partial, when: new Date() });
-    const a = this.c.artifacts.save({ name: `${l.title.replace(/[^\p{L}\p{N} -]+/gu, '').trim().slice(0, 60) || 'report'}.md`, mime: 'text/plain', data: md, runId: l.root.id, untrusted: lab.untrusted, private: lab.private });
+    const sorted = sortClaims(l.claims), md = buildReport({ title: l.title, body: o.body, sorted, problems: [...(o.left ?? []), ...l.problems], done: o.did, partial: o.partial, when: new Date() });
+    this.deliver(l, { md, title: l.title, source: `${sorted.sources.length} sources, checked by Jarvis`, result: `Report ready: ${sorted.sources.length} sources`, log: { sources: sorted.sources.length, open: sorted.open.length, partial: o.partial } });
+  }
+  private deliver(l: Live, o: { md: string; title: string; source: string; result?: string; log?: object }): void {
+    const id = l.m.id, lab = l.root.labels, { md } = o;
+    const a = this.c.artifacts.save({ name: `${l.title.replace(/[^\p{L}\p{M}\p{N} -]+/gu, '').trim().slice(0, 60) || 'report'}.md`, mime: 'text/plain', data: md, runId: l.root.id, untrusted: lab.untrusted, private: lab.private });
     this.c.db.prepare("insert into steps(id,mission_id,key,effect,state,out) values(?,?,'report','none','done',?) on conflict(mission_id,key) do update set state='done', out=excluded.out").run(randomUUID(), id, JSON.stringify({ artifactId: a.id }));
-    this.agent(`${id}:lead`, { state: 'done', doing: undefined, ended: Date.now(), result: `Report ready: ${sorted.sources.length} sources` });
-    this.set(id, 'done', { answer: md, error: null }); this.c.audit.add('jarvis', 'mission.end', { id, state: 'done', spent: l.meter.spent, sources: sorted.sources.length, open: sorted.open.length, partial: o.partial });
-    this.c.bus.emit({ type: 'card', conversationId: l.m.conversationId, card: { id: `mission-${id}`, kind: 'mission', title: l.title, text: cut(md.replace(/^# .*\n+/, ''), 1200), data: { missionId: id, reportId: a.id }, source: `${sorted.sources.length} sources, checked by Jarvis` } });
+    this.agent(`${id}:lead`, { state: 'done', doing: undefined, ended: Date.now(), result: o.result ?? 'Ready.' });
+    this.set(id, 'done', { answer: md, error: null }); this.c.audit.add('jarvis', 'mission.end', { id, state: 'done', spent: l.meter.spent, ...o.log });
+    this.c.bus.emit({ type: 'card', conversationId: l.m.conversationId, card: { id: `mission-${id}`, kind: 'mission', title: l.title, text: cut(md.replace(/^# .*\n+/, ''), 1200), data: { missionId: id, reportId: a.id }, source: o.source } });
   }
 
-  private async scout(l: Live, lead: string, t: Plan['tasks'][number], i: number, share: number, calls: number, /** time that must be left for the checker and the writer */ keep: number): Promise<ScoutOut> {
-    const id = this.spawn(l, `scout-${i + 1}`, `Scout ${i + 1}: ${t.name}`, t.task, 1, lead), key = `scout-${i + 1}`, c = this.c;
+  private async scout(l: Live, lead: string, t: Task, i: number, share: number, calls: number, /** time that must be left for the checker and the writer */ keep: number): Promise<ScoutOut> {
+    const key = t.slug ?? `scout-${i + 1}`, id = this.spawn(l, key, t.label ?? `Scout ${i + 1}: ${t.name}`, t.task, 1, lead), c = this.c;
     const old = this.step(l.m.id, key) as ScoutOut | undefined; if (old) return old;
     const tools = this.readers(t.reach), run = c.runs.create({ origin: 'agent', title: t.name, parent: l.root, missionId: l.m.id, agentId: id, tools, maxToolCalls: calls }); l.runs.set(id, run);
     const none = (why: string): ScoutOut => ({ ok: false, summary: '', claims: [], problems: [why] }), end = (s: 'done' | 'failed' | 'stopped', x: { result?: string; error?: string }) => { this.agent(id, { state: s, doing: undefined, ended: Date.now(), labels: run.labels, ...x }); run.finish(s, x.error); };
@@ -246,7 +277,7 @@ export class Swarm implements SwarmService {
           this.agent(id, { state: 'running', doing: 'starting', started: Date.now() });
           for (let go = 1; go <= 2; go++) {
             try {
-              const r = await this.work(l, id, run, room, seen, { instructions: say.scout(today(), t.reach), input: `TASK: ${t.task}`, tier: 'fast', maxSteps: 14, schema: schemaOf(Findings), private: t.reach === 'laptop' });
+              const r = await this.work(l, id, run, room, seen, { instructions: t.how ?? say.scout(today(), t.reach), input: t.input ?? `TASK: ${t.task}`, tier: 'fast', maxSteps: 14, schema: schemaOf(Findings), private: t.reach === 'laptop' });
               if (r.status === 'failed') throw Object.assign(new Error(r.error ?? 'The model stopped with an error.'), { kind: r.kind });
               f = readJson(Findings, r.text); bad = r.status === 'done' ? 'its answer was not in the right form' : 'it ran out of budget'; if (!f && r.text.trim()) seen.push({ tool: 'own notes', text: r.text }); break;
             } catch (e) { if (run.signal.aborted) break; if (isLimit(e)) throw this.limit(e); if (go === 2 || cannotRetry(e)) throw e; await until(run.signal, new Promise((r) => setTimeout(r, 1200))); }
@@ -324,12 +355,12 @@ export class Swarm implements SwarmService {
     room.seen(cost(r.usage)); this.tokens(l, id, room.used); return { ...r, kind: kindOf(failed) || undefined };
   }
   /** One call without tools. One retry; a usage limit pauses the whole mission. */
-  private async call(l: Live, id: string, o: { system: string; input: string; schema?: object; tier: Tier; max: number; private?: boolean; onText?(d: string): void }): Promise<CompleteResult> {
-    const signal = l.root.signal, input: string | Block[] = o.input;
+  private async call(l: Live, id: string, o: { system: string; input: string; schema?: object; tier: Tier; max: number; private?: boolean; /** for long answers */ ms?: number; images?: Block[]; onText?(d: string): void }): Promise<CompleteResult> {
+    const signal = l.root.signal, input: string | Block[] = o.images?.length ? [...o.images, { type: 'text', text: o.input }] : o.input;
     for (let go = 1; ; go++) {
       const room = l.meter.reserve(guess(o.system + o.input) + o.max, guess(o.system + o.input) + 400), start = this.agentRow(id)?.tokens ?? 0; let est = guess(o.system + o.input);
       try {
-        const limit = AbortSignal.any([signal, AbortSignal.timeout(this.callTimeoutMs)]);
+        const limit = AbortSignal.any([signal, AbortSignal.timeout(o.ms ?? this.callTimeoutMs)]);
         const r = await this.slots.run(limit, () => until(limit, this.c.services.get('brain').complete({ system: o.system, input, tier: o.tier, schema: o.schema, maxTokens: o.max, signal: limit, helper: true, private: o.private ?? l.root.labels.private, background: BACKGROUND_ORIGINS.has(l.setup.origin) || undefined, onText: (d) => { est += d.length / 3.5; room.seen(est); this.tokens(l, id, start + room.used); o.onText?.(d); } })));
         const u = cost(r.usage); room.close(u > 0 ? u : est); this.tokens(l, id, start + room.used); const who = this.c.services.tryGet('providers')?.list().find((p) => p.id === r.providerId)?.label; if (who) this.model(id, who); return r;
       } catch (e) {
@@ -337,7 +368,7 @@ export class Swarm implements SwarmService {
       }
     }
   }
-  private async ask<S extends typeof Plan | typeof Findings | typeof Review>(l: Live, id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean }): Promise<Out<S>> {
+  private async ask<S extends z.ZodType>(l: Live, id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number; images?: Block[] }): Promise<Out<S>> {
     const schema = schemaOf(o.schema); let r = await this.call(l, id, { ...o, schema }), v = readJson(o.schema, r.text, r.json); if (v) return v as Out<S>;
     r = await this.call(l, id, { ...o, schema, input: `${o.input}\n\nYour last answer could not be read. Answer with one JSON object that fits this schema and nothing else:\n${JSON.stringify(schema)}` }); v = readJson(o.schema, r.text, r.json);
     if (!v) throw new Error('The model did not give an answer in the right form.'); return v as Out<S>;
