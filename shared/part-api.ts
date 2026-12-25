@@ -10,6 +10,7 @@ import type { MailAccountInfo, NewMailAccount } from './mail.ts';
 import type { Conversation, Memory, MemoryArea, StoredMessage } from './memory.ts';
 import type { Job, JobRun, NewJob } from './schedule.ts';
 import type { Protocol, ProtocolDraft, ProtocolRun, ProtocolTry } from './protocols.ts';
+import type { OverlayStatus } from './overlay.ts';
 import type { ScreenStatus } from './screen.ts';
 import type { Mission, Skill, SkillState } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
@@ -147,6 +148,10 @@ export type PartApi = {
   /** Fetches the voice files. Progress comes as voice.status events. */
   'POST /api/voice/download': { reply: { ok: boolean; why?: string } };
   // SCREEN
+  /** The command bar and the glass display on top of Windows. */
+  'GET /api/overlay': { reply: OverlayStatus };
+  /** Shows the command bar now. */
+  'POST /api/overlay/show': { reply: { ok: boolean; why?: string } };
   'GET /api/screen': { reply: ScreenStatus };
   /** Buttons the owner chose to trust, buttons Jarvis asked about lately (only those can be trusted), and real step times of the last 7 days. */
   'GET /api/screen/controls': { reply: { trusted: { key: string; label: string; created: number; last_used: number | null }[]; trustable: { key: string; label: string }[]; timings: { command: string; lane: string; n: number; p50: number; p95: number }[] } };

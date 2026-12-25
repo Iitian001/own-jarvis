@@ -2,7 +2,7 @@
 import type { VoiceControl, VoiceLink } from '../../../shared/index.ts';
 import { inApp } from './app.ts';
 import { link } from './link.ts';
-import { fail, setStore, store, useStore } from './store.ts';
+import { fail, openConversation, setStore, store, useStore } from './store.ts';
 import { loadVoice, voiceInstalled } from './voice-slot.ts';
 
 let voice: VoiceControl | null = null, loading: Promise<VoiceControl | null> | null = null;
@@ -25,6 +25,8 @@ export async function micButton(): Promise<void> {
     if (s === 'off' || s === 'error') await v.start(); if (v.status.state !== 'off' && v.status.state !== 'error') { if (v.status.muted) v.mute(false); v.listenNow(); }
   } catch (e) { fail(explain(e)); }
 }
+/** The microphone key of the command bar: the same as the button here, for the conversation of the bar. An old message that arrives after a break never opens the microphone. */
+link.on('ui', (e) => { if (e.do !== 'talk' || !inApp || !e.value) return; const [id, at] = e.value.split(' '); if (!id || Date.now() - Number(at) > 10_000) return; if (id !== store().conversationId) openConversation(id); void micButton(); });
 export async function voiceOn(): Promise<void> { try { const v = await ensureVoice(); if (v && (v.status.state === 'off' || v.status.state === 'error')) await v.start(); } catch (e) { fail(explain(e)); } }
 export const voiceOff = (): void => voice?.stop();
 const explain = (e: unknown): Error => { const n = (e as { name?: string })?.name; return n === 'NotAllowedError' ? new Error(inApp ? 'Windows blocked the microphone. Open Windows Settings, Privacy, Microphone, and allow desktop apps. Then try again.' : 'The browser blocked the microphone. Click the icon left of the address, allow the microphone, then try again.') : n === 'NotFoundError' ? new Error('No microphone was found on this computer.') : e instanceof Error ? e : new Error(String(e)); };

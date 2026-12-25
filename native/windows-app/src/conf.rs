@@ -45,10 +45,12 @@ pub fn put(k: &str, v: Value) -> bool {
 
 /// Two files of this size at most: app.log and app.log.old.
 const MAX: u64 = 2 << 20;
+/// The bar and the glass display run in a process of their own (top.rs) and write into their own file.
+pub static SIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LOG: Mutex<Option<(fs::File, u64)>> = Mutex::new(None);
 pub fn log(line: &str) { write(&format!("{} app: {line}\n", stamp())) }
 pub fn write(text: &str) {
-    let text = hide(text); let mut g = LOG.lock().unwrap_or_else(|e| e.into_inner()); let p = conf().data.join("logs").join("app.log");
+    let text = hide(text); let mut g = LOG.lock().unwrap_or_else(|e| e.into_inner()); let p = conf().data.join("logs").join(if SIDE.load(std::sync::atomic::Ordering::Relaxed) { "bar.log" } else { "app.log" });
     if g.as_ref().is_some_and(|x| x.1 > MAX) { *g = None; let _ = fs::rename(&p, p.with_extension("log.old")); }
     if g.is_none() { if let Ok(f) = fs::OpenOptions::new().create(true).append(true).open(&p) { let n = f.metadata().map(|m| m.len()).unwrap_or(0); *g = Some((f, n)) } }
     if let Some((f, n)) = g.as_mut() { let _ = f.write_all(text.as_bytes()); *n += text.len() as u64; }

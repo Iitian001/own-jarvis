@@ -1,11 +1,11 @@
 //! The window, the small icon next to the clock, the global shortcut, and everything Windows tells us (sleep, shutdown, other screen size).
-use crate::{conf::{self, conf, log}, keeper::{Cmd, Keeper, Phase}, net, setup, web::{self, Told, Web}};
+use crate::{conf::{self, conf, log}, keeper::{Cmd, Keeper, Phase}, net, setup, side::{self, Side}, web::{self, Told, Web}};
 use serde_json::json;
 use std::{cell::{Cell, RefCell}, rc::Rc, sync::OnceLock, time::{Duration, Instant}};
 use windows::{core::*, Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::{LibraryLoader::GetModuleHandleW, Power::*}, UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}}};
 
 pub const CLASS: PCWSTR = w!("JarvisApp");
-/// Another copy of this program asks: 1 open, 2 quit, 3 restart. The answer is 1, or 2 while we are leaving.
+/// Another copy of this program asks: 1 open, 2 quit, 3 restart, 4 say what is wrong with the shortcut of the bar. The answer is 1, or 2 while we are leaving.
 pub fn ask_msg() -> u32 { static M: OnceLock<u32> = OnceLock::new(); *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("JarvisApp.ask")) }) }
 fn taskbar_msg() -> u32 { static M: OnceLock<u32> = OnceLock::new(); *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }) }
 
@@ -13,14 +13,14 @@ const M_TRAY: u32 = WM_APP + 1; const M_PHASE: u32 = WM_APP + 2; const M_LINK: u
 /// The icon was chosen with the keyboard.
 const KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
 const T_PAINT: usize = 1; const T_MAKE: usize = 2;
-const OPEN: usize = 100; const STOP: usize = 101; const AUTO: usize = 102; const AWAKE: usize = 103; const RESTART: usize = 104; const QUIT: usize = 105; const LOGS: usize = 106;
+const OPEN: usize = 100; const STOP: usize = 101; const AUTO: usize = 102; const AWAKE: usize = 103; const RESTART: usize = 104; const QUIT: usize = 105; const LOGS: usize = 106; const BAR: usize = 107;
 const B_TRY: usize = 201; const B_BACK: usize = 202; const B_LOGS: usize = 203; const B_GET: usize = 204; const B_OFF: usize = 205; const B_OK: usize = 206;
 const BUTTONS: [(usize, PCWSTR); 6] = [(B_TRY, w!("Try now")), (B_BACK, w!("Use the version before")), (B_LOGS, w!("Open the log folder")), (B_GET, w!("Get WebView2 from Microsoft")), (B_OFF, w!("Turn that off")), (B_OK, w!("OK"))];
 const BACK: COLORREF = COLORREF(0x14120b); const PANEL: COLORREF = COLORREF(0x2a2519); const TEXT: COLORREF = COLORREF(0xf0ece6); const DIM: COLORREF = COLORREF(0xb0a89e); const AMBER: COLORREF = COLORREF(0x4ab5ff);
 const FIRST: &str = "Jarvis now starts by itself when you sign in to Windows, and it keeps running when you close this window. While the laptop sleeps, nothing runs.";
 
 struct Ui {
-    hwnd: HWND, keeper: Keeper, web: Rc<Web>, icon: HICON, phase: RefCell<Phase>, /** what the page shows belongs to this port */ shown: Cell<u16>, links: Cell<u32>, asked: Cell<Option<Instant>>, /** why there is no page, in plain words */ wrong: RefCell<Option<String>>, breaks: RefCell<Vec<Instant>>,
+    hwnd: HWND, keeper: Keeper, /** the command bar and the glass display, in a process of their own */ side: Side, web: Rc<Web>, icon: HICON, phase: RefCell<Phase>, /** what the page shows belongs to this port */ shown: Cell<u16>, links: Cell<u32>, asked: Cell<Option<Instant>>, /** why there is no page, in plain words */ wrong: RefCell<Option<String>>, breaks: RefCell<Vec<Instant>>,
     strip: Cell<bool>, font: Cell<HFONT>, big: Cell<HFONT>, keys: Cell<Option<&'static str>>, leaving: Cell<bool>, told: Cell<bool>, asleep: Cell<bool>,
     /** the window part is broken and is made again soon */ broken: Cell<bool>, /** is the icon next to the clock? */ there: Cell<bool>, /** no page yet: how often tried, and when */ lost: Cell<(u32, Option<Instant>)>,
 }
@@ -36,7 +36,7 @@ pub fn run(hidden: bool) -> Result<()> { unsafe {
     SetPropW(hwnd, &HSTRING::from(conf::tag()), Some(HANDLE(1 as _)))?; let dark = BOOL(1); let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
     for (id, name) in BUTTONS { CreateWindowExW(WINDOW_EX_STYLE(0), w!("BUTTON"), name, WS_CHILD | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32), 0, 0, 10, 10, Some(hwnd), Some(HMENU(id as _)), Some(inst), None)?; }
     let h = hwnd.0 as isize; let keeper = Keeper::start(move || { let _ = PostMessageW(Some(HWND(h as _)), M_PHASE, WPARAM(0), LPARAM(0)); });
-    let u: &'static Ui = Box::leak(Box::new(Ui { hwnd, keeper, web: Web::new(), icon, phase: RefCell::new(Phase::Starting), shown: Cell::new(0), links: Cell::new(0), asked: Cell::new(None), wrong: RefCell::new(None), breaks: Default::default(), strip: Cell::new(false), font: Default::default(), big: Default::default(), keys: Cell::new(None), leaving: Cell::new(false), told: Cell::new(false), asleep: Cell::new(false), broken: Cell::new(false), there: Cell::new(false), lost: Cell::new((0, None)) }));
+    let u: &'static Ui = Box::leak(Box::new(Ui { hwnd, keeper, side: Side::start(), web: Web::new(), icon, phase: RefCell::new(Phase::Starting), shown: Cell::new(0), links: Cell::new(0), asked: Cell::new(None), wrong: RefCell::new(None), breaks: Default::default(), strip: Cell::new(false), font: Default::default(), big: Default::default(), keys: Cell::new(None), leaving: Cell::new(false), told: Cell::new(false), asleep: Cell::new(false), broken: Cell::new(false), there: Cell::new(false), lost: Cell::new((0, None)) }));
     UI.with(|c| c.set(Some(u))); u.fonts(); u.tray(NIM_ADD); if !u.there.get() { log("the icon next to the clock is not there yet") }
     // From the very first start on it comes back with Windows. That is said in the window, with a button to turn it off, and never turned on again by itself.
     if conf::first() && conf::put("started", json!(true)) { setup::set_autostart(true); conf::put("told", json!(false)); } u.strip.set(conf::get("told") == json!(false) && setup::autostart());
@@ -158,12 +158,12 @@ impl Ui {
     fn say(&self, title: &str, text: &str) { unsafe { let mut d = self.data(); d.uFlags = NIF_INFO; d.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME | NIIF_NOSOUND; put(&mut d.szInfoTitle, title); put(&mut d.szInfo, text); let _ = Shell_NotifyIconW(NIM_MODIFY, &d); } }
     fn menu(&self, x: i32, y: i32) { unsafe {
         let Ok(m) = CreatePopupMenu() else { return }; let add = |id: usize, t: &str, f: MENU_ITEM_FLAGS| { let _ = AppendMenuW(m, MF_STRING | f, id, &HSTRING::from(t)); }; let line = || { let _ = AppendMenuW(m, MF_SEPARATOR, 0, None); }; let tick = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
-        add(0, self.state(), MF_GRAYED); line(); add(OPEN, &format!("Open{}", self.keys.get().map(|k| format!("\t{k}")).unwrap_or_default()), MF_ENABLED); add(STOP, "Stop everything", MF_ENABLED); line();
+        add(0, self.state(), MF_GRAYED); line(); add(OPEN, &format!("Open{}", self.keys.get().map(|k| format!("\t{k}")).unwrap_or_default()), MF_ENABLED); let k = side::read(); add(BAR, &format!("Command bar{}", k["keys"].as_str().filter(|k| !k.is_empty()).map(|k| format!("\t{k}")).unwrap_or_default()), MF_ENABLED); add(STOP, "Stop everything", MF_ENABLED); line();
         add(AUTO, "Start with Windows", tick(setup::autostart())); add(AWAKE, "Keep awake while plugged in", tick(conf::is("awake"))); line(); add(LOGS, "Open the log folder", MF_ENABLED); add(RESTART, "Restart", MF_ENABLED); add(QUIT, "Quit", MF_ENABLED); let _ = SetMenuDefaultItem(m, OPEN as u32, 0);
         let _ = SetForegroundWindow(self.hwnd); let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, x, y, None, self.hwnd, None).0 as usize; let _ = PostMessageW(Some(self.hwnd), WM_NULL, WPARAM(0), LPARAM(0)); let _ = DestroyMenu(m); if id != 0 { let _ = PostMessageW(Some(self.hwnd), WM_COMMAND, WPARAM(id), LPARAM(0)); }
     } }
     fn command(&'static self, id: usize) { if self.leaving.get() { return } match id {
-        OPEN => self.open(), RESTART => { *self.wrong.borrow_mut() = None; self.keeper.send(Cmd::Restart); self.make() } QUIT => self.quit(),
+        OPEN => self.open(), BAR => if !self.side.show() { self.say("Command bar", "It is starting. Try again in a moment.") }, RESTART => { *self.wrong.borrow_mut() = None; self.keeper.send(Cmd::Restart); self.make() } QUIT => self.quit(),
         STOP => { let h = self.hwnd.0 as isize; self.keeper.stop_all(move |t| unsafe { let l = Box::into_raw(Box::new(t.to_string())) as isize; let _ = PostMessageW(Some(HWND(h as _)), M_SAY, WPARAM(0), LPARAM(l)); }) }
         AUTO => { let on = !setup::autostart(); if !setup::set_autostart(on) { self.say("Start with Windows", "Windows did not let me change that.") } self.strip_off() }
         AWAKE => { let on = !conf::is("awake"); conf::put("awake", json!(on)); self.awake(); if on { self.say("The laptop stays awake while it is plugged in", "The screen may still turn off. Closing the lid still puts it to sleep, and then nothing runs.") } }
@@ -172,7 +172,7 @@ impl Ui {
         B_OFF => { setup::set_autostart(false); self.strip_off() } B_OK => self.strip_off(), _ => {}
     } }
     fn strip_off(&self) { conf::put("told", json!(true)); self.strip.set(false); self.layout() }
-    fn quit(&self) { if self.leaving.replace(true) { return } log("quit"); self.keep_place(); unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); let _ = UnregisterHotKey(Some(self.hwnd), 1); } self.tray(NIM_MODIFY); self.web.close(); self.keeper.send(Cmd::Quit) }
+    fn quit(&self) { if self.leaving.replace(true) { return } log("quit"); self.keep_place(); self.side.stop(); unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); let _ = UnregisterHotKey(Some(self.hwnd), 1); } self.tray(NIM_MODIFY); self.web.close(); self.keeper.send(Cmd::Quit) }
     /// Keeps the laptop from falling asleep by itself, only while it is plugged in and only when the owner switched it on.
     fn awake(&self) { unsafe { let mut p = SYSTEM_POWER_STATUS::default(); let on = conf::is("awake") && GetSystemPowerStatus(&mut p).is_ok() && p.ACLineStatus == 1; SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }); if self.asleep.replace(on) != on { log(if on { "keeps the laptop awake: plugged in" } else { "the laptop may sleep again" }) } } }
 }
@@ -183,7 +183,7 @@ pub fn browser_pid() -> u32 { ui().map(|u| u.web.pid.get()).unwrap_or(0) }
 
 extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe {
     let Some(u) = ui() else { return DefWindowProcW(h, m, w, l) };
-    if m == ask_msg() { if u.leaving.get() { return LRESULT(2) } match w.0 { 1 => u.open(), 2 => u.quit(), 3 => u.command(RESTART), _ => {} } return LRESULT(1) }
+    if m == ask_msg() { if u.leaving.get() { return LRESULT(2) } match w.0 { 1 => u.open(), 2 => u.quit(), 3 => u.command(RESTART), 4 => if let Some(t) = side::read()["why"].as_str().filter(|t| !t.is_empty()) { u.say("Command bar", t) }, _ => {} } return LRESULT(1) }
     if m == taskbar_msg() { u.there.set(false); u.tray(NIM_ADD); return LRESULT(0) }
     match m {
         WM_CLOSE => { u.hide(); LRESULT(0) }

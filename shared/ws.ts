@@ -105,6 +105,10 @@ export type ServerEvent =
   /** Only to the page that is listening. */
   | ({ type: 'voice.turn' } & VoiceTurn)
   | { type: 'screen.status'; status: ScreenStatus }
+  /** Where the next press or typing lands, in pixels of the whole desktop, for the glass display. */
+  | { type: 'screen.target'; rect: [number, number, number, number]; what: string }
+  /** To the program with the command bar. */
+  | { type: 'overlay'; do: 'bar' | 'close' }
   | { type: 'screen.action'; runId: string; text: string; ms: number; ok: boolean }
   | { type: 'auth'; signedIn: boolean; account?: string; plan?: string; note?: string; /** the sign-in ran out by itself, nobody signed out */ ended?: boolean }
   | { type: 'providers'; providers: ProviderInfo[] }
@@ -114,7 +118,7 @@ export type ServerEvent =
   | { type: 'health'; health: Health }
   | { type: 'telemetry'; t: Telemetry }
   /** Jarvis moves the UI: open a view, change theme, focus the composer. */
-  | { type: 'ui'; do: 'open-view' | 'theme' | 'focus-composer'; value?: string };
+  | { type: 'ui'; do: 'open-view' | 'theme' | 'focus-composer' | /** value: conversation id */ 'open-conversation' | /** the microphone key of the command bar; value: conversation id, space, time */ 'talk'; value?: string };
 export type ServerEventType = ServerEvent['type'];
 export type EventOf<T extends ServerEventType> = Extract<ServerEvent, { type: T }>;
 /** On the wire every event also carries a running number. */
