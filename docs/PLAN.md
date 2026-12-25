@@ -48,9 +48,12 @@ All three hold the newest `main` and pass the type check. None of them can be us
 - [x] Safe files and versions of a project (`server/workshop/files.ts`)
 - [x] A box for programs that Jarvis wrote (`native/windows-box`, `server/workshop/box.ts`), with tests
 - [x] Council: first version in `server/swarm`, with tests on a practice AI
-- [ ] `server/workshop/module.ts`: plan, several agents write, run, check, repair, show, "make it blue", undo
-- [ ] The page for projects; council in the agents view
-- [ ] Reached plan limit and Stop in the middle; one whole project on real Windows
+- [x] `server/workshop/module.ts` and `flow.ts`: plan, several agents write, run, check, repair (3 rounds at most), show, "make it blue", undo. `shop.ts` keeps the projects, `check.ts` tries them
+- [x] The page for projects (`web/src/views/workshop`); council in the agents view, with its own box to ask
+- [x] A folder the owner already has: read, explained, changed only after a yes to every line
+- [x] Reached plan limit and Stop in the middle: what is there stays, "Go on" continues (tested with a practice AI)
+- [ ] One whole project on real Windows with a real AI: a page, a program with photos, a folder. **Nobody has done that yet**
+- [ ] Only plain pages and single Node programs without packages. No React, no Python, no programs with a window
 
 ### 3. Command bar and glass display in Rust. Branch `work/overlay`
 Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvis does.
