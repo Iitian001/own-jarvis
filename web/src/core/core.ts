@@ -24,6 +24,7 @@ const Q = { still: { n: 260, seg: 64, dust: 0, bloom: 3, dpr: 1 }, low: { n: 260
 
 export interface CoreOptions { quality?: Quality; theme?: ThemeId; reducedMotion?: boolean; onQuality?(q: Quality): void;
   /** The quality was chosen by the owner and stays. Without it, it follows what this computer can do. */ fixed?: boolean;
+  /** Drawing took so much of the computer that it was cut down although the owner chose this quality: fewer pictures, or a still one. */ onRelief?(how: 'slower' | 'still'): void;
   /** Just before a picture is calculated, and right after it. One loop drives everything that moves with the core. */ before?(): void; after?(): void }
 
 export class JarvisCore {
@@ -44,11 +45,12 @@ export class JarvisCore {
   private pulseI = 0; private clock = 0; private raf = 0; private last = 0; private w = 1; private h = 1; private center = { x: 0, y: 0, scale: 1 };
   private queue: CoreState | null = null;
   /** Pictures drawn so far. */ frames = 0; private reasons = new Set<string>(); private seenFrames = 0; private seenSince = 0; private skip = 1; private once = 0; private retryAt = 0; private retryIn = 120_000; private lost = false; private gaps = 0;
+  /** Drawing by the processor: shares it with everything else, Jarvis included. */ private soft = false; private cost = 0; private rest = 0; private slow = 0; private chosen: Quality | 'auto' = 'auto'; /** what is shown instead of the owner's choice, because that was too much */ relief: 'slower' | 'still' | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement, private o: CoreOptions = {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
     this.renderer.autoClear = false; this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-    this.quality = o.quality ?? (software(this.renderer) ? 'still' : 'high'); this.theme = o.theme ?? 'halcyon'; this.reduced = !!o.reducedMotion;
+    this.soft = software(this.renderer); this.quality = o.quality ?? (this.soft ? 'still' : 'high'); this.theme = o.theme ?? 'halcyon'; this.reduced = !!o.reducedMotion;
     const v = (x: unknown) => ({ value: x });
     this.u = { uTime: v(0), uClock: v(0), uSpin: v(0), uFlow: v(1), uTwist: v(1), uBreath: v(1), uLevel: v(0), uBass: v(0), uTreble: v(0), uFracture: v(0), uWidth: v(1), uPx: v(1), uGather: v(0),
       uA: v(0), uB: v(0), uMix: v(1), uSpec: v(this.spec), uAgents: v(Array.from({ length: 8 }, () => new THREE.Vector4(1, 0, 0, 0))), uAgentCount: v(0), uRes: v(new THREE.Vector2(1, 1)),
@@ -95,7 +97,10 @@ export class JarvisCore {
   }
   setQuality(q: Quality) { if (q !== this.quality) { this.quality = q; this.build(); this.resize(this.w, this.h); this.o.onQuality?.(q); } this.measure(); if (this.started) this.start(); }
   /** What the owner chose in Settings. 'auto' starts where the graphics chip suggests and goes down when pictures come too slowly. */
-  choose(q: Quality | 'auto') { this.o.fixed = q !== 'auto'; if (q !== 'auto') this.setQuality(q); else if (software(this.renderer)) this.setQuality('still'); }
+  choose(q: Quality | 'auto') { const same = q === this.chosen; this.chosen = q; this.o.fixed = q !== 'auto'; if (same && this.relief) return; this.relief = null; this.cost = this.rest = this.slow = 0; if (q !== 'auto') this.setQuality(q); else if (this.soft) this.setQuality('still'); }
+  private relieve(how: 'slower' | 'still') { const was = this.relief; this.relief = how; if (how === 'still') this.setQuality('still'); if (was !== how) this.o.onRelief?.(how); }
+  /** Without a graphics chip every picture is made by the processor, on all its cores. So one is measured now and then, drawing gets at most a third of the time, and when that leaves too few pictures it becomes a still one. */
+  private weigh() { if (!this.soft || this.quality === 'still') return; const t = performance.now(); this.renderer.getContext().readPixels(0, 0, 1, 1, 0x1908, 0x1401, new Uint8Array(4)); const ms = performance.now() - t; this.cost = this.cost ? this.cost * .8 + ms * .2 : ms; }
   /** Stop drawing while nobody can see it, or while the screen must stay quiet. The last picture stays. */
   pause(why: string, on: boolean) { const was = this.reasons.size > 0; if (on) this.reasons.add(why); else this.reasons.delete(why); if (on && !was) { cancelAnimationFrame(this.raf); this.raf = 0; clearTimeout(this.once); this.once = 0; } else if (!on && was && !this.reasons.size && this.started) this.start(); }
   get paused(): boolean { return this.reasons.size > 0; }
@@ -156,9 +161,19 @@ export class JarvisCore {
   /** Visible and active: full rate. Idle: 30 a second. Slower than half of that for a second: one step down, much slower: straight to a still picture. */
   start() {
     this.started = true; if (this.raf || this.paused || this.lost) return; this.last = performance.now(); this.measure(); if (this.quality === 'still') return this.touch();
-    const f = (t: number) => { if (this.quality === 'still') { this.raf = 0; return this.touch(); } this.raf = requestAnimationFrame(f); const el = t - this.last, want = this.reduced ? 90 : ['idle', 'offline', 'alert'].includes(this.state) ? 31 : 0;
-      if (el < want) return; this.last = t; this.o.before?.(); this.step(Math.min(.05, el / 1000)); this.render(); this.o.after?.(); if (!this.o.fixed) this.judge(t, el, want ? 1000 / (want + 3) : 60); };
+    const f = (t: number) => { if (this.quality === 'still') { this.raf = 0; return this.touch(); } this.raf = requestAnimationFrame(f); const el = t - this.last, want = Math.max(this.rest, this.reduced ? 90 : ['idle', 'offline', 'alert'].includes(this.state) ? 31 : 0);
+      if (el < want) return; this.last = t; this.o.before?.(); this.step(Math.min(this.rest ? .3 : .05, el / 1000)); const t0 = performance.now(); this.render(); this.o.after?.(); if (this.soft) return this.share(performance.now() - t0); if (!this.o.fixed) this.judge(t, el, want ? 1000 / (want + 3) : 60); else this.mind(t, el); };
     this.raf = requestAnimationFrame(f);
+  }
+  /** `made`: what the page itself needed. The picture is really finished only when a pixel of it can be read. */
+  private share(made: number) {
+    if (this.quality === 'still') return; const first = !this.cost; this.weigh(); if (first) return; if (this.seenFrames++ < 3) return; const all = made + this.cost; this.rest = Math.max(50, all * 3);
+    if (this.rest <= 400) { this.slow = 0; if (this.rest > 120) this.relieve('slower'); return; } if (++this.slow >= 4) this.relieve('still'); // fewer than three pictures a second are no movement
+  }
+  /** A quality chosen by hand on a graphics chip that cannot keep up: after five seconds of standing pictures one step down, never up again by itself. */
+  private mind(t: number, el: number) {
+    if (el > 1500) return; if (!this.seenSince) { this.seenSince = t; this.seenFrames = 0; return; } this.seenFrames++; const ms = t - this.seenSince; if (ms < 1200) return; const fps = this.seenFrames / ms * 1000; this.seenSince = t; this.seenFrames = 0; if (this.skip) { this.skip--; return; }
+    if (fps >= 9) { this.slow = 0; return; } if (++this.slow < 4) return; this.slow = 0; const q = LADDER[LADDER.indexOf(this.quality) + 1] ?? 'still'; if (q === 'still') this.relieve('still'); else { this.setQuality(q); this.relief = 'slower'; this.o.onRelief?.('slower'); }
   }
   /** Counts pictures against the clock. The first moment after a change is left out: starting up is slow on every computer. */
   private judge(t: number, el: number, wanted: number) {

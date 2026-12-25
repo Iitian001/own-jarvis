@@ -61,14 +61,16 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Pictures and times on real Windows
 
 ## ⬜ Faults that are known
-- [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
-- [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
-- [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four"
-- [ ] "Save it as my house in pictures" is not understood without the AI
-- [ ] A page that does not load is still answered with "Done"
-- [ ] Own names for own sites ("open my music app"), and "open <address> and play a song" there
-- [ ] A small black spot in the middle of the core of light on computers without a graphics chip
-- [ ] `tests/improve/slower.test.ts` fails now and then: the same code can measure more than 10% faster. The measurement needs more rounds
+All of these are changed in the code. Nothing here was seen on Windows yet: a point is done when it works on the laptop.
+- [ ] **First: the new Notepad of Windows 11 lost words while Jarvis typed.** In the logs always the end of one group of up to 8 keys was gone, and later groups arrived. Most likely, not proven: Notepad drops waiting keys while something reads its text. Now nothing reads while keys are on their way, every piece is checked before the next one, only what is missing is added, and the clipboard is the last way (what was in it is given back). Where the text box takes text directly, no keys are used. Code: `native/windows-hands/src/sure.rs`, `typed.rs` (rules, with tests), `clip.rs`. Other programs keep the fast way
+- [ ] Closing Task Manager: cannot be done, because it runs with higher rights. Jarvis says so
+- [ ] Old Calculator (Windows Server): gets keys of the number pad instead of buttons. "work out 12 plus 30 and copy it" works in one sentence. Whether its answer can be read is not known; otherwise Jarvis tells its own count and says so
+- [ ] "Save it as my house in pictures" is understood without the AI. "as a pdf", "as my template", "as the same file" still go to the AI
+- [ ] A page that does not load is no longer "Done": Jarvis says that it did not open and why (`server/fastlane/pages.ts`)
+- [ ] Own names: "call music.example.in my music app", "open my music app and play the top song", "show my names", "forget my music app", and the list in Settings. "Open <address> and play a song" presses a plain Play button (`server/fastlane/names.ts`)
+- [ ] Black spot in the middle of the core of light: could not be made to appear on Linux, neither before nor after. The places in the drawing that can give an impossible number are closed; look at it on a computer without a graphics chip
+- [ ] Drawing without a graphics chip is measured and gets at most about a quarter of the time, otherwise a still picture, also when the quality was chosen by hand; the owner is told. `jarvis.exe` gives a busy but living server 3 to 7 minutes instead of 30 seconds, and a little more priority
+- [ ] Measuring in `server/improve` takes 9 pairs in changing order (`compare.ts`), so the same code should no longer count as faster. `tests/improve/slower.test.ts` was not run again
 
 ## ⬜ Not started
 Phone access · camera · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)

@@ -8,6 +8,7 @@ import type { ImproveCheck, ImproveGoal, ImproveNumbers } from '../../shared/ind
 import type { ModuleContext } from '../core/module.ts';
 import { killTree } from '../core/safety.ts';
 import type { Change } from './look.ts';
+import { compare } from './compare.ts';
 
 type Ran = { code: number | null; out: string; ms: number };
 /** Only what a program needs to run at all. No keys, no tokens, no settings of the owner. */
@@ -65,8 +66,8 @@ export async function trial(ctx: Pick<ModuleContext, 'safety' | 'log'>, o: { wor
     }
     if (bench) {
       const time = async (cwd: string) => { const r = await runNode(ctx, [...TSX, 'scripts/measure.mjs', 'bench', bench], { cwd, env, signal, ms: 120_000 }); if (r.code !== 0) throw new Error(r.out.slice(-1500)); return (JSON.parse(r.out.trim().split('\n').at(-1)!) as { ms: number }).ms; };
-      let a = Infinity, b = Infinity; try { /* in turns, so a busy moment hits both */ for (let i = 0; i < 3; i++) { a = Math.min(a, await time(o.old)); b = Math.min(b, await time(o.work)); } } catch (e) { if (signal.aborted) throw e; return no({ name: 'Time', ok: false, detail: 'It could not be measured.' }, String(e)); }
-      const say = (x: number) => (x >= 1 ? `${x.toFixed(1)} ms` : `${(x * 1000).toFixed(1)} µs`); numbers.push({ what: 'Time', before: say(a), after: say(b) }); if (b > a * 0.9) return no({ name: 'Faster than before', ok: false, detail: `${say(a)} before, ${say(b)} after. It must be at least a tenth faster.` }, `The measurement says ${say(a)} before and ${say(b)} after. It must be at least 10% faster.`);
+      let a = Infinity, b = Infinity, fast = false; try { const r = await compare(() => time(o.old), () => time(o.work)); a = r.old; b = r.new; fast = r.faster; } catch (e) { if (signal.aborted) throw e; return no({ name: 'Time', ok: false, detail: 'It could not be measured.' }, String(e)); }
+      const say = (x: number) => (x >= 1 ? `${x.toFixed(1)} ms` : `${(x * 1000).toFixed(1)} µs`); numbers.push({ what: 'Time', before: say(a), after: say(b) }); if (!fast) return no({ name: 'Faster than before', ok: false, detail: `${say(a)} before, ${say(b)} after. It must be at least a tenth faster, and that again and again.` }, `The measurement says ${say(a)} before and ${say(b)} after. It must be at least 10% faster.`);
     } else if (o.goal.kind === 'time') return no({ name: 'Faster than before', ok: false, detail: 'There is nothing to measure.' }, 'The goal is a time, so a tests/improved/<name>.bench.ts is needed.');
     if (numbers.length) add({ name: 'Better than before', ok: true });
 
