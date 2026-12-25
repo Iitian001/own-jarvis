@@ -1,4 +1,5 @@
-// Temporary: Jarvis's painter for real, in whichever Paint this Windows has.
+// By hand (it takes minutes): Jarvis paints posters in the real Paint of this Windows, the new one or the older one. Pictures of the screen and the saved posters go to the folder "pictures".
+// node --import tsx tests/windows/poster-live.ts [seconds at most] [sentence] [sentence] ...
 import { spawnSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
 import type { ModuleContext } from '../../server/core/module.ts'; import fastlane from '../../server/fastlane/module.ts'; import poster from '../../server/poster/module.ts'; import { Places } from '../../server/tools/places.ts'; import { Hands } from '../../server/screen/hands.ts'; import { screenModule } from '../../server/screen/module.ts'; import { testApp } from '../helpers.ts';
 const out = path.resolve('pictures'); fs.mkdirSync(out, { recursive: true }); const nap = (n: number) => new Promise((r) => setTimeout(r, n)), t0 = Date.now();
@@ -14,8 +15,8 @@ let ctx!: ModuleContext, h!: Hands; const app = await testApp([screenModule({ ha
 ctx.db.prepare("insert into conversations(id,title,created,updated) values('live','t',0,0)").run(); const info = ctx.log.info.bind(ctx.log); ctx.log.info = (...a: Parameters<typeof info>) => { log(...a); info(...a); }; const er = ctx.log.error.bind(ctx.log); ctx.log.error = (...a: Parameters<typeof er>) => { log('ERROR', ...a.map((x) => (x instanceof Error ? x.stack : x))); er(...a); };
 let n = 0; const shot = async () => { const s = await h.ask('shot', { full: true, q: 60 }); if (s.jpeg) fs.writeFileSync(path.join(out, `${String(++n).padStart(3, '0')}-${Math.round((Date.now() - t0) / 1000)}s.jpg`), Buffer.from(s.jpeg as string, 'base64')); };
 const places = new Places(ctx); await places.learn(); const keep = () => { try { const d = places.expand('Pictures/Jarvis Posters'); for (const f of fs.readdirSync(d)) fs.copyFileSync(path.join(d, f), path.join(out, 'saved ' + f)); } catch (e) { log('KEEP', String(e)); } };
-const end = (c: number) => { keep(); log('END', c); process.exit(c); }; setTimeout(() => { log('TOO LONG'); void shot().then(() => end(1)); setTimeout(() => end(1), 5000); }, +(process.argv[2] ?? 240) * 1000); process.on('unhandledRejection', (e) => { log('CRASH', e instanceof Error ? e.stack : String(e)); end(1); });
+const end = (c: number) => { keep(); log('END', c); process.exit(c); }; setTimeout(() => { log('TOO LONG'); void shot().then(() => end(1)); setTimeout(() => end(1), 5000); }, +(process.argv[2] ?? 600) * 1000); process.on('unhandledRejection', (e) => { log('CRASH', e instanceof Error ? e.stack : String(e)); end(1); });
 ctx.bus.on('screen.action', (e) => { if (!e.ok || process.env.ALL) log('ACT', e.ok, e.ms, e.text); }); ctx.bus.on('approval.request', (e) => { log('ASKED', e.approval.preview);});
-await nap(2500); const timer = setInterval(() => void shot(), 4000);
-for (const s of process.argv.slice(3)) { log('SAY', s); const r = await ctx.services.get('fastlane').tryHandle({ text: s, conversationId: 'live', source: 'typed', signal: new AbortController().signal }); log('GOT', r); await shot(); keep(); }
-clearInterval(timer); end(0);
+let bad = 0; await nap(2500); const timer = setInterval(() => void shot(), 4000);
+const wishes = process.argv.slice(3); for (const s of wishes.length ? wishes : ['Make a poster in Paint: THE LAST SUNRISE', 'make a meteor poster in paint with the title NO TOMORROW']) { log('SAY', s); const r = await ctx.services.get('fastlane').tryHandle({ text: s, conversationId: 'live', source: 'typed', signal: new AbortController().signal }); log('GOT', r); if (!r.handled || !r.ok) bad = 1; await shot(); keep(); }
+clearInterval(timer); end(bad);

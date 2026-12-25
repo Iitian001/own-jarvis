@@ -22,6 +22,8 @@ const JOBS = [
   { name: 'screen', file: 'tests/windows/screen-live.ts', when: /^(native|server\/(screen|fastlane|brain|tools))\/|^tests\/windows\/screen-live/ },
   { name: 'programs', file: 'tests/windows/programs-live.ts', when: /^(native|server\/(screen|fastlane|tools))\/|^tests\/windows\/programs-live/ },
   { name: 'programs11', run: `Stop-Process -Name WWAHost -Force -ErrorAction SilentlyContinue; $null = Start-Job { while (1) { Stop-Process -Name wsl, WWAHost -Force -ErrorAction SilentlyContinue; Start-Sleep 1 } }; node --import tsx tests/windows/programs-live.ts`, /* the set-up screen of GitHub's machine lies over everything */ os: 'windows-11-arm', when: /^(native|server\/(screen|fastlane|tools))\/|^tests\/windows\/programs-live/ }, // the real Windows 11 with its new Notepad, Paint and Calculator; the others are Windows Server
+  { name: 'poster', file: 'tests/windows/poster-live.ts', byHand: true, when: /^$/ }, // the older Paint
+  { name: 'poster11', run: `Stop-Process -Name WWAHost -Force -ErrorAction SilentlyContinue; $null = Start-Job { while (1) { Stop-Process -Name wsl, WWAHost -Force -ErrorAction SilentlyContinue; Start-Sleep 1 } }; node --import tsx tests/windows/poster-live.ts`, os: 'windows-11-arm', byHand: true, when: /^$/ }, // the new Paint
 ];
 /** A job whose script does not exist yet is left out. */
 const command = (j, exists) => { if (j.run) return j.run; const f = [j.file, `${j.file}.ts`, `${j.file}.mjs`].find((x) => /\.(ts|mjs)$/.test(x) && exists(x)); return f ? `node --import tsx ${f}` : ''; };

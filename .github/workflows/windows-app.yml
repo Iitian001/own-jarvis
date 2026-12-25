@@ -40,11 +40,9 @@ jobs:
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
-          list=$(cat scripts/tmp-film.json) # only on this branch
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
   types:
-    if: false # only on this branch
     # The type check gives the same answer on every system, and Linux minutes cost half.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -58,7 +56,7 @@ jobs:
     needs: pick
     if: needs.pick.outputs.list != '[]'
     runs-on: "${{ matrix.os || 'windows-latest' }}"
-    timeout-minutes: 11
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +69,6 @@ jobs:
         with: { node-version: 24, cache: npm, architecture: x64 }
       - run: npm ci --no-audit --no-fund
       - run: ${{ matrix.run }}
-      - if: always()
+      - if: always() && (matrix.name == 'app' || startsWith(matrix.name, 'poster'))
         uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.name }}", path: pictures, retention-days: 3 }
+        with: { name: "${{ matrix.name }}-pictures", path: pictures, retention-days: 3 }
