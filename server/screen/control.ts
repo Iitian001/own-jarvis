@@ -242,9 +242,10 @@ export class ScreenControl {
     }
   }
   async look(lane: Lane, o: { picture?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
-    if (o.picture && lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && offLimits({ ...w, program: w as Program }))) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
+    const blocked = lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && offLimits({ ...w, program: w as Program }));
+    if (o.picture && blocked) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
     if (lane === 'desktop') await this.arrived(o.signal, Math.min(2500, this.openWaitMs)); // still not there: then the look shows what is
-    const l = await this.driver(lane).look(o); if (lane === 'desktop' && offLimits(l)) throw new Refused('block', `${l.app} is off limits.`); this.labels(o.run, l); if (o.run) this.stale.delete(o.run);
+    const l = await this.driver(lane).look({ ...o, picturesOk: !blocked }); if (lane === 'desktop' && offLimits(l)) throw new Refused('block', `${l.app} is off limits.`); this.labels(o.run, l); if (o.run) this.stale.delete(o.run);
     if (l.jpeg) this.x.ws.broadcastBinary(3, l.epoch, Buffer.from(l.jpeg.data, 'base64'));
     return l;
   }

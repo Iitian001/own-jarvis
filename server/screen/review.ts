@@ -159,12 +159,12 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     return ask('unclear', `it drags ${f.name ? `"${f.name}"` : 'what is at this spot'}`);
   }
   if (a.do === 'press') {
+    // A click by pixel, including one chosen from a window picture, is never shown to be safe. The yes is tied to that exact point.
+    if ('x' in a.at) return ask('unclear', desk && /^(whatsapp(\.root)?|telegram|ms-teams|msteams|teams)(\.exe)?$/i.test(f.app) ? 'a point click in this chat app is not shown to be safe' : 'a click from a picture is not shown to be safe');
     if (desk && !a.button && a.count !== 2 && LOCAL.test(app) && f.class === '#32770' && /^save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'Save' && wants(SAVE, p.ownerText) && plainSave(f.saveAs)) return GO;
     if (desk && !a.button && a.count !== 2 && f.class === '#32770' && /^confirm save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'No') return GO; // keeps the old file
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
     if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
-    // WhatsApp Desktop hit-testing lands on WinUI chrome; Telegram lands on the list, not the row. A point is never shown to be safe there.
-    if (desk && 'x' in a.at && /^(whatsapp(\.root)?|telegram|ms-teams|msteams|teams)(\.exe)?$/i.test(f.app)) return ask('unclear', 'a point click in this chat app is not shown to be safe');
     return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);
   }
   const k = chord(a.chord);

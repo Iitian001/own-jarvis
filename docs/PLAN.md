@@ -35,6 +35,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/automation-id` caches AutomationId on each control and finds by id. Office ribbon and Teams meeting buttons stay findable when the name changes.
 - **Cloud:** `work/chat-maps` adds control maps for WhatsApp Desktop, Telegram Desktop and Teams. Send still asks. Chat history is not given to the model. The web fast lane stays where it already works.
 - **Cloud:** `work/file-find` finds files by name faster, and can tidy Downloads after a yes.
+- **Cloud:** `work/window-picture` takes one picture of the target window when the control list is still thin after the accessibility wake. The picture is cropped to that window. Screenshots are not the default look. A click from the picture still asks.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -177,6 +178,14 @@ Find a file by name in the usual folders. On Windows, Windows Search is tried fi
 - [x] Downloads tidy: preview, always asks, Undo, no delete, programs and folders stay, outside text refused, agents cannot start it
 - [ ] Owner tries a real Documents folder and Downloads on the laptop. Windows Search itself is unproven here
 
+### 17. Window picture when the control list stays thin. Branch `work/window-picture`
+After the accessibility wake, if the target window still has a thin control list, Jarvis takes one picture of that window only. The picture is cropped to the window. Live desktop video and a full-desktop screenshot are not the default look. A click chosen from the picture still asks, tied to that exact click. Page text and picture text cannot approve anything.
+- [x] Thin list after the look (same rule as the helper: fewer than seven useful controls) takes one cropped window picture (`server/screen/window-picture.ts`, `desktop.ts`)
+- [x] A rich list stays text. `screen_look` does not take a picture of a window whose controls can already be read
+- [x] A click by pixel asks. A yes for one point does not cover another point. Outside text cannot answer the question
+- [x] Linux tests on a pretend desktop (`tests/screen/window-picture.test.ts`), including a window at a negative left as on a second monitor
+- [ ] Real Windows: thin Chrome or canvas after the wake; crop on two monitors and 100/125/150% scaling. This Linux machine cannot prove real multi-monitor capture
+
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
 - [x] Swarm core stayed idle while agents were working. It shows working as soon as agents are live. Branch `work/swarm-ui`
@@ -202,6 +211,7 @@ Phone access · Outlook sign-in · world map · a race against Skydive (never cl
 - [ ] Sleep and wake; a whole day without a stop
 - [ ] Voice with the real microphone
 - [ ] Camera still in the Jarvis window: click, one photo, camera light off, picture in the chat
+- [ ] A thin window after the wake: one picture of that window, crop matches the window on each monitor, a click from the picture asks
 - The rest of the list is in `docs/TESTED.md`
 
 ### Apps that still need the owner's Windows laptop
