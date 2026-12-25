@@ -49,5 +49,5 @@ test('when Jarvis itself is ended the hard way, the program ends too', { skip: !
   assert.ok(await wait(() => alive('orphan-word')), 'it runs'); jarvis.kill('SIGKILL'); assert.ok(await wait(() => !alive('orphan-word'), 8000), 'it is gone');
 });
 test('more programs than allowed do not start (Windows job)', { skip: !win }, async () => {
-  const r = await go('many', `import { spawn } from 'node:child_process'; let ok = 0, no = 0; await Promise.all(Array.from({ length: 12 }, () => new Promise((r) => { const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)']); p.once('spawn', () => { ok++; r(); }); p.once('error', () => { no++; r(); }); }))); console.log(ok, no); process.exit(0);`, { wall: 'tool', programs: 5 }); const [ok, no] = r.out.trim().split(' ').map(Number); assert.ok(ok! <= 4 && no! >= 8, r.out);
+  const r = await go('many', `import { spawn } from 'node:child_process'; let ok = 0, no = 0; await Promise.all(Array.from({ length: 12 }, () => new Promise((r) => { let p; try { p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)']); } catch { no++; return r(); } p.once('spawn', () => { ok++; r(); }); p.once('error', () => { no++; r(); }); }))); console.log(ok, no); process.exit(0);`, { wall: 'tool', programs: 5 }); const [ok, no] = r.out.trim().split(' ').map(Number); assert.ok(ok! <= 4 && no! >= 8, r.out);
 });

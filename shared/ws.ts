@@ -91,6 +91,8 @@ export type ServerEvent =
   | { type: 'skill.changed'; name: string }
   /** Ideas, updates or versions of Jarvis's own code changed: read GET /api/improve again. */
   | { type: 'improve.changed' }
+  /** A project of the workshop changed: read GET /api/workshop again. */
+  | { type: 'workshop.changed'; id: string }
   | { type: 'voice.status'; status: VoiceStatus }
   | { type: 'voice.transcript'; transcript: Transcript }
   | { type: 'voice.speech'; item: SpeechItem }

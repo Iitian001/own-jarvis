@@ -12,6 +12,7 @@ import type { Job, JobRun, NewJob } from './schedule.ts';
 import type { ScreenStatus } from './screen.ts';
 import type { Mission, Skill, SkillState } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
+import type { Project, ProjectChange, ProjectDetail } from './workshop.ts';
 
 export type AuthStatus = { signedIn: boolean; account?: string; plan?: string; note?: string; /** a sign-in window is open and we wait for it */ pending?: boolean };
 /** `key` only ever goes from the page to the server. */
@@ -146,4 +147,20 @@ export type PartApi = {
   /** Shortcuts learned from finished screen jobs. */
   'GET /api/macros': { reply: { macros: { name: string; phrase: string; lines: string[]; uses: number; paused: boolean }[] } };
   'DELETE /api/macros/:name': { params: { name: string }; reply: { ok: boolean } };
+  // SWARM: the council, as a mission
+  'POST /api/council': { body: { question: string }; reply: Mission };
+  // WORKSHOP
+  'GET /api/workshop': { reply: Project[] };
+  'GET /api/workshop/:id': { reply: ProjectDetail };
+  'POST /api/workshop': { body: { words: string } | { /** full path of a folder that is there already */ folder: string }; reply: { id: string } };
+  /** Go on with a project: the owner's words. */
+  'POST /api/workshop/:id/change': { body: { words: string }; reply: { ok: boolean } };
+  /** open: the page in the browser, or the folder. show: its folder. stop: a program that runs. */
+  'POST /api/workshop/:id': { body: { do: 'open' | 'show' | 'stop' | 'forget' }; reply: { ok: boolean; why?: string; url?: string } };
+  /** Starts a program for real. `folder`: the folder of the owner it may work in. */
+  'POST /api/workshop/:id/start': { body: { args: string; folder?: string }; reply: { ok: boolean } };
+  'POST /api/workshop/:id/back': { body: { version: number }; reply: { ok: boolean; say: string } };
+  /** What one round changed. */
+  'GET /api/workshop/:id/changes/:version': { reply: { changes: ProjectChange[] } };
+  'GET /api/workshop/:id/file': { /** ?path= */ reply: { text: string } };
 };
