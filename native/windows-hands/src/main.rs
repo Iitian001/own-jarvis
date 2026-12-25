@@ -69,7 +69,8 @@ fn main() {
             "windows" => answer(&m, t, win::list()),
             "monitors" => answer(&m, t, json!({"monitors":win::monitors()})),
             "config" => { guard::config(&m); if let Some(x) = m["ticket_ms"].as_u64() { tickets::LIFE.fetch_min(x, SeqCst); } if let Some(x) = m["overlay"].as_bool() { overlay::ON.store(x, SeqCst) } answer(&m, t, json!({"ok":true})) }
-            "arm" => { approve::arm(m["on"] == true); answer(&m, t, json!({"ok":true,"armed":approve::ARMED.load(SeqCst)})) }
+            "arm" => { let s = |k: &str| m[k].as_str().filter(|s| !s.is_empty() && s.len() <= 200).map(String::from); // without its id and digest nothing can be answered
+                let q = if m["on"] == true { s("q").zip(s("digest")).map(|(id, digest)| approve::Question { id, digest }) } else { None }; let armed = q.is_some(); approve::arm(q); answer(&m, t, json!({"ok":true,"armed":armed})) }
             "status" => { let (age, gap) = beats(m["fresh"] == true); answer(&m, t, json!({"beat":age,"gap":gap,"paused":PAUSED.load(SeqCst),"stopped":STOPPED.load(SeqCst),"asked":PAUSE_ASKED.load(SeqCst),"task":TASK_NO.load(SeqCst),"acting":ACTING.load(SeqCst),"hook":hook_ok(),"watched":watched(),"own":OWN_SEEN.load(SeqCst),"owner":OWNER_SEEN.load(SeqCst),"foreign":FOREIGN_SEEN.load(SeqCst),"uia_events":eyes::UIA_EVENTS.load(SeqCst),"desktop_ok":win::normal_desktop(),"cursor":input::cursor(),"overlay":[overlay::HW[0].load(SeqCst),overlay::HW[1].load(SeqCst)]})) }
             "box" => { let n = |k: usize| m["rect"][k].as_i64().unwrap_or(0) as i32; overlay::cmd(if m["rect"].is_array() { overlay::Cmd::Box(windows::Win32::Foundation::RECT { left: n(0), top: n(1), right: n(0) + n(2), bottom: n(1) + n(3) }) } else { overlay::Cmd::Hide }); answer(&m, t, json!({"ok":true})) }
             "do" => { let _ = hands.send((m, t)); }

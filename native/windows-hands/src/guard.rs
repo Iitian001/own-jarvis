@@ -47,7 +47,7 @@ pub fn tell(stop: bool) {
 }
 /// What counts as the owner's input. The hands and the watcher must agree on it.
 pub fn config(m: &serde_json::Value) {
-    if let Some(x) = m["slop"].as_i64() { SLOP.store(x as i32, SeqCst) } if let Some(x) = m["ignore_foreign"].as_bool() { IGNORE_FOREIGN.store(x, SeqCst) } if let Some(x) = m["talk_key"].as_str() { TALK_VK.store(input::vk(x).unwrap_or(0) as u32, SeqCst) } if let Some(x) = m["arm"].as_bool() { crate::approve::arm(x) }
+    if let Some(x) = m["slop"].as_i64() { SLOP.store(x as i32, SeqCst) } if let Some(x) = m["ignore_foreign"].as_bool() { IGNORE_FOREIGN.store(x, SeqCst) } if let Some(x) = m["talk_key"].as_str() { TALK_VK.store(input::vk(x).unwrap_or(0) as u32, SeqCst) } if let Some(x) = m["arm"].as_bool() { crate::approve::arm_watcher(x) }
 }
 pub fn run(pid: u32, tid: u32, tag: usize) -> ! {
     WATCHER.store(true, SeqCst); TID.store(tid, SeqCst); TAG.store(tag, SeqCst); start_writer(); stay_awake(true);

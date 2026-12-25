@@ -135,7 +135,8 @@ Ctrl+Alt+Y allows the open question, Ctrl+Alt+N refuses. The Windows helper sees
 - [x] Helper watches Ctrl+Alt+Y and Ctrl+Alt+N, and only a real key answers
 - [x] Mouse Allow still works; the page cannot claim `via: key`
 - [x] Spoken yes still never approves send, pay or delete
-- [ ] Proven on Windows: real key answers, simulated key does not, mouse Allow still works
+- [x] Faults found in a review, fixed: held Ctrl and Alt stayed "down" for ever, so a plain Y could allow; the watcher swallowed the key; the key answered the oldest question at that moment, not the one it was pressed for (`approve.rs`, `server/core/approval-keys.ts`). Now: left Alt only (never AltGr), 700 ms on show first, all keys pressed fresh for each question. Rules tested on Linux (`tests/core/approval-key.test.ts`, `tests/screen/approval-key.test.ts`)
+- [ ] Proven on Windows: real key answers with the watcher running, simulated key does not, AltGr+Y types its letter, nothing left over after Ctrl+Alt+Del and Win+L, mouse Allow still works
 
 ### 11. Command bar and glass display. Branch `work/overlay-bar`
 Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvis does.

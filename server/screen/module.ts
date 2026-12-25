@@ -57,12 +57,13 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
     register(ctx) {
       const dir = process.env.JARVIS_HANDS ?? path.join(ROOT, 'native', 'bin');
       const hands = o.hands?.(ctx) ?? (process.platform === 'win32' ? new Hands({ bin: dir, track: (p) => ctx.safety.track(p), allowed: () => !ctx.safety.state.halted, log: helperLog(ctx.config.logsDir) }) : new NoHands());
-      let armed = false;
+      let shown: { q: string; digest: string } | undefined; // the question on show
+      const arm = () => hands.ask('arm', { on: !!shown, ...shown });
       ctx.bindApprovalKeys?.({
-        arm: (on) => { armed = on; void hands.ensure().then(() => hands.ask('arm', { on })).catch(() => {}); },
-        listen: (fn) => { hands.on('answer', (m) => { if (m.via === 'hardware-key' && typeof m.yes === 'boolean') fn(m.yes); }); },
+        arm: (q) => { shown = q && { q: q.id, digest: q.digest }; void (shown ? hands.ensure() : Promise.resolve()).then(arm).catch(() => {}); /* what is on show when the helper is ready, not when it was asked for */ },
+        listen: (fn) => { hands.on('answer', (m) => { if (m.via === 'hardware-key' && typeof m.yes === 'boolean' && typeof m.q === 'string' && typeof m.digest === 'string') fn({ id: m.q, digest: m.digest, yes: m.yes }); }); },
       });
-      hands.on('watching', () => { if (armed) void hands.ask('arm', { on: true }).catch(() => {}); });
+      hands.on('watching', () => { if (shown) void arm().catch(() => {}); });
       const c = new ScreenControl(ctx, hands, new Browser({ profile: path.join(ctx.config.dataDir, 'browser'), channel: () => ctx.settings.get().screen.browser, onBlocked: () => ctx.bus.emit({ type: 'notice', level: 'warn', text: 'A page tried to send a form by itself. I stopped it.' }), ...o.browser }));
       setControl(ctx.services, c); ctx.onStop(() => c.close());
       ctx.services.provide('screen', { status: () => c.status(), stop: (why) => c.stop(why), front: () => c.front() });

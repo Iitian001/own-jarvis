@@ -158,8 +158,9 @@ export class Gate {
     if (n !== 1) return { ok: false, why: r.status === 'expired' ? 'This question ran out of time, so nothing was done. Ask Jarvis again.' : 'This question is no longer open.' };
     this.audit.add('owner', yes ? 'approved' : 'denied', { id, via }); this.waiting.get(id)?.done(yes ? 'approved' : 'denied'); return { ok: true };
   }
+  /** In the order they were asked, as every page shows them. Not by the clock: that can be put back. */
   open(): Approval[] {
-    this.sweep(); return (this.db.prepare("select * from approvals where status='pending' order by created").all() as Record<string, unknown>[]).filter((r) => this.waiting.has(r.id as string)).map((r) => ({
+    this.sweep(); return (this.db.prepare("select * from approvals where status='pending' order by rowid").all() as Record<string, unknown>[]).filter((r) => this.waiting.has(r.id as string)).map((r) => ({
       id: r.id, runId: r.run_id, agentId: r.agent_id ?? undefined, origin: r.origin, tool: r.tool, title: r.title, preview: r.preview, reason: r.reason, kind: r.kind, risk: r.risk, reversible: !!r.reversible, digest: r.digest, args: JSON.parse(r.args as string), created: r.created, expires: r.expires, status: r.status, ...(r.extra ? JSON.parse(r.extra as string) as object : {}) }) as Approval);
   }
 
