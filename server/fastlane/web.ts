@@ -133,7 +133,11 @@ export class Web {
     for (let n = 0; ; n++) {
       let v: Video; try { v = await this.until(by, first, n ? this.c.pageWaitMs : Math.min(this.c.pageWaitMs, 6000)); } catch (e) { if (!(e instanceof Refused) || !/found no video/.test(e.message) || rolled++ >= 2) throw e; await this.act({ do: 'scroll', dy: 500 }, by); continue; } // only advertisements so far
       try { if (!n) await pause(); await this.act({ do: 'press', at: { ref: v.ref }, shows: true, is: v.is }, by); } catch (e) { if (!(e instanceof Replan) || n >= 4) throw e; await sleep(80, signal); continue; }
-      const id = v.id; await this.until(by, (l) => (onSite(y, l.url) && new URL(l.url!).searchParams.get('v') === id ? l : 'I pressed the first video, but it did not open.')); return `Playing "${one(v.title, 90)}" on YouTube.`;
+      const id = v.id; await this.until(by, (l) => (onSite(y, l.url) && new URL(l.url!).searchParams.get('v') === id ? l : 'I pressed the first video, but it did not open.')); // The address alone says nothing about sound: YouTube can put a wall in front of the video.
+      const player = (l: Look): 'plays' | 'wall' | string => { const { all } = page(l); return all.some((c) => is(c, 'button') && /^pause\b/i.test(norm(c.name))) ? 'plays' : all.some((c) => /^sign in to confirm (you.re not a bot|your age)/i.test(norm(c.name))) ? 'wall' : ''; };
+      let found = ''; for (const end = Date.now() + Math.min(this.c.pageWaitMs, 4000); !found && Date.now() < end; await sleep(100, signal)) found = player(await this.look(by).catch((e: unknown) => { if (e instanceof Replan) return { controls: [] } as unknown as Look; throw e; }));
+      if (found === 'wall') throw new Refused('now', `I opened "${one(v.title, 90)}", but YouTube wants you to sign in before it plays. Sign in there yourself, then ask me again.`);
+      return found ? `Playing "${one(v.title, 90)}" on YouTube.` : `I opened "${one(v.title, 90)}" on YouTube, but I cannot see that it plays. Press Play there if it is silent.`;
     }
   }
 
