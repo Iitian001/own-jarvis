@@ -156,7 +156,7 @@ export class Runner {
       for (;;) {
         await sleep(40, signal); const now = (await c.desktop.windows()).windows, l = this.named(name, now).filter((w) => !given.has(w.hwnd)), fresh = l.find((w) => !had.has(w.hwnd)); if (fresh) { given.add(fresh.hwnd); open.delete(name); return fresh; }
         if (Date.now() - t0 > 1500 && l[0]) { given.add(l[0].hwnd); open.delete(name); return l[0]; } // it has one window only and brought that one
-        const other = now.filter((w) => w.title && !had.has(w.hwnd) && !given.has(w.hwnd) && !w.admin && !isOwnPage(w)); const like = other.filter((w) => akin(name, w)), one = like.length === 1 ? like[0] : other.length === 1 && open.size === 1 ? other[0] : undefined; if (Date.now() - t0 > 2500 && one) { given.add(one.hwnd); open.delete(name); return one; } // "Telegram Desktop" calls its window and its program just Telegram
+        const other = now.filter((w) => w.title && !had.has(w.hwnd) && !given.has(w.hwnd) && !w.admin && !isOwnPage(w) && !/^explorer\.exe$/i.test(w.app) && !list.some((y) => y.s.name !== name && this.named(y.s.name, [w]).length)); // a folder, or a second window of a neighbour in the list, is not it const like = other.filter((w) => akin(name, w)), one = like.length === 1 ? like[0] : other.length === 1 && open.size === 1 ? other[0] : undefined; if (Date.now() - t0 > 2500 && one) { given.add(one.hwnd); open.delete(name); return one; } // "Telegram Desktop" calls its window and its program just Telegram
         if (Date.now() - t0 > this.windowMs) throw new Error('its window did not come in time');
       }
     };

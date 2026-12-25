@@ -125,11 +125,11 @@ export class Job {
   }
   private static saving = (l: Look): boolean => /^save as$/i.test(l.title) && l.controls.some((c) => /^file name:?$/i.test(c.name));
   private async save(by: By): Promise<void> {
-    if (!Job.saving(await this.see1())) await this.step({ do: 'keys', chord: 'ctrl+s' }, by); if (await this.when(Job.saving, 1200)) throw new Unsure('It has no name yet. Tell me one, for example: save it as shopping list in documents.'); this.saidBack = 'Saved.';
+    if (!Job.saving(await this.see1())) await this.calm({ do: 'keys', chord: 'ctrl+s' }, by); if (await this.when(Job.saving, 1200)) throw new Unsure('It has no name yet. Tell me one, for example: save it as shopping list in documents.'); this.saidBack = 'Saved.';
   }
   private async saveAs(a: Extract<Act, { do: 'saveAs' }>, by: By): Promise<void> {
     let l = await this.see1(), app = l.app.toLowerCase(), folder = a.folder; if (!folder && /^\W*(untitled|document ?\d*|book ?\d*|presentation ?\d*)( - |$)/i.test(l.title)) folder = 'Documents'; // a new one has no place yet
-    if (!Job.saving(l)) { await this.step({ do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
+    if (!Job.saving(l)) { await this.calm({ do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
     const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`);
     await this.named({ do: 'type', into: { name: 'File name:' }, text: dir + a.name, replace: true }, by, 5000); await this.named({ do: 'press', at: { name: 'Save', role: 'button' } }, by, 3000);
     const after = await this.when((l) => !Job.saving(l) || l.controls.some((c) => /already exists/i.test(c.name)), 5000); if (!after) throw new Unsure('The window for saving is still open. Please look at what it says.');
@@ -140,7 +140,7 @@ export class Job {
   }
   /** A name typed right into the list of the folder in front. */
   private async naming(a: { do: 'newFolder' | 'rename'; name: string }, by: By): Promise<void> {
-    await this.step({ do: 'keys', chord: a.do === 'rename' ? 'f2' : 'ctrl+shift+n' }, by); const open = (l: Look): boolean => l.controls.some((c) => c.focused && /^edit\b/.test(c.role) && !/address|search/i.test(c.name));
+    await this.calm({ do: 'keys', chord: a.do === 'rename' ? 'f2' : 'ctrl+shift+n' }, by); const open = (l: Look): boolean => l.controls.some((c) => c.focused && /^edit\b/.test(c.role) && !/address|search/i.test(c.name));
     if (a.do === 'newFolder' && !(await this.when(open, 4000)) && (await this.see1()).controls.some((c) => /^(item|row) selected/.test(c.role) && /^new folder( \(\d+\))?$/i.test(c.name))) await this.step({ do: 'keys', chord: 'f2' }, by); // it is there, but its name was not opened for writing
     if (!(await this.when(open, 4000))) throw new Replan(a.do === 'rename' ? 'Nothing is selected in this folder.' : 'I cannot make a folder here.'); const steady = (s: Step): Promise<unknown> => this.d.control.steady(s, this.lane, this.who(by));
     await steady({ do: 'type', text: a.name }); await steady({ do: 'keys', chord: 'enter' }); await this.when((l) => !open(l), 2000);
