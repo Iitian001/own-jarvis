@@ -13,7 +13,7 @@
 | Sign in with ChatGPT, answers, calculator, web search, four answers at once | ✅ | Laptop, real plan, 8 of 8 right. That was before today's changes |
 | "Open the calculator and work out 12 plus 30" | ✅ worked, asked for every button | Laptop, real plan. Now it should ask nothing: 🟡 only on a pretend desktop |
 | Mouse, keyboard, reading windows, Stop, 36 attacks on the helper | ✅ | Windows |
-| Watching the owner's mouse and keyboard while a browser loads a heavy page, the processor is full, or the watcher freezes or is ended | ✅ | Windows. Never on the laptop, and why it failed there is not proven |
+| Watching the owner's mouse and keyboard while a browser loads a heavy page, the processor is full, or the watcher freezes or is ended, also right before a step | ✅ | Windows. Never on the laptop, and why it failed there is not proven |
 | `npm run doctor` | ✅ | Windows |
 | Real sleep and wake, real lock screen, a real antivirus | ❌ | Windows only with a frozen helper and with another desktop in front |
 | Volume, clipboard, programs and other laptop tools | ✅ | Windows, laptop |
