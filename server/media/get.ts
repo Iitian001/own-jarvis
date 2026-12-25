@@ -9,6 +9,8 @@ export type Got = Saved & { item: Item };
 export type Job = { signal: AbortSignal; dir(kind: Kind): string; /** pages of files the owner has already */ had: Set<string>; report(s: string): void; saved(g: Got): void; note?(name: string, why: string): void; lookup?: LookupFunction; /** tests only */ look?: typeof look; seed?: number };
 type Line = { name: string; items: Item[]; more: string[] };
 
+/** "Night sky near Winslow 1", "... 2": one of a series is enough while there are others. */
+const series = (t: string): string => `~${t.toLowerCase().replace(/[^\p{L}]/gu, '').slice(0, 24)}`;
 /** The searches for one kind: the owner's words, or one scene after the other for a mood. */
 const plan = (w: Want, kind: Kind, seed: number): { name: string; q: string[] }[] => {
   if (!DOOM.test(w.about)) return [{ name: w.about, q: [w.about] }]; const all = SCENES.map((s) => ({ name: `Doomsday - ${s.name}`, q: s[kind === 'video' ? 'videos' : 'pictures'] })).filter((s) => s.q.length), k = seed % all.length; return [...all.slice(k), ...all.slice(0, k)];
@@ -20,7 +22,7 @@ export async function get(w: Want, j: Job): Promise<{ got: Got[]; why: string[] 
   const one = async (kind: Kind, want: number): Promise<void> => {
     if (!want) return; const scenes = plan(w, kind, seed), lines: Line[] = [];
     const fill = async (l: Line): Promise<void> => { while (!l.items.length && l.more.length) { const q = l.more.shift()!, words = terms(q); try { const found = (await search(q, kind, { signal: j.signal, note: j.note })).map((it) => ({ it, s: fits(it, words, w.about, { shape: w.shape, mood }) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.it); l.items.push(...found.filter((x) => !j.had.has(x.page)), /* had it already: only when there is nothing else */ ...found.filter((x) => j.had.has(x.page))); } catch (e) { if (j.signal.aborted) throw new Error('Stopped.', { cause: e }); failed = e; } } };
-    const next = async (slot: number): Promise<{ it: Item; name: string } | undefined> => { for (let k = 0; k < scenes.length; k++) { const s = scenes[(slot + k) % scenes.length]!; let l = lines.find((x) => x.name === s.name); if (!l) { l = { name: s.name, items: [], more: [...s.q] }; lines.push(l); } const line = l; busy.set(line, (busy.get(line) ?? Promise.resolve()).then(() => fill(line))); await busy.get(line); for (let it = line.items.shift(); it; it = line.items.shift()) if (!taken.has(it.page)) { taken.add(it.page); return { it, name: line.name }; } } return undefined; };
+    const next = async (slot: number): Promise<{ it: Item; name: string } | undefined> => { for (let k = 0; k < scenes.length; k++) { const s = scenes[(slot + k) % scenes.length]!; let l = lines.find((x) => x.name === s.name); if (!l) { l = { name: s.name, items: [], more: [...s.q] }; lines.push(l); } const line = l; busy.set(line, (busy.get(line) ?? Promise.resolve()).then(() => fill(line))); await busy.get(line); for (let it = line.items.shift(); it; it = line.items.shift()) { const like = series(it.title); if (taken.has(it.page) || (taken.has(like) && line.items.length > 3)) continue; taken.add(it.page).add(like); return { it, name: line.name }; } } return undefined; };
     const busy = new Map<Line, Promise<void>>();
     let slot = 0, bad = 0; const work = async (): Promise<void> => {
       while (slot < want) { const mine = slot++; for (;;) {
