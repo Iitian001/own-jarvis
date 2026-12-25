@@ -2,7 +2,7 @@
 import type { ToolResult } from '../../shared/index.ts';
 
 export type Plan = { goal: string; steps: string; finish: string };
-export type Seen = { name: string; ok: boolean; text: string; refused?: ToolResult['refused'] };
+export type Seen = { name: string; ok: boolean; text: string; refused?: ToolResult['refused']; /** the tool in words, for the owner */ title?: string; /** its text comes from a mail, a page or another program */ outside?: boolean };
 
 const ACTION = /\b(open|type|click|fill|send|write|play|save|press|close|delete|buy|mail|message)\b/i;
 const FAILED = /not finished|did not (?:load|open)|something else than I typed|middle of a step|it did not work/i;
@@ -33,10 +33,17 @@ export function isSend(name: string, kind: string | undefined, input: unknown): 
   return steps.some((s) => s.do === 'press' && SEND_PRESS.test(s.name ?? ''));
 }
 
+const SCREEN = new Set(['screen_do', 'screen_task']);
+/** The screen tools put their own verdict in the first line, under the line that marks all of it as text from outside. What follows was read from the screen and says nothing about the job. */
+const verdict = (name: string, text: string): string => (SCREEN.has(name) ? text.replace(/^<outside-text [^>\n]*>\n/, '').split('\n', 1)[0]! : text);
+/** Did this call itself say that it failed? Words like "did not open" inside a mail or a page are somebody else's. */
+const failed = (s: Seen): boolean => (!s.ok && s.refused !== 'arguments') || (SCREEN.has(s.name) ? FAILED.test(verdict(s.name, s.text)) : !s.outside && /^\s*(not finished|it did not work)\b/i.test(s.text));
+
 export function finishPassed(plan: Plan, seen: Seen[]): { ok: boolean; why: string } {
   const shown = seen.map((s) => s.text).join('\n');
-  const bad = seen.find((s) => FAILED.test(s.text) || (!s.ok && s.refused !== 'arguments'));
-  if (bad) return { ok: false, why: (bad.text || 'A tool did not show the asked-for result.').slice(0, 280) };
+  // Put right later: the same tool worked afterwards. The sentence is ours and never the tool's text, which can hold a stranger's words.
+  const bad = seen.find((s, i) => failed(s) && !seen.slice(i + 1).some((o) => o.name === s.name && o.ok && !failed(o)));
+  if (bad) return { ok: false, why: bad.refused === 'rule' ? `One step was refused by a rule${bad.title ? `: "${bad.title}"` : ''}. Please check what was done before you ask again.` : `"${bad.title ?? bad.name}" did not show the asked-for result.` };
   const quoted = [...plan.finish.matchAll(/"([^"]{2,80})"/g)].map((m) => m[1]!);
   if (quoted.length && !quoted.every((q) => shown.toLowerCase().includes(q.toLowerCase()))) {
     return { ok: false, why: `The finish test asked for ${quoted.map((q) => JSON.stringify(q)).join(', ')}, and that was not in what the tool or screen showed.` };
@@ -68,6 +75,6 @@ export class Once {
   saw(name: string, kind: string | undefined, input: unknown, result: ToolResult): void {
     if (result.refused === 'arguments') return;
     if (isSend(name, kind, input)) this.sent.add(name);
-    if ((name === 'screen_do' || name === 'screen_task') && halfDone(textOf(result))) this.half = true;
+    if ((name === 'screen_do' || name === 'screen_task') && halfDone(verdict(name, textOf(result)))) this.half = true;
   }
 }

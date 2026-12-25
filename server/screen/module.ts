@@ -4,7 +4,7 @@ import { defineTool, output, type Block, type Lane, type Look, type RunHandle } 
 import { ROOT } from '../core/config.ts';
 import { defineModule, type JarvisModule, type ModuleContext } from '../core/module.ts';
 import { Browser, type BrowserOptions } from './browser.ts';
-import { controlOf, ScreenControl, setControl } from './control.ts';
+import { controlOf, loose, ScreenControl, setControl } from './control.ts';
 import { Hands, helperLog, type HandsApi } from './hands.ts';
 import { OwnerMoved, Refused, Replan, sleep, WINDOW_DO, type At, type Step, type Who } from './types.ts';
 import { one } from './review.ts';
@@ -87,7 +87,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
         preview: (a) => a.steps.map((s) => JSON.stringify(s)).join('\n'),
         run: (a, t) => task(t, 'Working on the screen', async (w) => {
           const done: string[] = []; let note = '';
-          let was: { front: number; gen?: number } | undefined;
+          let was: { front: number; gen?: number } | undefined, before: string | undefined; // before: the address in front before the last step opens another
           const bind = async (s: StepIn, wait: boolean): Promise<{ x: Step; into: string } | undefined> => {
             let x = toStep(s), into = ''; const at = x.do === 'press' ? x.at : x.do === 'type' ? x.into : undefined;
             if (at && ('name' in at || 'automationId' in at)) {
@@ -98,20 +98,21 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
           };
           for (let i = 0; i < a.steps.length; ) { const s = a.steps[i]!; t.report(`${s.do} ${'name' in s ? s.name ?? '' : 'automationId' in s ? s.automationId ?? '' : ''}`); try {
             if (a.lane === 'desktop') {
-              const group: Step[] = []; for (const later of a.steps.slice(i)) { const b = await bind(later, false).catch(() => undefined); if (!b) break; group.push(b.x); }
+              const group: Step[] = []; for (const later of a.steps.slice(i)) { const b = await bind(later, false).catch(() => undefined); if (!b || (group.length && loose(b.x))) break; group.push(b.x); }
               if (group.length >= 2) {
                 if (i + group.length === a.steps.length) was = await c.desktop.mark().catch(() => undefined);
                 const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }, r = await c.together(group, who);
                 if (r.n > 0 || r.err) {
                   for (let k = 0; k < r.n; k++) done.push(a.steps[i + k]!.do); i += r.n;
                   if (r.err) { note = `Step ${done.length + 1} (${a.steps[i]?.do ?? s.do}) was not done: ${r.err.message}`; break; }
-                  const typed = a.steps.slice(i - r.n, i).filter((x) => x.do === 'type'); if (typed.length) { const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch(() => null); if (l) for (const x of typed) if (x.do === 'type' && x.text && !fieldHolds(l, { text: x.text, replace: x.append !== true, ...('name' in x && x.name ? { name: x.name } : {}) })) { note = 'Not finished: the field shows something else than I typed.'; break; } }
+                  const x = a.steps[i - 1]; if (r.n && x?.do === 'type' && x.text) { /* only the last one: a later step may rightly empty or leave the field, and the helper compared each text while typing */ const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch(() => null); if (l && !fieldHolds(l, { text: x.text, replace: x.append !== true, ...('name' in x && x.name ? { name: x.name } : {}) })) note = 'Not finished: the field shows something else than I typed.'; }
                   if (note) break; continue;
                 }
               }
             }
             for (let tries = 0; ; tries++) try { const b = await bind(s, true); if (!b) throw new Replan('I cannot find that on the screen.'); const { x, into } = b;
             if (a.lane === 'desktop' && i === a.steps.length - 1) was = await c.desktop.mark().catch(() => undefined);
+            if (x.do === 'open' && i === a.steps.length - 1) before = (await c.look(a.lane, { signal: w.signal }).catch(() => undefined))?.url;
             const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }; if (x.do === 'type') await c.write(x, into, a.lane, who); else await c.steady(x, a.lane, who); done.push(s.do); i++; break;
             // A page that is still being drawn swaps its controls. Refused for that reason, nothing was pressed: find the name again.
             } catch (e) { if (!(e instanceof Replan) || tries > 2 || !(('name' in s && s.name) || ('automationId' in s && s.automationId)) || !/^(That is no longer on the screen|The target changed)/.test(e.message)) throw e; await sleep(150, w.signal); } } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
@@ -120,7 +121,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
           if (!note && l) {
             const last = a.steps[done.length - 1], bad = last?.do === 'open' ? broken(l) : undefined;
             if (bad) note = `Not finished: the page did not load: ${bad}.`;
-            else if (last?.do === 'open' && last.url) try { note = await loaded(c, last.url, w.signal, a.lane) ?? note; } catch (e) { note = e instanceof Error ? e.message : 'Not finished: the page did not load.'; }
+            else if (last?.do === 'open' && last.url) try { note = await loaded(c, last.url, w.signal, a.lane, before) ?? note; } catch (e) { note = e instanceof Error ? e.message : 'Not finished: the page did not load.'; }
             else if (last?.do === 'type' && last.text && !fieldHolds(l, { text: last.text, replace: last.append !== true, ...('name' in last && last.name ? { name: last.name } : {}) })) note = 'Not finished: the field shows something else than I typed.';
           }
           const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : (note || head);

@@ -73,10 +73,10 @@ export class Chat implements BrainService {
       const once = new Once();
       const act: LoopInput['exec'] = async (c) => {
         const tool = this.c.tools.get(c.name), kind = tool ? (typeof tool.kind === 'function' ? tool.kind(c.input as never) : tool.kind) : undefined, no = once.refuse(c.name, kind, c.input);
-        if (no) { const r = { ok: false as const, refused: 'rule' as const, content: [{ type: 'text' as const, text: no }] }; seen.push({ name: c.name, ok: false, text: no, refused: 'rule' }); this.seen.set(run.id, seen); return r; }
+        if (no) { const r = { ok: false as const, refused: 'rule' as const, content: [{ type: 'text' as const, text: no }] }; seen.push({ name: c.name, ok: false, text: no, refused: 'rule', title: tool?.title }); this.seen.set(run.id, seen); return r; }
         if (c.name === 'keep_plan' && c.input && typeof c.input === 'object') { const a = c.input as { goal?: string; steps?: string; finish?: string }; plans.set(run.id, { goal: String(a.goal ?? plan.goal).slice(0, 400), steps: String(a.steps ?? plan.steps).slice(0, 800), finish: String(a.finish ?? plan.finish).slice(0, 400) }); }
         const had = run.labels.sites.length, r = await kit.exec!(c), f = tool?.flow ?? {}; if (guarded && !secret && r.refused === undefined && c.name !== 'find_tools' && (f.readsPrivate || run.labels.sites.length > had || !(f.returnsUntrusted && f.egress))) secret = true;
-        once.saw(c.name, kind, c.input, r); seen.push({ name: c.name, ok: r.ok, text: textOf(r), refused: r.refused }); this.seen.set(run.id, seen); if (this.seen.size > 200) this.seen.delete(this.seen.keys().next().value!); return r;
+        once.saw(c.name, kind, c.input, r); seen.push({ name: c.name, ok: r.ok, text: textOf(r), refused: r.refused, title: tool?.title, outside: !!f.returnsUntrusted }); this.seen.set(run.id, seen); if (this.seen.size > 200) this.seen.delete(this.seen.keys().next().value!); return r;
       };
       const parts: Msg['parts'] = [...pasted.map((x) => ({ type: 'text' as const, text: wrapOutside(x, 'pasted by the owner') })), ...(text ? [{ type: 'text' as const, text }] : []), ...images.map((x) => ({ type: 'image' as const, ...x }))];
       const kit = this.kit(run, conversationId), g = loop(this.p, {

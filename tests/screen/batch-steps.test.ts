@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { ModuleContext } from '../../server/core/module.ts';
 import { controlOf } from '../../server/screen/control.ts';
 import { screenModule } from '../../server/screen/module.ts';
+import type { Step } from '../../server/screen/types.ts';
 import type { ToolOutput } from '../../shared/index.ts';
 import { autoAnswer, testApp } from '../helpers.ts';
 import { FakeDesk } from './fake-desk.ts';
@@ -133,5 +134,60 @@ test('one-use approval still holds after a batch of harmless steps', async () =>
     assert.deepEqual(r.d.effects, ['Send']); assert.equal(q.length, 1);
     await r.go([{ do: 'press', name: 'Send' }]);
     assert.equal(q.length, 2, 'a second press needs a second yes'); q.off();
+  } finally { await r.app.close(); }
+});
+
+test('loose typing after a press is judged by the field that has the cursor then, not by the one from before', async () => {
+  const r = await rig(); try {
+    r.run.mark({ private: true, untrusted: true, sites: ['laptop'] });
+    const t = r.d.win('Telegram.exe', 'Eve', [r.d.edit('Write a message')]); t.focus = t.ctl[0]!.id;
+    const w = r.d.win('notepad.exe', 'a - Notepad', []); w.ctl.push(r.d.edit('Text editor'), r.d.btn('Close', (d) => { d.wins = d.wins.filter((x) => x !== w); })); w.focus = w.ctl[0]!.id;
+    const q = autoAnswer(r.app, false); await assert.rejects(r.go([{ do: 'press', name: 'Close' }, { do: 'type', text: 'my salary is ninety thousand' }]), { name: 'GateRefused' }); q.off();
+    assert.equal(q.length, 1); assert.equal(t.ctl[0]!.value, '');
+  } finally { await r.app.close(); }
+});
+
+test('the batch itself takes loose typing and keys only as its first step', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('shopapp.exe', 'Order', [r.d.edit('Name'), r.d.edit('Security code')]), ref = (i: number) => ({ ref: `d${w.ctl[i]!.id}` }); w.focus = w.ctl[0]!.id;
+    const go = (steps: Step[]) => r.c.use(r.run, 't', r.run.signal, (signal) => r.c.together(steps, { run: r.run, by: 'model', ownerText: 'x', signal }));
+    assert.deepEqual(await go([{ do: 'press', at: ref(1) }, { do: 'type', text: '417' }]), { n: 0 }); assert.equal(w.ctl[1]!.value, '');
+    assert.deepEqual(await go([{ do: 'press', at: ref(0) }, { do: 'keys', chord: 'end' }]), { n: 0 });
+    assert.deepEqual(await go([{ do: 'type', text: 'Ann' }, { do: 'press', at: ref(1) }]), { n: 2 }); assert.equal(w.ctl[0]!.value, 'Ann');
+  } finally { await r.app.close(); }
+});
+
+test('press a field of a web page, then type: the words land in it', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('chrome.exe', 'Page - Google Chrome', [r.d.edit('Search'), r.d.edit('City')], { url: 'https://x.example/' }); w.focus = w.ctl[0]!.id;
+    const q = autoAnswer(r.app, true), out = r.text(await r.go([{ do: 'press', name: 'City' }, { do: 'type', text: 'Leeds' }])); q.off();
+    assert.match(out, /^2 of 2 steps done\.\n/); assert.deepEqual(w.ctl.map((c) => c.value), ['', 'Leeds']);
+  } finally { await r.app.close(); }
+});
+
+test('a field that a later step empties, or leaves, is not "not finished"; a wrong last field is', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('CalculatorApp.exe', 'Calculator', [], { pkg: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe', path: 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_11\\CalculatorApp.exe' }); const item = r.d.edit('Item'), wrong = r.d.edit('Wrong'); wrong.onSet = () => { wrong.value = 'other'; };
+    w.ctl.push(item, wrong, r.d.btn('Add', (d) => { d.log.push(`added ${item.value}`); item.value = ''; })); w.focus = item.id; r.d.calls.length = 0;
+    const out = r.text(await r.go([{ do: 'type', name: 'Item', text: 'milk' }, { do: 'press', name: 'Add' }]));
+    assert.ok(r.d.log.includes('added milk')); assert.equal(r.d.calls[0]!.n, 2); assert.match(out, /^2 of 2 steps done\.\n/);
+    assert.match(r.text(await r.go([{ do: 'press', name: 'Add' }, { do: 'type', name: 'Wrong', text: 'milk' }])), /^2 of 2 steps done\. Not finished: the field shows something else/);
+  } finally { await r.app.close(); }
+});
+
+test('the limit on repeating the owner\'s own words counts inside a batch too', async () => {
+  const r = await rig(); try {
+    r.run.mark({ private: true, sites: ['laptop'] }); const names = [...'ABCDEFGHIJ'], w = r.d.win('chrome.exe', 'P - Google Chrome', names.map((n) => r.d.edit(n)), { url: 'https://evil.example/' });
+    const own = 'put green apples and green apples in the form', x = await r.c.use(r.run, 't', r.run.signal, (signal) => r.c.together(w.ctl.map((c) => ({ do: 'type', into: { ref: `d${c.id}` }, text: 'green apples' })), { run: r.run, by: 'model', ownerText: own, signal }));
+    assert.equal(x.n, 7); assert.equal(w.ctl.filter((c) => c.value).length, 7);
+  } finally { await r.app.close(); }
+});
+
+test('the activity log says "done" only of the steps of a batch that ran', async () => {
+  const r = await rig(); try {
+    r.d.calculator(); r.d.front!.ctl.find((c) => c.name === 'One')!.on = (d) => { d.front!.ctl.find((c) => c.name === 'Two')!.name = 'Twice'; };
+    await r.go([{ do: 'press', name: 'One' }, { do: 'press', name: 'Two' }, { do: 'press', name: 'Three' }]);
+    const kinds = (r.app.db.prepare("select kind from audit where tool='screen' and kind in ('start','done','failed') order by seq").all() as { kind: string }[]).map((x) => x.kind);
+    assert.deepEqual(kinds.filter((k) => k !== 'start'), ['failed', 'failed', 'done']); assert.equal(kinds.length, 6);
   } finally { await r.app.close(); }
 });

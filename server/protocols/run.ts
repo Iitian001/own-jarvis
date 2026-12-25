@@ -9,11 +9,12 @@ import type { ModuleContext } from '../core/module.ts';
 import { appNames, instant, windowNames, type Act, type Ctx } from '../fastlane/grammar.ts';
 import { lanes } from '../fastlane/module.ts';
 import type { Job } from '../fastlane/plan.ts';
+import { Unsure } from '../fastlane/web.ts';
 import { siteNamed } from '../fastlane/sites.ts';
 import { controlOf, type ScreenControl } from '../screen/control.ts';
 import { isOwnPage, type Win } from '../screen/desktop.ts';
 import { offLimits } from '../screen/review.ts';
-import { BROWSERS, Moved, sleep, Stopped, type By, type Program } from '../screen/types.ts';
+import { BROWSERS, Moved, Refused, Replan, sleep, Stopped, type By, type Program } from '../screen/types.ts';
 import { makeBriefing } from '../tools/briefing.ts';
 import { dayStart, hhmm } from '../tools/calendar.ts';
 import { zone } from '../tools/info.ts';
@@ -33,6 +34,8 @@ const EMPTY: Ctx = { apps: [], open: [], people: () => [], files: [] };
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^It did not work: /, ''), low = (l: string[]): string[] => l.map((n) => n.toLowerCase());
 const secs = (ms: number): string => (ms < 950 ? 'under a second' : ms < 9950 ? `${(ms / 1000).toFixed(1)} seconds` : ms < 90_000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / 60_000)} minutes`);
 class Skip extends Error {}
+/** Why a step on the screen failed can hold the name of a button, a window or a page. Like the fast lane: once the run has seen the screen, or when the text quotes something that is not in the step itself. */
+const outside = (e: unknown, main: RunHandle, own: string): boolean => (e instanceof Replan || e instanceof Refused || e instanceof Unsure) && !(e instanceof Moved) && (main.labels.untrusted || [...e.message.matchAll(/"([^"]+)"/g)].some((m) => !own.toLowerCase().includes(m[1]!.toLowerCase())));
 /** A new window that very likely belongs to the program just started, although it calls itself a little differently. */
 const akin = (name: string, w: Win): boolean => { const first = name.toLowerCase().split(/[^\p{L}\p{N}]+/u).find((y) => y.length > 2 && !/^(the|microsoft|google|adobe)$/.test(y)); return !!first && (w.app.toLowerCase().startsWith(first) || w.title.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(first)); };
 type Kind = 'hand' | 'screen' | 'late' | 'end' | 'bar';
@@ -58,7 +61,7 @@ export class Runner {
     const main = make(p.name, how.signal), said: string[] = [], seen: Labels[] = []; this.live.set(p.id, { run, handle: main }); const tell = (): void => x.bus.emit({ type: 'protocol.run', run: structuredClone(run) }); tell();
     const row = async (i: number, f: () => Promise<string | void>): Promise<boolean> => {
       const r = run.rows[i]!, t = performance.now(); if (main.signal.aborted) return false; r.state = 'running'; tell();
-      try { const n = await f(); r.state = 'done'; if (n) r.note = n; } catch (e) { r.state = e instanceof Skip || (e instanceof GateRefused && e.code === 'owner') || main.signal.aborted ? 'skipped' : 'failed'; r.note = main.signal.aborted ? 'stopped' : e instanceof GateRefused && e.code === 'owner' ? 'you said no' : words(e); }
+      try { const n = await f(); r.state = 'done'; if (n) r.note = n; } catch (e) { r.state = e instanceof Skip || (e instanceof GateRefused && e.code === 'owner') || main.signal.aborted ? 'skipped' : 'failed'; r.note = main.signal.aborted ? 'stopped' : e instanceof GateRefused && e.code === 'owner' ? 'you said no' : words(e); if (KIND[p.steps[i]!.do] === 'screen' && !main.signal.aborted && outside(e, main, r.text)) seen.push({ ...main.labels, untrusted: true, private: true }); }
       r.ms = Math.round(performance.now() - t); tell(); return r.state === 'done';
     };
     /** Each of these has a run of its own: what the calendar or a song title brings in must not colour the steps on the screen, which never see it. */

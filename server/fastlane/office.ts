@@ -20,7 +20,8 @@ const place = (c: { ref: string; automationId?: string; aid?: string }): At => (
 
 export class Office {
   private d: Deps; private c: ScreenControl; constructor(d: Deps) { this.d = d; this.c = d.control; }
-  private act(s: Step, by: By) { return this.c.act(s, 'desktop', this.d.who(by)); }
+  /** A field is found by its id, so a step refused because the owner's last key came late can be done again in the same window. Keys are not: they go wherever the cursor is by then. */
+  private act(s: Step, by: By) { const go = () => this.c.act(s, 'desktop', this.d.who(by)); return (s.do === 'type' && s.into) || s.do === 'press' ? this.c.calm(s, 'desktop', go) : go(); }
   private look(by: By): Promise<Look> { const w = this.d.who(by); return this.c.look('desktop', { signal: w.signal, run: w.run }); }
   private async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
     const { signal } = this.d.who(by); for (const end = Date.now() + ms; ; ) {

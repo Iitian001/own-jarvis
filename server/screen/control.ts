@@ -26,6 +26,8 @@ const lines = (c = ''): string[] => c.split('\n').filter(Boolean);
 /** One yes for several steps: exactly these, in this order, in this window, once. */
 type Cover = { run: RunHandle; list: { s: Step; f: Found }[]; i: number; until: number; seen: Set<string>; title: string; typed: { name: string; text: string; whole: boolean }[] };
 
+/** Goes to whatever has the cursor. */
+export const loose = (s: Step): boolean => s.do === 'keys' || (s.do === 'type' && !s.into);
 export class ScreenControl {
   readonly desktop: Desktop; readonly browser: BrowserLane; readonly hands: HandsApi; private x: ModuleContext;
   private task?: Task; /** work that holds still because nobody watches yet; Stop ends it too */ private waiting?: Task; private queue: Promise<unknown> = Promise.resolve(); private state: ScreenState = 'off'; private note?: string; private broken?: string; private held = false; private stoppedRuns = new WeakSet<RunHandle>();
@@ -233,6 +235,11 @@ export class ScreenControl {
     const c = lane === 'desktop' && s.into && 'ref' in s.into && s.replace !== false && /^save as$/i.test(title) ? s.into : undefined; if (!c) { await this.steady(s, lane, who); return; }
     await this.act({ do: 'press', at: c }, lane, who); await this.act({ do: 'keys', chord: 'ctrl+a' }, lane, who); const { into: _, ...typed } = s; await this.act(typed, lane, who);
   }
+  /** Typing and keys right after a program opened. The owner's last key press (Enter in the command bar) can arrive a moment later and count as "you have control". Nothing was typed then, so it is tried again, but only while the same window is still in front. */
+  async calm<T>(s: Step, lane: Lane, f: () => Promise<T>): Promise<T> {
+    const front = async (): Promise<number | undefined> => (lane === 'desktop' && ['press', 'type', 'keys'].includes(s.do) ? (await this.desktop.windows()).front : undefined), was = await front();
+    for (let n = 0; ; n++) try { return await f(); } catch (e) { if (!(e instanceof Moved) || n > 3 || was === undefined || (await front()) !== was) throw e; }
+  }
   /** The control with this name or AutomationId, waited for while the window is still being drawn. Never a guess between two. */
   async byName(lane: Lane, at: { name?: string; automationId?: string; role?: string }, type: boolean, signal: AbortSignal, ms = 4000): Promise<{ ref: string; title: string }> {
     const asked = at.automationId ?? at.name ?? '';
@@ -285,28 +292,33 @@ export class ScreenControl {
     if (await this.clear(signal) === 'owner') { this.cover = undefined; throw new Moved(); }
     if (this.stale.has(run)) throw new Replan('Other work used the screen in between, so I look again first.');
     for (const raw of steps) {
-      if (!['press', 'type', 'keys', 'scroll'].includes(raw.do)) break;
+      if (!['press', 'type', 'keys', 'scroll'].includes(raw.do) || (ready.length && loose(raw))) break; // where the cursor is after the steps before it, nobody knows yet
       const s = structuredClone(raw);
       try {
         if (['press', 'type', 'keys', 'scroll'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
+        if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); // before the field is judged, never after
         const f = await this.identify(await d.fact(s, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
         if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels).do !== 'run') break;
-        ready.push({ s, f, a });
+        ready.push({ s, f, a }); if (s.do === 'type' && who.by !== 'owner') policy.ownLeft! -= s.text.length;
       } catch (e) { if (e instanceof Moved || e instanceof OwnerMoved || e instanceof Stopped || e instanceof Refused) throw e; if (!ready.length) throw e; break; }
     }
     if (ready.length < 2) return { n: 0 };
-    const t0 = performance.now(); let n = 0, ok = false;
+    const t0 = performance.now(); let n = 0, ok = false, sent = false, bad: Error | undefined;
+    /** Each step is allowed and logged by itself, all around the one call to the helper, so the log says "done" only of steps the helper did. */
+    const from = async (i: number): Promise<void> => {
+      const x = ready[i]; if (!x) { sent = true; try { await d.emitMany(ready.map((y) => ({ s: y.s, f: y.f })), signal); n = ready.length; } catch (e) { bad = e instanceof Error ? e : new Error(String(e)); n = Number((e as { done?: number }).done ?? 0); } return; }
+      if (x.f.ticket.box && ['press', 'type', 'keys'].includes(x.s.do)) this.x.bus.emit({ type: 'screen.target', rect: x.f.ticket.box as [number, number, number, number], what: describe(x.s, x.f) });
+      await this.x.gate.execute(x.a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
+        if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
+        try { await from(i + 1); } catch (e) { if (!sent) throw e; } if (bad && i >= n) throw i === n ? bad : new Replan('Not done: a step before it did not work.');
+      });
+    };
     try {
-      for (const x of ready) {
-        if (x.f.ticket.box && ['press', 'type', 'keys'].includes(x.s.do)) this.x.bus.emit({ type: 'screen.target', rect: x.f.ticket.box as [number, number, number, number], what: describe(x.s, x.f) });
-        await this.x.gate.execute(x.a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => { if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.'); });
-      }
-      if (ready.some((x) => (x.s.do === 'type' && !x.s.into) || (x.s.do === 'keys' && chord(x.s.chord) === 'ctrl+v'))) await this.cursor(who);
-      await d.emitMany(ready.map((x) => ({ s: x.s, f: x.f })), signal); n = ready.length; ok = true;
-      for (const x of ready) if (x.s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + x.s.text.length);
-      return { n };
+      try { await from(0); } catch (e) { if (!sent) throw e; }
+      for (const x of ready.slice(0, n)) if (x.s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + x.s.text.length);
+      if (bad) throw bad; ok = true; return { n };
     } catch (e) {
-      n = Number((e as { done?: number }).done ?? 0); this.cover = undefined;
+      this.cover = undefined;
       if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
       return { n, err: e instanceof Error ? e : new Error(String(e)) };
     } finally { const ms = performance.now() - t0; for (const [i, x] of ready.entries()) { const good = ok || i < n; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(x.s, x.f), ms: Math.round(ms / ready.length), ok: good }); this.time(`desktop.${x.s.do}`, who.by, ms / ready.length, good); } }

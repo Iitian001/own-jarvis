@@ -5,7 +5,8 @@ import type { Look } from '../../shared/index.ts';
 import { fieldHolds, loaded } from '../../server/fastlane/pages.ts';
 import type { ScreenControl } from '../../server/screen/control.ts';
 import { autoAnswer } from '../helpers.ts';
-import { chats, run } from '../screen/web-rig.ts';
+import { Moved } from '../../server/screen/types.ts';
+import { chats, ONLY, run, type Rig } from '../screen/web-rig.ts';
 
 const field = (value: string): Look => ({ epoch: 1, at: 0, lane: 'desktop', app: 'notepad.exe', title: 'a', controls: [{ ref: 'd1', role: 'edit', name: 'Text editor', value, focused: true, box: [0, 0, 1, 1] }] });
 test('a look shows 200 letters of a field: a long text that was typed right is not "not finished"', () => {
@@ -29,3 +30,36 @@ test('in a real Edge an emptied search box first reads as something else: the me
   const orig = r.d.do.bind(r.d); let emptied = 0; r.d.do = async (steps, m) => { const x = await orig(steps, m); return steps[0]!.do === 'set' && !steps[0]!.add && steps[0]!.text === '' && !emptied++ ? { ok: false, done: 0, fail: { err: 'value_differs', at: 0 } } : x; };
   const q = autoAnswer(r.app, true), x = await r.say('message Rohan on whatsapp saying See you at 6'); q.off(); assert.ok(x.ok, JSON.stringify(x)); assert.equal(emptied >= 1, true, 'the box was not emptied'); assert.equal(q.length, 1); assert.equal(a.sent.length, 1, JSON.stringify(a.sent));
 }));
+
+test('without the address from before, another address is never called the page that was asked for', async () => {
+  const signal = new AbortController().signal, old = () => at('https://old.example/');
+  assert.match(await loaded(control(old), 'https://new.example/', signal) ?? '', /asked your browser for new\.example, but it shows another address/);
+  assert.equal(await loaded(control(() => at('https://www.new.example/a')), 'https://new.example/', signal), undefined);
+});
+
+/** A browser that comes to the front with its old page and never opens the new one. */
+const stuck = (r: Rig, note = false): void => {
+  r.c.pageWaitMs = 3000; const n = note ? r.d.win('notepad.exe', 'a - Notepad', []) : undefined, orig = r.d.do.bind(r.d); r.b.tabs[0]!.draw = (put) => { put('a', 'link', 'Top stories', [10, 20, 200, 30]); put('b', 'button', 'Next', [10, 60, 200, 30]); };
+  r.d.do = async (steps, m) => { if (steps[0]!.do !== 'open') return orig(steps, m); if (n) r.d.wins = [r.b.w, n]; return { ok: true, done: steps.length }; };
+};
+test('a browser that stays on its old page: the sentence, the tool and the job all say so', async () => {
+  await run(async (r) => { stuck(r, true); const x = await r.say('open bbc.com'); assert.match(x.say ?? '', /bbc\.com, but it shows another address/); });
+  await run(async (r) => {
+    stuck(r); const go = r.ctx.runs.create({ origin: 'owner', conversationId: 'c', ownerText: 'open bbc.com' }), o = await go.exec({ callId: '1', name: 'screen_do', input: { steps: [{ do: 'open', url: 'https://www.bbc.com/' }] } });
+    assert.match(JSON.stringify(o.content), /1 of 1 steps done\. Not finished: .*did not load/);
+  });
+  await run(async (r) => { stuck(r, true); const go = r.ctx.runs.create({ origin: 'owner', conversationId: 'c', ownerText: 'open bbc.com' }), o = await r.app.core.tools.get('screen_task')!.run({ goal: 'open bbc.com', lane: 'desktop' }, { signal: go.signal, runId: go.id, callId: '1', report() {}, mark() {}, undoable() {}, card() {} }); assert.match(JSON.stringify(o), /shows another address/); }, ['open https://www.bbc.com/', 'done']);
+});
+test('nothing is pressed in a page that may still be the old one', () => run(async (r) => {
+  stuck(r, true); const q = autoAnswer(r.app, true), x = await r.say('please open bbc.com and then press the next button there'); q.off(); assert.ok(r.asks.length > 1, JSON.stringify(x)); assert.match(r.asks[1]!, /PROBLEM: Not finished: .*another address/); assert.ok(!r.d.log.includes('press Next'), r.d.log.join());
+}, (n) => (n === 1 ? ['open https://www.bbc.com/', 'press Next', 'done'] : ['say The page did not open.', 'done'])));
+
+const office = (r: Rig) => { const word = r.d.win('winword.exe', 'Brief - Word', [{ ...r.d.edit('Document'), role: 'document', aid: 'Document' }, { ...r.d.edit('Font size', '11'), role: 'combo', aid: 'FontSize' }]); word.focus = word.ctl[0]!.id; return word; };
+/** The owner's Enter in the command bar comes a moment late: the first typing step is refused, and nothing was touched. */
+const late = (r: Rig, meanwhile = (): void => {}): void => { const act = r.c.act.bind(r.c); let n = 0; r.c.act = async (s, l, who) => { if (s.do === 'type' && !n++) { meanwhile(); throw new Moved(); } return act(s, l, who); }; };
+test('typing in Word right after the command bar goes on when the owner\'s Enter comes late, but only in the same window', async () => {
+  const apps = [...ONLY, 'Word', 'Excel'];
+  await run(async (r) => { const w = office(r), q = autoAnswer(r.app, true); late(r); const x = await r.say('type hello in word'); q.off(); assert.ok(x.ok, JSON.stringify(x)); assert.equal(w.ctl[0]!.value, 'hello'); }, ['pass'], apps);
+  await run(async (r) => { const w = office(r), q = autoAnswer(r.app, true); late(r); const x = await r.say('font size 14 in word'); q.off(); assert.ok(x.ok, JSON.stringify(x)); assert.equal(w.ctl[1]!.value, '14'); }, ['pass'], apps);
+  await run(async (r) => { const w = office(r), q = autoAnswer(r.app, true); let other!: typeof w; late(r, () => { other = office(r); }); const x = await r.say('type hello in word'); q.off(); assert.ok(!x.ok, JSON.stringify(x)); assert.deepEqual([w.ctl[0]!.value, other.ctl[0]!.value], ['', '']); }, ['pass'], apps);
+});

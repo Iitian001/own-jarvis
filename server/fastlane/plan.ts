@@ -50,22 +50,22 @@ export { Unsure };
 export class Job {
   private d: Deps; private run: RunHandle; private text: string; private signal: AbortSignal; private lane: Lane; private last?: Final & { args: Args; stop?(l: Look): string | undefined }; saidBack?: string; /** saidBack holds words from a page */ fromPage = false; private web: Web;
   /** The address this job opened last, as long as nothing else was done after it, and the address that was in front before that open. */ private page?: string; private before?: string;
+  /** The browser may still show the page from before. Then nothing is pressed or typed in it. */ private doubt?: string;
   /** Fields this job typed, until something else happens that can empty them. */ private filled: Filled[] = [];
   /** The owner's own words. For a job the chat model wrote, that is not the text of the job: words of the model never count as the owner's. */ private ownerText: string;
   /** The steps after the running one, as far as they are single steps in the same place. */ private ahead?: () => Promise<Step[]>;
   private desk: DeskChat; private office: Office;
   constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; const who = (by: By) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }); this.web = new Web({ control: d.control, site: (id) => d.own?.site(id), who }); this.desk = new DeskChat({ control: d.control, who, prefer: d.prefer }); this.office = new Office({ control: d.control, who }); }
   private who(by: By): Who { return { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }; }
+  /** Pressing and typing wait until it is sure that the asked-for page is in front. Said once: whoever plans anew sees the screen. */
+  private sure(s: Step): void { const doubt = this.doubt; this.doubt = undefined; if (doubt && ['press', 'type', 'keys', 'scroll', 'drag'].includes(s.do)) throw new Replan(`Not finished: ${doubt}`); }
   private async step(s: Step, by: By): Promise<unknown> {
     if (s.do !== 'type') this.filled = []; // a later step can empty a field; only the typing itself is checked again at the end
-    this.page = undefined; if (s.do === 'open') this.before = (await this.see1().catch(() => undefined))?.url;
+    this.sure(s); this.page = undefined; if (s.do === 'open') this.before = (await this.see1().catch(() => undefined))?.url;
     const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && /^https?:/i.test(s.url)) this.page = s.url; return f;
   }
-  /** Loose typing and keys right after a program opened. The owner's last key press (Enter in the command bar) can arrive a moment later and count as "you have control". Nothing was typed then, so it is tried again, but only while the same window is still in front. */
-  private async calm(s: Step, by: By): Promise<void> {
-    const front = async (): Promise<number | undefined> => (this.lane === 'desktop' && (s.do === 'type' || s.do === 'keys') ? (await this.d.control.desktop.windows()).front : undefined), was = await front();
-    for (let n = 0; ; n++) try { await this.step(s, by); return; } catch (e) { if (!(e instanceof Moved) || n > 3 || was === undefined || (await front()) !== was) throw e; }
-  }
+  /** Loose typing and keys: see ScreenControl.calm. */
+  private async calm(s: Step, by: By): Promise<void> { await this.d.control.calm(s, this.lane, () => this.step(s, by)); }
   /** After opening: a fresh look must show the page. After typing: the field must match. Never types a half-done field again. A text: the page is there, but what is on it cannot be seen. */
   async confirm(): Promise<string | undefined> {
     const u = this.page; this.page = undefined; const note = u ? await loaded(this.d.control, u, this.signal, this.lane, this.before) : undefined;
@@ -76,7 +76,7 @@ export class Job {
     await fieldsMatch(this.d.control, this.filled, this.signal, this.lane);
   }
   /** In the middle of a job: the browser must be at the address before anything else is done. What is on the page is looked at in the end. */
-  private async shown(): Promise<void> { if (this.page) await loaded(this.d.control, this.page, this.signal, this.lane, this.before, true); }
+  private async shown(): Promise<void> { if (this.page) this.doubt = await loaded(this.d.control, this.page, this.signal, this.lane, this.before, true); }
 
   async act(a: Act, by: By): Promise<void> {
     this.signal.throwIfAborted();
@@ -128,7 +128,7 @@ export class Job {
   }
   /** Finds a control by name and waits for it when the page is still loading. Exact name, one clear near name, or nothing: never a guess between two. */
   private async named(a: Extract<Step, { do: 'press' | 'type' }>, by: By, waitMs = by === 'owner' ? 1200 : 6000): Promise<void> {
-    const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at || 'automationId' in at)) { await this.calm(a, by); return; }
+    this.sure(a); const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at || 'automationId' in at)) { await this.calm(a, by); return; }
     let seen = '', still = Date.now(), moved = 0;
     for (const end = Date.now() + waitMs; ; ) {
       const l = await this.d.control.look(this.lane, { signal: this.signal }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
@@ -241,7 +241,7 @@ export class Job {
   }
   private async see(text: string): Promise<void> {
     const want = text.toLowerCase(); for (const end = Date.now() + 8000; ; ) { const l = await this.d.control.look(this.lane, { signal: this.signal }).catch((e: unknown) => { if (e instanceof Replan) return null; throw e; });
-      if (l && (l.title.toLowerCase().includes(want) || l.controls.some((c) => `${c.name} ${c.value ?? ''}`.toLowerCase().includes(want) || sim(c.name, text) > 0.85) || l.text?.toLowerCase().includes(want))) return; // only a yes or no is used, so nothing from the page enters the plan
+      if (l && (l.title.toLowerCase().includes(want) || l.controls.some((c) => `${c.name} ${c.value ?? ''}`.toLowerCase().includes(want) || sim(c.name, text) > 0.85) || l.text?.toLowerCase().includes(want))) { this.doubt = undefined; return; } // only a yes or no is used, so nothing from the page enters the plan
       if (Date.now() > end) throw new Replan(`"${text}" did not appear.`); await sleep(50, this.signal); await this.d.control.clear(this.signal); }
   }
   /** Runs lines while they are still arriving. When a step has to ask, the lines after it are read first, so one question can cover the steps that belong together. */
