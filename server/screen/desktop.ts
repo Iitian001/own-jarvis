@@ -13,7 +13,10 @@ const REST = 1200, LOST = 'I lost sight of your mouse and keyboard for a moment,
 const MANY = 3000;
 const EDITORS = /^(notepad|wordpad|winword|onenote|testapp)\.exe$/i;
 /** Plain words for the helper's short codes. Codes that mean "look again" become Replan. */
-export function trouble(m: Msg): Error {
+export function trouble(m: Msg): Error { return Object.assign(explain(m), { code: String(m.err ?? 'failed') }); }
+/** After these answers a press may have happened all the same. */
+export const maybeDone = (e: unknown): boolean => ['unchanged', 'timeout', 'helper_gone', 'hook_lost', 'failed'].includes((e as { code?: string }).code ?? '');
+function explain(m: Msg): Error {
   const code = String(m.err ?? 'failed');
   if (code === 'paused' || code === 'owner_busy') return new OwnerMoved(); if (code === 'hook_lost') return new OwnerMoved(HALF); if (code === 'stopped') return new Stopped('You pressed Esc twice, so I stopped.'); if (code === 'old_task') return new Stopped('That task is over. Ask again to start a new one.');
   const fixed: Record<string, string> = { no_watcher: 'I cannot watch for your mouse and keyboard, so I do not touch anything.', locked_or_admin_prompt: 'The screen is locked, or Windows is asking for permission.', admin_window: 'That window runs as administrator, so Windows does not let me use it.', helper_gone: 'The screen helper stopped. I am starting it again.', input_blocked: 'Windows refused the mouse or keyboard input.' };
@@ -50,9 +53,9 @@ export class Desktop implements Driver {
   constructor(h: HandsApi) { this.h = h; }
   private bind(signal: AbortSignal): number | undefined { signal.throwIfAborted(); if (this.h.task === undefined) return; if (!this.owner.has(signal)) this.owner.set(signal, this.h.task); return this.owner.get(signal); }
   /** The only way from here to the mouse and keyboard. When the owner's hands got in between before anything was touched, it waits until they rest. The ticket still has to fit then. */
-  private async run(steps: Msg[], signal: AbortSignal, more: Msg = {}): Promise<Msg> {
+  private async run(steps: Msg[], signal: AbortSignal, more: Msg = {}, handed?: () => void): Promise<Msg> {
     for (let n = 0; ; n++) {
-      const task = this.bind(signal), r = await this.h.do(steps, { ...(task === undefined ? {} : { task }), ...more }); if (r.ok) return r;
+      const task = this.bind(signal); handed?.(); const r = await this.h.do(steps, { ...(task === undefined ? {} : { task }), ...more }); if (r.ok) return r;
       const ran = Number(r.done ?? r.fail?.at ?? 0), stop = (e: Error): never => { (e as Error & { done: number }).done = ran; throw e; };
       // Loose text that is already partly there. Whoever tries again would write it twice, so nobody does.
       const failed = steps[Number(r.fail?.at ?? 0)] ?? steps[0]!, loose = failed.do === 'type' || (failed.do === 'set' && failed.add === true), half = r.err === 'timeout' ? (steps.some((s) => s.do === 'type' || (s.do === 'set' && s.add === true)) ? r : undefined) : !loose ? undefined : r.fail && (r.fail.err === 'value_differs' || r.fail.typed > 0) && ['value_differs', 'window_changed', 'focus_failed'].includes(r.fail.err) ? r.fail as Msg : undefined;
@@ -197,7 +200,7 @@ export class Desktop implements Driver {
       ...(role === 'link' && /^https?:/.test(value) ? { href: value } : {}), expands: !!(f & F.opens) && !(f & F.press), search: editable && /^(search|find)\b|\bsearch( box)?$/i.test(name.trim()),
       opaque: !editable && !pw && /^(pane|window|custom|other|group|image|document|titlebar)$/.test(role) && !(f & F.press), id: String(id), ticket: { ...base.ticket, box: [x, y, w, h] } };
   }
-  async emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal }): Promise<void> {
+  async emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal; handed?: () => void }): Promise<void> {
     if (o.approved && f.ticket.pass && !f.ticket.asked) { // the yes came another way: take a ticket that covers the whole form, for the same thing only
       const n = await this.fact(s, o.signal, true); if (n.id !== f.id || n.name !== f.name || n.role !== f.role || n.title !== f.title || n.app !== f.app) throw new Replan('The target changed.'); f = n;
     }
@@ -209,7 +212,7 @@ export class Desktop implements Driver {
     else steps = [this.with(t.step!, t)];
     if (t.box) void this.h.ask('box', { rect: t.box });
     const stop = () => { void this.h.ask('pause'); }; o.signal.addEventListener('abort', stop, { once: true });
-    try { await this.run(steps, o.signal); } finally { o.signal.removeEventListener('abort', stop); if (t.box) setTimeout(() => void this.h.ask('box'), 500).unref(); }
+    try { await this.run(steps, o.signal, {}, o.handed); } finally { o.signal.removeEventListener('abort', stop); if (t.box) setTimeout(() => void this.h.ask('box'), 500).unref(); }
   }
   /** Several steps that need no new question, in one helper call, then a look. Stops at the first failure. Never retries a step that already ran. */
   async emitMany(list: { s: Step; f: Found }[], signal: AbortSignal): Promise<Msg> {

@@ -107,6 +107,11 @@ test('a send is never tried again in the same turn', async () => {
   assert.deepEqual(ran, ['send hello']); assert.match(plan.requests[2]!.toolOutputs.join('\n'), /never tried again/); assert.match(r.end.text ?? '', /sent it once/);
 });
 
+test('a second mail with other words goes out in the same turn, and is asked for too', async () => {
+  says({ toolCalls: [{ name: 'mail_send', args: { text: 'to Amma' } }] }, { toolCalls: [{ name: 'mail_send', args: { text: 'to Papa' } }] }, { text: 'Both are sent.' });
+  const yes = autoAnswer(app, true); await ask('send hello to both'); yes.off(); assert.deepEqual(ran, ['send to Amma', 'send to Papa']); assert.equal(yes.length, 2);
+});
+
 test('a half-done screen step is never tried again', async () => {
   says({ toolCalls: [{ name: 'screen_do', args: { steps: [{ do: 'type', text: 'hello' }] } }] }, { toolCalls: [{ name: 'screen_do', args: { steps: [{ do: 'type', text: 'hello' }] } }] }, { text: 'The field did not match.' });
   await ask('type hello on the screen');

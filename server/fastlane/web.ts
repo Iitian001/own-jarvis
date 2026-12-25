@@ -6,7 +6,7 @@ import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { norm, one } from '../screen/review.ts';
 import type { Tab } from '../screen/desktop.ts';
-import { Refused, Replan, sleep, Stopped, type By, type Found, type Step, type Who } from '../screen/types.ts';
+import { Pressed, Refused, Replan, sleep, Stopped, type By, type Found, type Step, type Who } from '../screen/types.ts';
 import type { Service } from './grammar.ts';
 import { onSite, siteById, titled, type Site } from './sites.ts';
 import { sim } from './text.ts';
@@ -174,10 +174,11 @@ export class Web {
       await this.tries(by, async () => { const b = (await this.until(by, mine)).box, v = inBox(b); if (holds(v, text)) return; if (v) throw new Refused('now', 'The message box changed while I was writing. I sent nothing.'); await this.act({ do: 'type', into: { ref: b.ref }, text, replace: false }, by); });
       await this.until(by, (l) => check(l) ?? (Date.now() - t0 < 1200 ? `${x.name} did not finish searching.` : l), Math.min(this.c.pageWaitMs, 4000));
       const notes = [chat.unknown && 'Careful: this person is not in your contacts. Anybody can use any name.', more && `The list in ${x.name} is longer than I can see, so there may be another chat with this name.`].filter(Boolean).map((n) => `\n${n as string}`).join('');
-      await this.c.finish({ title: `Send this ${x.name} message to ${name}?`, preview: `Person: ${name}${chat.group ? ' (a group: everyone in it will see this)' : ''}\nService: ${x.name}\nText: ${text}${notes}`, want: [text, hit.name], buttons: s === 'whatsapp' ? ['Send'] : ['Send', 'Send Message'], args: { service: s, chat: hit.name, text }, page: tab ? /./ : s === 'whatsapp' ? /whatsapp/i : /telegram|notification|message/i, site: new URL(x.url).hostname, normal: /^(chats|all|unread|favou?rites|groups|status|channels|communities)$/i, ...(tab ? { tab } : {}), check,
+      await this.c.finish({ title: `Send this ${x.name} message to ${name}?`, preview: `Person: ${name}${chat.group ? ' (a group: everyone in it will see this)' : ''}\nService: ${x.name}\nText: ${text}${notes}`, want: [text, hit.name], buttons: s === 'whatsapp' ? ['Send'] : ['Send', 'Send Message'], args: { service: s, chat: hit.name, text }, page: tab ? /./ : s === 'whatsapp' ? /whatsapp/i : /telegram|notification|message/i, site: new URL(x.url).hostname, normal: /^(chats|all|unread|favou?rites|groups|status|channels|communities)$/i, ...(tab ? { tab } : {}), check, sent: (l) => { const o = mine(l); return typeof o !== 'string' && !inBox(o.box); },
         only: (c, l) => { const o = mine(l); return typeof o !== 'string' && beside(c, o.box); } }, 'desktop', who); // the one beside the message box, not one that somebody put into the chat
     } catch (e) {
       if (signal.aborted) throw new Stopped(`${e instanceof Error && e.message ? e.message : 'Stopped.'} Please look at the message box for ${name}: my text may still stand there.`);
+      if (e instanceof Pressed) throw e; // the box is the only witness of what the press did, so it stays as it is
       if (await this.unwrite(mine, text, by, tab)) Web.left.delete(this.c); throw e;
     }
     Web.left.delete(this.c); const gone = await this.until(by, (l) => { const o = mine(l); return typeof o === 'string' ? l : holds(inBox(o.box), text) ? 'still there' : l; }, 3000).catch(() => null); return gone ? `Sent to ${name} on ${x.name}.` : `I pressed Send, but your text is still in the box for ${name}. Please check it.`;

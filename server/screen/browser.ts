@@ -89,7 +89,7 @@ export class Browser implements BrowserLane {
     const { x, y } = f.ticket as { x: number; y: number }; await this.move(x, y); const g = await this.read({ x, y }, signal);
     if (g.id !== f.id || g.role !== f.role || g.labels.join() !== f.labels.join() || g.href !== f.href) throw new Replan('The target changed under the pointer.'); signal.throwIfAborted(); return { x, y };
   }
-  async emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal }): Promise<void> {
+  async emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal; handed?: () => void }): Promise<void> {
     const { page, cdp } = await this.current(), { signal } = o; signal.throwIfAborted();
     if (o.approved && s.do !== 'open') { this.posts = 1; setTimeout(() => { this.posts = 0; }, 3000).unref(); }
     if (s.do === 'open') { await this.goto(page, s.url, signal); return; }
@@ -97,7 +97,7 @@ export class Browser implements BrowserLane {
       const button = s.button ?? 'left'; const at = await this.hover(f, signal);
       // A link to another site is opened as an address, which the gate has checked. Its click scripts do not run.
       if (button === 'left' && f.href && /^https?:/.test(f.href) && host(f.href) !== host(f.url)) { await this.goto(page, f.href, signal); return; }
-      await this.click(at.x, at.y, button, s.count ?? 1); return;
+      o.handed?.(); await this.click(at.x, at.y, button, s.count ?? 1); return;
     }
     if (s.do === 'scroll') { const m = await cdp.send('Page.getLayoutMetrics'); await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: m.cssVisualViewport.clientWidth / 2, y: m.cssVisualViewport.clientHeight / 2, deltaX: 0, deltaY: s.dy }); return; }
     if (s.do === 'keys') { await this.key(cdp, chord(s.chord)); return; }

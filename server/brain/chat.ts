@@ -1,6 +1,6 @@
 /** One owner message from start to finish, plus the other ways parts use a model (complete, agent, stream, search). */
 import { randomUUID } from 'node:crypto';
-import type { Block, BrainError, BrainEvent, BrainMode, BrainService, CompleteOptions, CompleteResult, Effort, Labels, RunHandle, StoredMessage, Tier, ToolDef, Usage } from '../../shared/index.ts';
+import type { ActionKind, Block, BrainError, BrainEvent, BrainMode, BrainService, CompleteOptions, CompleteResult, Effort, Labels, RunHandle, StoredMessage, Tier, Tool, ToolDef, Usage } from '../../shared/index.ts';
 import { kv } from '../core/db.ts';
 import type { ModuleContext } from '../core/module.ts';
 import { wrapOutside } from '../core/runs.ts';
@@ -72,11 +72,11 @@ export class Chat implements BrainService {
       // `secret` = a file, mail, screen or the like was really read here. A provider that may not see such things then does not go on with this chat; saved memories are simply left out for it.
       const once = new Once();
       const act: LoopInput['exec'] = async (c) => {
-        const tool = this.c.tools.get(c.name), kind = tool ? (typeof tool.kind === 'function' ? tool.kind(c.input as never) : tool.kind) : undefined, no = once.refuse(c.name, kind, c.input);
-        if (no) { const r = { ok: false as const, refused: 'rule' as const, content: [{ type: 'text' as const, text: no }] }; seen.push({ name: c.name, ok: false, text: no, refused: 'rule', title: tool?.title }); this.seen.set(run.id, seen); return r; }
+        const { tool, kind, input } = this.seenAs(c.name, c.input), no = once.refuse(c.name, kind, input);
+        if (no) { const r = { ok: false as const, refused: 'rule' as const, content: [{ type: 'text' as const, text: no }] }; seen.push({ name: c.name, ok: false, text: no, refused: 'rule', title: tool?.title, kind, input }); this.seen.set(run.id, seen); return r; }
         if (c.name === 'keep_plan' && c.input && typeof c.input === 'object') { const a = c.input as { goal?: string; steps?: string; finish?: string }; plans.set(run.id, { goal: String(a.goal ?? plan.goal).slice(0, 400), steps: String(a.steps ?? plan.steps).slice(0, 800), finish: String(a.finish ?? plan.finish).slice(0, 400) }); }
         const had = run.labels.sites.length, r = await kit.exec!(c), f = tool?.flow ?? {}; if (guarded && !secret && r.refused === undefined && c.name !== 'find_tools' && (f.readsPrivate || run.labels.sites.length > had || !(f.returnsUntrusted && f.egress))) secret = true;
-        once.saw(c.name, kind, c.input, r); seen.push({ name: c.name, ok: r.ok, text: textOf(r), refused: r.refused, title: tool?.title, outside: !!f.returnsUntrusted }); this.seen.set(run.id, seen); if (this.seen.size > 200) this.seen.delete(this.seen.keys().next().value!); return r;
+        once.saw(c.name, kind, input, r); seen.push({ name: c.name, ok: r.ok, text: textOf(r), refused: r.refused, title: tool?.title, outside: !!f.returnsUntrusted, kind, input }); this.seen.set(run.id, seen); if (this.seen.size > 200) this.seen.delete(this.seen.keys().next().value!); return r;
       };
       const parts: Msg['parts'] = [...pasted.map((x) => ({ type: 'text' as const, text: wrapOutside(x, 'pasted by the owner') })), ...(text ? [{ type: 'text' as const, text }] : []), ...images.map((x) => ({ type: 'image' as const, ...x }))];
       const kit = this.kit(run, conversationId), g = loop(this.p, {
@@ -106,6 +106,10 @@ export class Chat implements BrainService {
     if (reason !== 'error') void this.pack(conversationId).catch((e: unknown) => this.c.log.warn('shorten', e));
   }
 
+  /** A call as the tool will read it: with what was left out filled in, so the same send is known again. */
+  private seenAs(name: string, raw: unknown): { tool?: Tool; kind?: ActionKind; input: unknown } {
+    const tool = this.c.tools.get(name), p = tool?.input.safeParse(raw ?? {}); return { tool, kind: tool && (typeof tool.kind === 'function' ? tool.kind(raw as never) : tool.kind), input: p?.success ? p.data : raw };
+  }
   /** Common tools always; the rest after find_tools named them. With few tools there is nothing to hide. */
   private kit(run: RunHandle, key: string, only?: (name: string) => boolean): { tools: () => ToolDef[]; exec: LoopInput['exec']; finder: boolean } {
     const reg = this.c.tools, finder = run.toolDefs(only).length > ALL_TOOLS && !!reg.get('find_tools') && run.toolDefs((n) => n === 'find_tools').length > 0;
@@ -142,7 +146,7 @@ export class Chat implements BrainService {
   async *stream(o: Omit<CompleteOptions, 'onText'>): AsyncIterable<BrainEvent> { yield* this.one(o); }
   async agent(o: Parameters<BrainService['agent']>[0]): Promise<{ status: 'done' | 'failed' | 'stopped' | 'budget'; text: string; usage: Usage; error?: string }> {
     const { run } = o, helper = !!(run.agentId ?? run.missionId), alone = !helper && run.origin !== 'owner' && run.origin !== 'voice', kit = this.kit(run, `run:${run.id}`, o.tools), once = new Once();
-    const exec: LoopInput['exec'] = async (c) => { const tool = this.c.tools.get(c.name), kind = tool ? (typeof tool.kind === 'function' ? tool.kind(c.input as never) : tool.kind) : undefined, no = once.refuse(c.name, kind, c.input); if (no) return { ok: false, refused: 'rule', content: [{ type: 'text', text: no }] }; const r = await kit.exec!(c); once.saw(c.name, kind, c.input, r); return r; };
+    const exec: LoopInput['exec'] = async (c) => { const { tool, kind, input } = this.seenAs(c.name, c.input), no = once.refuse(c.name, kind, input); if (no) return { ok: false, refused: 'rule', content: [{ type: 'text', text: no }] }; const r = await kit.exec!(c); once.saw(c.name, kind, input, r); return r; };
     const all = this.p.chain(this.role(o.tier, o.input, helper && o.tier !== 'smart' ? 'swarm' : undefined)), secret = () => !!o.private || run.labels.private, chain = helper ? this.p.spread(all) : all;
     const g = loop(this.p, { chain, private: secret, instructions: o.instructions, before: o.context ? [say(o.context)] : [], input: { role: 'user', parts: o.input }, tools: kit.tools, exec, signal: run.signal, effort: o.effort ?? 'low', maxSteps: o.maxSteps, maxTokens: o.maxTokens, schema: o.outputSchema, cacheKey: run.id, humble: helper || alone });
     let n = await g.next(); while (!n.done) { o.onEvent?.(n.value); n = await g.next(); } const r = n.value; this.found.delete(`run:${run.id}`);

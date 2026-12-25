@@ -42,27 +42,31 @@ export async function loaded(c: ScreenControl, url: string, signal: AbortSignal,
 
 export type Filled = { name?: string; text: string; replace: boolean };
 /** One space for every gap, and the straight form of quotes and dashes that programs make round by themselves. */
-const even = (s: string): string => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
+export const even = (s: string): string => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
 /** A look shows only the first 200 letters of a field, with a … after them. */
 const CUT = 200;
-/** True when a fresh look shows the typed text in the field. Secret fields are not read. */
-export function fieldHolds(l: Look, want: Filled): boolean {
+/** The fields that are meant: by name, otherwise the one with the cursor. Secret fields are not read. */
+function meant(l: Look, want: Filled): Control[] {
   const boxes = l.controls.filter((c) => /^(edit|document|combo|textbox)\b/.test(c.role) && !c.secret);
   const named = want.name ? boxes.filter((c) => c.name === want.name || c.name.toLowerCase() === want.name!.toLowerCase()) : [];
-  const list = named.length ? named : boxes.filter((c) => c.focused); if (!list.length) return false;
-  const t = even(want.text); if (!t) return true;
-  return list.some((c) => {
-    const raw = c.value ?? '', v = even(raw); if (want.replace ? v === t || v.endsWith(t) : v.includes(t)) return true;
-    // More is in it than a look shows. A field that was replaced must begin with the new text. For words added to a long text a look cannot tell; the helper compared them itself while typing.
-    if ([...raw].length !== CUT + 1 || !raw.endsWith('…')) return false; const top = even(raw.slice(0, -1)); return want.replace && want.name ? t.startsWith(top) : true;
-  });
+  return named.length ? named : boxes.filter((c) => c.focused);
+}
+const cutOff = (raw: string): boolean => [...raw].length === CUT + 1 && raw.endsWith('…');
+const shows = (raw: string, want: Filled): boolean => { const v = even(raw), t = even(want.text); return !t || (want.replace ? v === t || v.endsWith(t) : v.includes(t)); };
+/** As far as a look shows it. Cut off, a field that was replaced must begin with the new text; for words added to a long text a look cannot tell, but the helper compared them itself while typing. */
+const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (cutOff(raw) && (!want.replace || even(want.text).startsWith(even(raw.slice(0, -1)))));
+/** True when a fresh look shows the typed text in the field, as far as a look can show it. */
+export function fieldHolds(l: Look, want: Filled): boolean { return meant(l, want).some((c) => looksRight(c.value ?? '', want)); }
+/** The same, but a field that the look cut off is read whole. Only when the window does not give it either, the look decides. */
+export async function reallyHolds(c: ScreenControl, l: Look, want: Filled, signal: AbortSignal, lane: Lane): Promise<boolean> {
+  for (const f of meant(l, want)) { const v = f.value ?? '', all = !shows(v, want) && cutOff(v) ? await c.whole(f, lane, signal) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want)) return true; } return false;
 }
 
 /** After typing: look again. A mismatch is not finished, and the step is not typed again. */
 export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: AbortSignal, lane: Lane): Promise<void> {
   if (!filled.length) return;
   for (const end = Date.now() + 1500; ; await sleep(60, signal)) {
-    const l = await c.look(lane, { signal }); if (filled.every((f) => fieldHolds(l, f))) return;
+    const l = await c.look(lane, { signal }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
     if (Date.now() > end) throw new Unsure('Not finished: the field shows something else than I typed.');
   }
 }

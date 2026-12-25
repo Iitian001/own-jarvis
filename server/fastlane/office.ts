@@ -6,6 +6,7 @@ import type { Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { cell, cellAddr, fontSize, formulaBar, matches, nameBox, officeApp, readBack, ribbon, wordDoc, type OfficeApp } from '../screen/office.ts';
 import { Refused, Replan, sleep, type At, type By, type Step, type Who } from '../screen/types.ts';
+import { even } from './pages.ts';
 import { Unsure } from './web.ts';
 
 type Deps = { control: ScreenControl; who(by: By): Who };
@@ -61,10 +62,15 @@ export class Office {
   private async typeWord(text: string, by: By): Promise<string> {
     if (!text.trim()) throw new Unsure('What should I type in Word?');
     await this.front('word', by);
-    const doc = await this.until(by, (l) => { const no = this.ready('word', l); if (no) return no; const d = wordDoc(l); return d ? { d } : 'I cannot find the Word document by its control id.'; });
-    await this.act({ do: 'type', into: place(doc.d), text, replace: true }, by);
-    await this.check(by, text, {}, 'the Word document shows something else than I typed.');
-    return 'Done.';
+    const doc = await this.until(by, (l) => { const no = this.ready('word', l); if (no) return no; const d = wordDoc(l); return d ? { d, l } : 'I cannot find the Word document by its control id.'; });
+    // Added at the end, never in place of what stands there. A space keeps it apart from the last word.
+    const signal = this.d.who(by).signal, read = async (l: Look): Promise<string | undefined> => { const d = wordDoc(l); return d && this.c.whole(d, 'desktop', signal, true); }, count = (s: string): number => even(s).split(even(text)).length - 1;
+    const was = await read(doc.l), t = was && /\S$/.test(was) ? ` ${text}` : text;
+    await this.act({ do: 'type', into: place(doc.d), text: t, replace: false }, by);
+    for (const end = Date.now() + 1500; ; await sleep(60, signal)) {
+      const now = await read(await this.look(by)); if (now !== undefined && even(now).startsWith(even(was ?? '')) && count(now) > count(was ?? '')) return 'Done.';
+      if (Date.now() > end) throw new Unsure(now === undefined ? 'I typed it at the end, but I cannot read the Word document back, so please check it.' : 'Not finished: the Word document shows something else than I typed.');
+    }
   }
 
   private async goto(addr: string, by: By): Promise<string> {
@@ -110,7 +116,9 @@ export class Office {
 }
 
 /** True when this sentence asks to run a macro or to quit other workbooks through Office. */
-export function officeRefuse(text: string): string | undefined {
+export function officeRefuse(said: string): string | undefined {
+  // A video or a lesson about macros is something to watch, and a macro lens is a thing to buy. Only that phrase is left out: the rest of the sentence is still checked.
+  const text = said.replace(/\b(?:excel |word )?(?:macros?|vba|visual basic)(?: (?:programming|coding|recording|training|beginners?|basics|editing))? (?:lessons?|videos?|tutorials?|courses?|class(?:es)?|guides?|playlists?|songs?|movies?|films?|channels?|photos?|photography|lens(?:es)?|shots?)\b/gi, ' ');
   if (/\b(run|start|execute)\b.*\bmacro|\bmacro\b.*\b(run|start)/i.test(text) || /\bvisual basic\b|\bvba\b/i.test(text)) return 'I do not run macros.';
   if (/\b(quit|close)\b.*\b(all|other|every)\b.*\b(workbook|excel|word|document)/i.test(text)) return 'I do not quit other workbooks.';
   if (/\b(com automation|office com|word\.application|excel\.application)\b/i.test(text)) return 'I do not use Office COM automation.';

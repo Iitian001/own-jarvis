@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { defineTool, type ContactsService } from '../../shared/index.ts';
+import { defineTool, type Contact, type ContactsService } from '../../shared/index.ts';
 import { defineModule, type ModuleContext } from '../core/module.ts';
 import { BY_HAND, ContactStore } from './store.ts';
 
@@ -31,16 +31,21 @@ export default defineModule({
         const run = ctx.runs.get(c.runId); if (run?.labels.untrusted) throw new Error('Outside text cannot save a contact. Add the person on the Contacts page, or tell me yourself with no page, mail or screen text in this chat.');
         if (run?.quiet) throw new Error('Nothing is saved from a private chat.');
         const src = c.conversationId && ownerQuote(ctx, c.conversationId, a.quote); if (!src) throw new Error('The quote is not in any message of the owner in this chat, so the contact was not saved.');
-        const r = store.save(a, { id: a.id, sourceMessageId: src, quote: a.quote, conversationId: c.conversationId }); if (!r.ok) throw new Error(r.why); changed(); c.undoable({ id: r.id, fresh: !a.id }); return `Saved: ${line(r.contact)}`;
+        const old = a.id ? store.get(a.id) : undefined, had = new Set(store.list().map((x) => x.id)), r = store.save(a, { id: a.id, sourceMessageId: src, quote: a.quote, conversationId: c.conversationId }); if (!r.ok) throw new Error(r.why); changed(); if (old || !had.has(r.id)) c.undoable({ id: r.id, fresh: !old, ...(old ? { old } : {}), at: r.contact.updated }); /* saved twice: nothing changed, so nothing to undo */ return `Saved: ${line(r.contact)}`;
       },
-      undo: async (d) => { const x = d as { id: string; fresh?: boolean }; if (x.fresh) store.forget(x.id); changed(); },
+      undo: async (d) => {
+        const x = d as { id: string; fresh?: boolean; old?: Contact; at?: number }, now = store.get(x.id); if (!now) throw new Error('That contact is gone.');
+        if (x.at !== undefined && now.updated !== x.at) throw new Error('That contact was changed again since. Edit it on the Contacts page.');
+        if (x.fresh) store.forget(x.id); else { if (!x.old) throw new Error('The old contact was not kept, so I cannot put it back. Edit it on the Contacts page.'); const r = store.save(x.old, { id: x.id, sourceMessageId: BY_HAND }); if (!r.ok) throw new Error(r.why); }
+        changed();
+      },
     }));
     ctx.tools.register(defineTool({
       name: 'forget_contact', title: 'Remove this contact?', risk: 2, kind: 'delete', reversible: true,
       description: 'Remove a saved contact. The owner is always asked.', input: z.object({ id: z.string().min(1).max(60) }),
       preview: (a) => { const c = store.get(a.id); return c ? line(c) : 'There is no such contact.'; },
       run: async (a, c) => { const old = store.get(a.id); if (!old || !store.forget(a.id)) throw new Error('There is no such contact.'); changed(); c.undoable(old); return 'Removed.'; },
-      undo: async (d) => { const c = d as { name: string; nicknames: string[]; phone?: string; email?: string }; store.save(c, { sourceMessageId: BY_HAND }); changed(); },
+      undo: async (d) => { const c = d as { name: string; nicknames: string[]; phone?: string; email?: string }; const r = store.save(c, { sourceMessageId: BY_HAND }); if (!r.ok) throw new Error(r.why); changed(); },
     }));
 
     ctx.http.route('GET /api/contacts', { query: z.object({ q: z.string().max(80).optional() }) }, (r) => (r.query.q?.trim() ? store.fit(r.query.q) : store.list()));

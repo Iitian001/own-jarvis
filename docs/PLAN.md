@@ -182,7 +182,7 @@ WhatsApp Desktop is WinUI and WebView2. Telegram Desktop is Qt. Teams is WebView
 Find a file by name in the usual folders. On Windows, Windows Search is tried first, then a name list, then a walk. A Downloads tidy moves files into type folders. It asks first, keeps Undo, never deletes, and outside text cannot start it.
 - [x] Name search in Desktop, Documents, Downloads, Pictures, Music and Videos (`server/tools/find.ts`). Secrets stay closed. The Files page can search by name
 - [x] Windows Search (`SystemIndex`) through the existing helper, then the name list, then the walk. Linux uses the name list and the walk
-- [x] Downloads tidy: preview, always asks, Undo, no delete, programs and folders stay, outside text refused, agents cannot start it
+- [x] Downloads tidy: preview, always asks, Undo, no delete, programs and folders stay, outside text refused, agents cannot start it. "Sort my downloads" uses the same code and the same folders; a link is never used as a folder
 - [ ] Owner tries a real Documents folder and Downloads on the laptop. Windows Search itself is unproven here
 
 ### 17. Window picture when the control list stays thin. Branch `work/window-picture`

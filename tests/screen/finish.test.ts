@@ -44,3 +44,12 @@ test('the browser lane: fields of the form, hidden values and ticked boxes count
   const l: Look = { epoch: 1, at: 0, lane: 'browser', app: 'b', title: 't', controls: [] }, got = (content: string) => extras(l, { ...nothing('browser'), content }, { want: ['hello\nthere'] }).map((x) => x.label);
   assert.deepEqual(got('  to https://x.example/send\n  Message: hello\nthere\n  Copy me: false\n  Search: '), []); assert.deepEqual(got('  Message: hello\nthere\n  Copy boss: true\n  Code: (hidden)'), ['Copy boss', 'Code']); assert.deepEqual(got('  Message: hello\n  Cc: eve'), ['Message', 'Cc']);
 });
+test('a mail: the press has no clear answer. Pressed once; emptied fields mean it went, anything else is said as unknown', async () => {
+  for (const cleared of [true, false]) {
+    let n = 0; const r = await send((d) => {
+      const b = d.front!.ctl.find((c) => c.name === 'Send')!, real = d.do.bind(d); b.on = () => { n++; if (cleared) for (const c of d.front!.ctl) if (c.role === 'edit' && !/address/i.test(c.name)) c.value = ''; };
+      d.do = async (s, m) => { const was = n, x = await real(s, m); return n > was ? { ok: false, done: 0, fail: { err: 'unchanged', at: 0 } } : x; };
+    }, () => true);
+    assert.equal(n, 1); assert.equal(r.q.length, 1); if (cleared) assert.equal(r.err, ''); else { assert.match(r.err, /I pressed Send, but cannot see whether it went; please check/); assert.doesNotMatch(r.err, /did not send/); }
+  }
+});

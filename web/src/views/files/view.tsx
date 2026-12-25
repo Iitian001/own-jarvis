@@ -24,7 +24,7 @@ function FilesView() {
     <h3>Downloads tidy</h3>
     {tidy.error && !tidy.data ? <Trouble what="Downloads could not be looked at." why={tidy.error} retry={tidy.again} /> : !tidy.data ? <Loading what="Downloads" /> : <>
       <p className="muted">{tidy.data.note}</p>
-      {tidy.data.moves.length ? <ul className="list">{tidy.data.moves.map((m) => <li key={m.from}><div><b>{m.from.split(/[\\/]/).at(-1)}</b><p>Would go to {m.group}</p><p className="mono">{m.to}</p></div></li>)}</ul> : <Empty title="Nothing to tidy">{tidy.data.folder ? 'No loose documents, pictures, videos, music or archives in Downloads.' : tidy.data.note}</Empty>}
+      {tidy.data.moves.length ? <ul className="list">{tidy.data.moves.map((m) => <li key={m.from}><div><b>{m.from.split(/[\\/]/).at(-1)}</b><p>Would go to {m.group}</p><p className="mono">{m.to}</p></div></li>)}</ul> : <Empty title="Nothing to tidy">{tidy.data.folder ? 'No loose files in Downloads. Folders and programs stay where they are.' : tidy.data.note}</Empty>}
       {tidy.data.left.length ? <p className="muted">Left in place: {tidy.data.left.slice(0, 12).join(', ')}{tidy.data.left.length > 12 ? '…' : ''}</p> : null}
       <p className="muted">To tidy, say so in Talk. Jarvis shows every move and asks first. Undo puts the files back.</p>
     </>}

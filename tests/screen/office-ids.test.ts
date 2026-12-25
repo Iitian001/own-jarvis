@@ -161,3 +161,15 @@ test('instant sentences for Word and Excel stay on the office path', () => {
   const c = instant('put 42 in B4', ctx([XL])); assert.ok(c?.kind === 'do' && c.acts[0] && 'cell' in c.acts[0] && c.acts[0].cell === 'B4');
   const m = instant('run macro1', ctx([XL])); assert.ok(m?.kind === 'do' && m.acts[0]?.do === 'officeBan');
 });
+
+test('"type ... in word" adds at the end and never replaces, also in a long document and in one the list shows no text of', async () => {
+  const long = 'word '.repeat(80).trim();
+  for (const old of ['my thesis', long, `${long} new words ${long}`]) { const r = await rig(); try {
+    wordWin(r.d, old); const q = autoAnswer(r.app, true), x = await r.say('type new words in word'); q.off(); assert.ok(x.handled && x.ok, JSON.stringify(x));
+    assert.equal(r.d.front!.ctl.find((c) => c.aid === 'Document')?.value, `${old} new words`); assert.ok(q.every((a) => !/overwrite/.test(a.preview)));
+  } finally { await r.app.close(); } }
+  for (const readable of [true, false]) { const r = await rig(); try { // Word itself: no text in the list of controls; the window is asked, or nothing tells
+    const w = wordWin(r.d, 'my thesis'), doc = w.ctl[0]!, real = r.d.ask.bind(r.d); r.d.ask = async (op, m) => { const a = await real(op, m); if (op === 'list') for (const i of a.items ?? []) if (i[1] === 'document') i[3] = ''; if (op === 'fact' && a.item?.[1] === 'document') a.item[3] = ''; if (op === 'fact' && !readable) a.fields = a.fields.filter((y: string[]) => y[0] !== 'Document'); return a; };
+    const x = await r.say('type new words in word'); assert.match(doc.value!, /^my thesis ?new words$/); assert.ok(x.handled); assert.equal(x.ok, readable, JSON.stringify(x)); if (!readable) assert.match(x.say ?? '', /cannot read the Word document back, so please check/);
+  } finally { await r.app.close(); } }
+});

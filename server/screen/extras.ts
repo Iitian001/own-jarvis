@@ -8,7 +8,7 @@ const flat = (s: string): string => norm(s).toLowerCase().replace(/[^\p{L}\p{N}@
 /** The browser's own address and search boxes are not part of the form. */
 const AROUND = /^(address( and search)? bar|search\b.*|.*\bsearch( box| bar)?)$/i;
 /** Fields as [name, value], from the text the owner would see. A line that merely looks like a field counts as one, which at worst asks once more. */
-const fields = (content = ''): [string, string][] => content.split(/\n(?= {2}\S[^\n]*?: )/).filter((x) => !/^ {2}to \S+$/.test(x)).map((x) => { const i = x.indexOf(': '); return [x.slice(0, i < 0 ? 0 : i).trim(), x.slice(i < 0 ? 0 : i + 2)]; });
+export const fields = (content = ''): [string, string][] => content.split(/\n(?= {2}\S[^\n]*?: )/).filter((x) => !/^ {2}to \S+$/.test(x)).map((x) => { const i = x.indexOf(': '); return [x.slice(0, i < 0 ? 0 : i).trim(), x.slice(i < 0 ? 0 : i + 2)]; });
 
 export type Extra = { label: string; value: string };
 export function extras(l: Look, f: Found, o: { want: string[]; normal?: RegExp; whole?: boolean }): Extra[] {

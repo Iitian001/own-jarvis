@@ -91,11 +91,22 @@ export function sendButton(id: ChatApp, l: Look, write?: Control): Control | und
   return all.length === 1 ? all[0] : undefined;
 }
 
+/** What an app writes after the name in one header line. Only forms that no name has: a bare word like "online" needs a mark in front of it, because "Rahul Online" is somebody else. */
+const STATUS = new RegExp(`^(?:\\s*[,;·•|(\\n]\\s*(?:online|available|away|busy|typing(?:…|\\.{3})?)\\)?|\\s*[,;·•|(]?\\s*(?:typing(?:…|\\.{3})|last seen (?:recently|just now|within a (?:week|month)|a long time ago|(?:on |at )?${TIME}(?: at ${TIME})?|\\d+ (?:minutes?|hours?) ago))\\)?)$`, 'iu');
+/** True when a header line is exactly this name, or this name and its status. A longer name is another person. */
+export function sameChat(line: string, want: string): boolean {
+  const l = norm(line), w = norm(want); if (!plain(w)) return false; if (plain(l) === plain(w)) return true;
+  return l.toLowerCase().startsWith(w.toLowerCase()) && STATUS.test(l.slice(w.length));
+}
+
 /** Header of the open chat: the name above the messages, not a line of the chat list. */
 export function openChat(id: ChatApp, l: Look, want: string): boolean {
-  const w = composer(id, l); if (!w) return false; const n = plain(want), rows = new Set(chatRows(id, l).map((r) => r.ref));
+  const w = composer(id, l), f = searchBox(id, l); if (!w) return false; const rows = new Set(chatRows(id, l).map((r) => r.ref));
   const list = chatRows(id, l), edge = list.length ? Math.max(...list.map((r) => { const x = l.controls.find((k) => k.ref === r.ref); return x ? right(x) : 0; })) : 0;
-  return named(l).some((c) => c.ref !== w.ref && !rows.has(c.ref) && midY(c) < box(w)[1] && (!c.box || box(c)[0] >= edge - 8) && (plain(chatName(c.name)) === n || plain(chatName(c.name)).startsWith(n + ' ')));
+  const main = named(l).filter((c) => c.ref !== w.ref && c.ref !== f?.ref && !rows.has(c.ref) && midY(c) < box(w)[1] && box(c)[0] >= edge - 8);
+  // The name is the first line there. In a group, the name of whoever wrote stands further down and is not the chat.
+  const first = (c: Control): boolean => !main.some((o) => o !== c && /^(text|button|heading|link)\b/.test(o.role) && box(o)[1] + box(o)[3] <= box(c)[1] && Math.abs(box(o)[0] - box(c)[0]) < 120 && plain(o.name).length > 2 && !sameChat(o.name, want) && plain(o.name) !== plain(MAPS[id].name));
+  return main.some((c) => sameChat(c.name, want) && first(c));
 }
 
 export function byAid(l: Look, aid: string): Control | undefined {
