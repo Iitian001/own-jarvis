@@ -72,6 +72,21 @@ test('the watcher is unheard for a moment: holds still, goes on by itself, and t
     r.d.patience = 100; r.d.watched = false; await assert.rejects(r.act({ do: 'scroll', dy: 1 }), /do not touch anything\. The watcher ended: a test did that/); r.d.watched = true; await r.act({ do: 'scroll', dy: 1 }); assert.deepEqual(r.d.log, ['wheel']);
   } finally { await r.app.close(); }
 });
+test('Stop while it still waits for the watcher ends that work, before any task began', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail'); r.d.ensure = () => Promise.reject(new Error('not now')); r.d.watching = false; r.d.watched = false; r.d.patience = 5000; const p = assert.rejects(r.act({ do: 'scroll', dy: 1 }), { name: 'Stopped' }), t = Date.now(); await new Promise((ok) => setTimeout(ok, 150)); assert.equal(r.d.steadied, 1); r.c.stop('Stopped by you.'); r.d.watched = r.d.watching = true; await p; assert.ok(Date.now() - t < 1500); assert.deepEqual(r.d.log, []);
+  } finally { await r.app.close(); }
+});
+test('the helper goes away while the owner has the mouse: no endless wait', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail'); r.d.patience = 100; const real = r.d.ask.bind(r.d); let gone = false; r.d.ask = (op, m) => (gone ? Promise.resolve({ err: 'helper_gone' }) : real(op, m)); await r.c.use(r.run, 'x', r.run.signal, async (sg) => { r.d.touch(); setTimeout(() => { gone = true; r.d.watched = false; }, 200); await assert.rejects(r.c.act({ do: 'scroll', dy: 1 }, 'desktop', { run: r.run, by: 'model', ownerText: '', signal: AbortSignal.any([sg, AbortSignal.timeout(6000)]) }), /do not touch anything/); });
+  } finally { await r.app.close(); }
+});
+test('nothing touched and nobody watching: opening something is simply done a moment later', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail'); const real = r.d.do.bind(r.d); let n = 0; r.d.do = async (s) => (n++ ? real(s) : { ok: false, done: 0, fail: { err: 'no_watcher', at: 0, clean: true } }); await r.act({ do: 'scroll', dy: 1 }); assert.equal(n, 2); assert.deepEqual(r.d.log, ['wheel']);
+  } finally { await r.app.close(); }
+});
 test('locked screen: waits, goes on after it, and gives up only when that lasts', async () => {
   const r = await rig(); try {
     r.d.win('mail.exe', 'Mail'); r.d.locked = true; setTimeout(() => { assert.deepEqual(r.d.log, []); r.d.locked = false; }, 250); await r.act({ do: 'scroll', dy: 1 }); assert.deepEqual(r.d.log, ['wheel']); r.d.locked = true; r.c.lockWaitMs = 200; await assert.rejects(r.act({ do: 'scroll', dy: 1 }), /screen is locked/); assert.deepEqual(r.d.log, ['wheel']);

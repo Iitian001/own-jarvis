@@ -6,12 +6,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { plain } from './plain.mjs';
 import { dataFolder } from './versions.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), win = process.platform === 'win32', quick = process.argv.includes('--quick'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let bad = 0; const good = (t) => console.log(`  works      ${t}`), no = (t, fix) => { bad++; console.log(`  PROBLEM    ${t}${fix ? `\n             What to do: ${fix}` : ''}`); }, note = (t) => console.log(`  note       ${t}`), head = (t) => console.log(`\n${t}`);
-/** Error texts can hold the name of a folder, and that holds the owner's name. */
-const plain = (e) => String(e?.message ?? e).split('\n')[0].replaceAll(os.homedir(), '~').replace(/([A-Za-z]:)?[\\/][^\s'"]*[\\/][^\s'"]*/g, '(a folder)').slice(0, 300);
 const reg = (key, name) => { const r = spawnSync('reg', ['query', key, '/v', name], { encoding: 'utf8', windowsHide: true, timeout: 5000 }), m = /REG_DWORD\s+0x([0-9a-f]+)|REG_SZ\s+(\S+)/i.exec(r.stdout ?? ''); return m ? (m[1] ? parseInt(m[1], 16) : Number(m[2])) : undefined; };
 
 console.log('Jarvis doctor. This takes about half a minute. It changes nothing.');
@@ -58,7 +57,7 @@ async function screen() {
       const more = (await h.ask('status')).owner - was; if (unheard) no(`The watcher was not heard for up to ${gap} ms. Jarvis holds still in such moments.`, 'Close heavy programs. If it stays, send this text to the maker of Jarvis.'); else good(`The watcher was heard all the time (longest pause ${gap} ms, up to 800 is fine)`);
       if (more > 0) good('Your own mouse or keyboard was seen'); else if (ask) no('Your mouse was not seen. If you did move it, Jarvis could not stop for you.', 'Start this again and move the mouse. If it stays, do not use screen control and send this text to the maker of Jarvis.'); else note('Nobody moved the mouse, so that was not tested');
     }
-    t = performance.now(); process.kill(h.watcherPid, 'SIGKILL'); while (h.watching) await sleep(5); await h.steady(never); good(`When the watcher is ended, a new one is there after ${Math.round(performance.now() - t)} ms`); log.pop();
+    await h.steady(never); t = performance.now(); process.kill(h.watcherPid, 'SIGKILL'); while (h.watching) await sleep(5); await h.steady(never); good(`When the watcher is ended, a new one is there after ${Math.round(performance.now() - t)} ms`); log.pop();
   } catch (e) { no(plain(e), 'Look in Windows Security, Protection history, whether "jarvis-hands.exe" was blocked, and allow it. Then start this again.'); }
   for (const l of log) note(`During this test: ${l}`); h.close();
   let lines = []; for (const f of [`${LOG}.old`, LOG]) try { lines.push(...fs.readFileSync(path.join(data, 'logs', f), 'utf8').split('\n').filter(Boolean)); } catch { /* none yet */ }
