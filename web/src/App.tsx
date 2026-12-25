@@ -1,6 +1,7 @@
 import { Component, useEffect, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Command as CmdIcon, Power, StopCircle, WarningCircle, X } from '@phosphor-icons/react';
+import { askLink, inApp } from './lib/app.ts';
 import { notices } from './lib/feel.ts';
 import { clock } from './lib/format.ts';
 import { link, pair } from './lib/link.ts';
@@ -31,7 +32,7 @@ function Header() {
     <nav aria-label="Main">{TABS.map((t) => <button key={t.id} className={FIRST.has(t.id) ? '' : 'xtra'} aria-current={t.id === view ? 'page' : undefined} onClick={() => go(t.id)}>{t.title}{t.id === 'reminders' && notes ? <i className="dot" aria-label={`${notes} new`} /> : null}</button>)}<button className="more" aria-current={!FIRST.has(view) ? 'page' : undefined} onClick={() => setStore({ palette: true })}>More</button></nav>
     <button className="icon cmd" aria-label="Commands (Ctrl+K)" title="Commands (Ctrl+K)" onClick={() => setStore({ palette: true })}><CmdIcon size={18} /></button><StopButton /></header>;
 }
-function Lost() { const at = useStore((s) => s.lostAt), now = useNow(!!at), s = at ? (now - at) / 1000 : 0; return at && s > 1 ? <div className="banner" role="alert"><WarningCircle size={18} /><p>{s > 12 ? <>Jarvis does not answer. If its window is closed, open the Jarvis folder and run <code>npm start</code>.</> : 'The connection was lost. Trying again.'}</p></div> : null; }
+function Lost() { const at = useStore((s) => s.lostAt), now = useNow(!!at), s = at ? (now - at) / 1000 : 0; return at && s > 1 ? <div className="banner" role="alert"><WarningCircle size={18} /><p>{s > 12 ? inApp ? 'Jarvis does not answer. It is being started again.' : <>Jarvis does not answer. If its window is closed, open the Jarvis folder and run <code>npm start</code>.</> : 'The connection was lost. Trying again.'}</p></div> : null; }
 const Halted = () => (useStore((s) => s.safety.halted) ? <div className="banner" role="alert"><Power size={18} /><p>Everything is off. No action can run until you turn Jarvis back on.</p><button onClick={release}>Turn on</button></div> : null);
 const Toasts = () => { const list = useStore((s) => s.toasts); return <div className="toasts" role="status" aria-live="polite">{list.map((t) => <div key={t.id} className={'toast ' + t.level}><p>{t.text}</p>{t.act ? <button onClick={() => { t.act!.run(); dropToast(t.id); }}>{t.act.label}</button> : null}<button className="icon" aria-label="Close" onClick={() => dropToast(t.id)}><X size={14} /></button></div>)}</div>; };
 
@@ -64,10 +65,11 @@ export function App() {
   }, []);
   const section = useStore((s) => s.section); useEffect(() => { if (/^#ticket=/.test(location.hash)) return; if (!location.hash && view === 'talk') return; const h = `#/${view}${section ? '/' + section : ''}`; if (location.hash !== h) history[location.hash ? 'pushState' : 'replaceState'](null, '', h); }, [view, section]);
   useEffect(() => { document.documentElement.dataset.theme = theme; document.documentElement.toggleAttribute('data-calm', !!reduced); }, [theme, reduced]);
+  useEffect(() => { if (conn !== 'signed-out' || !inApp) return; askLink(); const t = setInterval(askLink, 10_000); return () => clearInterval(t); }, [conn]);
   useEffect(() => { document.title = asks ? `Jarvis - Needs your OK (${asks})` : 'Jarvis'; }, [asks]);
   useEffect(() => { if (setup === null && named !== undefined) setSetup(!named && !setupDone()); }, [named, setup]);
   const endBoot = () => { try { sessionStorage.setItem('jarvis.boot', '1'); } catch { /* private window */ } setBoot(false); };
-  if (conn === 'signed-out') return <><CoreCanvas /><div className="boot"><div className="stage" /><div className="signed-out"><h1>This page is not connected</h1><p>For your safety, Jarvis opens only from its own link. Go to the Jarvis folder and run <code>npm start</code>. It opens a new page.</p></div></div></>;
+  if (conn === 'signed-out') return <><CoreCanvas /><div className="boot"><div className="stage" /><div className="signed-out"><h1>This page is not connected</h1>{inApp ? <p>One moment, the window signs itself in.</p> : <p>For your safety, Jarvis opens only from its own link. Go to the Jarvis folder and run <code>npm start</code>. It opens a new page.</p>}</div></div></>;
   const Current = (views.find((v) => v.id === view) ?? views[0])!.Component;
   return <><CoreCanvas />{!ever || setup === null ? <Connecting /> : setup ? <div className="hud in-setup" data-view="setup"><header><h1>Jarvis</h1><p className="state">First start</p></header><div className="stage" /><Setup close={() => setSetup(false)} /><Toasts /></div>
     : <div className={'hud' + (asks ? ' asking' : '')} data-view={view}><Header /><Guard what="The picture"><Stage>{boot ? <Start done={endBoot} /> : null}</Stage></Guard><main><Lost /><Halted /><div className="scroll" key={view}><Guard what="This page"><Current /></Guard></div><Approvals /><Composer /><Using /></main><Toasts /></div>}<Palette /></>;

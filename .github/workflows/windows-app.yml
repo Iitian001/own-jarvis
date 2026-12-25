@@ -69,3 +69,6 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
       - run: ${{ matrix.run }}
+      - if: always() && matrix.name == 'app'
+        uses: actions/upload-artifact@v4
+        with: { name: app-pictures, path: pictures, retention-days: 3 }

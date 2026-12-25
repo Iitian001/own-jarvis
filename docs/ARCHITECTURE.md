@@ -1,12 +1,24 @@
 # Architecture
 
-One Node process, one SQLite file, one page. `npm start` builds the page if it changed, starts `server/main.ts` through `tsx`, and opens the browser with a one-time link. TypeScript everywhere; imports use the `.ts` ending. No build step for the server.
+One Node process, one SQLite file, one page. `npm start` builds the page if it changed, starts `server/main.ts` through `tsx`, and opens it with a one-time link: on Windows in the window of `jarvis.exe`, elsewhere in the browser. TypeScript everywhere; imports use the `.ts` ending. No build step for the server.
 
 ```
-Browser page (web/)  --- HTTP /api/* + WebSocket /ws --->  server/core  (session, gate, runs, log, bus)
+Page (web/)  --- HTTP /api/* + WebSocket /ws --->  server/core  (session, gate, runs, log, bus)
                                                                |  loads every server/*/module.ts
    brain  auth  providers | tools memory schedule mcp | swarm skills | voice | screen fastlane
 ```
+
+## The Windows program (`native/windows-app`, Rust)
+`npm run app` puts `jarvis.exe` and `WebView2Loader.dll` into `<data>/app`, writes `app.json` (where the download and Node are) and makes the Start menu entry. "Start with Windows" is one line in the owner's own part of the registry; no administrator.
+| File | What it does |
+|---|---|
+| `keeper.rs` | Starts `scripts/start.mjs` hidden, writes its output to `logs/app.log` (2 MB, one old file), asks every 15 s whether it answers, starts it again after 1, 2, 5, 15, 30, 60, 120, 300 s |
+| `net.rs` | Asks for the sign-in link. First Windows must say that the port belongs to the process named in `run.json` |
+| `web.rs` | The page in WebView2. Only our own address; links go to the normal browser; microphone yes, everything else no |
+| `ui.rs` | Window, icon and menu next to the clock, Ctrl+Alt+J, sleep and shutdown |
+| `setup.rs`, `conf.rs`, `main.rs` | Start entries, settings (`app/settings.json`), one copy per data folder |
+
+The page knows it is in the program by `web/src/lib/app.ts` and can say two things to it: "sign me in again" and "show this message".
 
 ## Who owns what
 | Part | Folders | WS messages it handles | Tables | Services |
@@ -30,7 +42,7 @@ Every file that is not listed in `scripts/changeable.mjs` is protected. A change
 ## Ports and data folders for parallel work
 The owner's app uses 47800. Always set `JARVIS_DATA` to your own folder and `JARVIS_PORT` to your own range:
 CORE 47800-47819, BRAIN 47820-47839, TOOLS 47840-47859, SWARM 47860-47879, VOICE 47880-47899, SCREEN 47900-47919, UI 47920-47939. Tests use port 0 (any free port).
-Other env: `JARVIS_NO_BROWSER=1`, `JARVIS_WEB_DIST` (your own page build folder), `JARVIS_MODELS`, `JARVIS_KEYSTORE=file`.
+Other env: `JARVIS_NO_BROWSER=1` (opens neither the program nor a browser), `JARVIS_WEB_DIST` (your own page build folder), `JARVIS_MODELS`, `JARVIS_KEYSTORE=file`.
 
 ## A part
 ```ts
