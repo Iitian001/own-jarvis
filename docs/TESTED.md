@@ -11,10 +11,13 @@
 | Start, stop, sign-in link, keys kept by Windows | ✅ | Windows, every push; laptop on 24 Dec |
 | Jarvis in its own window: set up, page shown, nothing opened in a browser, crash, hang, second start, close, quit, start with Windows on and off, remove | ✅ | Windows (`app-live.ts`, with pictures). Not yet on the laptop |
 | The window lets no other page in; links open in the normal browser; microphone only for our page | ✅ | Windows, with a page that tries to get out and a pretend microphone |
+| The window after trouble: no link at first, a page that breaks off, another program on our port, a frozen server, six starts at once, Quit right after a start, damaged settings, an old Jarvis in a terminal | ✅ | Windows (`app-live.ts`) |
+| The page keeps running and gets sound while the window is closed | ✅ | Windows, 15 seconds with a pretend microphone. "Hey Jarvis" itself was not said |
+| ChatGPT sign-in from the window opens the normal browser | 🟡 | Windows, with a pretend sign-in page |
 | The program after a real sleep, a real restart of Windows, for days | ❌ | Only the Windows message "awake again" was sent |
 | "WebView2 is missing" message | 🟡 | Linux (Wine) |
 | `npm run update` while Jarvis runs | ✅ | Windows, from a copy next to it; packages did not change in that update |
-| The icon next to the clock and its menu, clicked by hand | 🟡 | Windows: Stop everything, Start with Windows, Keep awake and Restart work when the test sends the choice. Nobody clicked the icon, and no picture shows it |
+| The icon next to the clock and its menu, clicked by hand | 🟡 | Windows: Stop everything, Start with Windows, Keep awake and Restart work when the test sends the choice. "Turn that off" in the first window was clicked with the mouse. Nobody clicked the icon, and no picture shows it |
 | All tests that need no browser | ✅ | Windows and Linux |
 | Sign in with ChatGPT, answers, calculator, web search, four answers at once | ✅ | Laptop, real plan, 8 of 8 right. That was before today's changes |
 | "Open the calculator and work out 12 plus 30" | ✅ worked, asked for every button | Laptop, real plan. Now it should ask nothing: 🟡 only on a pretend desktop |
