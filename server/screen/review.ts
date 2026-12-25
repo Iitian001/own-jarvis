@@ -137,6 +137,7 @@ function painting(a: Step, f: Seen & { ticket?: { windowId?: string } }, e: Ease
     if (name === 'OK') return f.role === 'button' && (!box || /^image properties$/i.test(f.title)); // the size of the picture
     return !box && (PAINT_BUTTON.test(name) || (f.role === 'item' && /^\d{1,3}$/.test(name)) || (!name && /^(pane|group|window)$/.test(f.role)) || (f.editable && /^text edit box$/i.test(name))); // no name: the sheet, or the grey around it
   }
+  if (a.do === 'type') return box && f.editable && /^file name:?$/i.test(name) && ((/^save as$/i.test(f.title) && a.text === e.save) || (/^open$/i.test(f.title) && a.text === e.open)); // the exact name, also when it has a number in it
   if (a.do !== 'keys') return false; const k = chord(a.chord); if (PAINT_KEY.test(k)) return !box || k === 'ctrl+a';
   return !box && ((k === 'enter' && /^(edit|textbox|combo|item)$/.test(f.role) && !/^text edit box$/i.test(name)) || (/^([a-z]|\d|tab)$/.test(k) && (/^(combo|item)$/.test(f.role) || (f.editable && /^(font (family|size)|richedit control)$/i.test(name))))); // the font
 }
