@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { hasDocument, isRenderWidget, needsWake, OBJID_CLIENT, readAfterWake, RENDER_WIDGET, UIA_ROOT_OBJECT_ID, wakeMessages, WM_GETOBJECT } from '../../server/screen/uia-wake.ts';
+import { hasDocument, isRenderWidget, isWebViewHost, needsWake, OBJID_CLIENT, readAfterWake, RENDER_WIDGET, UIA_ROOT_OBJECT_ID, wakeMessages, WM_GETOBJECT } from '../../server/screen/uia-wake.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
@@ -19,7 +19,10 @@ test('only a Chromium render widget needs the wake', () => {
   assert.equal(isRenderWidget('Chrome_RenderWidgetHostHWND'), true);
   assert.equal(isRenderWidget('Chrome_WidgetWin_1'), false);
   assert.equal(needsWake(['Chrome_WidgetWin_1', 'Chrome_RenderWidgetHostHWND']), true);
+  assert.equal(isWebViewHost('Chrome_WidgetWin_1'), true);
+  assert.equal(needsWake(['Chrome_WidgetWin_1']), true, 'WhatsApp Desktop and Teams host the page in WebView2');
   assert.equal(needsWake(['Notepad', 'Edit']), false);
+  assert.equal(needsWake(['Qt5152QWindowIcon']), false, 'Telegram Desktop is Qt, not Chromium');
   assert.equal(hasDocument(['titlebar', 'button']), false);
   assert.equal(hasDocument(['titlebar', 'document', 'button']), true);
 });
@@ -64,6 +67,8 @@ test('Notepad is read at once, with no wake', async () => {
 test('the helper sends WM_GETOBJECT with blocking SendMessageW, waits for a Document, then reads', () => {
   assert.match(mainRs, /mod wake/);
   assert.match(wakeRs, /Chrome_RenderWidgetHostHWND/);
+  assert.match(wakeRs, /Chrome_WidgetWin_1/);
+  assert.match(eyesRs, /UIA_AutomationIdPropertyId/);
   assert.match(wakeRs, /WM_GETOBJECT/);
   assert.match(wakeRs, /SendMessageW/);
   assert.match(wakeRs, /OBJID_CLIENT/);

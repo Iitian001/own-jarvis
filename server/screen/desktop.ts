@@ -4,7 +4,7 @@ import type { HandsApi, Msg } from './hands.ts';
 import { block, BROWSERS, chord, one, OWN_APP, OWN_TITLE } from './review.ts';
 import { Moved, nothing, OwnerMoved, Refused, Replan, sleep, Stopped, type At, type Driver, type Found, type Step } from './types.ts';
 
-type Item = [id: number, role: string, name: string, value: string, state: string, flags: number, x: number, y: number, w: number, h: number];
+type Item = [id: number, role: string, name: string, value: string, state: string, flags: number, x: number, y: number, w: number, h: number, aid?: string];
 const F = { focus: 1, disabled: 2, password: 4, opens: 8, press: 16, readonly: 32, text: 64 };
 /** How long the owner's hands must rest before a step they interrupted is tried again. */
 const REST = 1200, LOST = 'I lost sight of your mouse and keyboard for a moment, so I look again first.', HALF = 'I lost sight of your mouse and keyboard in the middle of a step, so I stopped there.';
@@ -138,7 +138,7 @@ export class Desktop implements Driver {
   async changed(m: { front: number; gen?: number }): Promise<boolean | undefined> { if ((await this.windows()).front !== m.front) return true; if (m.gen === undefined) return undefined; const l = await this.h.ask('list', { since: m.gen, max: 1 }); return !!l.lines?.length || !!l.gone?.length || l.stale === true; }
   async look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look> {
     await this.aside(o.signal); const r = await this.items(o.signal), all = await this.windows();
-    const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));
+    const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h, aid]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h], ...(aid ? { aid } : {}) }));
     const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) ? page : undefined;
     const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls,
       windows: all.windows.filter((w) => w.hwnd !== r.hwnd && !isOwnPage(w) && w.class !== 'Progman').slice(0, 15).map((w) => ({ id: String(w.hwnd), title: one(w.title, 80), app: w.app, min: w.min })) };

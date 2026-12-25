@@ -31,6 +31,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/approval-key` adds Ctrl+Alt+Y / Ctrl+Alt+N.
 - **Cloud:** `work/overlay-bar` adds the command bar and glass display.
 - **Cloud:** `work/contacts` adds a contact list the owner edits.
+- **Cloud:** `work/chat-maps` adds control maps for WhatsApp Desktop, Telegram Desktop and Teams. Send still asks. Chat history is not given to the model. The web fast lane stays where it already works.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -47,7 +48,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 | **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
 
 ## 🟡 Half done, each on its own branch
-The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/more-apps` is a Linux pass on top of `main`. `work/approval-key` is built; Windows still has to prove the real key. The overlay bar is on `work/overlay-bar` and still needs a real Windows laptop. `work/contacts` is built; the owner still has to try it on the laptop.
+The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/more-apps` is a Linux pass on top of `main`. `work/approval-key` is built; Windows still has to prove the real key. The overlay bar is on `work/overlay-bar` and still needs a real Windows laptop. `work/contacts` is built; the owner still has to try it on the laptop. `work/chat-maps` is a Linux pass: WhatsApp Desktop, Telegram Desktop and Teams maps, Send still asks, chat history stays off the model. Signed-in apps still need the owner's laptop.
 
 ### 1. Named routines: one sentence starts many things. Branch `work/routines`
 "When I say work mode, open Chrome, VS Code and Spotify ..." **Built from `work/protocols`, ready to try on the laptop. Nobody ran it on Windows yet.** On Linux the tests (`tests/protocols`) passed on a pretend desktop, and the Routines page was opened.
@@ -142,6 +143,14 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 "Save Priya, then message Priya."
 - [x] Store, Contacts page, lookup only when exactly one person fits, sending still asks, outside text cannot save a contact, WhatsApp is not scraped
 - [ ] Owner tries it on the laptop
+
+### 13. Chat maps: WhatsApp Desktop, Telegram Desktop, Teams. Branch `work/chat-maps`
+WhatsApp Desktop is WinUI and WebView2. Telegram Desktop is Qt. Teams is WebView2. Sending still asks. Chat history is not scraped into the model. WhatsApp Web and Telegram Web stay the fast lane when that is the path.
+- [x] Maps find search, a chat by its exact name, the composer and Send. Clicks go by name or AutomationId, never by a point (`server/fastlane/maps.ts`, `desk.ts`)
+- [x] Helper caches AutomationId; WebView2 hosts are woken like Chromium. Telegram Qt is read as it is (`eyes.rs`, `wake.rs`)
+- [x] A look the model sees drops the messages of the open chat. A point click in these apps asks
+- [x] Linux tests of the maps and of writing on a pretend desktop. The web chat tests still pass
+- [ ] Owner's Windows laptop, signed-in WhatsApp Desktop, Telegram Desktop and Teams: tree after wake, open a chat by name, Send asks, a point click is not used
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

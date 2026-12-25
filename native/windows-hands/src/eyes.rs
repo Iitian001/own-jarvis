@@ -24,7 +24,7 @@ unsafe impl Send for Uia {} unsafe impl Sync for Uia {}
 pub const P_INVOKE: u32 = 1; pub const P_VALUE: u32 = 2; pub const P_TOGGLE: u32 = 4; pub const P_SELECT: u32 = 8; pub const P_EXPAND: u32 = 16; pub const P_REVEAL: u32 = 32; pub const P_READONLY: u32 = 64;
 
 #[derive(Clone)]
-pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, /* the whole text, not the short form above */ pub full: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, /* drawn by Windows itself or a normal Windows toolkit. Web pages, and whoever does not say, are not: there a button can call itself a text field. */ pub native: bool, pub pid: u32, pub state: &'static str, pub el: El, pub gen: u64 }
+pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, /* the whole text, not the short form above */ pub full: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, /* drawn by Windows itself or a normal Windows toolkit. Web pages, and whoever does not say, are not: there a button can call itself a text field. */ pub native: bool, pub pid: u32, pub state: &'static str, pub el: El, pub gen: u64, pub aid: String }
 #[derive(Default)]
 pub struct Model { pub hwnd: isize, pub title: String, pub app: String, pub items: Vec<Item>, pub gen: u64, pub base: u64, pub built: u64, pub build_us: u64, pub gone: Vec<(u64, u32)>, pub err: String }
 
@@ -70,7 +70,8 @@ fn make_uia() -> Result<Uia> { unsafe {
     let c = a.CreateCacheRequest()?;
     for p in [UIA_RuntimeIdPropertyId, UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsOffscreenPropertyId, UIA_FrameworkIdPropertyId, UIA_ProcessIdPropertyId,
         UIA_ValueValuePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ToggleToggleStatePropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
-        UIA_IsInvokePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsScrollItemPatternAvailablePropertyId] { let _ = c.AddProperty(p); }
+        UIA_IsInvokePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsScrollItemPatternAvailablePropertyId,
+        UIA_AutomationIdPropertyId] { let _ = c.AddProperty(p); }
     let on = a.CreatePropertyCondition(UIA_IsControlElementPropertyId, &VARIANT::from(true))?;
     let vis = a.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
     let both = a.CreateAndCondition(&on, &vis).or_else(|_| a.CreateTrueCondition())?; // Wine has no "and"; off-screen items are then dropped in item()
@@ -130,8 +131,9 @@ pub unsafe fn item(e: IUIAutomationElement) -> Item {
     let rid = if rid.is_empty() { e.GetRuntimeId().map(|p| { let v = ints_sa(p); let _ = SafeArrayDestroy(p); v }).unwrap_or_default() } else { rid };
     let id = { let mut g = IDS.lock().unwrap(); let m = g.get_or_insert_with(HashMap::new); if m.len() > 50_000 { m.clear() }
         if rid.is_empty() { NEXT.fetch_add(1, Relaxed) as u32 } else { *m.entry(rid).or_insert_with(|| NEXT.fetch_add(1, Relaxed) as u32) } };
+    let aid = clip(e.GetCachedPropertyValueEx(UIA_AutomationIdPropertyId, true).ok().and_then(|v| vstr(&v)).unwrap_or_default(), 80);
     Item { id, role, name: clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160), value, full, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
-        focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, off: e.CachedIsOffscreen().map(|x| x.as_bool()).unwrap_or(false), native: e.GetCachedPropertyValueEx(UIA_FrameworkIdPropertyId, true).ok().and_then(|v| vstr(&v)).is_some_and(|f| matches!(f.as_str(), "Win32" | "WinForm" | "WPF" | "XAML" | "DirectUI")), pid: n(&e, UIA_ProcessIdPropertyId).max(0) as u32, state, el: El(e), gen: 0 }
+        focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, off: e.CachedIsOffscreen().map(|x| x.as_bool()).unwrap_or(false), native: e.GetCachedPropertyValueEx(UIA_FrameworkIdPropertyId, true).ok().and_then(|v| vstr(&v)).is_some_and(|f| matches!(f.as_str(), "Win32" | "WinForm" | "WPF" | "XAML" | "DirectUI")), pid: n(&e, UIA_ProcessIdPropertyId).max(0) as u32, state, el: El(e), gen: 0, aid }
 }
 fn useful(i: &Item) -> bool {
     if i.off || i.rect.right <= i.rect.left || i.rect.bottom <= i.rect.top { return false }
@@ -354,10 +356,10 @@ pub fn vstr(v: &VARIANT) -> Option<String> { unsafe {
     let mut o = VARIANT::default(); VariantChangeType(&mut o, v, VAR_CHANGE_FLAGS(0), VT_BSTR).ok()?; if o.Anonymous.Anonymous.vt == VT_BSTR { Some(o.Anonymous.Anonymous.Anonymous.bstrVal.to_string().trim_end_matches('\0').to_string()) } else { None }
 } }
 
-/// One control as data: [id, role, name, value, state, flags, x, y, w, h]. flags: 1 focus, 2 disabled, 4 password, 8 opens something, 16 can be pressed, 32 read-only, 64 takes text.
+/// One control as data: [id, role, name, value, state, flags, x, y, w, h, automationId]. flags: 1 focus, 2 disabled, 4 password, 8 opens something, 16 can be pressed, 32 read-only, 64 takes text.
 pub fn rec(i: &Item) -> Value {
     let f = i.focus as u32 | (!i.enabled as u32) << 1 | (i.password as u32) << 2 | ((i.pats & P_EXPAND != 0) as u32) << 3 | ((i.pats & (P_INVOKE | P_TOGGLE | P_SELECT) != 0) as u32) << 4 | ((i.pats & P_READONLY != 0) as u32) << 5 | ((i.pats & P_VALUE != 0) as u32) << 6;
-    json!([i.id, i.role, i.name, i.value, i.state, f, i.rect.left, i.rect.top, i.rect.right - i.rect.left, i.rect.bottom - i.rect.top])
+    json!([i.id, i.role, i.name, i.value, i.state, f, i.rect.left, i.rect.top, i.rect.right - i.rect.left, i.rect.bottom - i.rect.top, i.aid])
 }
 pub fn items(max: usize) -> Value {
     let g = MODEL.read().unwrap(); let Some(m) = g.as_ref() else { return json!({"gen":0,"items":[]}) };

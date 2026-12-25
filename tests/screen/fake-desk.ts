@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { HandsApi, Msg } from '../../server/screen/hands.ts';
 
-export type Ctl = { id: number; /** ticked or chosen */ state?: string; /** the helper insists on a yes */ must?: string; role: string; name: string; value?: string; flags?: number; on?: (d: FakeDesk) => void; /** where it is; a column without it */ box?: [number, number, number, number]; /** after text was put in */ onSet?: (d: FakeDesk) => void };
+export type Ctl = { id: number; /** ticked or chosen */ state?: string; /** the helper insists on a yes */ must?: string; role: string; name: string; value?: string; flags?: number; on?: (d: FakeDesk) => void; /** where it is; a column without it */ box?: [number, number, number, number]; /** after text was put in */ onSet?: (d: FakeDesk) => void; /** UI Automation AutomationId */ aid?: string };
 export type FakeWin = { /** fields the helper finds only when it reads the whole form for a question */ deep?: [string, string][]; hwnd: number; app: string; title: string; class?: string; min?: boolean; url?: string; ctl: Ctl[]; focus?: number; path?: string; pkg?: string; /** where the web page is inside the window */ page?: [number, number, number, number] };
 const TEXT = 64, PRESS = 16; /** The list of controls shortens long texts, as the real helper does. The question and the fields in a fact have them whole. */ const clip = (s: string, n: number): string => { const x = s.replace(/[\r\n\t]/g, ' '); return x.length > n ? x.slice(0, n) + '…' : x; };
 type Ticket = { show: string; secret: string; form?: string; asked: boolean; acts: number; until: number };
@@ -38,7 +38,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
     if (s.x !== undefined) { const i = Math.floor((s.y - 100) / 40); return w.ctl[i] ?? { err: 'not_found' }; } return { err: 'not_found' };
   }
   private target(s: Msg): Ctl | Msg | undefined { return s.do === 'key' || s.do === 'type' ? this.front?.ctl.find((c) => c.id === this.front!.focus) : s.do === 'win' ? undefined : this.find(s); }
-  private item(c: Ctl): unknown[] { const w = this.front!, i = w.ctl.indexOf(c); return [c.id, c.role, clip(c.name, 160), c.flags && c.flags & 4 ? '' : clip(c.value ?? '', 200), c.state ?? '', (c.flags ?? 0) | (w.focus === c.id ? 1 : 0), ...(c.box ?? [100, 100 + i * 40, 80, 30])]; }
+  private item(c: Ctl): unknown[] { const w = this.front!, i = w.ctl.indexOf(c); return [c.id, c.role, clip(c.name, 160), c.flags && c.flags & 4 ? '' : clip(c.value ?? '', 200), c.state ?? '', (c.flags ?? 0) | (w.focus === c.id ? 1 : 0), ...(c.box ?? [100, 100 + i * 40, 80, 30]), c.aid ?? '']; }
   private tickets = new Map<string, Ticket>(); private acts = 0;
   /** The helper's own list of words that always need a yes, as `grave` in tickets.rs. */
   private must(s: Msg, c?: Ctl): string | undefined {
