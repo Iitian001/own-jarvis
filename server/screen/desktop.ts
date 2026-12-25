@@ -51,6 +51,8 @@ export class Desktop implements Driver {
   private async run(steps: Msg[], signal: AbortSignal): Promise<Msg> {
     for (let n = 0; ; n++) {
       const task = this.bind(signal), r = await this.h.do(steps, task === undefined ? {} : { task }); if (r.ok) return r;
+      // Loose text that is already partly there. Whoever tries again would write it twice, so nobody does.
+      if (r.fail && steps[0]!.do === 'type' && (r.fail.err === 'value_differs' || r.fail.typed > 0) && ['value_differs', 'window_changed', 'focus_failed'].includes(r.fail.err)) throw new Refused('now', `${trouble(r.fail).message} I stopped there and do not type it again by myself. Please look at the field.`);
       // Nobody was watching the owner's hands for a moment. "blind": the helper holds still only because the watcher was lost.
       const first = steps[0]!, bare = !first.ticket && ['press', 'click', 'set', 'type', 'key'].includes(first.do), lost = r.err === 'paused' && !!this.h.blind;
       if (n < 3 && (lost || r.err === 'no_watcher' || r.fail?.err === 'no_watcher')) {

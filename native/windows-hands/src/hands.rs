@@ -52,6 +52,11 @@ fn heard<'a>(u: &'a Uia, i: Option<&'a Item>) -> impl FnMut(&str) + 'a {
     move |tail| { if tail.trim().is_empty() { return } if lost > 1 { nap(20); return } let t = Instant::now(); let i = i.unwrap();
         while !eyes::text(u, i, 100_000).contains(tail) { if t.elapsed().as_millis() > 1500 { lost += 1; return } if !nap(4) { return } } }
 }
+/// Text into the field with the cursor. Store programs lose letters, so there every piece is checked. Others keep the fast way.
+fn put(u: &Uia, i: Option<&Item>, text: &str, front: isize, fresh: bool) -> R<usize> {
+    if let Some(i) = i.filter(|i| !i.password && matches!(i.role, "edit" | "document" | "combo") && !win::info(front).pkg.is_empty()) { if let Some(r) = crate::sure::type_sure(u, i, text, front, fresh) { return r.map_err(|x| json!({"err":x.1,"typed":x.0})) } }
+    input::type_text(text, front, &mut heard(u, i)).map_err(|x| json!({"err":x.1,"typed":x.0}))
+}
 fn drag_what(u: &Uia, a: (i32, i32), b: (i32, i32)) -> String { format!("{},{} to {},{} onto \"{}\"", a.0, a.1, b.0, b.1, eyes::at(u, b.0, b.1).map(|j| j.name).unwrap_or_default()) }
 /// Lets a step through, or says what it needs. Returns how long reading the form took, in ms (0 = not read).
 fn gate(u: &Uia, s: &Value, dry: bool, act: &str, i: Option<&Item>, h: isize, text: &str) -> R<f64> {
@@ -130,12 +135,12 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
             let r = if add { Err(Error::empty()) } else { unsafe { i.el.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.SetValue(&BSTR::from(text)).and_then(|_| p.CurrentValue())) } };
             if r.is_ok_and(|v| v == text) { return Ok(json!({"how":"value"})) }
             let (x, y, _) = point(u, s)?; input::click(x, y, "left", 1).map_err(e)?; wait_focus(u, &i)?; if add { // to the end of what is there
-                input::chord("ctrl+end").map_err(e)?; let n = input::type_text(text, unsafe { GetForegroundWindow().0 as isize }, &mut heard(u, Some(&i))).map_err(|x| json!({"err":x.1,"typed":x.0}))?; 
+                input::chord("ctrl+end").map_err(e)?; let n = put(u, Some(&i), text, win_front(), false)?; 
                 // Typed letters arrive a moment later. A press right after this must find them there.
                 let sees = i.pats & P_VALUE != 0 && !i.password; if sees { let same = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n"); let (t, want) = (Instant::now(), same(text)); while !same(&eyes::text(u, &i, 200000)).ends_with(&want) { if t.elapsed().as_millis() > 600 { return Err(e("value_differs")) } if !nap(5) { return Err(e(halt_reason())) } } }
                 return Ok(json!({"how":"added","typed":n,"checked":sees})) }
             // Not ctrl+a: older edit boxes ignore it, and the new text would land inside the old.
-            input::chord("ctrl+home").and_then(|_| input::chord("ctrl+shift+end")).and_then(|_| if text.is_empty() { input::chord("delete") } else { Ok(()) }).map_err(e)?; input::type_text(text, unsafe { GetForegroundWindow().0 as isize }, &mut heard(u, Some(&i))).map_err(|x| json!({"err":x.1,"typed":x.0}))?;
+            input::chord("ctrl+home").and_then(|_| input::chord("ctrl+shift+end")).and_then(|_| if text.is_empty() { input::chord("delete") } else { Ok(()) }).map_err(e)?; put(u, Some(&i), text, win_front(), true)?;
             // Read it back where the app lets us.
             if i.pats & P_VALUE != 0 && !i.password { let t = Instant::now(); while eyes::text(u, &i, 20000) != text { if t.elapsed().as_millis() > 300 { return Err(e("value_differs")) } if !nap(5) { return Err(e(halt_reason())) } } }
             Ok(json!({"how":"typed","checked":i.pats & P_VALUE != 0})) }
@@ -143,7 +148,7 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
         "reveal" => { let i = target(u, s, !dry)?; if dry { return Ok(json!({})) } unsafe { i.el.0.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId).and_then(|p| p.ScrollIntoView()) }.map_err(|x| e(x.message()))?; Ok(json!({})) }
         "type" | "key" => { let h = win_front(); can_act(h)?; let k = s["keys"].as_str().unwrap_or(""); let t = if act == "key" { k } else { text };
             let f = if act == "key" && harmless_key(k) { None } else { eyes::focused(u) }; gate(u, s, dry, act, f.as_ref(), h, t)?; if dry { return Ok(json!({})) }
-            if act == "key" { input::chord(k).map_err(e)?; Ok(json!({})) } else { let n = input::type_text(text, h, &mut heard(u, f.as_ref())).map_err(|x| json!({"err":x.1,"typed":x.0}))?;
+            if act == "key" { input::chord(k).map_err(e)?; Ok(json!({})) } else { let n = put(u, f.as_ref(), text, h, false)?;
                 // Store programs can lose letters. Never say "typed" when the field shows something else.
                 if let Some(i) = f.as_ref().filter(|i| !i.password && matches!(i.role, "edit" | "document") && !win::info(h).pkg.is_empty()) { let same = |s: &str| s.replace("\r\n", "\n").replace('\r', "\n").to_lowercase(); let (t, want) = (Instant::now(), same(text)); loop { let now = eyes::text(u, i, 200_000); if now.is_empty() || now.chars().count() > 190_000 || same(&now).contains(&want) { break } if t.elapsed().as_millis() > 1500 { return Err(json!({"err":"value_differs","typed":n})) } if !nap(20) { return Err(e(halt_reason())) } } }
                 Ok(json!({"typed":n})) } }

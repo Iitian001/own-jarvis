@@ -75,6 +75,8 @@ fn real(c: char, front: isize) -> Option<(u16, bool)> { unsafe {
     let l = GetKeyboardLayout(GetWindowThreadProcessId(windows::Win32::Foundation::HWND(front as _), None)); if l.0 as usize & 0x3FF != 9 || !(' '..='~').contains(&c) || (c.is_ascii_alphabetic() && GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0) { return None }
     let r = VkKeyScanExW(c as u16, l); let (k, m) = (r as u16 & 0xFF, r as u16 >> 8); if r == -1 || m > 1 || MapVirtualKeyExW(k as u32, MAPVK_VK_TO_CHAR, Some(l)) & 0x8000_0000 != 0 { return None } Some((k, m == 1))
 } }
+/// A sign that a Store program takes as a real key. They read Shift late, so what needs it goes another way.
+pub fn quick(c: char, front: isize) -> bool { real(c, front).is_some_and(|(_, shift)| !shift) }
 /// Types any language. Newlines and tabs become real keys, and so does English on an English keyboard: the new Notepad and other Store programs
 /// mix up letters when a Unicode one comes before they have read the others ("Rice and dal" became "Rice lllllll"). What has to go as Unicode goes to them one letter at a time.
 /// Checks for a pause every 8 characters. Stops too if another window comes to the front, so half a sentence never lands in the wrong program.
