@@ -23,10 +23,12 @@ async function ask<T>(url: string, o: Ask): Promise<T> {
 /** Free to keep and use when the author is named. "Non-commercial" and "no changes" are left out: a poster is a change. */
 const FREE = /^(cc0|cc[ -]by(?:[ -]sa)?(?:[ -]\d.*)?$|cc[ -]zero|public domain|pd\b|no restrictions)/i;
 
+/** `q`: search words, or "Category:Lightning at night" for what people there sorted into that drawer. Drawers also open while their search is too busy, and that is often. */
 export async function commons(q: string, kind: Kind, o: Ask): Promise<Item[]> {
   const video = kind === 'video', p = video ? 'vi' : 'ii', want = 'LicenseShortName|LicenseUrl|Artist|Categories|Restrictions|Assessments|ObjectName|ImageDescription';
-  const u = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', generator: 'search', gsrnamespace: '6', gsrlimit: '40', gsrsearch: `${q} filetype:${video ? 'video' : 'bitmap'}`, prop: video ? 'videoinfo' : 'imageinfo', [`${p}prop`]: `url|size|mime|extmetadata${video ? '|derivatives' : ''}`, [`${p}urlwidth`]: '1920', [`${p}extmetadatafilter`]: want, [`${p}extmetadatalanguage`]: 'en' });
-  const d = await ask<unknown>(`https://commons.wikimedia.org/w/api.php?${u}`, o); if (obj(d).error) throw new Error('Wikimedia Commons is busy.');
+  const drawer = q.startsWith('Category:'), from = 'ABCDEFGHIKLMNPRSTVW'[Math.floor(Math.random() * 19)]!;
+  const u = (start?: string): string => `https://commons.wikimedia.org/w/api.php?${new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', ...(drawer ? { generator: 'categorymembers', gcmtitle: q, gcmtype: 'file', gcmlimit: '50', ...(start ? { gcmstartsortkeyprefix: start } : {}) } : { generator: 'search', gsrnamespace: '6', gsrlimit: '40', gsrsearch: `${q} filetype:${video ? 'video' : 'bitmap'}` }), prop: video ? 'videoinfo' : 'imageinfo', [`${p}prop`]: `url|size|mime|extmetadata${video ? '|derivatives' : ''}`, [`${p}urlwidth`]: '1920', [`${p}extmetadatafilter`]: want, [`${p}extmetadatalanguage`]: 'en' })}`;
+  let d = await ask<unknown>(u(drawer && !video ? from : undefined), o); if (drawer && !video && list(obj(obj(d).query).pages).length < 25) d = await ask<unknown>(u(), o); if (obj(d).error) throw new Error(`Wikimedia Commons: ${plain(obj(obj(d).error).code, 60)}`);
   return list(obj(obj(d).query).pages).sort((a, b) => num(a.index) - num(b.index)).flatMap((g): Item[] => {
     const i = list(g.videoinfo ?? g.imageinfo)[0], url = web(i?.url), page = web(i?.descriptionurl); if (!i || !url || !page) return []; const m = obj(i.extmetadata), v = (k: string, n?: number): string => plain(obj(m[k]).value, n), licence = v('LicenseShortName'), mime = String(i.mime), width = num(i.width), height = num(i.height), bytes = num(i.size), seconds = num(i.duration);
     if (!FREE.test(licence) || /trademark|personality|insignia/i.test(v('Restrictions'))) return []; let urls: string[];
