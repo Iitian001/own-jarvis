@@ -15,6 +15,11 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
+## Who works on what now (25 Dec 2026)
+- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
+- By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
+
 ## ✅ Done, on `main`
 | Part | Where |
 |---|---|
@@ -80,3 +85,6 @@ Phone access · camera · Outlook sign-in · world map · a race against Skydive
 
 ## Tools on the laptop
 Node 24 and Git are enough for everything except `native/`. For Rust parts also: Rust (https://rustup.rs) and "Desktop development with C++" from the Visual Studio Build Tools. Without them, push the branch: the cloud can build `native/`.
+
+## Found on the laptop
+(nothing yet)
