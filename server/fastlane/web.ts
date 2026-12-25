@@ -82,7 +82,9 @@ const holds = (v: string, text: string): boolean => { if (v === text) return tru
 const AD = /^(sponsored|ad|ads|promoted|my ad cent(er|re)|why this ad|visit (site|advertiser)|includes paid promotion|विज्ञापन|प्रायोजित|जाहिरात|বিজ্ঞাপন|விளம்பரம்|ప్రకటన|gesponsert|anzeige|patrocinado|sponsoris[eé]|sponsorizzato|реклама|广告|広告|buy|rent|buy or rent|rent or buy|(buy|rent) from .{1,12}|kaufen|leihen)(\s*[·•:.,].*)?$/i;
 export type Video = { ref: string; id: string; title: string; is: { name: string; href: string } };
 export function videos(l: Look): Video[] {
-  const { all } = page(l), found = new Map<string, Control[]>(), id = (c: Control): string | undefined => { const m = /^https:\/\/www\.youtube\.com\/watch\?v=([\w-]{6,20})(&.*)?$/.exec(c.value ?? ''); return m && !/[&?](list|start_radio|adurl|gclid|ad_\w+)=/.test(m[2] ?? '') ? m[1] : undefined; };
+  const { all } = page(l), found = new Map<string, Control[]>(), id = (c: Control): string | undefined => { const m = /^https:\/\/www\.youtube\.com\/watch\?v=([\w-]{6,20})(&.*)?$/.exec(c.value ?? ''); if (!m) return undefined;
+    // YouTube puts its own mix behind most songs: list=RD<this very video>. The song itself still plays first. A "Mix" tile or any other list is not one video.
+    const rest = (m[2] ?? '').replace(/^mix\b/i.test(norm(c.name)) ? '' : `&list=RD${m[1]}`, '').replace('&start_radio=1', ''); return /[&?](list|start_radio|adurl|gclid|ad_\w+)=/.test(rest) ? undefined : m[1]; };
   for (const c of all) if (is(c, 'link')) { const i = id(c); if (i) found.set(i, [...(found.get(i) ?? []), c]); }
   const top = (l: Control[]): number => Math.min(...l.map((c) => box(c)[1])), list = [...found].map(([id, l]) => ({ id, l, y: top(l) })).sort((a, b) => a.y - b.y), marks = all.filter((c) => AD.test(norm(c.name)) || (is(c, 'link') && /googleadservices|doubleclick|\/pagead\/|[?&]adurl=/i.test(c.value ?? '')));
   return list.flatMap((v, i) => {
@@ -131,7 +133,11 @@ export class Web {
     for (let n = 0; ; n++) {
       let v: Video; try { v = await this.until(by, first, n ? this.c.pageWaitMs : Math.min(this.c.pageWaitMs, 6000)); } catch (e) { if (!(e instanceof Refused) || !/found no video/.test(e.message) || rolled++ >= 2) throw e; await this.act({ do: 'scroll', dy: 500 }, by); continue; } // only advertisements so far
       try { if (!n) await pause(); await this.act({ do: 'press', at: { ref: v.ref }, shows: true, is: v.is }, by); } catch (e) { if (!(e instanceof Replan) || n >= 4) throw e; await sleep(80, signal); continue; }
-      const id = v.id; await this.until(by, (l) => (onSite(y, l.url) && new URL(l.url!).searchParams.get('v') === id ? l : 'I pressed the first video, but it did not open.')); return `Playing "${one(v.title, 90)}" on YouTube.`;
+      const id = v.id; await this.until(by, (l) => (onSite(y, l.url) && new URL(l.url!).searchParams.get('v') === id ? l : 'I pressed the first video, but it did not open.')); // The address alone says nothing about sound: YouTube can put a wall in front of the video.
+      const player = (l: Look): 'plays' | 'wall' | string => { const { all } = page(l); return all.some((c) => is(c, 'button') && /^pause\b/i.test(norm(c.name))) ? 'plays' : all.some((c) => /^sign in to confirm (you.re not a bot|your age)/i.test(norm(c.name))) ? 'wall' : ''; };
+      let found = ''; for (const end = Date.now() + Math.min(this.c.pageWaitMs, 4000); !found && Date.now() < end; await sleep(100, signal)) found = player(await this.look(by).catch((e: unknown) => { if (e instanceof Replan) return { controls: [] } as unknown as Look; throw e; }));
+      if (found === 'wall') throw new Refused('now', `I opened "${one(v.title, 90)}", but YouTube wants you to sign in before it plays. Sign in there yourself, then ask me again.`);
+      return found ? `Playing "${one(v.title, 90)}" on YouTube.` : `I opened "${one(v.title, 90)}" on YouTube, but I cannot see that it plays. Press Play there if it is silent.`;
     }
   }
 

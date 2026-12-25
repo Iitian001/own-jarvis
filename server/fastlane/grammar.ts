@@ -6,17 +6,19 @@ import type { Step } from '../screen/types.ts';
 import type { Args } from './recipes.ts';
 import { BROWSERS } from '../screen/types.ts';
 import { address, asked, choose, flat, isApp, searchUrl, siteNamed, SITES, type Choice } from './sites.ts';
+import { programs } from './programs.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
 export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
   | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
-  | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: Service; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' };
+  | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: Service; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
+  | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number };
 export type Service = 'whatsapp' | 'telegram';
 export type Contact = Named & { phone?: string; email?: string };
 export type Ctx = {
   /** Start menu names */ apps: string[];
-  /** open windows, front first */ open: { hwnd: string; app: string; names: string[] }[];
+  /** open windows, front first; the browser that shows Jarvis itself last */ open: { hwnd: string; app: string; names: string[]; mine?: boolean }[];
   /** what the owner saved about a person; asked only when a sentence needs it */ people(name: string): Contact[];
   files: (Named & { path: string })[];
   /** what the owner chose in Settings for a service, if anything */ prefer?(id: string): Choice | undefined;
@@ -25,7 +27,7 @@ export type Hit = { kind: 'do'; lane: 'instant' | 'recipe'; acts: Act[]; tag: st
 
 const PLACES: (Named & { r: string; a?: Args })[] = [
   { names: ['a new document', 'new document', 'a new google doc', 'new google doc'], r: 'docs.new' }, { names: ['new google sheet', 'a new google sheet'], r: 'sheets.new' },
-  ...Object.entries({ bluetooth: ['bluetooth settings', 'bluetooth'], 'network-wifi': ['wifi settings', 'wi-fi settings', 'wifi'], display: ['display settings', 'brightness settings'], sound: ['sound settings'], windowsupdate: ['windows update', 'windows updates', 'for windows updates', 'for updates', 'update settings'], printers: ['printer settings', 'printers'], batterysaver: ['battery settings'], appsfeatures: ['installed apps', 'apps settings'], nightlight: ['night light settings'] }).map(([page, names]) => ({ names, r: 'settings.page', a: { page } })),
+  ...Object.entries({ bluetooth: ['bluetooth settings', 'bluetooth'], 'network-wifi': ['wifi settings', 'wi-fi settings', 'wifi'], display: ['display settings', 'brightness settings'], sound: ['sound settings'], windowsupdate: ['windows update', 'windows updates', 'for windows updates', 'for updates', 'update settings'], printers: ['printer settings', 'printers'], batterysaver: ['battery settings'], appsfeatures: ['installed apps', 'apps settings'], nightlight: ['night light settings', 'night light'], storagesense: ['storage settings'], powersleep: ['power settings', 'sleep settings', 'power and sleep settings'], notifications: ['notification settings'], personalization: ['personalisation settings', 'personalization settings', 'theme settings'], 'personalization-background': ['wallpaper settings', 'background settings'], taskbar: ['taskbar settings'], dateandtime: ['date and time settings', 'time settings'], regionlanguage: ['language settings', 'keyboard language settings'], mousetouchpad: ['mouse settings'], 'devices-touchpad': ['touchpad settings'], defaultapps: ['default apps', 'default apps settings'], startupapps: ['startup apps', 'startup apps settings'], about: ['about this pc', 'system information', 'about my laptop'], 'network-airplanemode': ['airplane mode settings', 'flight mode settings'], 'network-mobilehotspot': ['hotspot settings', 'mobile hotspot settings'], 'network-vpn': ['vpn settings'], privacy: ['privacy settings'], easeofaccess: ['accessibility settings'] }).map(([page, names]) => ({ names, r: 'settings.page', a: { page } })),
 ];
 /** Everyday names for programs whose Start menu name is longer. Used only when that program is installed. */
 const NICK: [RegExp, string[]][] = [
@@ -83,7 +85,7 @@ function opening(what: string, x: Ctx, sites = true): Hit {
   const places = PLACES.map((p): Row => ({ names: p.names.filter((n) => !taken.has(n)), hit: rec(p.r, p.a ?? {}) })).filter((p) => p.names.length);
   const files = x.files.map((f): Row => ({ names: f.names, act: { do: 'path', path: f.path } })).filter((f) => !f.names.some((n) => taken.has(n.toLowerCase())));
   const m = pick(what, [...uniq, ...apps, ...places, ...files]);
-  if (m.kind === 'none') { const short = what.replace(/ (app|application|website|site|window|file)$/, ''); return short !== what ? opening(short, x, sites && !/ (window|file)$/.test(what)) : null; }
+  if (m.kind === 'none') { const short = what.replace(/ (app|application|website|site|window|file|folder)$/, ''); return short !== what ? opening(short, x, sites && !/ (window|file|folder)$/.test(what)) : null; }
   if (m.kind === 'many') return { kind: 'which', choices: [...new Set(m.items.map((i) => i.names[0]!))].slice(0, 5) };
   return m.item.hit ?? one([m.item.act!], 'open');
 }
@@ -146,13 +148,14 @@ function single(t: string, raw: string, x: Ctx): Hit {
     const s = siteNamed(w.name, true) ?? (w.how ? siteNamed(w.name) : undefined), c = s && choose(s, x, w.how).act; if (c?.do === 'front') return shut(x.open.find((o) => o.app === c.app)!.hwnd);
     const p = pick(said, s ? wins.filter((o) => !/^explorer\.exe$/i.test(o.app)) : wins); if (s && !(p.kind === 'one' && p.exact && w.how !== 'web')) return wins.some((o) => BROWSERS.test(o.app)) ? one([{ do: 'closeSite', id: s.id }], 'close') : null;
     if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; return p.kind === 'one' && p.score >= 0.85 ? shut(p.item.hwnd) : null; }
-  if (R(/^(?:switch|change|go)(?: back)? to (.+)$/) || (R(/^(?:wapas )?(.+?) (?:pe|par) (?:wapas )?(?:jao|chalo|wapas jao)$/) && !!siteNamed(asked(m[1]!).name, true))) { const p = pick(m[1]!, x.open), web = p.kind === 'one' && p.exact && !asked(m[1]!).how ? null : service(m[1]!, x); if (web) return web; if (p.kind === 'one') return one([{ do: 'focus', windowId: p.item.hwnd }], 'switch'); const same = p.kind === 'many' && p.items.every((i) => i.app === p.items[0]!.app); return same ? one([{ do: 'focus', windowId: (p as { items: { hwnd: string }[] }).items[0]!.hwnd }], 'switch') : opening(m[1]!, x); }
+  if (R(/^(?:switch|change|go)(?: back)? to (?!(?:the )?(?:previous|last|other|next) window$)(.+)$/) || (R(/^(?:wapas )?(.+?) (?:pe|par) (?:wapas )?(?:jao|chalo|wapas jao)$/) && !!siteNamed(asked(m[1]!).name, true))) { const p = pick(m[1]!, x.open), web = p.kind === 'one' && p.exact && !asked(m[1]!).how ? null : service(m[1]!, x); if (web) return web; if (p.kind === 'one') return one([{ do: 'focus', windowId: p.item.hwnd }], 'switch'); const same = p.kind === 'many' && p.items.every((i) => i.app === p.items[0]!.app); return same ? one([{ do: 'focus', windowId: (p as { items: { hwnd: string }[] }).items[0]!.hwnd }], 'switch') : opening(m[1]!, x); }
+  const p = programs(t, raw, x, opening); if (p !== undefined) return p;
   const msg = message(t); if (msg) {
     const { service, text } = msg; if (JOIN.test(text)) return null; const body = asSaid(raw, text, true).replace(/^(["“'‘])(.+)(["”'’])$/s, (all, a: string, b: string, c: string) => ('"“\'‘'.indexOf(a) === '"”\'’'.indexOf(c) && !/["“”]/.test(b) ? b : all));
     // A saved number is the surest way, and only WhatsApp has an address for it. Otherwise the name in the chat list decides.
     if (service === 'whatsapp') { const p = who(msg.to, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind === 'one' && p.item.c.phone) return rec('whatsapp.write', { phone: p.item.c.phone, name: p.item.c.names[0]!, text: body }, true); }
     return one([{ do: 'chat', service, name: asSaid(raw, msg.to.replace(/^(my|to) /, '')), text: body }], 'chat'); }
-  if (R(/^(?:send an? )?(?:email|mail) (?:to )?(.+?) (?:with )?subject (.+?) (?:saying|body|message) (.+)$/)) { if (JOIN.test(m[3]!)) return null; const p = who(m[1]!, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind !== 'one' || !p.item.c.email) return null; return rec('mail.compose', { to: p.item.c.email, name: p.item.c.names[0]!, subject: m[2]!, body: m[3]! }, true); }
+  if (R(/^(?:send an? )?(?:email|mail) (?:to )?(.+?) (?:with )?subject (.+?) (?:saying|body|message) (.+)$/)) { if (JOIN.test(m[3]!)) return null; const p = who(m[1]!, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind !== 'one' || !p.item.c.email) return null; return rec('mail.compose', { to: p.item.c.email, name: p.item.c.names[0]!, subject: asSaid(raw, m[2]!), body: asSaid(raw, m[3]!, true) }, true); } // capitals and full stops as the owner wrote them
   const f = seek(t, raw, x); if (f !== undefined) return f;
   const always = choice(t); if (always) return always;
   if (R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });

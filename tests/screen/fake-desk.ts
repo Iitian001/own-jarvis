@@ -23,6 +23,8 @@ export class FakeDesk extends EventEmitter implements HandsApi {
   btn(name: string, on?: (d: FakeDesk) => void, role = 'button', flags = PRESS): Ctl { return { id: ++this.seq, role, name, flags, on: on ?? ((d) => { d.effects.push(name); }) }; }
   edit(name: string, value = '', flags = TEXT): Ctl { return { id: ++this.seq, role: 'edit', name, value, flags }; }
   async ensure(): Promise<void> { if (!this.watching) { this.watching = true; this.emit('watching', {}); } }
+  /** How often steady() was asked, and how long it tries. */ steadied = 0; /** lock screen, or a permission window of Windows */ locked = false; patience = 300;
+  async steady(signal: AbortSignal): Promise<void> { this.steadied++; for (let n = 0; n * 10 < this.patience; n++) { signal.throwIfAborted(); if (!this.watching && this.watched) await this.ensure(); if (this.watched) return; await new Promise((r) => setTimeout(r, 10)); } throw new Error('I cannot watch for your mouse and keyboard, so I do not touch anything. The watcher ended: a test did that.'); }
   /** The owner touches the mouse. */
   touch(): void { this.owner++; this.paused = true; this.emit('paused', { why: 'owner' }); }
   escEsc(): void { this.stopped = true; this.emit('stopped', { why: 'esc esc' }); }
@@ -59,7 +61,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
   async ask(op: string, m: Msg = {}): Promise<Msg> {
     await new Promise((r) => setImmediate(r)); const w = this.front;
     switch (op) {
-      case 'status': return { paused: this.paused, stopped: this.stopped, watched: this.watched, owner: this.owner, foreign: this.foreign };
+      case 'status': return { paused: this.paused, stopped: this.stopped, watched: this.watched, desktop_ok: !this.locked, owner: this.owner, foreign: this.foreign };
       case 'resume': this.paused = false; return {}; case 'pause': this.paused = true; return {}; case 'stop': this.stopped = true; return {}; case 'task': if (m.on) { this.tickets.clear(); this.stopped = false; this.paused = false; } return {};
       case 'windows': return { front: w?.hwnd ?? 0, windows: this.wins.map((x) => ({ hwnd: x.hwnd, title: x.title, app: x.app, class: x.class ?? '', pid: 1, min: !!x.min, ...(x.path ? { path: x.path } : {}), ...(x.pkg ? { pkg: x.pkg } : {}), admin: false, rect: [0, 0, 800, 600] })) };
       case 'apps': if (this.appsAfter) await new Promise((r) => setTimeout(r, this.appsAfter)); return { apps: this.apps }; case 'list': return w ? { hwnd: w.hwnd, app: w.app, title: w.title, items: [...(w.url ? [[1, 'document', w.title, w.url, '', 32, ...(w.page ?? [0, 0, 800, 600])]] : []), ...w.ctl.map((c) => this.item(c))].slice(0, m.max ?? 400) } : { err: 'no_window', items: [] };

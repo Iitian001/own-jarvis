@@ -70,6 +70,8 @@ pub fn front(h: isize) -> std::result::Result<(), String> { unsafe {
     let w = HWND(h as _); if !IsWindow(Some(w)).as_bool() { return Err("no_window".into()) }
     if IsIconic(w).as_bool() { let _ = ShowWindow(w, SW_RESTORE); }
     if GetForegroundWindow() == w { return Ok(()) }
+    // An open Start menu or search keeps every other window behind it. Esc closes it, as the owner would.
+    let i = info(GetForegroundWindow().0 as isize); if matches!(i.app.as_str(), "searchhost.exe" | "searchapp.exe" | "startmenuexperiencehost.exe") { let _ = crate::input::chord("esc"); for _ in 0..30 { if GetForegroundWindow().0 as isize != 0 && info(GetForegroundWindow().0 as isize).app != i.app { break } std::thread::sleep(std::time::Duration::from_millis(10)) } }
     crate::input::nudge(); let _ = SetForegroundWindow(w);
     let t = std::time::Instant::now(); let mut tries = 0; while GetForegroundWindow() != w { let ms = t.elapsed().as_millis(); if ms > 400 { return Err("not_activated".into()) }
         if ms >= 60 && tries == 0 { tries = 1; let me = GetCurrentThreadId(); let f = GetWindowThreadProcessId(GetForegroundWindow(), None); let on = f != 0 && f != me && windows::Win32::System::Threading::AttachThreadInput(me, f, true).as_bool(); let _ = BringWindowToTop(w); let _ = SetForegroundWindow(w); if on { let _ = windows::Win32::System::Threading::AttachThreadInput(me, f, false); } }
@@ -88,5 +90,24 @@ pub fn arrange(h: isize, what: &str) -> std::result::Result<(), String> { unsafe
     let w = HWND(h as _); if what != "desktop" && !IsWindow(Some(w)).as_bool() { return Err("no_window".into()) }
     match what { "min" => { let _ = ShowWindowAsync(w, SW_MINIMIZE); } "max" => { let _ = ShowWindowAsync(w, SW_MAXIMIZE); } "restore" => { let _ = ShowWindowAsync(w, SW_RESTORE); }
         "close" => PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|e| e.to_string())?,
-        "desktop" => crate::input::chord("win+d")?, _ => return Err(format!("unknown window action {what}")) } Ok(())
+        // What "Show desktop" in the taskbar's menu does. Without the Windows key: when something swallows the D, Windows opens the search instead.
+        "desktop" => match FindWindowW(w!("Shell_TrayWnd"), None) { Ok(t) => PostMessageW(Some(t), WM_COMMAND, WPARAM(419), LPARAM(0)).map_err(|e| e.message())?, Err(_) => crate::input::chord("win+d")? },
+        "left" | "right" | "top" | "bottom" | "topleft" | "topright" | "bottomleft" | "bottomright" | "center" | "next" => place(w, what)?, _ => return Err(format!("unknown window action {what}")) } Ok(())
 } }
+/// Puts a window on a half, a quarter or the middle of its screen, or in the middle of the next screen. By numbers, not with Windows key shortcuts: those depend on settings and open a chooser that takes the keyboard.
+unsafe fn place(w: HWND, what: &str) -> std::result::Result<(), String> {
+    if IsIconic(w).as_bool() || IsZoomed(w).as_bool() { let _ = ShowWindow(w, SW_RESTORE); }
+    let area = |m: HMONITOR| { let mut i = MONITORINFO { cbSize: 40, ..Default::default() }; let _ = GetMonitorInfoW(m, &mut i); i.rcWork };
+    let mut m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+    if what == "next" { unsafe extern "system" fn cb(m: HMONITOR, _d: HDC, _r: *mut RECT, l: LPARAM) -> BOOL { (*(l.0 as *mut Vec<HMONITOR>)).push(m); TRUE }
+        let mut v: Vec<HMONITOR> = vec![]; let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut v as *mut _ as isize)); if v.len() < 2 { return Err("one_screen".into()) } let k = v.iter().position(|x| *x == m).unwrap_or(0); m = v[(k + 1) % v.len()]; }
+    let a = area(m); let (aw, ah) = (a.right - a.left, a.bottom - a.top); let mut r = RECT::default(); GetWindowRect(w, &mut r).map_err(|e| e.message())?; let (ww, wh) = ((r.right - r.left).min(aw), (r.bottom - r.top).min(ah));
+    let (x, y, cx, cy) = if matches!(what, "center" | "next") { (a.left + (aw - ww) / 2, a.top + (ah - wh) / 2, ww, wh) } else {
+        let (l, rt, t, b) = (what.ends_with("left"), what.ends_with("right"), what.starts_with("top"), what.starts_with("bottom")); let cx = if l || rt { aw / 2 } else { aw }; let cy = if t || b { ah / 2 } else { ah }; (if rt { a.right - cx } else { a.left }, if b { a.bottom - cy } else { a.top }, cx, cy) };
+    // Windows adds an invisible border. Without it two halves would leave a gap.
+    let mut v = RECT::default(); let edge = if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut v as *mut _ as _, 16).is_ok() && v.right > v.left { (v.left - r.left, v.top - r.top, r.right - v.right, r.bottom - v.bottom) } else { (0, 0, 0, 0) };
+    let (x, y, cx, cy) = (x - edge.0, y - edge.1, cx + edge.0 + edge.2, cy + edge.1 + edge.3);
+    // A program that has only just started sets its own size once more. Told again a few times; one that cannot be that size keeps its own.
+    for n in 0..4 { SetWindowPos(w, None, x, y, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE).map_err(|e| e.message())?; if n > 0 || !crate::state::nap(120) { let mut r = RECT::default(); let _ = GetWindowRect(w, &mut r); if (r.left, r.top, r.right - r.left, r.bottom - r.top) == (x, y, cx, cy) { break } } if !crate::state::nap(60) { break } }
+    Ok(())
+}

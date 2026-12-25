@@ -1,13 +1,15 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import * as z from 'zod';
 import { defineTool, errorText, type FastResult, type GateAction, type Labels, type RunHandle } from '../../shared/index.ts';
 import { GateRefused } from '../core/gate.ts';
 import { defineModule, type ModuleContext } from '../core/module.ts';
 import { controlOf } from '../screen/control.ts';
+import { isOwnPage } from '../screen/desktop.ts';
 import { ownerWords } from '../screen/module.ts';
 import { OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
+import { closeLaptop } from '../tools/os/os.ts';
+import { Places } from '../tools/places.ts';
 import { instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
 import { Job, planLines, Unsure } from './plan.ts';
@@ -15,15 +17,16 @@ import { isApp, siteById, SITES, type Choice } from './sites.ts';
 import { command } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
-const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|create|calculator|calc|kholo|kholna|khol do|chalu karo|dikhao)\b/, LIST_WAIT = 4000;
+const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|create|put|copy|paste|likho|calculator|calc|kholo|kholna|khol do|chalu karo|dikhao)\b/, LIST_WAIT = 4000;
 const DOCS = /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|mp4|mp3|epub)$/i;
 /** Names of documents in the usual folders, so "open my resume" needs no search. Names only; nothing is read. */
 class Files {
   private list: { names: string[]; path: string }[] = []; private at = 0; private busy = false;
   get(): { names: string[]; path: string }[] { if (Date.now() - this.at > 60_000) void this.scan(); return this.list; }
+  private folder: (name: string) => string | undefined; private learn: () => Promise<void>; private learned?: Promise<void>; constructor(folder: (name: string) => string | undefined, learn: () => Promise<void>) { this.folder = folder; this.learn = learn; }
   async scan(): Promise<void> {
-    if (this.busy) return; this.busy = true; this.at = Date.now(); const home = os.homedir(), dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => [path.join(home, d), ...(process.env.OneDrive ? [path.join(process.env.OneDrive, d)] : [])]); const out = new Map<string, { names: string[]; path: string }>();
-    for (const d of new Set(dirs)) for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) { if (!e.isFile() || !DOCS.test(e.name) || out.size > 3000) continue; const n = path.parse(e.name).name.replace(/[_\-.]+/g, ' ').trim(); if (n.length > 2) out.set(path.join(d, e.name), { names: [n, e.name], path: path.join(d, e.name) }); }
+    if (this.busy) return; this.busy = true; this.at = Date.now(); await (this.learned ??= this.learn()); const dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => this.folder(d) ?? []); const out = new Map<string, { names: string[]; path: string }>();
+    for (const d of new Set(dirs)) for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) { if (e.isDirectory() && !/^[.$]/.test(e.name) && out.size < 3000) { out.set(path.join(d, e.name), { names: [e.name], path: path.join(d, e.name) + path.sep }); continue; } if (!e.isFile() || !DOCS.test(e.name) || out.size > 3000) continue; const n = path.parse(e.name).name.replace(/[_\-.]+/g, ' ').trim(); if (n.length > 2) out.set(path.join(d, e.name), { names: [n, e.name], path: path.join(d, e.name) }); }
     this.list = [...out.values()]; this.busy = false;
   }
 }
@@ -51,8 +54,9 @@ export default defineModule({
   id: 'fastlane',
   migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }],
   register(ctx) {
-    const macros = new Macros(ctx.db), files = new Files(); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
-    const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c && c.hands.watching && c.status().state !== 'off' ? c : undefined; };
+    ctx.onStop(closeLaptop); // asking Windows where the folders are starts its helper
+    const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
+    const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c?.able ? c : undefined; };
     /** The owner's choice per service: its program or its web version. Nothing saved means automatic. */
     const chosen = new Map((ctx.db.prepare('select id, how from web_choice').all() as { id: string; how: Choice }[]).map((r) => [r.id, r.how])), prefer = (id: string): Choice | undefined => chosen.get(id);
     const setChoice = (id: string, how: Choice | 'auto'): void => { if (!siteById(id)) throw new Error('I do not know that service.'); if (how === 'auto') { ctx.db.prepare('delete from web_choice where id=?').run(id); chosen.delete(id); } else { ctx.db.prepare('insert or replace into web_choice(id,how) values(?,?)').run(id, how); chosen.set(id, how); } };
@@ -61,7 +65,7 @@ export default defineModule({
       await ctx.gate.execute({ tool: 'web_choice', args: { id, how }, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: say }, { runId: run.id, origin: run.origin, labels: run.labels, signal: run.signal }, () => setChoice(id, how)); return say;
     };
     let wins: Ctx['open'] = [], winsAt = 0;
-    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title) })).filter((x) => x.names.length); };
+    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
@@ -93,20 +97,21 @@ export default defineModule({
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
       let ok = false, say: string | undefined, pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
-        const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), prefer, choose }, { run, text: o.text, signal });
+        const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose }, { run, text: o.text, signal });
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); say = job.saidBack ?? hit.say; saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum'].includes(hit.tag)) throw e; await plan(); } return; }
+        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } say = job.saidBack ?? hit.say; saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder'].includes(hit.tag)) throw e; await plan(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
       try {
-        const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media' || a.do === 'prefer'); // these need no hands
+        const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media' || a.do === 'prefer' || a.do === 'tool' || a.do === 'brightness'); // these need no hands
         if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
       } catch (e) {
         if (e instanceof Unsure || e instanceof Replan) saw = run.labels.untrusted;
         if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
         else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }
       }
+      if (hit?.kind === 'do' && ['save', 'folder'].includes(hit.tag)) void files.scan(); // so the new name is known at once
       winsAt = 0; // our own step may have changed the windows
       run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return no;
       c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
