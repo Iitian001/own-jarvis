@@ -19,12 +19,18 @@ export function broken(l: Look): string | undefined {
   const tab = /^(problem loading page|server not found|warning: potential security risk ahead)\b/i.test(l.title), says = names.some((n) => /^(this site can[’']t be reached|this page isn[’']t working|no internet|your connection is(n[’']t| not) private|h+m+[….]* can[’']t reach this page|can[’']t reach this page|the connection has timed out|unable to connect|secure connection failed|h+m+[….]* we.re having trouble finding that site.*)[.…]?$/i.test(n)), code = names.some((n) => /^(HTTP ERROR \d{3}|(?:Error code: ?)?(ERR|DNS_PROBE|SEC_ERROR|SSL_ERROR|PR)_[A-Z_]+)$/.test(n));
   if (!doc && !tab && !(says && (code || !l.url))) return undefined; return WHY.find(([r]) => r.test(text) || r.test(l.title))?.[1] ?? 'the browser shows an error instead of the page';
 }
+const SORRY: [RegExp, string][] = [[/\b429\b|too many requests/i, 'the site says "too many requests". Try again in a few minutes'], [/\b40[13]\b|forbidden|access denied/i, 'the site does not let me in'], [/\b404\b|not found/i, 'the site has no page there'], [/\b50\d\b|bad gateway|service unavailable|server error/i, 'the site itself has a problem right now']];
+/** The site answered, but only with a short "that did not work". A long page that writes about such errors is not one. */
+export function sorry(l: Look): string | undefined {
+  if (!BROWSERS.test(l.app)) return undefined; const names = page(l).all.map((c) => c.name.trim()).filter(Boolean), text = names.join(' '); if (names.length > 25 || text.length > 1500) return undefined;
+  const top = [l.title.replace(/ [-–—] [^-–—]*$/, ''), ...names.slice(0, 4)]; return SORRY.find(([r]) => r.test(text) && top.some((t) => t.length < 90 && /^((\w+ )?error|[45]\d\d|(page )?not found|too many requests|access denied|forbidden|bad gateway|service (temporarily )?unavailable|internal server error)\b/i.test(t)))?.[1];
+}
 /** Waits until the page is there. Refused: it did not open. Text: it cannot be seen, which is not a "done" either. The owner may use the mouse meanwhile; nothing is touched here. */
 export async function loaded(c: ScreenControl, url: string, signal: AbortSignal): Promise<string | undefined> {
   const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, saw = false, last = '';
   for (; Date.now() - t0 < ms; await sleep(90, signal)) {
     const l = await c.look('desktop', { signal }).catch((e: unknown) => { if (e instanceof Replan || (e instanceof Refused && !signal.aborted)) return undefined; throw e; }); if (!l || !BROWSERS.test(l.app)) { good = 0; continue; }
-    saw = true; const bad = broken(l); if (bad) throw new Refused('now', `${host} did not open: ${bad}.`); if (!l.url || page(l).all.length < 1) { good = 0; continue; } if (!good || l.url !== last) { good = Date.now(); last = l.url; } if (Date.now() - good > (there(l.url) ? 200 : 1500)) return undefined; // another address: the site sent the browser on, or this is still the page from before
+    saw = true; const bad = broken(l) ?? sorry(l); if (bad) throw new Refused('now', `${host} did not open: ${bad}.`); if (!l.url || page(l).all.length < 1) { good = 0; continue; } if (!good || l.url !== last) { good = Date.now(); last = l.url; } if (Date.now() - good > (there(l.url) ? 200 : 1500)) return undefined; // another address: the site sent the browser on, or this is still the page from before
   }
   return saw ? `I opened ${host}, but I cannot see yet that the page has loaded.` : `I asked your browser to open ${host}, but no browser window came to the front.`;
 }

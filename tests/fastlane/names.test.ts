@@ -43,3 +43,9 @@ test('the right Play button', () => {
   const bar = c('button', 'Play', [500, 840, 40, 40]), hero = c('button', 'Play', [200, 300, 60, 30]), one = c('button', 'Play Kesariya', [200, 420, 30, 30]), two = c('button', 'Play Tum Hi Ho', [200, 470, 30, 30]), l = look([bar, two, one, hero], { url: 'https://music.example.in/' });
   assert.equal(playButton(l, 'a song'), hero); assert.equal(playButton(l, 'the top song'), one); assert.equal(playButton(l, 'tum hi ho'), two); assert.equal(playButton(l, 'something else'), undefined); assert.equal(playButton(look([c('button', 'Play Store'), c('button', 'Play for real money')]), 'a song'), undefined);
 });
+
+test('a site that only answers with an error is not "done"', async () => {
+  const { sorry } = await import('../../server/fastlane/pages.ts'); const look = (title: string, names: string[]) => ({ app: 'msedge.exe', title, url: 'https://en.wikipedia.org/w/index.php?search=x', controls: names.map((name, i) => ({ ref: `d${i}`, role: 'text', name, box: [100, 200 + i * 30, 300, 20], enabled: true })) }) as never;
+  assert.match(sorry(look('Wikimedia Error - Microsoft Edge', ['Error', 'Too many requests. Please email noc for more information.'])) ?? '', /too many requests/); assert.match(sorry(look('404 Not Found', ['404 Not Found', 'nginx'])) ?? '', /no page/);
+  assert.equal(sorry(look('Chandrayaan-3 - Wikipedia', ['Chandrayaan-3', 'The lander was not found after 2 weeks'])), undefined); assert.equal(sorry(look('Error 404 explained - Blog', Array.from({ length: 60 }, (_, i) => `404 Not Found, part ${i}`))), undefined);
+});

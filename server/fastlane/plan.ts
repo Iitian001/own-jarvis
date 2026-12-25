@@ -48,6 +48,11 @@ export class Job {
   constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; this.web = new Web({ control: d.control, site: (id) => d.own?.site(id), who: (by) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }) }); }
   private who(by: By): Who { return { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }; }
   private async step(s: Step, by: By): Promise<unknown> { this.page = undefined; const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && this.lane === 'desktop' && /^https?:/i.test(s.url)) this.page = s.url; return f; }
+  /** Loose typing and keys right after a program opened. The owner's last key press (Enter in the command bar) can arrive a moment later and count as "you have control". Nothing was typed then, so it is tried again, but only while the same window is still in front. */
+  private async calm(s: Step, by: By): Promise<void> {
+    const front = async (): Promise<number | undefined> => (this.lane === 'desktop' && (s.do === 'type' || s.do === 'keys') ? (await this.d.control.desktop.windows()).front : undefined), was = await front();
+    for (let n = 0; ; n++) try { await this.step(s, by); return; } catch (e) { if (!(e instanceof Moved) || n > 3 || was === undefined || (await front()) !== was) throw e; }
+  }
   /** When the last thing was opening a page: waits until it is really there. Throws when it did not open. A text: it cannot be seen. */
   async seen(): Promise<string | undefined> { const u = this.page; this.page = undefined; return u ? loaded(this.d.control, u, this.signal) : undefined; }
 
@@ -77,7 +82,7 @@ export class Job {
       case 'saveAs': return this.saveAs(a, by);
       case 'newFolder': case 'rename': return this.naming(a, by);
       case 'window': if (a.what === 'close') return this.shut(a, by); await this.step(a, by); return;
-      default: await this.step(a, by);
+      default: await this.calm(a, by);
     }
   }
   private async site(id: string, q: string | undefined, by: By): Promise<void> {
@@ -97,7 +102,7 @@ export class Job {
   }
   /** Finds a control by name and waits for it when the page is still loading. Exact name, one clear near name, or nothing: never a guess between two. */
   private async named(a: Extract<Step, { do: 'press' | 'type' }>, by: By, waitMs = by === 'owner' ? 1200 : 6000): Promise<void> {
-    const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at)) { await this.step(a, by); return; }
+    const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at)) { await this.calm(a, by); return; }
     let seen = '', still = Date.now(), moved = 0;
     for (const end = Date.now() + waitMs; ; ) {
       const l = await this.d.control.look(this.lane, { signal: this.signal }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
@@ -120,11 +125,11 @@ export class Job {
   }
   private static saving = (l: Look): boolean => /^save as$/i.test(l.title) && l.controls.some((c) => /^file name:?$/i.test(c.name));
   private async save(by: By): Promise<void> {
-    if (!Job.saving(await this.see1())) await this.step({ do: 'keys', chord: 'ctrl+s' }, by); if (await this.when(Job.saving, 1200)) throw new Unsure('It has no name yet. Tell me one, for example: save it as shopping list in documents.'); this.saidBack = 'Saved.';
+    if (!Job.saving(await this.see1())) await this.calm({ do: 'keys', chord: 'ctrl+s' }, by); if (await this.when(Job.saving, 1200)) throw new Unsure('It has no name yet. Tell me one, for example: save it as shopping list in documents.'); this.saidBack = 'Saved.';
   }
   private async saveAs(a: Extract<Act, { do: 'saveAs' }>, by: By): Promise<void> {
     let l = await this.see1(), app = l.app.toLowerCase(), folder = a.folder; if (!folder && /^\W*(untitled|document ?\d*|book ?\d*|presentation ?\d*)( - |$)/i.test(l.title)) folder = 'Documents'; // a new one has no place yet
-    if (!Job.saving(l)) { await this.step({ do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
+    if (!Job.saving(l)) { await this.calm({ do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
     const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`);
     await this.named({ do: 'type', into: { name: 'File name:' }, text: dir + a.name, replace: true }, by, 5000); await this.named({ do: 'press', at: { name: 'Save', role: 'button' } }, by, 3000);
     const after = await this.when((l) => !Job.saving(l) || l.controls.some((c) => /already exists/i.test(c.name)), 5000); if (!after) throw new Unsure('The window for saving is still open. Please look at what it says.');
@@ -135,7 +140,7 @@ export class Job {
   }
   /** A name typed right into the list of the folder in front. */
   private async naming(a: { do: 'newFolder' | 'rename'; name: string }, by: By): Promise<void> {
-    await this.step({ do: 'keys', chord: a.do === 'rename' ? 'f2' : 'ctrl+shift+n' }, by); const open = (l: Look): boolean => l.controls.some((c) => c.focused && /^edit\b/.test(c.role) && !/address|search/i.test(c.name));
+    await this.calm({ do: 'keys', chord: a.do === 'rename' ? 'f2' : 'ctrl+shift+n' }, by); const open = (l: Look): boolean => l.controls.some((c) => c.focused && /^edit\b/.test(c.role) && !/address|search/i.test(c.name));
     if (a.do === 'newFolder' && !(await this.when(open, 4000)) && (await this.see1()).controls.some((c) => /^(item|row) selected/.test(c.role) && /^new folder( \(\d+\))?$/i.test(c.name))) await this.step({ do: 'keys', chord: 'f2' }, by); // it is there, but its name was not opened for writing
     if (!(await this.when(open, 4000))) throw new Replan(a.do === 'rename' ? 'Nothing is selected in this folder.' : 'I cannot make a folder here.'); const steady = (s: Step): Promise<unknown> => this.d.control.steady(s, this.lane, this.who(by));
     await steady({ do: 'type', text: a.name }); await steady({ do: 'keys', chord: 'enter' }); await this.when((l) => !open(l), 2000);
