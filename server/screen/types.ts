@@ -14,7 +14,12 @@ export type Step =
   | { do: 'app'; name: string }
   | { do: 'path'; path: string }
   | { do: 'focus'; windowId: string }
-  | { do: 'window'; what: 'min' | 'max' | 'restore' | 'close' | 'desktop'; windowId?: string };
+  | { do: 'window'; what: WindowDo; windowId?: string }
+  /** Press at one place, move, let go at another: drawing, moving a slider, marking text. */
+  | { do: 'drag'; from: At; to: At };
+export const WINDOW_DO = ['min', 'max', 'restore', 'close', 'desktop', 'left', 'right', 'top', 'bottom', 'topleft', 'topright', 'bottomleft', 'bottomright', 'center', 'next'] as const;
+/** min to desktop as in Windows; left to bottomright = that half or quarter of the screen; next = the other screen. */
+export type WindowDo = (typeof WINDOW_DO)[number];
 /** Who wrote the step. Decided by code: grammar rules = owner, plan lines = model, saved lines = macro. */
 export type By = 'owner' | 'model' | 'macro';
 export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSignal; /** The steps that are planned after this one, so one question can cover all of them. */ ahead?: () => Promise<Step[]> };
@@ -27,7 +32,7 @@ export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSign
  */
 export type Program = { path?: string; pkg?: string };
 /** A fact plus what the driver needs to act on exactly that thing. */
-export type Found = Fact & { program?: Program; /** The helper itself insists on a yes for this ("deletes something"). Without a yes just now, emit() refuses. */ mustAsk?: string; /** Some field in the window cannot be read, so the question cannot show it. `content` says which. */ blind?: boolean; ticket: { /** the helper's one-use ticket for exactly this; `asked`: made while preparing a question, so it covers everything filled in */ pass?: string; asked?: boolean; step?: Msg; x?: number; y?: number; box?: [number, number, number, number]; windowId?: string; target?: string } };
+export type Found = Fact & { program?: Program; /** Windows' own name for the kind of window: #32770 is a dialog, CabinetWClass a folder in File Explorer */ class?: string; /** a drag that ends in the window it began in */ within?: boolean; /** what stands in "File name" of a window for saving */ saveAs?: string; /** The helper itself insists on a yes for this ("deletes something"). Without a yes just now, emit() refuses. */ mustAsk?: string; /** Some field in the window cannot be read, so the question cannot show it. `content` says which. */ blind?: boolean; ticket: { /** the helper's one-use ticket for exactly this; `asked`: made while preparing a question, so it covers everything filled in */ pass?: string; asked?: boolean; step?: Msg; x?: number; y?: number; box?: [number, number, number, number]; windowId?: string; target?: string } };
 export interface Driver {
   readonly lane: Lane;
   look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look>;

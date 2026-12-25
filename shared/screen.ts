@@ -32,7 +32,7 @@ export type Verdict =
   | { level: 'block'; why: string };
 
 export type Control = { ref: string; role: string; name: string; value?: string; secret?: boolean; focused?: boolean; box?: [number, number, number, number] };
-export type Look = { epoch: number; at: number; lane: Lane; app: string; title: string; url?: string; windowId?: string; controls: Control[]; text?: string; jpeg?: { data: string; width: number; height: number } };
+export type Look = { epoch: number; at: number; lane: Lane; app: string; title: string; url?: string; windowId?: string; controls: Control[]; text?: string; jpeg?: { data: string; width: number; height: number; /** where its left top corner is on the screen, and how many screen pixels one pixel of it stands for */ x?: number; y?: number; scale?: number }; /** the other windows that are open, front first */ windows?: { id: string; title: string; app: string; min: boolean }[] };
 
 export type ScreenState = 'off' | 'ready' | 'running' | 'owner-has-control' | 'waiting-for-ok' | 'stopped' | 'unavailable';
 export type ScreenStatus = {

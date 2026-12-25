@@ -45,7 +45,9 @@ pub fn judge(t: &str, from: Option<&str>) -> R<Option<Option<&'static str>>> {
     }
     let b = l.as_bytes(); if b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/') && !l[2..].contains([':', '*', '?', '"', '<', '>', '|']) {
         let far = unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(&HSTRING::from(&t[..2])) } == 4; let paper = l.rsplit(['\\', '/']).next().and_then(|n| n.rsplit_once('.')).is_some_and(|x| PAPERS.contains(&x.1));
-        return Ok(Some(if far { Some("opens a file on another computer") } else if paper { None } else { Some("may start a program") }))
+        // "\\" at the end: it can only mean the folder, never a program with the same name beside it.
+        let folder = l.ends_with('\\') && !l.contains('{') && std::fs::metadata(t).is_ok_and(|m| m.is_dir());
+        return Ok(Some(if far { Some("opens a file on another computer") } else if paper || folder { None } else { Some("may start a program") }))
     }
     Err("bad_target".into())
 }

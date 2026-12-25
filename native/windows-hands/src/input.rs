@@ -70,23 +70,37 @@ fn pull(a: (i32, i32), b: (i32, i32), ms: u64) -> Result<(), String> {
     if halted() { release_all(); return Err(halt_reason().into()); }
     fire(&[mi(u, 0, 0, 0)])?; *HELD_BTN.lock().unwrap() = None; Ok(())
 }
-/// Unicode typing, any language, no keyboard layout involved. Newlines and tabs become real keys. Checks for a pause every 8 characters.
-/// Stops too if another window comes to the front, so half a sentence never lands in the wrong program.
-pub fn type_text(s: &str, front: isize) -> Result<usize, (usize, String)> {
+/// The real key for a letter on an English keyboard: (key, with shift). None = has to go as Unicode: another language, an input method, a letter this keyboard does not have, a dead key, or Caps Lock.
+fn real(c: char, front: isize) -> Option<(u16, bool)> { unsafe {
+    let l = GetKeyboardLayout(GetWindowThreadProcessId(windows::Win32::Foundation::HWND(front as _), None)); if l.0 as usize & 0x3FF != 9 || !(' '..='~').contains(&c) || (c.is_ascii_alphabetic() && GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0) { return None }
+    let r = VkKeyScanExW(c as u16, l); let (k, m) = (r as u16 & 0xFF, r as u16 >> 8); if r == -1 || m > 1 || MapVirtualKeyExW(k as u32, MAPVK_VK_TO_CHAR, Some(l)) & 0x8000_0000 != 0 { return None } Some((k, m == 1))
+} }
+/// Types any language. Newlines and tabs become real keys, and so does English on an English keyboard: the new Notepad and other Store programs
+/// mix up letters when a Unicode one comes before they have read the others ("Rice and dal" became "Rice lllllll"). What has to go as Unicode goes to them one letter at a time.
+/// Checks for a pause every 8 characters. Stops too if another window comes to the front, so half a sentence never lands in the wrong program.
+/// `arrived` waits until the program shows the text it is given; at the end too, so the next step does not overtake the last letters.
+pub fn type_text(s: &str, front: isize, arrived: &mut dyn FnMut(&str)) -> Result<usize, (usize, String)> {
     let bad = || if halted() { Some(halt_reason()) } else if unsafe { GetForegroundWindow().0 as isize } != front { Some("window_changed") } else { None };
-    let mut v: Vec<INPUT> = Vec::with_capacity(40); let (mut done, mut pending) = (0, 0);
+    let mut v: Vec<INPUT> = Vec::with_capacity(40); let (mut done, mut pending) = (0, 0); let store = !crate::win::info(front).pkg.is_empty(); let mut sent = String::new(); // the line so far
+    fn last(s: &str) -> &str { s.char_indices().rev().nth(23).map(|(k, _)| &s[k..]).unwrap_or(s) }
+    let sc = |k: u16| unsafe { MapVirtualKeyW(k as u32, MAPVK_VK_TO_VSC) as u16 };
     for c in s.chars() {
+        let key = real(c, front).filter(|(_, shift)| !(store && *shift)); // they read Shift late as well: "@ Rs 250!" became "2 rs 2501"
+        let slow = store && key.is_none() && !matches!(c, '\r' | '\n' | '\t');
+        if slow && pending > 0 { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; pending = 0; v.clear() }
+        if slow { arrived(last(&sent)) }
         match c {
             '\r' => {}
             '\n' => { v.push(ki(0x0D, 0x1C, KEYBD_EVENT_FLAGS(0))); v.push(ki(0x0D, 0x1C, KEYEVENTF_KEYUP)); }
             '\t' => { v.push(ki(0x09, 0x0F, KEYBD_EVENT_FLAGS(0))); v.push(ki(0x09, 0x0F, KEYEVENTF_KEYUP)); }
+            _ if key.is_some() => { let (k, shift) = key.unwrap(); if shift { v.push(ki(0x10, 0x2A, KEYBD_EVENT_FLAGS(0))) } v.push(ki(k, sc(k), KEYBD_EVENT_FLAGS(0))); v.push(ki(k, sc(k), KEYEVENTF_KEYUP)); if shift { v.push(ki(0x10, 0x2A, KEYEVENTF_KEYUP)) } }
             c => { let mut b = [0u16; 2]; for u in c.encode_utf16(&mut b) { v.push(ki(0, *u, KEYEVENTF_UNICODE)); v.push(ki(0, *u, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)); } }
         }
-        pending += 1;
-        if pending >= 8 { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; pending = 0; v.clear(); }
+        if c == '\n' || c == '\r' { sent.clear() } else { sent.push(c) } pending += 1;
+        if pending >= 8 || slow { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; pending = 0; v.clear(); if store { arrived(last(&sent)) } }
     }
     if !v.is_empty() { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; }
-    Ok(done)
+    arrived(last(&sent)); Ok(done)
 }
 pub fn vk(name: &str) -> Option<u16> {
     Some(match name.to_lowercase().as_str() {

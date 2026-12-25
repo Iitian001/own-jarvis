@@ -6,7 +6,7 @@ import { defineModule, type JarvisModule, type ModuleContext } from '../core/mod
 import { Browser, type BrowserOptions } from './browser.ts';
 import { controlOf, ScreenControl, setControl } from './control.ts';
 import { Hands, helperLog, type HandsApi } from './hands.ts';
-import { OwnerMoved, Refused, Replan, type At, type Step, type Who } from './types.ts';
+import { OwnerMoved, Refused, Replan, sleep, WINDOW_DO, type At, type Step, type Who } from './types.ts';
 import { one } from './review.ts';
 
 /** Reasons it cannot run on this system at all. Windows has the helper; other systems have no input watcher, so nothing moves. */
@@ -24,14 +24,16 @@ const StepInput = z.discriminatedUnion('do', [
   z.object({ do: z.literal('scroll'), dy: z.number().min(-5000).max(5000).describe('pixels, positive is down') }),
   z.object({ do: z.literal('open'), url: z.string().max(4000) }),
   z.object({ do: z.literal('app'), name: z.string().min(1).max(120) }),
-  z.object({ do: z.literal('focus'), windowId: z.string().max(30) }),
-  z.object({ do: z.literal('window'), what: z.enum(['min', 'max', 'restore', 'close', 'desktop']), windowId: z.string().max(30).optional() }),
+  z.object({ do: z.literal('focus'), windowId: z.string().max(30).describe('number of an open window, from the look') }),
+  z.object({ do: z.literal('window'), what: z.enum(WINDOW_DO).describe('left to bottomright: that half or quarter of the screen; next: the other screen; desktop: show the desktop'), windowId: z.string().max(30).optional().describe('the front window when left out') }),
+  z.object({ do: z.literal('drag'), from: z.object({ ref: Ref.optional(), x: z.number().optional(), y: z.number().optional() }), to: z.object({ ref: Ref.optional(), x: z.number().optional(), y: z.number().optional() }) }),
 ]);
 type StepIn = z.output<typeof StepInput>;
 const place = (s: { ref?: string; name?: string; x?: number; y?: number }): At | undefined => (s.ref ? { ref: s.ref } : s.name ? { name: s.name } : s.x !== undefined && s.y !== undefined ? { x: s.x, y: s.y } : undefined);
 const toStep = (s: StepIn): Step => {
   if (s.do === 'press') { const at = place(s); if (!at) throw new Error('press needs a ref, a name, or x and y'); return { do: 'press', at, ...(s.button ? { button: s.button } : {}), ...(s.double ? { count: 2 as const } : {}) }; }
   if (s.do === 'type') { const into = place(s); return { do: 'type', text: s.text, ...(into ? { into } : {}), ...(s.append ? { replace: false } : {}) }; }
+  if (s.do === 'drag') { const from = place(s.from), to = place(s.to); if (!from || !to) throw new Error('drag needs a ref, or x and y, for both ends'); return { do: 'drag', from, to }; }
   return s;
 };
 const coming = (l: StepIn[]): Step[] => { const out: Step[] = []; for (const s of l) try { out.push(toStep(s)); } catch { break; } return out; };
@@ -39,7 +41,8 @@ const lane = z.enum(['desktop', 'browser']).default('desktop').describe("desktop
 /** One short line per control. Secrets never have a value here. */
 export function lookText(l: Look, max = 160): string {
   const c = l.controls.slice(0, max).map((c) => `[${c.ref}] ${c.role} "${one(c.name)}"${c.secret ? ' (secret, owner types this)' : c.value ? ` = ${JSON.stringify(c.value.slice(0, 200))}` : ''}${c.focused ? ' *cursor*' : ''}${'href' in c && typeof c.href === 'string' ? ` -> ${c.href.slice(0, 200)}` : ''}`);
-  return [`Window: ${one(l.title)} (${one(l.app)})${l.url ? `\nAddress: ${l.url}` : ''}`, ...c, l.controls.length > max ? `(${l.controls.length - max} more not shown)` : '', l.text ? `Text on the page:\n${l.text.slice(0, 5000)}` : ''].filter(Boolean).join('\n');
+  const p = l.jpeg, other = l.windows?.map((w) => `[${w.id}] "${one(w.title, 80)}" (${one(w.app)})${w.min ? ' minimised' : ''}`);
+  return [`Window: ${one(l.title)} (${one(l.app)})${l.windowId ? ` [${l.windowId}]` : ''}${l.url ? `\nAddress: ${l.url}` : ''}`, p?.scale ? `Picture: for a point in it use x = ${p.x} + ${p.scale} * its x, y = ${p.y} + ${p.scale} * its y.` : '', ...c, l.controls.length > max ? `(${l.controls.length - max} more not shown)` : '', l.text ? `Text on the page:\n${l.text.slice(0, 5000)}` : '', other?.length ? `Other open windows, for focus and window: ${other.join(', ')}` : ''].filter(Boolean).join('\n');
 }
 const show = (l: Look, note = ''): ReturnType<typeof output> => { const b: Block[] = [{ type: 'text', text: (note ? note + '\n\n' : '') + lookText(l) }]; if (l.jpeg) b.push({ type: 'image', mediaType: 'image/jpeg', data: l.jpeg.data }); return output(b, note || `Looked at ${l.title}`.slice(0, 120)); };
 
@@ -74,14 +77,24 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
         preview: (a) => a.steps.map((s) => JSON.stringify(s)).join('\n'),
         run: (a, t) => task(t, 'Working on the screen', async (w) => {
           const done: string[] = []; let note = '';
-          for (const [i, s] of a.steps.entries()) { t.report(`${s.do} ${'name' in s ? s.name ?? '' : ''}`); try { await c.act(toStep(s), a.lane, { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }); done.push(s.do); } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
-          if (!note) await settle(w.signal, a.lane);
+          let was: { front: number; gen?: number } | undefined;
+          for (const [i, s] of a.steps.entries()) { t.report(`${s.do} ${'name' in s ? s.name ?? '' : ''}`); try {
+            for (let tries = 0; ; tries++) try { let x = toStep(s), into = ''; const at = x.do === 'press' ? x.at : x.do === 'type' ? x.into : undefined; if (at && 'name' in at) { const { title, ...ref } = await c.byName(a.lane, at, x.do === 'type', w.signal); into = title; x = x.do === 'press' ? { ...x, at: ref } : { ...(x as Extract<Step, { do: 'type' }>), into: ref }; }
+            if (a.lane === 'desktop' && i === a.steps.length - 1) was = await c.desktop.mark().catch(() => undefined);
+            const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }; if (x.do === 'type') await c.write(x, into, a.lane, who); else await c.steady(x, a.lane, who); done.push(s.do); break;
+            // A page that is still being drawn swaps its controls. Refused for that reason, nothing was pressed: find the name again.
+            } catch (e) { if (!(e instanceof Replan) || tries > 2 || !('name' in s && s.name) || !/^(That is no longer on the screen|The target changed)/.test(e.message)) throw e; await sleep(150, w.signal); } } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
+          if (!note) await settle(w.signal, a.lane, was, a.steps.some((s) => s.do === 'keys' && /ctrl\+(shift\+)?[sop]$|f12$/i.test(s.chord)) ? 2000 : 700); // a window for saving, opening or printing takes its time
           const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch((e: unknown) => { if (e instanceof Replan || e instanceof Refused) return null; throw e; });
           const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : head;
         }),
       }));
       /** Wait for the screen to become quiet, so the next look is not of a half-drawn page. */
-      const settle = async (signal: AbortSignal, l: Lane): Promise<void> => { signal.throwIfAborted(); if (l === 'desktop') await hands.ask('settle', { quiet: 60, ms: 1200 }); else await new Promise((r) => setTimeout(r, 80)); };
+      const settle = async (signal: AbortSignal, l: Lane, was?: { front: number; gen?: number }, idle = 700): Promise<void> => {
+        signal.throwIfAborted(); if (l !== 'desktop') { await new Promise((r) => setTimeout(r, 80)); return; } await hands.ask('settle', { quiet: 60, ms: 1200 });
+        // A dialog or a new line in a list can take half a second. Without waiting for it the look would show the screen as it was before.
+        if (!was || was.gen === undefined) return; let m = was, seen = false, last = Date.now(); for (const t0 = Date.now(); Date.now() - t0 < 3000; await sleep(120, signal)) { const now = await c.desktop.changed(m); if (now === undefined) return; if (now) { seen = true; last = Date.now(); m = await c.desktop.mark(); } else if (Date.now() - last > (seen ? 350 : idle)) return; }
+      };
       ctx.tools.register(defineTool({
         name: 'volume', title: 'Change the volume', description: 'Set the laptop volume (level 0-100), change it by some points, or mute.', input: z.object({ level: z.number().min(0).max(100).optional(), by: z.number().min(-100).max(100).optional(), mute: z.boolean().optional() }), risk: 1, kind: 'local', reversible: true, available,
         preview: (a) => (a.mute !== undefined ? (a.mute ? 'Mute the sound' : 'Turn the sound back on') : a.level !== undefined ? `Volume to ${a.level}%` : `Volume by ${a.by ?? 0}`),
