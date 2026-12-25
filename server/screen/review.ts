@@ -22,7 +22,7 @@ const FRAME = /^applicationframehost(\.exe)?$/i;
 /** Start menu names of programs that run commands or change the system. The owner may open them; a plan may not without asking. */
 const RUNS = /\b(command prompt|cmd|terminal|power ?shell|pwsh|bash|wsl|ubuntu|debian|registry|regedit|run|task manager|services|component services|group policy|computer management|disk management|diskpart|task scheduler|remote desktop|recovery|uninstall\w*|remove|reset|developer|x64|x86|git|node(\.js)?|python|idle)\b/i;
 /** Well-known programs that only open. A plan may open these, and any program the owner named. */
-const PLAIN_APPS = /^(calculator|character map|notepad|paint|google chrome|microsoft edge|(mozilla )?firefox|(microsoft )?(word|excel|powerpoint|onenote|outlook|teams)( \(new\)| \(classic\)| \d+)?|file explorer|(windows )?settings|(microsoft )?photos|clock|calendar|mail|weather|whatsapp|spotify|vlc media player|media player|snipping tool|sticky notes)$/i;
+const PLAIN_APPS = /^(calculator|character map|notepad|paint|ms paint|google chrome|microsoft edge|(mozilla )?firefox|(microsoft )?(word|excel|powerpoint|onenote|outlook|teams)( \(new\)| \(classic\)| \d+)?|file explorer|(windows )?settings|control panel|(microsoft )?photos|clock|calendar|mail|weather|whatsapp|spotify|vlc media player|media player|windows media player|snipping tool|sticky notes|wordpad)$/i;
 /** Endings nobody says: "zoom" is Zoom Workplace, but it is not Zoom Cleaner. */
 const ENDING = /( (workplace|desktop|app|client|player|reader|launcher|browser|x64|64-bit|v?\d[\d.]*|\([^)]*\)))+$/i;
 /** Programs that keep what is typed on this computer. */

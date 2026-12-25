@@ -88,7 +88,15 @@ export default defineModule({
       const back = ctx.services.tryGet('improve')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key)) { drop(); return no; }
       if (c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
-      o.signal.throwIfAborted(); if (!ready()) { drop(); return no; }
+      o.signal.throwIfAborted(); if (!ready()) {
+        drop();
+        // A screen job with no hands must say so. Passing it to the chat would look like Jarvis tried and then answered about something else.
+        if (PLANISH.test(key) && !notPlan(key)) {
+          const why = c?.status().note ?? (process.platform === 'win32' ? 'Screen control is not ready, so I cannot open or use programs here.' : 'Screen control works on Windows only.');
+          return { handled: true, lane: 'instant', say: why, ok: false, ms: ms() };
+        }
+        return no;
+      }
       if (Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
       const hit: Hit = instant(o.text, context()), mac = hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       const planned = !hit && !mac && brain && PLANISH.test(key) && !notPlan(key); if (!hit && !mac && !planned) { drop(); return no; }

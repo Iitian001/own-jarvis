@@ -135,17 +135,36 @@ export class Job {
   }
   private async finish(by: By): Promise<void> { const f = this.last; if (!f) throw new Replan('There is nothing prepared to finish.'); this.last = undefined; await this.d.control.finish(f, this.lane, { run: this.run, by, ownerText: this.ownerText, signal: this.signal }); this.saidBack = 'Done.'; }
 
-  /** Works something out in the Calculator by pressing its buttons, then reads what it shows. Names as in Windows in English; anything else goes on to the planner. */
+  /** Works something out in the Calculator by pressing its buttons, then reads what it shows. English Windows names first, then the digit or sign on the button. */
   private async sum(a: Extract<Act, { do: 'sum' }>, by: By): Promise<void> {
     await this.start('Calculator', by); await this.step({ do: 'keys', chord: 'esc' }, by); // clears what was there
-    const presses = [...a.a, a.op, ...a.b, '='].map((k): Extract<Step, { do: 'press' }> => ({ do: 'press', at: { name: KEY_NAMES[k]! } }));
-    try { for (const [i, p] of presses.entries()) { this.ahead = () => Promise.resolve(presses.slice(i + 1)); await this.named(p, by, 6000); } } finally { this.ahead = undefined; }
+    const keys = [...a.a, a.op, ...a.b, '='];
+    try {
+      for (const [i, k] of keys.entries()) {
+        this.ahead = async () => { const l = await this.see1(), rest: Step[] = []; for (const n of keys.slice(i + 1)) { const hit = calcHit(l, n); if (!hit) break; rest.push({ do: 'press', at: { ref: hit.ref } }); } return rest; };
+        await this.pressCalc(k, by);
+      }
+    } finally { this.ahead = undefined; }
     const x = +a.a, y = +a.b, want = { '+': x + y, '-': x - y, '*': x * y, '/': x / y }[a.op], asked = `${a.a} ${a.op} ${a.b}`; let shows: string | undefined;
     for (const end = Date.now() + 1500; ; ) {
-      const l = await this.d.control.look(this.lane, { signal: this.signal, run: this.run }); shows = l.controls.map((c) => /^display is (.+)$/i.exec(c.name)?.[1]).find(Boolean) ?? shows; const n = Number(shows?.replace(/[^\d.eE-]/g, '') || NaN);
+      const l = await this.d.control.look(this.lane, { signal: this.signal, run: this.run }); shows = l.controls.map((c) => /^display is (.+)$/i.exec(c.name)?.[1] ?? (/^(?:result|display)\s*[:=]?\s*(.+)$/i.exec(c.name)?.[1])).find(Boolean) ?? shows; const n = Number(shows?.replace(/[^\d.eE-]/g, '') || NaN);
       if (Math.abs(n - want) <= Math.abs(want) * 1e-9) { this.saidBack = `${asked} = ${shows}`; return; } if (Date.now() > end) break; await sleep(60, this.signal);
     }
     this.saidBack = shows ? `The calculator shows ${shows} for ${asked}.` : `I pressed ${asked}, but I cannot read the answer from the calculator.`;
+  }
+  /** One calculator key: the first alias that is on the screen, exactly once. No guess, and no silent skip. */
+  private async pressCalc(k: string, by: By): Promise<void> {
+    const aliases = KEY_ALIASES[k] ?? [k];
+    for (const end = Date.now() + 6000; ; ) {
+      const l = await this.see1(), hit = calcHit(l, k);
+      if (hit) { try { await this.step({ do: 'press', at: { ref: hit.ref } }, by); return; } catch (e) { if (!(e instanceof Moved)) throw e; } }
+      const many = aliases.flatMap((a) => l.controls.filter((c) => /^button\b/.test(c.role) && sameName(c.name, a)).map((c) => c.name));
+      if (many.length > 1) throw new Unsure(`I see more than one "${aliases[0]}" on the calculator. I stopped.`);
+      const named = l.controls.filter((c) => /^button\b/.test(c.role) && c.name.trim()).length;
+      if (!named && l.controls.some((c) => /^button\b/.test(c.role))) throw new Refused('now', `I cannot work this out: this calculator's buttons have no names I can press. I stopped.`);
+      if (Date.now() > end) throw new Refused('now', named ? `I cannot work this out: this calculator has no button called ${aliases[0]}. I stopped.` : `I cannot work this out: this calculator's buttons have no names I can press. I stopped.`);
+      await sleep(40, this.signal); await this.d.control.clear(this.signal);
+    }
   }
 
   private async line(l: string, by: By): Promise<void> {
@@ -195,7 +214,17 @@ export class Job {
     }
   }
 }
-const KEY_NAMES: Record<string, string> = { 0: 'Zero', 1: 'One', 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven', 8: 'Eight', 9: 'Nine', '.': 'Decimal separator', '+': 'Plus', '-': 'Minus', '*': 'Multiply by', '/': 'Divide by', '=': 'Equals' };
+/** Names a calculator button may carry. English Windows first, then the digit or sign itself. */
+const KEY_ALIASES: Record<string, string[]> = {
+  0: ['Zero', '0'], 1: ['One', '1'], 2: ['Two', '2'], 3: ['Three', '3'], 4: ['Four', '4'], 5: ['Five', '5'], 6: ['Six', '6'], 7: ['Seven', '7'], 8: ['Eight', '8'], 9: ['Nine', '9'],
+  '.': ['Decimal separator', 'Decimal', 'Point', '.'], '+': ['Plus', 'Add', '+'], '-': ['Minus', 'Subtract', '-'], '*': ['Multiply by', 'Multiply', 'Times', '*', '×'], '/': ['Divide by', 'Divide', '/', '÷'], '=': ['Equals', 'Equal', '='],
+};
+const sameName = (a: string, b: string): boolean => a === b || a.toLowerCase() === b.toLowerCase();
+/** The one button for this key, or nothing. Two buttons with the same alias are left for the caller to refuse. */
+const calcHit = (l: Look, k: string): Look['controls'][number] | undefined => {
+  for (const a of KEY_ALIASES[k] ?? [k]) { const m = l.controls.filter((c) => /^button\b/.test(c.role) && sameName(c.name, a)); if (m.length === 1) return m[0]; if (m.length > 1) return undefined; }
+  return undefined;
+};
 /** A plan line that is one plain step in the window in front. Everything else ends what one question may cover. */
 function simple(l: string): Step | undefined {
   let m: RegExpExecArray | null; if ((m = /^press (.+)$/.exec(l))) return { do: 'press', at: { name: m[1]! } }; if ((m = /^fill \* = (.*)$/.exec(l))) return { do: 'type', text: m[1]! };
