@@ -35,6 +35,8 @@
 | Notepad, File Explorer, Settings, Paint, Control Panel, windows side by side, copy between programs | ✅ Windows Server, 🟡 Windows 11 | Windows (`programs-live.ts`). On Windows 11 some checks still fail, see `docs/PLAN.md`. Never on the laptop |
 | "email (name) subject ... saying ..." in the browser: asks once, Yes sends, No does not | 🟡 | Windows, on film, on a practice mail page |
 | Sending a WhatsApp or Telegram message | 🟡 | Windows, in a normal Edge, on practice pages: one question, sent once. Never on the real sites |
+| Downloads: 3 doomsday pictures, "doomsday ki 2 photo download karo", one address, "open them", small previews, Sources.txt, mark of the web, Stop, no YouTube, no home network, no page | ✅ | Windows 11, 25 Dec (`media-live.ts`), typed into the real page, with the real internet; the pictures were looked at |
+| Downloads: a video | 🟡 | The one run on Windows brought no video. Repaired since, then seen only on Linux with the real internet: a solar storm and a hurricane from NASA arrive and play. Videos of Wikimedia Commons (meteor, lightning, volcano) were refused there with "too many requests" for that shared address; whether the laptop gets them is not known. GitHub started no more machines (its spending limit) |
 | Email | 🟡 | Practice mail server |
 | Jarvis improves its own code, restarts, goes back | 🟡 | Windows and Linux, practice AI |
 | "Plan limit reached" message, and going on afterwards | 🟡 | Practice AI |

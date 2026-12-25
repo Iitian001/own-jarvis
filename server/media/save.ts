@@ -28,7 +28,7 @@ export async function save(url: string, o: Opts): Promise<Saved> {
   const quick = new AbortController(), signal = AbortSignal.any([o.signal, quick.signal]); let clock = setTimeout(() => quick.abort(new Error('It took too long.')), LIMIT.time[o.kind ?? 'picture']); let tmp = '', out: fs.promises.FileHandle | undefined, body: import('node:http').IncomingMessage | undefined;
   try {
     const r = await safeStream(url, { signal, lookup: o.lookup, headers: o.headers, see: (u) => { const no = closedSite(u.hostname); if (no) throw new Error(closedSay(no)); } }); body = r.body; body.on('error', () => {});
-    if (r.status !== 200) throw new Error(r.status === 404 || r.status === 410 ? 'There is no file at that address any more.' : r.status === 401 || r.status === 403 ? 'That site does not give this file to me.' : `The site answered ${r.status}.`);
+    if (r.status !== 200) throw new Error(r.status === 404 || r.status === 410 ? 'There is no file at that address any more.' : r.status === 401 || r.status === 403 ? 'That site does not give this file to me.' : r.status === 429 || r.status === 503 ? 'That site is busy and asks me to come back later.' : `The site answered ${r.status}.`);
     if (body.headers['content-encoding'] && body.headers['content-encoding'] !== 'identity') throw new Error('The site sent the file packed, so I cannot check it.');
     let head: Buffer = Buffer.alloc(0), what: ReturnType<typeof sniff>, n = 0, max = 0, dir = '';
     const begin = async (): Promise<void> => {

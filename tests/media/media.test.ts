@@ -8,6 +8,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { defineModule, type ModuleContext } from '../../server/core/module.ts';
 import fastlane from '../../server/fastlane/module.ts';
+import { calm } from '../../server/media/get.ts';
 import { mediaModule, type Fake } from '../../server/media/module.ts';
 import { fileName, save, sniff } from '../../server/media/save.ts';
 import { fits, plain, terms, type Item } from '../../server/media/sources.ts';
@@ -16,11 +17,11 @@ import tools from '../../server/tools/module.ts';
 import { autoAnswer, tempDir, testApp } from '../helpers.ts';
 
 const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(9000, 7)]), MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(200_000, 1)]);
-let server: http.Server, stuck = 0; const real = http.get;
+let server: http.Server, stuck = 0, busy = 0; const real = http.get;
 before(async () => {
   server = http.createServer((q, r) => {
     const p = q.url!; const send = (b: Buffer | string, h: http.OutgoingHttpHeaders = {}) => { r.writeHead(200, { 'content-length': Buffer.byteLength(b), ...h }); r.end(b); };
-    if (p.startsWith('/pic')) return send(JPG, { 'content-type': 'text/plain' }); if (p.startsWith('/vid')) return send(MP4); if (p === '/page.jpg') return send('<!DOCTYPE html><html></html>', { 'content-type': 'image/jpeg' }); if (p === '/x.svg') return send('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', { 'content-type': 'image/svg+xml' }); if (p === '/prog.jpg') return send(Buffer.concat([Buffer.from('MZ'), Buffer.alloc(9000)]), { 'content-type': 'image/jpeg' });
+    if (p.startsWith('/pic')) return send(JPG, { 'content-type': 'text/plain' }); if (p.startsWith('/busy')) { busy++; r.writeHead(429, { 'retry-after': '600' }); return r.end(); } if (p.startsWith('/vid')) return send(MP4); if (p === '/page.jpg') return send('<!DOCTYPE html><html></html>', { 'content-type': 'image/jpeg' }); if (p === '/x.svg') return send('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', { 'content-type': 'image/svg+xml' }); if (p === '/prog.jpg') return send(Buffer.concat([Buffer.from('MZ'), Buffer.alloc(9000)]), { 'content-type': 'image/jpeg' });
     if (p === '/home.jpg') { r.writeHead(302, { location: 'http://192.168.1.1/a.jpg' }); return r.end(); } if (p === '/tube.jpg') { r.writeHead(302, { location: 'http://www.youtube.com/a.jpg' }); return r.end(); } if (p === '/to.jpg') { r.writeHead(302, { location: 'http://files.example.org/pic-b.jpg' }); return r.end(); } if (p === '/big.jpg') { r.writeHead(200, { 'content-length': 90e6 }); r.write(JPG); return; }
     if (p === '/endless.jpg') { r.writeHead(200); r.write(JPG); const t = setInterval(() => { if (!r.write(Buffer.alloc(3e6))) return; }, 1); r.on('close', () => clearInterval(t)); return; } if (p === '/short.jpg') { r.writeHead(200, { 'content-length': 50_000 }); r.write(JPG); setTimeout(() => r.destroy(), 30); return; }
     if (p.startsWith('/slow')) { stuck++; r.writeHead(200, { 'content-length': 1e6 }); r.write(JPG); r.on('close', () => { stuck--; }); return; } r.writeHead(404); r.end();
@@ -69,6 +70,13 @@ test('a sentence brings files with their sources, and a bad one is replaced', as
     const f = await r.say('download a video from youtube'); assert.ok(f.handled && !f.ok); assert.match(f.say!, /YouTube does not allow/);
     const call = r.ctx.db.prepare("select id from tool_calls where name='download_media' order by started limit 1").pluck().get() as string; assert.ok(call); q.off();
   } finally { await r.end(); }
+});
+test('a library that says "not so fast" is left alone, and another one is taken; without another the owner hears why', async () => {
+  const v = (n: string, url: string): Item => item(n, { kind: 'video', title: `Lightning solar flare eruption lava storm ${n}`, urls: [url], seconds: 20 }), many = ['1', '2', '3', '4', '5'].map((n) => v(n, `${at}/busy-${n}`)); let nasa = true;
+  const r = await rig({ seed: 0, look: async (q) => (q.startsWith('NASA:') && nasa ? [v('n', 'http://other.example.org/vid.mp4')] : many) }); try {
+    const x = await r.say('doomsday ki ek video download karo'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.equal(busy, 3, 'one more try, then two refusals are enough'); nasa = false;
+    const y = await r.say('download a video of a volcano'); assert.ok(y.handled && !y.ok); assert.match(y.say!, /busy.*ten minutes/); assert.equal(busy, 3, 'not asked again before the time is over');
+  } finally { calm(); await r.end(); }
 });
 test('Stop in the middle: finished files stay, half ones go', async () => {
   const r = await rig({ look: async () => [item('1'), item('s', { urls: [`${at}/slow-1.jpg`] }), item('t', { urls: [`${at}/slow-2.jpg`] })] }); try {
