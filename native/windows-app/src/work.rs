@@ -15,7 +15,7 @@ pub struct Ask { pub id: String, pub digest: String, pub title: String, pub kind
 pub struct Mark { pub rect: [i32; 4], pub what: String, pub at: Instant }
 #[derive(Default)]
 struct Mission { goal: String, live: bool, agents: HashMap<String, bool> }
-pub struct Work { pub turns: Vec<Turn>, pub asks: Vec<Ask>, pub mark: Option<Mark>, pub screen: String, pub note: String, pub theme: String, pub auto: bool, pub calm: bool, pub halted: bool, pub online: bool, missions: HashMap<String, Mission>, /** something went wrong with what the bar sent */ pub error: Option<String> }
+pub struct Work { pub turns: Vec<Turn>, pub asks: Vec<Ask>, pub mark: Option<Mark>, pub screen: String, pub note: String, pub theme: String, pub auto: bool, pub calm: bool, pub halted: bool, pub online: bool, missions: HashMap<String, Mission>, /** what comes next on the screen, until it is done */ next: String, /** what the microphone does: listening, hearing ... */ pub voice: String, /** the words heard so far */ pub heard: String, /** something went wrong with what the bar sent */ pub error: Option<String> }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { Work, Ask, Done }
@@ -49,9 +49,9 @@ fn ask(a: &Value, now: Instant) -> Option<Ask> {
 }
 
 impl Work {
-    pub fn new() -> Work { Work { turns: vec![], asks: vec![], mark: None, screen: "off".into(), note: String::new(), theme: "halcyon".into(), auto: false, calm: false, halted: false, online: false, missions: Default::default(), error: None } }
+    pub fn new() -> Work { Work { turns: vec![], asks: vec![], mark: None, screen: "off".into(), note: String::new(), theme: "halcyon".into(), auto: false, calm: false, halted: false, online: false, missions: Default::default(), next: String::new(), voice: String::new(), heard: String::new(), error: None } }
     /// The connection is gone: nothing that was "in progress" can be trusted, and no question can be answered.
-    pub fn lost(&mut self, now: Instant) { self.online = false; self.asks.clear(); self.mark = None; self.screen = "off".into(); self.missions.clear(); for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); t.bad = true; if t.answer.is_empty() { t.answer = "The connection to Jarvis was lost.".into() } } }
+    pub fn lost(&mut self, now: Instant) { self.online = false; self.asks.clear(); self.mark = None; self.next.clear(); self.voice.clear(); self.heard.clear(); self.screen = "off".into(); self.missions.clear(); for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); t.bad = true; if t.answer.is_empty() { t.answer = "The connection to Jarvis was lost.".into() } } }
     fn at(&mut self, f: impl Fn(&Turn) -> bool) -> Option<&mut Turn> { self.turns.iter_mut().rev().find(|t| f(t)) }
     fn add(&mut self, talk: String, run: String, words: String) -> &mut Turn { self.turns.push(Turn { talk, id: String::new(), run, words, steps: vec![], status: "thinking".into(), note: String::new(), answer: String::new(), bad: false, screen: false, end: None }); if self.turns.len() > LIVE { self.turns.remove(0); } self.turns.last_mut().unwrap() }
     /// The newest turn of one conversation.
@@ -84,9 +84,11 @@ impl Work {
             }
             "tool.progress" => { let (c, n) = (s(&e["callId"]), line(e["note"].as_str().unwrap_or(""), 120)); if n.is_empty() { return false } if let Some(t) = self.at(|t| t.steps.iter().any(|x| x.call == c)) { t.note = n } else { return false } }
             "tool.end" => { let c = s(&e["callId"]); let ok = e["ok"] == true; let Some(x) = self.turns.iter_mut().rev().flat_map(|t| t.steps.iter_mut()).find(|x| x.call == c) else { return false }; x.is = if ok { Is::Ok } else { Is::Bad } }
-            "screen.action" => { let run = s(&e["runId"]); let i = self.turns.iter().rposition(|t| !run.is_empty() && t.run == run).or_else(|| self.turns.iter().rposition(|t| t.end.is_none())); let Some(i) = i else { return false }; let t = &mut self.turns[i]; t.screen = true; if t.run.is_empty() { t.run = run } t.steps.push(Step { call: String::new(), text: line(e["text"].as_str().unwrap_or(""), 160), is: if e["ok"] == true { Is::Ok } else { Is::Bad } }); if t.steps.len() > 200 { t.steps.remove(0); } }
-            "screen.status" => { let st = &e["status"]; self.screen = s(&st["state"]); self.note = s(&st["note"]); if self.using_screen() { if let Some(t) = self.at(|t| t.end.is_none()) { t.screen = true } } else { self.mark = None } }
-            "screen.target" => { let r: Vec<i32> = e["rect"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as i32)).collect()).unwrap_or_default(); self.mark = if r.len() == 4 && r[2] > 0 && r[3] > 0 { Some(Mark { rect: [r[0], r[1], r[2], r[3]], what: line(e["what"].as_str().unwrap_or(""), 90), at: now }) } else { None } }
+            "screen.action" => { self.next.clear(); let run = s(&e["runId"]); let i = self.turns.iter().rposition(|t| !run.is_empty() && t.run == run).or_else(|| self.turns.iter().rposition(|t| t.end.is_none())); let Some(i) = i else { return false }; let t = &mut self.turns[i]; t.screen = true; if t.run.is_empty() { t.run = run } t.steps.push(Step { call: String::new(), text: line(e["text"].as_str().unwrap_or(""), 160), is: if e["ok"] == true { Is::Ok } else { Is::Bad } }); if t.steps.len() > 200 { t.steps.remove(0); } }
+            "screen.status" => { let st = &e["status"]; self.screen = s(&st["state"]); self.note = s(&st["note"]); if self.using_screen() { if let Some(t) = self.at(|t| t.end.is_none()) { t.screen = true } } else { self.mark = None; self.next.clear() } }
+            "voice.status" => { let v = s(&e["status"]["state"]); if v == self.voice { return false } if v == "listening" { self.heard.clear() } self.voice = v }
+            "voice.transcript" => self.heard = line(e["transcript"]["text"].as_str().unwrap_or(""), 160),
+            "screen.target" => { let r: Vec<i32> = e["rect"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as i32)).collect()).unwrap_or_default(); self.mark = if r.len() == 4 && r[2] > 0 && r[3] > 0 { Some(Mark { rect: [r[0], r[1], r[2], r[3]], what: line(e["what"].as_str().unwrap_or(""), 90), at: now }) } else { None }; self.next = line(e["what"].as_str().unwrap_or(""), 90) }
             "approval.request" => { let Some(a) = ask(&e["approval"], now) else { return false }; self.asks.retain(|x| x.id != a.id); self.asks.push(a) }
             "approval.resolved" => { let id = s(&e["id"]); self.asks.retain(|a| a.id != id); if e["status"] != "approved" && e["status"] != "used" { self.mark = None } }
             "stopped" => { self.asks.clear(); self.mark = None; for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); if t.answer.is_empty() { t.answer = "Stopped.".into() } } }
@@ -109,7 +111,7 @@ impl Work {
         if let Some(a) = self.asks.first() { let n = self.asks.len() - 1; return Some(Show { kind: Kind::Ask, head: a.kind.clone(), words: a.title.clone(), steps: vec![], earlier: n, answer: a.text.clone(), foot: a.why.clone(), shape: Shape::Gem, bad: false }) }
         if let Some(t) = t {
             let own = self.screen == "owner-has-control"; let head = if own { if self.note.starts_with("Paused") { "Paused" } else { "You have control" } } else if self.using_screen() { "Using your screen" } else { match t.status.as_str() { "writing" => "Answering", "working" => "Working", "waiting-for-ok" => "Needs your OK", _ => "Thinking" } };
-            let (mut steps, mut earlier) = from(t, 5); let next = if own { self.note.clone() } else if let Some(m) = &self.mark { m.what.clone() } else if steps.last().is_none_or(|x| x.0 != Is::Now) && self.using_screen() { "Looking at the screen".into() } else { String::new() };
+            let (mut steps, mut earlier) = from(t, 5); let next = if own { self.note.clone() } else if !self.next.is_empty() { self.next.clone() } else if steps.last().is_none_or(|x| x.0 != Is::Now) && self.using_screen() { "Looking at the screen".into() } else { String::new() };
             if !next.is_empty() { if steps.len() == 5 { steps.remove(0); earlier += 1 } steps.push((Is::Now, next)) }
             return Some(Show { kind: Kind::Work, head: head.into(), words: line(&t.words, 160), steps, earlier, answer: line(&plain(&t.answer), 260), foot: if self.using_screen() { "Esc twice stops. Your mouse pauses it.".into() } else { "Ctrl+Alt+Space, then Stop.".into() }, shape: if self.using_screen() { Shape::Iris } else if t.status == "writing" { Shape::Voice } else { Shape::Knot }, bad: false })
         }
@@ -117,8 +119,6 @@ impl Work {
         let t = self.turns.last().filter(|t| bar != Some(t.talk.as_str()) && !t.answer.is_empty())?; let age = now.duration_since(t.end?); if age > rest(&t.answer) { return None }
         let (steps, earlier) = from(t, 3); Some(Show { kind: Kind::Done, head: if t.bad { "That did not work".into() } else { "Done".into() }, words: line(&t.words, 160), steps, earlier, answer: line(&plain(&t.answer), 420), foot: String::new(), shape: Shape::Halo, bad: t.bad })
     }
-    /// When the finished work leaves the glass by itself.
-    pub fn leaves(&self) -> Option<Instant> { let t = self.turns.last()?; Some(t.end? + rest(&t.answer)) }
 }
 /// Long enough to read it: 4 to 12 seconds.
 fn rest(answer: &str) -> Duration { Duration::from_millis((3500 + answer.chars().count() as u64 * 35).min(12_000)) }

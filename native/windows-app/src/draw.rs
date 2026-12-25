@@ -21,32 +21,39 @@ fn button(a: &Art, p: &Pen, r: [f32; 4], t: &str, back: Rgb, on: Rgb, full: bool
 #[allow(clippy::too_many_arguments)]
 fn long(p: &Pen, t: &Text, r: [f32; 4], at: f32, max: f32, k: &Look, c: Rgb) { p.only(r); p.text(t, r[0], r[1] - at, c); p.free(); if max > 0.5 { let h = r[3] - r[1]; let n = (h * h / (h + max)).max(24.0); let y = r[1] + (h - n) * (at / max).clamp(0.0, 1.0); p.fill([r[2] + 6.0, r[1], r[2] + 9.0, r[3]], 1.5, k.line, 0.25); p.fill([r[2] + 6.0, y, r[2] + 9.0, y + n], 1.5, k.accent, 0.9) } }
 
+/// A microphone around (x, y), 44 points of room. Filled while Jarvis listens.
+fn mike(p: &Pen, x: f32, y: f32, k: &Look, on: bool) {
+    let c = if on { p.dot(x, y, 18.0, k.accent, 1.0); k.on } else { k.dim }; p.fill([x - 3.6, y - 10.0, x + 3.6, y + 2.5], 3.6, c, 1.0);
+    p.only([x - 9.0, y - 1.5, x + 9.0, y + 8.0]); p.frame([x - 6.6, y - 9.0, x + 6.6, y + 5.6], 6.6, c, 1.0, 1.7); p.free(); p.line(x, y + 5.6, x, y + 9.6, c, 1.0, 1.7); p.line(x - 4.0, y + 9.6, x + 4.0, y + 9.6, c, 1.0, 1.7);
+}
+
 /* ---------- the bar ---------- */
-pub struct Bar<'a> { pub text: &'a str, pub sel: (u32, u32), /** the caret is there to see */ pub blink: bool, pub focus: bool, pub hint: &'a str, pub chips: &'a [String], /** the owner's last sentence and what came of it */ pub words: &'a str, pub steps: &'a [(Is, String)], pub note: &'a str, pub answer: &'a str, pub bad: bool, pub busy: bool, pub error: &'a str, pub foot: &'a str, pub scroll: f32, /** keep the end in sight */ pub follow: bool, /** the most the answer may take */ pub room: f32 }
+pub struct Bar<'a> { pub text: &'a str, pub sel: (u32, u32), /** the caret is there to see */ pub blink: bool, pub focus: bool, pub hint: &'a str, pub chips: &'a [String], /** the owner's last sentence and what came of it */ pub words: &'a str, pub steps: &'a [(Is, String)], pub note: &'a str, pub answer: &'a str, pub bad: bool, pub busy: bool, pub error: &'a str, pub foot: &'a str, pub scroll: f32, /** keep the end in sight */ pub follow: bool, /** the most the answer may take */ pub room: f32, /** the microphone key; true while Jarvis listens */ pub mic: bool }
 pub struct BarOut { pub out: Out, pub scroll: f32 }
 /// The place of the text field: text layout, its left and top.
-pub fn field(a: &Art, t: &str) -> Result<(Text, f32, f32)> { Ok((a.text(t, 19.0, false, BAR - 84.0 - 28.0, Fit::Wrap)?, EDGE + 84.0, EDGE + 22.0)) }
+pub fn field(a: &Art, t: &str) -> Result<(Text, f32, f32)> { Ok((a.text(t, 19.0, false, BAR - 84.0 - 66.0, Fit::Wrap)?, EDGE + 84.0, EDGE + 22.0)) }
 pub fn bar(a: &Art, old: Option<Pic>, s: f32, k: &Look, b: &Bar) -> Result<BarOut> {
     let (t, tx, ty) = field(a, b.text)?; let shown = t.h.min(27.0 * 6.0); let (mut cx, mut cy) = (0.0, 0.0); let mut m = Default::default(); unsafe { t.l.HitTestTextPosition(b.sel.1, false, &mut cx, &mut cy, &mut m)?; } let up = (cy + 27.0 - shown).max(0.0); let top = (22.0 + shown + 20.0).max(70.0);
     let inner = BAR - 48.0; let talk = !b.words.is_empty() || !b.answer.is_empty() || !b.error.is_empty() || !b.chips.is_empty(); let words = a.text(b.words, 13.5, false, inner - 14.0, Fit::Lines(2))?; let list = rows(a, b.steps, inner)?; let note = a.text(b.note, 13.5, false, inner, Fit::One)?; let ans = a.text(b.answer, 15.0, false, inner - 14.0, Fit::Wrap)?; let err = a.text(b.error, 13.5, false, inner, Fit::Wrap)?; let foot = a.text(b.foot, 12.0, false, 420.0, Fit::One)?;
+    let mut chips = vec![]; let mut at = EDGE + 24.0; for c in b.chips { let q = a.text(c, 12.5, false, 180.0, Fit::One)?; let r = [at, EDGE + top + 14.0, at + q.w + 20.0, EDGE + top + 40.0]; at = r[2] + 8.0; chips.push((q, r)) }
     let see = ans.h.min(b.room); let max = (ans.h - see).max(0.0); let scroll = if b.follow { max } else { b.scroll.clamp(0.0, max) }; let gap = |on: bool, h: f32| if on { h } else { 0.0 };
     let body = if talk { 14.0 + gap(!b.chips.is_empty(), 36.0) + gap(!b.error.is_empty(), err.h + 12.0) + gap(!b.words.is_empty(), words.h + 12.0) + gap(!list.is_empty(), tall(&list) + 6.0) + gap(!b.note.is_empty(), note.h + 10.0) + gap(!b.answer.is_empty(), see + 14.0) } else { 0.0 }; let h = top + body + if talk { 46.0 } else { 0.0 };
     let mut pic = fresh(a, old, BAR + 2.0 * EDGE, h + 2.0 * EDGE, s)?; let mut zones = vec![]; let pane = [EDGE, EDGE, EDGE + BAR, EDGE + h]; let lit = if b.bad { k.attn } else { k.accent }; let core = [EDGE + 12.0, EDGE + 5.0, 60.0];
     pic.paint(pane, 20.0, k, lit, [EDGE + 42.0, EDGE + 35.0, 190.0], |p| {
-        p.only([tx - 2.0, ty, EDGE + BAR - 20.0, ty + shown + 2.0]);
+        mike(p, EDGE + BAR - 40.0, EDGE + 35.0, k, b.mic); p.only([tx - 2.0, ty, EDGE + BAR - 62.0, ty + shown + 2.0]);
         if b.sel.0 != b.sel.1 { let mut r = [Default::default(); 16]; let mut n = 0; unsafe { let r: &mut [windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS] = &mut r; if t.l.HitTestTextRange(b.sel.0.min(b.sel.1), b.sel.0.abs_diff(b.sel.1), tx, ty - up, Some(r), &mut n).is_ok() { for q in &r[..n as usize] { p.fill([q.left, q.top, q.left + q.width, q.top + q.height], 3.0, k.accent, 0.30) } } } }
-        if b.text.is_empty() { if let Ok(x) = a.text(b.hint, 19.0, false, BAR - 112.0, Fit::One) { p.text(&x, tx, ty, k.faint) } } else { p.text(&t, tx, ty - up, k.text) }
+        if b.text.is_empty() { if let Ok(x) = a.text(b.hint, 19.0, false, BAR - 150.0, Fit::One) { p.text(&x, tx, ty, k.faint) } } else { p.text(&t, tx, ty - up, k.text) }
         if b.focus && b.blink { p.fill([tx + cx - 0.5, ty + cy - up + 2.0, tx + cx + 1.5, ty + cy - up + 25.0], 1.0, k.accent, 1.0) } p.free();
         let (x, mut y) = (EDGE + 24.0, EDGE + top); if !talk { return } p.line(x, y, x + inner, y, k.line, 0.35, 1.0); y += 14.0;
-        if !b.chips.is_empty() { let mut at = x; for c in b.chips { if let Ok(q) = a.text(c, 12.5, false, 260.0, Fit::One) { p.fill([at, y, at + q.w + 20.0, y + 26.0], 8.0, k.raised, 1.0); p.frame([at, y, at + q.w + 20.0, y + 26.0], 8.0, k.line, 0.6, 1.0); p.text(&q, at + 10.0, y + 4.0, k.dim); at += q.w + 28.0 } } y += 36.0 }
+        if !b.chips.is_empty() { for (q, r) in &chips { p.fill(*r, 8.0, k.raised, 1.0); p.frame(*r, 8.0, k.line, 0.6, 1.0); p.text(q, r[0] + 10.0, r[1] + 4.0, k.dim) } y += 36.0 }
         if !b.error.is_empty() { p.text(&err, x, y, k.attn); y += err.h + 12.0 }
         if !b.words.is_empty() { p.fill([x, y + 1.0, x + 2.0, y + words.h - 1.0], 1.0, k.accent, 1.0); p.text(&words, x + 14.0, y, k.dim); y += words.h + 12.0 }
         if !list.is_empty() { y = put(p, &list, x, y, k) + 6.0 } if !b.note.is_empty() { p.text(&note, x, y, k.faint); y += note.h + 10.0 }
         if !b.answer.is_empty() { long(p, &ans, [x, y, x + inner - 14.0, y + see], scroll, max, k, if b.bad { k.attn } else { k.text }) }
         let y = EDGE + h - 42.0; let right = EDGE + BAR - 14.0; button(a, p, [right - 126.0, y, right, y + 30.0], "Open in Jarvis", k.accent, k.text, false, k.line); if b.busy { button(a, p, [right - 204.0, y, right - 134.0, y + 30.0], "Stop", k.attn, k.on_attn, true, k.line) } p.text(&foot, x, y + 7.0, k.faint);
     })?;
-    if talk { let y = EDGE + h - 42.0; let right = EDGE + BAR - 14.0; zones.push((Id::Open, [right - 126.0, y, right, y + 30.0])); if b.busy { zones.push((Id::Stop, [right - 204.0, y, right - 134.0, y + 30.0])) } if !b.chips.is_empty() { zones.push((Id::Chip, [EDGE + 24.0, EDGE + top + 14.0, EDGE + BAR - 24.0, EDGE + top + 40.0])) } if !b.answer.is_empty() { zones.push((Id::Body, [EDGE, EDGE + top + 1.0, EDGE + BAR, y - 4.0])) } }
-    zones.push((Id::Field, [EDGE, EDGE, EDGE + BAR, EDGE + top])); zones.push((Id::Pane, pane)); Ok(BarOut { out: Out { pic, core, zones, max }, scroll })
+    if talk { let y = EDGE + h - 42.0; let right = EDGE + BAR - 14.0; zones.push((Id::Open, [right - 126.0, y, right, y + 30.0])); if b.busy { zones.push((Id::Stop, [right - 204.0, y, right - 134.0, y + 30.0])) } for (i, (_, r)) in chips.iter().enumerate() { zones.push((Id::Chip(i as u8), *r)) } if !b.answer.is_empty() { zones.push((Id::Body, [EDGE, EDGE + top + 1.0, EDGE + BAR, y - 4.0])) } }
+    zones.push((Id::Mic, [EDGE + BAR - 60.0, EDGE + 13.0, EDGE + BAR - 18.0, EDGE + 57.0])); zones.push((Id::Field, [EDGE, EDGE, EDGE + BAR, EDGE + top])); zones.push((Id::Pane, pane)); Ok(BarOut { out: Out { pic, core, zones, max }, scroll })
 }
 
 /* ---------- the glass display ---------- */

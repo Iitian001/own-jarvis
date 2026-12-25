@@ -4,7 +4,7 @@
 //!   jarvis.exe --quit | --restart | --setup (Start menu entry) | --remove (takes it and "start with Windows" away)
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
-mod conf; mod keeper; mod net; mod setup; mod ui; mod web;
+mod conf; mod draw; mod glow; mod keeper; mod live; mod net; mod pic; mod real; mod setup; mod side; mod top; mod ui; mod web; mod work;
 use std::time::{Duration, Instant};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Threading::*}, UI::WindowsAndMessaging::*}};
 
@@ -13,11 +13,13 @@ fn go() -> i32 { unsafe {
     let arg = std::env::args().nth(1).unwrap_or_default();
     // These would let another program put a debugger or another browser behind our window.
     for (k, _) in std::env::vars_os() { if k.to_string_lossy().to_uppercase().starts_with("WEBVIEW2_") { std::env::remove_var(k) } }
-    let bad = conf::load(); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); std::panic::set_hook(Box::new(|p| conf::log(&format!("crash: {p}"))));
+    if arg == "--top" { conf::SIDE.store(true, std::sync::atomic::Ordering::SeqCst) } let bad = conf::load(); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); std::panic::set_hook(Box::new(|p| conf::log(&format!("crash: {p}"))));
     match arg.as_str() {
         "--setup" => return match setup::start_menu() { Ok(()) => 0, Err(e) => { conf::log(&format!("Start menu: {e}")); 1 } },
         "--remove" => { setup::remove(); return 0 }
-        "--quit" => return quit(), _ => {}
+        "--quit" => return quit(),
+        // The bar and the glass display, started by side.rs. A program of its own: whatever happens there, this one goes on.
+        "--top" => { if bad.is_err() { return 1 } return match top::run(std::env::args().nth(2).and_then(|p| p.parse().ok()).unwrap_or(0)) { Ok(()) => 0, Err(e) => { conf::log(&format!("bar: {e}")); 1 } } } _ => {}
     }
     if let Err(e) = bad { conf::log(&e); MessageBoxW(None, &HSTRING::from(e), w!("Jarvis"), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND); return 1 }
     // One copy for one data folder. A second start only opens the window of the first, or waits when that one is just leaving.
@@ -32,8 +34,8 @@ fn go() -> i32 { unsafe {
     conf::log("closed"); let _ = CloseHandle(lock); r.is_err() as i32
 } }
 /// The window of the running copy with our data folder.
-fn other() -> Option<HWND> { unsafe { let tag = HSTRING::from(conf::tag()); let mut h = None; loop { h = FindWindowExW(None, h, ui::CLASS, None).ok().filter(|h| !h.is_invalid()); match h { None => return None, Some(w) if !GetPropW(w, &tag).is_invalid() => return Some(w), _ => {} } } } }
-fn ask(what: usize) -> Option<usize> { unsafe {
+pub fn other() -> Option<HWND> { unsafe { let tag = HSTRING::from(conf::tag()); let mut h = None; loop { h = FindWindowExW(None, h, ui::CLASS, None).ok().filter(|h| !h.is_invalid()); match h { None => return None, Some(w) if !GetPropW(w, &tag).is_invalid() => return Some(w), _ => {} } } } }
+pub fn ask(what: usize) -> Option<usize> { unsafe {
     let w = other()?; let mut pid = 0; GetWindowThreadProcessId(w, Some(&mut pid)); let _ = AllowSetForegroundWindow(pid); let mut out = 0usize;
     (SendMessageTimeoutW(w, ui::ask_msg(), WPARAM(what), LPARAM(0), SMTO_ABORTIFHUNG, 5000, Some(&mut out)).0 != 0).then_some(out)
 } }
