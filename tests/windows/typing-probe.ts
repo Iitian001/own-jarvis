@@ -1,5 +1,5 @@
 import path from 'node:path'; import { spawn } from 'node:child_process'; import { Hands } from '../../server/screen/hands.ts'; import { sleep } from '../../server/screen/types.ts';
-const h = new Hands({ bin: path.join(import.meta.dirname, '../../native/bin') }); await h.ensure(); await h.ask('task', { on: true }); const p = spawn('notepad.exe'); await sleep(5000);
+const h = new Hands({ bin: path.join(import.meta.dirname, '../../native/bin') }); await h.ensure(); await h.ask('task', { on: true }); await h.ask('watch', { on: true }); const p = spawn('notepad.exe'); for (let i = 0; i < 60 && !(await h.ask('windows') as { windows: { app: string }[] }).windows.some((y) => y.app === 'notepad.exe'); i++) await sleep(500); await sleep(2500);
 const w = async () => { const x = await h.ask('windows'); return (x.windows as { hwnd: number; app: string }[]).find((y) => y.app === 'notepad.exe'); };
 const go = async (steps: Record<string, unknown>[]) => { for (const s of steps) { const f = await h.ask('fact', { step: s }); const r = await h.do([{ ...s, ...(f.ticket ? { ticket: f.ticket } : {}) }]); if (r.fail) console.log('  fail', JSON.stringify(r).slice(0, 300), JSON.stringify(f).slice(0, 200)); } };
 await h.do([{ do: 'front', hwnd: (await w())!.hwnd }]); await sleep(1500);
