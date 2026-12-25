@@ -40,6 +40,7 @@ jobs:
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
+          list=$(cat scripts/tmp-media.json) # only on this branch
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
   types:
@@ -69,6 +70,6 @@ jobs:
         with: { node-version: 24, cache: npm, architecture: x64 }
       - run: npm ci --no-audit --no-fund
       - run: ${{ matrix.run }}
-      - if: always() && matrix.name == 'app'
+      - if: always() && (matrix.name == 'app' || startsWith(matrix.name, 'media'))
         uses: actions/upload-artifact@v4
-        with: { name: app-pictures, path: pictures, retention-days: 3 }
+        with: { name: "${{ matrix.name }}-pictures", path: pictures, retention-days: 3 }
