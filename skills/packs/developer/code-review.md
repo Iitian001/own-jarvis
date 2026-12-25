@@ -3,7 +3,7 @@ name: code-review
 title: Code review
 description: Review code or a change before it is used or shipped. Finds real bugs, lost data, security holes and weakened tests, proves each one with file, line and trigger, and leaves out matters of taste.
 gives: A short list of proven problems, worst first, each with file, line, what triggers it and the smallest repair, and what was not checked.
-words: review code, code review, check my code, review this change, review my changes, review pull request, look over my diff, is this code ok, find bugs, before I ship, before I merge, code check karo, code dekh lo, code review karo, bug dhundo
+words: review code, changes in my code, code review, check my code, review this change, review my changes, review pull request, look over my diff, is this code ok, find bugs, before I ship, before I merge, code check karo, code dekh lo, code review karo, bug dhundo
 example: Use the code review skill on Documents/my-shop
 agents: change
 tools: list_folder, find_files, read_file, run_command, look_at_project, change_project, save_note, show_card

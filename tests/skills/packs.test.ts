@@ -68,7 +68,7 @@ test('what it costs: characters that go to the model', async () => {
   const fixed = whole(p.groups()) - whole(); console.log(`ready-made skills: ${fixed} characters in the fixed instructions, up to ${Math.max(...said)} next to a message that fits, 0 otherwise`); assert.ok(fixed < 800, String(fixed)); assert.ok(Math.max(...said) < 1100, String(Math.max(...said)));
   // Many more guides must not make a message dearer: each saying of one real guide, forty times.
   const dir = path.join(tempDir(), 'packs'); fs.cpSync(PACKS_DIR, dir, { recursive: true }); const src = fs.readFileSync(path.join(dir, 'developer', 'code-review.md'), 'utf8'); for (let i = 0; i < 40; i++) { const l = String.fromCharCode(97 + (i % 26)) + (i > 25 ? 'b' : 'a'); fs.writeFileSync(path.join(dir, 'developer', `copy-${l}.md`), src.replace('name: code-review', `name: copy-${l}`).replace('title: Code review', `title: Copy ${l}`)); }
-  const many = new Packs(db(), { dir }); assert.equal(many.view()[0]!.skills.length, 41); assert.ok(many.hint('review my code').length < 1100); assert.equal(JSON.stringify(many.groups()).length, JSON.stringify(p.groups()).length);
+  const many = new Packs(db(), { dir }); assert.equal(many.view()[0]!.skills.length, p.view()[0]!.skills.length + 40); assert.ok(many.hint('review my code').length < 1100); assert.equal(JSON.stringify(many.groups()).length, JSON.stringify(p.groups()).length);
 });
 
 test('a page for the workshop is planned with the design guide, a plain change is not', async () => {

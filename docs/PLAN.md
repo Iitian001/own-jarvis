@@ -93,6 +93,9 @@ All of these are changed in the code. Nothing here was seen on Windows yet: a po
 - [ ] Designer group on the laptop: Windows fonts in a poster, the zoom keys and Tab steps of `design-review` and `accessibility-check`, the PowerShell line of `small-design-system`
 - [x] Founder group: `plan-review`, `customer-talks`, `pricing-check`, `pitch-and-investors`, `launch-planner`, `weekly-review`, `first-hires`, `competitor-research` next to `idea-check`. Finding them, loading two of them in the chat, and handing them to a mission and the council is tested with the practice AI
 - [ ] Founder group on the laptop with the real model: one whole talk with each
+- [x] Developer group: `find-the-cause`, `plan-a-feature`, `tests-that-catch`, `check-a-page`, `ship-and-watch`, `speed-check`, `data-and-api-design`, `cloudflare-choice`, `cloudflare-state`, `cloudflare-deploy` next to `code-review`. Finding and loading each of them from the chat tested with the practice AI only (`tests/skills/developer.test.ts`)
+- [ ] Developer group on the laptop: the `curl.exe` line of `speed-check`, the browser walk of `check-a-page`, a real deploy with `cloudflare-deploy`
+- [ ] A long web address in the middle of a sentence ("my website https://... is slow") can hide a saying, because its pieces count as words
 - [ ] With the real model: does it load the fitting guide by itself, and are the answers better with it?
 
 ## ⬜ Not started
