@@ -2,7 +2,7 @@
 import type { ActionKind, Fact, GateAction, Verdict } from '../../shared/index.ts';
 import { appNames } from '../fastlane/grammar.ts';
 import { harmlessProgram, programId } from './programs.ts';
-import { BROWSERS, type By, type Program, type Step } from './types.ts';
+import { BROWSERS, OWN_APP, type By, type Program, type Step } from './types.ts';
 
 export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean };
 /** Programs Jarvis never operates: password stores, permission prompts, security tools, other computers, shells. */
@@ -39,7 +39,7 @@ const plainSave = (as = ''): boolean => {
   const n = as.trim().replace(/^"(.*)"$/, '$1'); if (!n || n.includes('…')) return false;
   return /^([a-z]:\\([^\\/:*?"<>|.][^\\/:*?"<>|]*\\)*)?[^\\/:*?"<>|.]+(\.(txt|md|csv|rtf|docx|xlsx|pptx|png|jpe?g|bmp|gif|pdf))?$/i.test(n) && !/\\(startup|appdata|programdata|windows|program files[^\\]*|xlstart|templates)(\\|$)/i.test(n);
 };
-export { BROWSERS };
+export { BROWSERS, OWN_APP };
 /** Window title of our own page in the usual browsers. The address decides when it is known; this covers the rest. */
 export const OWN_TITLE = /^Jarvis( and \d+ more pages?)?( [-–—|] .*)?$/i;
 type Red = 'buy' | 'delete' | 'send' | 'system';
@@ -126,7 +126,7 @@ export function pressing(f: Seen): Verdict {
 export function review(a: Step, f: Seen, p: Policy): Verdict {
   const desk = f.lane === 'desktop', app = f.app.replace(/\.exe$/i, ''), calm = desk ? harmlessProgram(f.program) : undefined;
   const own = (u?: string) => { try { const h = new URL(u!); return /^((.+\.)?localhost$|127\.|\[::1\]|\[::\]|\[::ffff:7f|0\.0\.0\.0)/.test(h.hostname) && h.port === String(p.ownPort); } catch { return false; } };
-  if (own(f.url) || (a.do === 'open' && own(a.url)) || (desk && BROWSERS.test(app) && !f.url && OWN_TITLE.test(f.title))) return { level: 'block', why: 'Jarvis never operates its own page.' };
+  if (own(f.url) || (a.do === 'open' && own(a.url)) || (desk && a.do !== 'app' && OWN_APP.test(app)) || (desk && BROWSERS.test(app) && !f.url && OWN_TITLE.test(f.title))) return { level: 'block', why: 'Jarvis never operates its own page.' };
   if (a.do === 'open') {
     if (/^ms-settings:[\w-]*$/.test(a.url)) return GO; let u: URL; try { u = new URL(a.url); } catch { return { level: 'block', why: 'That is not an address.' }; }
     if (!/^https?:$/.test(u.protocol) || (desk && u.protocol !== 'https:') || u.username || u.password) return { level: 'block', why: 'Only normal web addresses can be opened.' };

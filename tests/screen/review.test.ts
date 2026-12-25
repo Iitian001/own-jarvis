@@ -37,6 +37,7 @@ test('addresses and programs', () => {
   assert.equal(o('http://x.example/', { ...f(), lane: 'desktop' }), 'block'); assert.equal(o('https://x.example/'), 'go'); assert.equal(o('https://x.example/account/delete'), 'ask:delete'); assert.equal(o('ms-settings:display'), 'go');
   for (const a of ['WindowsTerminal.exe', 'powershell.exe', 'consent.exe', 'KeePassXC.exe', 'regedit.exe', 'taskmgr.exe']) assert.equal(v(press, { ...f({ name: 'Close' }), lane: 'desktop', app: a, url: undefined }), 'block', a);
   assert.equal(v(press, { ...f({ name: 'Allow' }), lane: 'desktop', app: 'chrome.exe', title: 'Jarvis - Google Chrome', url: undefined }), 'block', 'own page by title'); assert.equal(v(press, f({ name: 'Close', url: 'http://127.0.0.1:4747/' })), 'block', 'own page by address');
+  for (const s of [press, { do: 'window', what: 'close' }, { do: 'type', text: 'yes' }] as const) assert.equal(v(s, { ...f({ name: 'Allow' }), lane: 'desktop', app: 'jarvis.exe', title: 'anything', url: undefined }, { by: 'owner' }), 'block', 'our own window');
   assert.match(v({ do: 'path', path: 'C:\\Downloads\\free.exe' }, f()), /^ask/); assert.equal(v({ do: 'path', path: 'C:\\Resume.docx' }, f()), 'go'); assert.match(v({ do: 'window', what: 'close' }, f()), /^ask/); assert.equal(v({ do: 'window', what: 'close' }, f(), { by: 'owner' }), 'go');
 });
 test('a pay button that claims to be a text field, and files on other computers, ask', () => {

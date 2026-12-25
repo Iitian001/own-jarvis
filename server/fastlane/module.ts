@@ -7,7 +7,8 @@ import { defineModule, type ModuleContext } from '../core/module.ts';
 import { controlOf } from '../screen/control.ts';
 import { isOwnPage } from '../screen/desktop.ts';
 import { ownerWords } from '../screen/module.ts';
-import { OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
+import { OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
+import { closeLaptop } from '../tools/os/os.ts';
 import { Places } from '../tools/places.ts';
 import { instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
@@ -55,6 +56,7 @@ export default defineModule({
   id: 'fastlane',
   migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }],
   register(ctx) {
+    ctx.onStop(closeLaptop); // asking Windows where the folders are starts its helper
     const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
     const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c?.able ? c : undefined; };
     /** The owner's choice per service: its program or its web version. Nothing saved means automatic. */
@@ -65,7 +67,7 @@ export default defineModule({
       await ctx.gate.execute({ tool: 'web_choice', args: { id, how }, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: say }, { runId: run.id, origin: run.origin, labels: run.labels, signal: run.signal }, () => setChoice(id, how)); return say;
     };
     let wins: Ctx['open'] = [], winsAt = 0;
-    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = [...w.windows].sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
+    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };

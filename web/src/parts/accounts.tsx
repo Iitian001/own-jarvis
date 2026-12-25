@@ -1,6 +1,7 @@
 /** Signing in with ChatGPT and adding other providers. Used by Settings and by the first-run setup. */
 import { useEffect, useState } from 'react';
 import type { ProviderInfo, ProviderKind, ProviderTest } from '../../../shared/index.ts';
+import { inApp } from '../lib/app.ts';
 import { num, when } from '../lib/format.ts';
 import { fail, loadBrains, part, saveSettings, toast, useStore } from '../lib/store.ts';
 import { Fold, Sure, Switch, Trouble } from './ui.tsx';
@@ -8,9 +9,9 @@ import { Fold, Sure, Switch, Trouble } from './ui.tsx';
 export function ChatGpt() {
   const auth = useStore((s) => s.auth), known = useStore((s) => s.brainKnown), [url, setUrl] = useState(''), [busy, setBusy] = useState(false), [why, setWhy] = useState('');
   useEffect(() => { if (auth?.signedIn) { setUrl(''); setWhy(''); } }, [auth?.signedIn, auth?.account]);
-  const start = async (another = false) => { // the tab opens at once, inside the click, or the browser would block it
-    setBusy(true); setWhy(''); const tab = window.open('about:blank', '_blank');
-    try { const r = await part('POST /api/auth/login', { body: another ? { another } : {} }); setUrl(r.url); if (tab) { tab.opener = null; tab.location.href = r.url; } } catch (e) { tab?.close(); setWhy((e as Error).message); } finally { setBusy(false); } };
+  const start = async (another = false) => { // the tab opens at once, inside the click, or the browser would block it; the Jarvis program has no tabs and gives the address to the owner's normal browser
+    setBusy(true); setWhy(''); const tab = inApp ? null : window.open('about:blank', '_blank');
+    try { const r = await part('POST /api/auth/login', { body: another ? { another } : {} }); setUrl(r.url); if (inApp) window.open(r.url, '_blank', 'noopener'); if (tab) { tab.opener = null; tab.location.href = r.url; } } catch (e) { tab?.close(); setWhy((e as Error).message); } finally { setBusy(false); } };
   if (known && !auth) return <Trouble what="Sign-in is not available in this copy of Jarvis." why="You can still add another provider below." />;
   if (auth?.signedIn && !url) return <div className="account"><div><b>ChatGPT</b><p>Signed in{auth.account ? ` as ${auth.account}` : ''}{auth.plan ? `, ${auth.plan} plan` : ''}.{auth.note ? ` ${auth.note}` : ''}</p></div><span className="tag ok">In use</span><button className="quiet" disabled={busy} onClick={() => void start(true)}>Use another account</button><Sure sure="Sign out" run={() => { void part('POST /api/auth/logout').then(loadBrains, fail); }}>Sign out</Sure></div>;
   const waiting = !!url || !!auth?.pending;

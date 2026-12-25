@@ -17,6 +17,8 @@ function rig(patience = 6000) {
   const dir = tempDir(), life = (s: string) => fs.writeFileSync(path.join(dir, 'life'), s); fs.writeFileSync(path.join(dir, 'jarvis-hands.exe'), PRETEND); fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"commonjs"}');
   const h = new Hands({ bin: dir, wrap: process.execPath, skipCheck: true, patience, log: helperLog(dir) }); return { h, dir, life, log: () => { try { return fs.readFileSync(path.join(dir, LOG), 'utf8'); } catch { return ''; } }, done: async () => { h.close(); for (let n = 0; ; n++) try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch (e) { if (n > 50) throw e; await wait(100); } /* the pretend watcher may still be writing */ } };
 }
+/** Ends it from outside, as an antivirus does. */
+const kill = (pid: number) => process.kill(process.platform === 'win32' ? pid : -pid, 'SIGKILL');
 const sg = () => new AbortController().signal, wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('a short gap: waits, keeps the same watcher, and goes on', async () => {
@@ -39,10 +41,10 @@ test('the helper dies in the middle of a task: same task number, holds still, re
 });
 test('the watcher is replaced just before a step: the step waits and is done, and nobody says "you took over"; a Pause of the owner still counts', async () => {
   const r = rig(12_000), d = new Desktop(r.h) as unknown as { run(s: object[], signal: AbortSignal): Promise<unknown> }, go = (signal = sg()) => d.run([{ do: 'wheel', dy: 1 }], signal); try {
-    await r.h.ensure(); await r.h.ask('task', { on: true }); await go(); const w = r.h.watcherPid!; process.kill(-w, 'SIGKILL'); while (r.h.watcherPid === w) await wait(1); await go(); assert.notEqual(r.h.watcherPid, w);
+    await r.h.ensure(); await r.h.ask('task', { on: true }); await go(); const w = r.h.watcherPid!; kill(w); while (r.h.watcherPid === w) await wait(1); await go(); assert.notEqual(r.h.watcherPid, w);
     // Unheard, and only then replaced.
     const v = r.h.watcherPid!; r.life('mute'); await wait(400); const p = go(); while (r.h.watcherPid === v) await wait(10); r.life('ok'); await p;
-    const u = r.h.watcherPid!; process.kill(-u, 'SIGKILL'); while (r.h.watcherPid === u) await wait(1); void r.h.ask('pause'); await assert.rejects(go(), { name: 'OwnerMoved' }); await r.h.steady(sg()); assert.equal((await r.h.ask('status')).paused, true, 'the owner said pause');
+    const u = r.h.watcherPid!; kill(u); while (r.h.watcherPid === u) await wait(1); void r.h.ask('pause'); await assert.rejects(go(), { name: 'OwnerMoved' }); await r.h.steady(sg()); assert.equal((await r.h.ask('status')).paused, true, 'the owner said pause');
   } finally { await r.done(); }
 });
 test('closed while it is starting: nothing is left running', async () => {

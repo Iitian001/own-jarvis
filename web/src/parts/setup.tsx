@@ -1,5 +1,6 @@
 /** First run: from nothing to talking. Three short steps, each one can be skipped. */
 import { useEffect, useState } from 'react';
+import { inApp } from '../lib/app.ts';
 import { focusComposer, hasBrain, part, saveSettings, useStore } from '../lib/store.ts';
 import { voiceInstalled } from '../lib/voice-slot.ts';
 import { voiceOn } from '../lib/voice.ts';
@@ -26,7 +27,7 @@ function VoiceStep({ next, back }: { next(): void; back(): void }) {
   const missing = !!data && (live ? Object.values(live.parts).includes('missing') : data.needMb > 0), loading = Object.values(st?.parts ?? {}).includes('downloading'), on = !!live && !['off', 'loading', 'error'].includes(live.state);
   const get = () => { setErr(''); void part('POST /api/voice/download').then((r) => { if (!r.ok) setErr(r.why ?? 'The download did not start.'); }, (e: Error) => setErr(e.message)); };
   const turnOn = () => { setAsked(true); void voiceOn().then(() => saveSettings({ voice: { enabled: true } })); };
-  return <div className="form"><h2>Do you want to talk out loud?</h2><p>Speech is understood and spoken on this computer. Sound never leaves it. The browser will ask to use your microphone.</p>
+  return <div className="form"><h2>Do you want to talk out loud?</h2><p>Speech is understood and spoken on this computer. Sound never leaves it. {inApp ? '' : 'The browser will ask to use your microphone.'}</p>
     {error ? <p className="bad">{error}</p> : loading ? <><p role="status">Getting the voice files{st?.downloadPct != null ? `, ${Math.round(st.downloadPct)}%` : ''}. This happens once.</p><div className="meter"><i style={{ width: `${st?.downloadPct ?? 0}%` }} /></div></> : missing && !on ? <button className="primary" onClick={get}>Get the voice files{data?.needMb ? ` (${data.needMb} MB)` : ''}</button> : on ? <p className="ok" role="status">The microphone is on. Say "Hey Jarvis", or press the microphone button.</p> : <button className="primary" onClick={turnOn}>Turn on the microphone</button>}
     {err || (asked && live?.error) ? <p className="bad" role="alert">{err || live?.error}</p> : null}<div className="row"><button className={on ? 'primary' : ''} onClick={next}>{on ? 'Next' : loading ? 'Go on, it keeps loading' : 'Only type for now'}</button><button className="quiet" onClick={back}>Back</button></div></div>;
 }

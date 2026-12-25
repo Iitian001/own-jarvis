@@ -1,8 +1,10 @@
 // "npm start": checks Node, picks the version, builds the page when it changed, runs the server and looks after it.
+// On Windows it opens the Jarvis program (scripts/app.mjs), which runs this file again, hidden, with JARVIS_APP=1.
 // Always runs from the owner's own download, never from a version Jarvis made. Plain Node, no packages, so it still works when the rest is broken.
 //   npm start                    the version in use
 //   npm start -- --previous      go back to the version before it (also while Jarvis runs, or when the page is broken)
 //   npm start -- --original      go back to the download itself, without Jarvis's own changes
+//   npm start -- --browser       without the program: runs in this window and opens a page in the browser
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +12,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { before, choose, dataFolder, giveUp, inspect, pageHash, pageIsOld, readManifest, readState, treeOf, versionName, writeState } from './versions.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), args = process.argv.slice(2), dev = args.includes('--dev');
+/** inApp: the Jarvis program started us and looks after us. app: the owner started us, so the program is what opens. */
+const inApp = process.env.JARVIS_APP === '1', app = process.platform === 'win32' && !inApp && !dev && !args.includes('--browser') && process.env.JARVIS_NO_BROWSER !== '1';
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 13)) { console.error(`Jarvis needs Node 22.13 or newer. You have ${process.versions.node}. Get it from https://nodejs.org`); process.exit(1); }
 if (!fs.existsSync(path.join(root, 'node_modules', 'tsx'))) { console.error('Run "npm install" first.'); process.exit(1); }
@@ -30,12 +34,16 @@ async function running() {
 const run = (where, env = {}, stdio = 'inherit') => spawn(process.execPath, ['--import', loader, path.join(where, 'server', 'main.ts')], { cwd: where, stdio, env: { ...process.env, ...env } });
 let child, stopping = false, opened = false;
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { stopping = true; if (process.platform !== 'win32') child?.kill(s); if (!child) process.exit(0); }); // on Windows the console already told the child
+const open = async () => (app ? (await import('./app.mjs')).open().catch((e) => { console.error(e.message); return 1; }) : (await over(run(root))).code ?? 0);
 const over = (p) => new Promise((r) => (p.exitCode !== null || p.signalCode ? r({ code: p.exitCode, signal: p.signalCode }) : p.once('exit', (code, signal) => r({ code, signal }))));
 /** Ends one server and what it started. Asks first, so it can put everything away. */
 async function end(p) {
   try { if (p.connected) p.send({ type: 'stop' }); } catch { /* gone */ }
   if (await Promise.race([over(p), sleep(12_000)])) return; try { if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else p.kill('SIGKILL'); } catch { /* gone */ } await over(p);
 }
+
+// The program closed its end, or is gone: put everything away and leave. So nothing runs on without it.
+if (inApp) { const bye = () => { if (stopping) return; stopping = true; if (child) void end(child); else process.exit(0); }; process.stdin.on('end', bye).on('close', bye).on('error', bye).resume(); }
 
 /** Builds the page when it is older than its source. Undefined = fine, else what went wrong. */
 function page(where, dist, wanted) {
@@ -58,7 +66,7 @@ async function answers(m) {
 /** Runs version `v` until it ends. Returns the exit code, or 'again' when the loop should pick a version anew. */
 async function look(v, where, dist, was) {
   const env = { JARVIS_HOME: root, JARVIS_VERSION: String(v), JARVIS_STARTER: String(process.pid), JARVIS_HANDS: process.env.JARVIS_HANDS ?? path.join(root, 'native', 'bin'), ...(v ? { JARVIS_WEB_DIST: dist } : {}) };
-  const born = Date.now(), p = (child = run(where, env, ['inherit', 'inherit', v ? 'pipe' : 'inherit', 'ipc'])); let ready, busy = false, err = '', why = '', asked = false, watch, ping, misses = 0;
+  const born = Date.now(), p = (child = run(where, env, [inApp ? 'ignore' : 'inherit', 'inherit', v ? 'pipe' : 'inherit', 'ipc'])); let ready, busy = false, err = '', why = '', asked = false, watch, ping, misses = 0;
   p.stderr?.on('data', (d) => { process.stderr.write(d); err = (err + d).slice(-4000); }); p.on('error', (e) => { why ||= `It could not be started: ${e.message}`; });
   const fail = (text) => { if (why || asked || stopping) return; why = text; void end(p); };
   p.on('message', (m) => { void (async () => {
@@ -93,10 +101,10 @@ async function main() {
     else {
       if (now && !(now.starter && alive(now.starter))) { console.error('Close Jarvis first (Ctrl+C in its window), then run this again.'); return 1; }
       save((x) => { choose(x, to, { why: 'You asked for it.', back: true }); x.note = { at: Date.now(), level: 'info', to, text: `You are back on ${versionName(to)}.` }; if (now) x.restart = Date.now(); }); console.log(`Going back to ${versionName(to)}.`);
-      if (now) { for (let i = 0; i < 180; i++) { await sleep(500); const r = await running(); if (r && r.pid !== now.pid) return (await over(run(root))).code ?? 0; } console.error('Jarvis did not come back. Close its window and run "npm start".'); return 1; }
+      if (now) { for (let i = 0; i < 180; i++) { await sleep(500); const r = await running(); if (r && r.pid !== now.pid) return open(); } console.error('Jarvis did not come back. Close its window and run "npm start".'); return 1; }
     }
   }
-  if (now) return (await over(run(root))).code ?? 0; // it only opens a new page there
+  if (now || app) return open(); // when it runs already, this only opens the window or a new page there
   for (;;) {
     let s = state(), v = dev ? 0 : s.active; const was = readState(dir).restart;
     if (v) {

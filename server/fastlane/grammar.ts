@@ -155,7 +155,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
     // A saved number is the surest way, and only WhatsApp has an address for it. Otherwise the name in the chat list decides.
     if (service === 'whatsapp') { const p = who(msg.to, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind === 'one' && p.item.c.phone) return rec('whatsapp.write', { phone: p.item.c.phone, name: p.item.c.names[0]!, text: body }, true); }
     return one([{ do: 'chat', service, name: asSaid(raw, msg.to.replace(/^(my|to) /, '')), text: body }], 'chat'); }
-  if (R(/^(?:send an? )?(?:email|mail) (?:to )?(.+?) (?:with )?subject (.+?) (?:saying|body|message) (.+)$/)) { if (JOIN.test(m[3]!)) return null; const p = who(m[1]!, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind !== 'one' || !p.item.c.email) return null; return rec('mail.compose', { to: p.item.c.email, name: p.item.c.names[0]!, subject: m[2]!, body: m[3]! }, true); }
+  if (R(/^(?:send an? )?(?:email|mail) (?:to )?(.+?) (?:with )?subject (.+?) (?:saying|body|message) (.+)$/)) { if (JOIN.test(m[3]!)) return null; const p = who(m[1]!, x); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; if (p.kind !== 'one' || !p.item.c.email) return null; return rec('mail.compose', { to: p.item.c.email, name: p.item.c.names[0]!, subject: asSaid(raw, m[2]!), body: asSaid(raw, m[3]!, true) }, true); } // capitals and full stops as the owner wrote them
   const f = seek(t, raw, x); if (f !== undefined) return f;
   const always = choice(t); if (always) return always;
   if (R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });

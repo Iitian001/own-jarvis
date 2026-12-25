@@ -102,6 +102,7 @@ test('look: passwords have no value, password windows are off limits, and what w
 test('our own page: work goes to the window behind it, never to the page', async () => {
   const r = await rig(); try {
     const w = r.d.win('notepad.exe', 'a.txt - Notepad', [r.d.btn('Close', (d) => d.log.push('closed'))]); r.d.win('chrome.exe', 'Jarvis - Google Chrome', [r.d.btn('Allow')]); const l = await r.look(); assert.equal(l.app, 'notepad.exe'); await r.act(at(w.ctl[0]!.id)); assert.ok(r.d.log.includes('closed'));
+    const own = r.d.win('jarvis.exe', 'Jarvis - Needs your OK (1)', [r.d.btn('Allow', (d) => d.log.push('allowed'))]); assert.equal((await r.look()).app, 'notepad.exe', 'our own window steps aside'); r.d.win('jarvis.exe', 'Jarvis', [r.d.btn('Allow', (d) => d.log.push('allowed'))]); await r.act(at(own.ctl[0]!.id)).catch(() => {}); await r.act(at(r.d.front!.ctl[0]!.id)).catch(() => {}); assert.ok(!r.d.log.includes('allowed'));
   } finally { await r.app.close(); }
 });
 test('trusting a button: only one Jarvis asked about, only unclear ones, and it can be taken back', async () => {
