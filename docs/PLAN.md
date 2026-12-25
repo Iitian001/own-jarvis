@@ -73,6 +73,14 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] **Never run on real Windows.** To look at there: transparency, focus in programs run as administrator (keys and clicks there do not reach us), several screens and scales, the microphone key, screen control with the glass on, CPU while it moves
 - [ ] The touch keyboard, Win+H dictation and input methods (Chinese, Japanese) cannot type into the bar: only real keys count
 
+### 4. Posters in the real Paint. Branch `work/poster`
+"Make a poster in Paint: THE LAST SUNRISE", "make 3 doomsday posters in paint", "make a poster in paint from my picture burning sky with the title NO TOMORROW". Tool for the chat model: `paint_poster`.
+- [x] `scene.ts`: four layouts (sunrise, meteor, storm, black sun) in five moods as plain filled shapes. `words.ts`: the sentences. `paint.ts`: mouse and keyboard in both Paints. `picture.ts`: reads the saved PNG, so a lost shape or a line in the wrong place is seen and painted again. `review.ts`: the painter may touch only tools and its own two files, only in the window it opened
+- [x] How: Paint opens a sheet that has a strip with a pot for every colour under it; the brush is dipped there with Paint's own colour picker, and the strip is cut off at the end. Nothing of the scene is prepared
+- [x] On Linux on a pretend Paint of both kinds: whole posters without a question, owner's mouse in between, a lost shape, Esc twice, two in a row, the tool
+- [ ] **On real Windows no poster was finished yet.** Run the jobs `poster` (older Paint) and `poster11` (new Paint) by hand, or on the laptop: `node --import tsx tests/windows/poster-live.ts`. Look at the folder `pictures`. Not sure there: the size of letters in the new Paint, corners at the edge, speed
+- [ ] The copy of the owner's picture (Windows' own drawing part cuts it) was never run
+
 ## ⬜ Faults that are known
 All of these are changed in the code. Nothing here was seen on Windows yet: a point is done when it works on the laptop.
 - [ ] **First: the new Notepad of Windows 11 lost words while Jarvis typed.** In the logs always the end of one group of up to 8 keys was gone, and later groups arrived. Most likely, not proven: Notepad drops waiting keys while something reads its text. Now nothing reads while keys are on their way, every piece is checked before the next one, only what is missing is added, and the clipboard is the last way (what was in it is given back). Typing begins only when the cursor rests, and nothing is typed again across an Enter in a program where Enter can send. Where the text box takes text directly, no keys are used. Code: `native/windows-hands/src/sure.rs`, `typed.rs` (rules, with tests), `clip.rs`. Other programs keep the fast way
