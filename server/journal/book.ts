@@ -30,14 +30,18 @@ export class Book {
   mission(missionId: string): JournalRow | undefined { const r = this.db.prepare('select * from journal where mission_id=? limit 1').get(missionId) as Raw | undefined; return r && row(r); }
   has(id: string): boolean { return !!this.db.prepare('select 1 from journal where id=?').get(id); }
 
-  list(o: { q?: string; only?: JournalFilter; before?: number; limit?: number; since?: number; day?: string } = {}): JournalRow[] {
+  list(o: { q?: string; only?: JournalFilter; before?: number; /** the last line shown: others of the same moment still follow */ last?: string; limit?: number; since?: number; day?: string } = {}): JournalRow[] {
     const q = o.q?.trim() ? `%${o.q.trim().toLowerCase().replace(/[\\%_]/g, '\\$&')}%` : null, limit = Math.min(o.limit ?? 100, 1000);
-    return (this.db.prepare(`select * from journal where ts<@before and ts>=@since and (@day is null or day=@day) and ${WHERE[o.only ?? 'all']} and (@q is null or lower(text) like @q escape '\\' or lower(reason) like @q escape '\\' or lower(apps) like @q escape '\\' or lower(coalesce(again_text,'')) like @q escape '\\') order by ts desc limit @limit`).all({ before: o.before ?? Number.MAX_SAFE_INTEGER, since: o.since ?? 0, day: o.day ?? null, q, limit }) as Raw[]).map(row);
+    return (this.db.prepare(`select * from journal where (ts<@before or (ts=@before and rowid<(select rowid from journal where id=@last))) and ts>=@since and (@day is null or day=@day) and ${WHERE[o.only ?? 'all']} and (@q is null or lower(text) like @q escape '\\' or lower(reason) like @q escape '\\' or lower(apps) like @q escape '\\' or lower(coalesce(again_text,'')) like @q escape '\\') order by ts desc, rowid desc limit @limit`).all({ before: o.before ?? Number.MAX_SAFE_INTEGER, last: o.last ?? '', since: o.since ?? 0, day: o.day ?? null, q, limit }) as Raw[]).map(row);
   }
   count(since: number, version?: string): JournalCount {
     const where = 'ts>=@since and (@version is null or version=@version)', a = { since, version: version ?? null }, c = this.db.prepare(`select ${COUNT} from journal where ${where}`).get(a) as JournalCount, n = this.db.prepare(`select count(*) from journal where ${where} and result='done' and way<>'mission'`).pluck().get(a) as number;
     return n ? { ...c, typical: Math.max(0, this.db.prepare(`select ms-waited from journal where ${where} and result='done' and way<>'mission' order by ms-waited limit 1 offset ${(n - 1) >> 1}`).pluck().get(a) as number) } : c;
   }
+  /** How many things were asked on these days, the first and the last one included. */
+  asked(from: string, to: string): number { return this.db.prepare('select count(*) from journal where day between ? and ?').pluck().get(from, to) as number; }
+  /** Weeks whose lines are gone already: only their numbers. */
+  older(): { month: string; asked: number; done: number; failed: number; unclear: number; again: number }[] { return this.db.prepare('select substr(day,1,7) month, sum(asked) asked, sum(done) done, sum(failed) failed, sum(unclear) unclear, sum(again) again from journal_days group by month order by month desc limit 13').all() as { month: string; asked: number; done: number; failed: number; unclear: number; again: number }[]; }
   size(): number { return this.db.prepare('select count(*) from journal').pluck().get() as number; }
   numbers(on: boolean, now = Date.now()): JournalNumbers {
     const since = midnight(now, 6), by = new Map((this.db.prepare(`select day, count(*) asked, coalesce(sum(${BAD}),0) bad from journal where ts>=? group by day`).all(since) as { day: string; asked: number; bad: number }[]).map((d) => [d.day, d])), compare = this.compare();
@@ -59,12 +63,17 @@ export class Book {
     });
   }
 
-  /** What the owner deletes is gone: also the numbers of that day. */
-  remove(o: { id: string } | { day: string } | { all: true }): number {
+  /**
+   * What the owner deletes is gone: also the numbers of that day, and the same words in the line before it ("you then said"). `keys` are the sentences that are in no line any more,
+   * `from` is the time of the oldest one: a report written after it can hold it.
+   */
+  remove(o: { id: string } | { day: string } | { chat: string } | { all: true }): { deleted: number; from: number; keys: string[] } {
     return this.db.transaction(() => {
-      if ('id' in o) return this.db.prepare('delete from journal where id=?').run(o.id).changes;
-      if ('day' in o) { this.db.prepare('delete from journal_days where day=?').run(o.day); return this.db.prepare('delete from journal where day=?').run(o.day).changes; }
-      this.db.prepare('delete from journal_days').run(); return this.db.prepare('delete from journal').run().changes;
+      const [where, v] = 'id' in o ? ['id=?', [o.id]] : 'day' in o ? ['day=?', [o.day]] : 'chat' in o ? ['conversation_id=?', [o.chat]] : ['1', []];
+      const l = this.db.prepare(`select ts, key, text from journal where ${where}`).all(...v) as { ts: number; key: string; text: string }[], deleted = this.db.prepare(`delete from journal where ${where}`).run(...v).changes, at = this.db.prepare('select 1 from journal where key=? limit 1');
+      if ('day' in o) this.db.prepare('delete from journal_days where day=?').run(o.day); if ('all' in o) this.db.prepare('delete from journal_days').run();
+      if (!('all' in o)) { const same = this.db.prepare('update journal set again_text=null where again_text=? and ts between ? and ?'); for (const r of l) same.run(r.text, r.ts - 864e5, r.ts); }
+      return { deleted, from: l.reduce((m, r) => Math.min(m, r.ts), Infinity), keys: [...new Set(l.map((r) => r.key))].filter((k) => !at.get(k)) };
     })();
   }
   /** Rows of old days become numbers. Too many or too big: the oldest go the same way. */

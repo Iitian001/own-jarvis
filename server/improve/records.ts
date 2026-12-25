@@ -26,10 +26,12 @@ export class Records {
   /** A private chat lives in memory only, so it has no row at all. */
   private private(conversationId: string): boolean { return !this.db.prepare('select 1 from conversations where id=? and incognito=0').get(conversationId); }
 
+  /** Nothing had to be left out of it: no message, no typed text, no code. */
+  private plain(words: string): boolean { return whole(asked(words, (s) => this.ctx.secrets.redact(s))); }
   /** One sentence the fast lane handled. */
   lane(e: { conversationId: string; text: string; result: FastResult }): void {
     if (!e.result.handled) return; const { lane, ok, ms } = e.result, words = visible(e.text).trim(); if (!this.on || !ok || !lane || words.length > 120 || words.split(/\s+/).length > 14 || this.private(e.conversationId)) return;
-    const kind = lane === 'plan' ? 'planner' : ms > SLOW && lane !== 'protocol' ? 'slow' : undefined; if (!kind) return; const text = clean(words); if (!text || /\[(?:hidden|number)\]/.test(asked(words, (s) => this.ctx.secrets.redact(s)))) return;
+    const kind = lane === 'plan' ? 'planner' : ms > SLOW && lane !== 'protocol' ? 'slow' : undefined; if (!kind) return; const text = clean(words); if (!text || !this.plain(words)) return;
     this.db.prepare('insert into improve_notes(key,kind,text,n,ms,first,last) values(?,?,?,1,?,?,?) on conflict(key) do update set n=n+1, ms=ms+excluded.ms, last=excluded.last').run(`${kind}:${text}`, kind, text, ms, this.now(), this.now());
   }
   forget(): void { if (!this.on) this.db.prepare('delete from improve_notes').run(); else this.db.prepare('delete from improve_notes where last<?').run(this.now() - KEEP); this.db.prepare("delete from improve_ideas where created<? and state='open'").run(this.now() - 3 * KEEP); }
@@ -57,7 +59,7 @@ export class Records {
     // The same kind of job again and again: a skill, not code. Only words the owner typed or said, never pasted text.
     const seen = new Map<string, { days: Set<string>; text: string }>();
     for (const m of db.prepare("select m.text, m.ts from messages m join conversations c on c.id=m.conversation_id where m.role='user' and m.origin='owner' and c.incognito=0 and m.ts>? and length(m.text) between 20 and 300 order by m.ts").all(now - KEEP) as { text: string; ts: number }[]) {
-      const w = clean(visible(m.text)).split(' '); if (w.length < 5) continue; const k = w.slice(0, 4).join(' '), s = seen.get(k) ?? { days: new Set(), text: '' }; s.days.add(new Date(m.ts).toDateString()); s.text = visible(m.text).trim(); seen.set(k, s);
+      const w = clean(visible(m.text)).split(' '); if (w.length < 5 || !this.plain(m.text)) continue; const k = w.slice(0, 4).join(' '), s = seen.get(k) ?? { days: new Set(), text: '' }; s.days.add(new Date(m.ts).toDateString()); s.text = visible(m.text).trim(); seen.set(k, s);
     }
     for (const [k, s] of [...seen].filter(([, s]) => s.days.size >= 4).slice(0, 5)) add({ key: `skill:${k}`, kind: 'skill', times: s.days.size, title: `A skill for "${short(k, 60)}…"`, why: `You asked for this on ${s.days.size} days. I can write down the way of working, so it goes faster and always the same. You look at it before it is switched on.`, words: s.text });
     return fresh;
@@ -67,7 +69,7 @@ export class Records {
    * and only whole ones. Why it failed is shown as numbers here and never becomes a part of the goal: that text can come from a page.
    */
   private fromJournal(add: (i: Parameters<Records['put']>[0]) => void): void {
-    this.gone(false); const book = new Book(this.db), has = (key: string) => !!this.db.prepare('select 1 from improve_ideas where key=?').get(key), known = (t: string) => !!instant(t, { apps: [], open: [], people: () => [], files: [] }), fits = (t: string) => whole(t) && t.length <= 120 && t.split(/\s+/).length <= 14;
+    this.gone(); const book = new Book(this.db), has = (key: string) => !!this.db.prepare('select 1 from improve_ideas where key=?').get(key), known = (t: string) => !!instant(t, { apps: [], open: [], people: () => [], files: [] }), fits = (t: string) => whole(t) && t.length <= 120 && t.split(/\s+/).length <= 14;
     const cmp = book.compare(); for (const t of (cmp?.broke ?? []).filter(fits).slice(0, 5)) add({ key: `broke:${cmp!.after.version}:${keyOf(t)}`, kind: 'code', times: 1, title: `"${short(t, 60)}" worked before the last update`, why: `With version ${cmp!.before.version} it worked, with version ${cmp!.after.version} it mostly does not.`, words: t, goal: { kind: 'test', text: `This sentence works again as it did before the last update: ${t}` } });
     for (const s of book.sentences(this.now() - KEEP, { most: 60 })) {
       const own = s.rows.filter((r) => r.own && !r.fault), bad = own.filter((r) => ['failed', 'unclear'].includes(r.result)), again = own.filter((r) => r.again); if (!s.own || !fits(s.text) || (bad.length < 2 && !again.length) || has(`planner:${clean(s.text)}`)) continue;
@@ -76,14 +78,15 @@ export class Records {
       if (plan && !known(s.text)) add({ ...base, kind: 'code', why: text, goal: { kind: 'sentence', sentences: [s.text], text: 'This sentence is understood at once, without a model, and does what the owner means.' } }); else add({ ...base, kind: 'note', why: text });
     }
   }
-  /** What the owner deletes from the journal goes from the ideas and notes too. */
-  gone(notes: boolean): void {
-    const keys = new Set(this.db.prepare('select distinct key from journal').pluck().all() as string[]);
-    for (const i of this.db.prepare("select id, words from improve_ideas where state='open' and (key like 'heard:%' or key like 'broke:%')").all() as { id: string; words: string }[]) if (!keys.has(keyOf(i.words))) this.db.prepare('delete from improve_ideas where id=?').run(i.id);
-    if (notes) for (const n of this.db.prepare('select key, text from improve_notes').all() as { key: string; text: string }[]) if (!keys.has(keyOf(n.text))) { this.db.prepare('delete from improve_notes where key=?').run(n.key); this.db.prepare("delete from improve_ideas where key=? and state='open'").run(n.key); }
+  /** What the owner deletes from the journal goes from the ideas and notes too. Ideas whose lines are gone with a deleted chat go as well. */
+  gone(deleted?: 'all' | string[]): void {
+    const has = this.db.prepare('select 1 from journal where key=? limit 1'), hit = deleted === 'all' ? () => true : ((s) => (w: string) => s.has(keyOf(w)))(new Set(deleted ?? []));
+    for (const i of this.db.prepare("select id, words, state from improve_ideas where key like 'heard:%' or key like 'broke:%' or key like 'planner:%' or key like 'slow:%' or key like 'skill:%'").all() as { id: string; words: string; state: string }[]) if (hit(i.words)) this.db.prepare('delete from improve_ideas where id=?').run(i.id);
+    for (const i of this.db.prepare("select id, words from improve_ideas where state='open' and (key like 'heard:%' or key like 'broke:%')").all() as { id: string; words: string }[]) if (!has.get(keyOf(i.words))) this.db.prepare('delete from improve_ideas where id=?').run(i.id);
+    if (deleted) for (const n of this.db.prepare('select key, text from improve_notes').all() as { key: string; text: string }[]) if (hit(n.text)) this.db.prepare('delete from improve_notes where key=?').run(n.key);
   }
-  open(): ImproveIdea[] { return (this.db.prepare("select id,title,why,kind,times,created from improve_ideas where state='open' order by kind='note', times desc, created desc limit 40").all() as ImproveIdea[]); }
+  open(): ImproveIdea[] { this.gone(); return (this.db.prepare("select id,title,why,kind,times,created from improve_ideas where state='open' order by kind='note', times desc, created desc limit 40").all() as ImproveIdea[]); }
   get(id: string): IdeaRow | undefined { const r = this.db.prepare('select * from improve_ideas where id=?').get(id) as (Omit<IdeaRow, 'goal'> & { goal: string | null }) | undefined; return r && { ...r, goal: r.goal ? (JSON.parse(r.goal) as ImproveGoal) : null }; }
   mark(id: string, state: IdeaRow['state']): boolean { return this.db.prepare('update improve_ideas set state=? where id=?').run(state, id).changes === 1; }
-  best(): IdeaRow | undefined { const id = this.db.prepare("select id from improve_ideas where state='open' and kind='code' order by times desc, created limit 1").pluck().get() as string | undefined; return id ? this.get(id) : undefined; }
+  best(): IdeaRow | undefined { this.gone(); const id = this.db.prepare("select id from improve_ideas where state='open' and kind='code' order by times desc, created limit 1").pluck().get() as string | undefined; return id ? this.get(id) : undefined; }
 }

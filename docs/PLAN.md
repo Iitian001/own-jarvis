@@ -82,6 +82,8 @@ SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Lin
 - [x] Page "Journal": search, filters, the last 7 days, before and after an update, delete a line, a day or all. "What went wrong today", "show me the journal", "aaj kya galat hua", "journal dikhao"
 - [x] The Improve page gets ideas from it: failed or not understood twice, said again, or broken by an update. A goal only from the owner's own whole sentences
 - [x] A report: the button on the page, or `npm run report`. Masked by a list of allowed words. Nothing sends it, git ignores it
+- [x] Second look by somebody who tried to break it (`tests/journal/holes.test.ts`). Repaired: a password said in front of the word ("swordfish is my password"), spelled-out numbers, Hindi digits and Hindi messages, the last words heard by voice, bare answers to "what should I write?", "write my ..." as text, everyday words of a window's name or of typed text in the steps, private chats that start several tasks at once, notes with message texts in them, lines of the same moment missing on the page
+- [x] Deleted is gone everywhere: the line, "you then said" in the line before, the ideas and notes from it, and reports written after it. Notes that have nothing to do with it stay
 - [ ] On the laptop: use it for a day, then look at the lines. Is something in there that should not be? Is a reason empty or of no use?
 - [ ] What the rules for cutting out cannot know: private things said as a normal order or question ("create a folder named Divorce") stay readable in the journal. The masked report hides them
 - [ ] A chat answer that was wrong counts as "done" unless the owner says it again or corrects it. Speech that Jarvis did not take as meant for it is not written down

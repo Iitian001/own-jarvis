@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JournalCompare, JournalFilter, JournalNumbers, JournalReport, JournalRow } from '../../../../shared/index.ts';
 import { defineView } from '../../lib/define-view.ts';
 import { clock, ms, num, when } from '../../lib/format.ts';
@@ -25,8 +25,8 @@ function More({ r, gone }: { r: JournalRow; gone(): void }) {
   return <div className="v-journal-more"><ul className="facts">{facts.map(([a, b]) => <li key={a}><span>{a}</span><b>{b}</b></li>)}{r.steps.map((s, i) => <li key={i}><span>{i + 1}. {s.what}{s.why ? `. ${s.why}` : ''}</span><b className={s.ok ? '' : 'bad'}>{s.ok ? '' : 'failed, '}{ms(s.ms)}</b></li>)}</ul>
     <div className="row">{r.conversationId ? <button onClick={() => openConversation(r.conversationId!)}>Open the chat</button> : null}<Sure sure="Delete it" run={() => { void part('POST /api/journal/delete', { body: { id: r.id } }).then(gone, fail); }}>Delete</Sure></div></div>;
 }
-function Report() {
-  const [r, setR] = useState<JournalReport | null>(null), [plain, setPlain] = useState(false), [busy, setBusy] = useState(false), old = useLoad(() => part('GET /api/journal/reports'), [r]);
+function Report({ tick }: { tick: number }) {
+  const [r, setR] = useState<JournalReport | null>(null), [plain, setPlain] = useState(false), [busy, setBusy] = useState(false), old = useLoad(() => part('GET /api/journal/reports').then((l) => { if (r && !l.some((x) => x.name === r.name)) setR(null); return l; }), [r, tick]);
   const make = () => { setBusy(true); void part('POST /api/journal/report', { body: { plain } }).then(setR, fail).finally(() => setBusy(false)); }, copy = () => { void navigator.clipboard.writeText(r!.text).then(() => toast('Copied.'), () => toast('The browser did not let me copy it. Open the file instead.', 'warn')); };
   return <section className="group"><h3>A report for whoever works on me</h3><p>One file with what went wrong, how often and why, how long things took, and the lines of my logs that belong to it. I send it nowhere. You read it first, then paste it into a chat or put it into your private repository.</p>
     <Switch label="Keep my real sentences in it" hint="Off: names, numbers, addresses, files and other uncommon words become marks." on={plain} set={(v) => { setPlain(v); setR(null); }} /><div className="row"><button className="primary" disabled={busy} onClick={make}>{busy ? 'Writing' : 'Write a report'}</button></div>
@@ -35,9 +35,10 @@ function Report() {
 }
 function Journal() {
   const [q, setQ] = useState(''), [find, setFind] = useState(''), [only, setOnly] = useState<JournalFilter>('all'), [tick, bump] = useState(0), [rows, setRows] = useState<JournalRow[] | null>(null), [error, setError] = useState(''), [end, setEnd] = useState(true), [open, setOpen] = useState<string | null>(null), n = useLoad(() => part('GET /api/journal/numbers'), [tick]);
-  const load = (before?: number) => part('GET /api/journal', { query: { limit: String(PAGE), ...(only === 'all' ? {} : { only }), ...(find ? { q: find } : {}), ...(before ? { before: String(before) } : {}) } });
+  const shown = useRef(0); shown.current = rows?.length ?? 0; // a new line must not fold away what "Show older" brought
+  const load = (after?: JournalRow, limit = PAGE) => part('GET /api/journal', { query: { limit: String(limit), ...(only === 'all' ? {} : { only }), ...(find ? { q: find } : {}), ...(after ? { before: String(after.ts), last: after.id } : {}) } });
   useEffect(() => { const t = setTimeout(() => setFind(q.trim()), 200); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { let on = true; load().then((r) => { if (on) { setRows(r); setEnd(r.length < PAGE); setError(''); } }, (e: Error) => { if (on) setError(e.message); }); return () => { on = false; }; }, [find, only, tick]); // eslint-disable-line
+  useEffect(() => { let on = true; const n = Math.min(1000, Math.max(PAGE, shown.current)); load(undefined, n).then((r) => { if (on) { setRows(r); setEnd(r.length < n); setError(''); } }, (e: Error) => { if (on) setError(e.message); }); return () => { on = false; }; }, [find, only, tick]); // eslint-disable-line
   useEffect(() => { let t = 0; const off = onBeat((e) => { if (e.type === 'journal.changed' || e.type === 'settings' || e.type === 'hello') { clearTimeout(t); t = window.setTimeout(() => bump((x) => x + 1), 300); } }); return () => { off(); clearTimeout(t); }; }, []);
   const again = () => bump((x) => x + 1), d = n.data; let last = '';
   return <Page title="Journal" sub="What you asked, how it went, why not, and how long it took. It stays on this laptop.">
@@ -47,10 +48,10 @@ function Journal() {
     {error && !rows ? <Trouble what="The journal could not be opened." why={error} retry={again} /> : !rows ? <Loading what="the journal" /> : !rows.length ? <Empty title={find || only !== 'all' ? 'Nothing found' : 'Nothing here yet'}>{find || only !== 'all' ? 'Try other words, or show all.' : 'Each thing you ask will be written here.'}</Empty> :
       <ul className="log v-journal-list">{rows.map((r) => { const head = r.day !== last ? <li key={r.day} className="day"><h3>{dayName(r.day)}</h3><Sure sure="Delete this day" label={`Delete ${dayName(r.day)}`} run={() => { void part('POST /api/journal/delete', { body: { day: r.day } }).then(again, fail); }}>Delete the day</Sure></li> : null; last = r.day; const bad = BAD.has(r.result);
         return [head, <li key={r.id}><button aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}><span className="num">{clock(r.ts)}</span><span className="what"><b>{r.text}</b>{r.reason || r.again ? <small>{[r.reason, r.again === 'corrected' ? 'You corrected it.' : r.again ? 'You said it again.' : ''].filter(Boolean).join(' ')}</small> : null}</span><span className={'num ' + (bad ? 'bad' : r.result === 'done' ? 'ok' : '')}>{RESULT[r.result]}, {ms(r.ms)}{r.slow ? ', slow' : ''}</span></button>{open === r.id ? <More r={r} gone={() => { setOpen(null); again(); }} /> : null}</li>]; })}</ul>}
-    {rows?.length && !end ? <button onClick={() => { void load(rows.at(-1)!.ts).then((r) => { setRows((x) => [...(x ?? []), ...r]); setEnd(r.length < PAGE); }, fail); }}>Show older</button> : null}
-    <Report />
+    {rows?.length && !end ? <button onClick={() => { void load(rows.at(-1)!).then((r) => { setRows((x) => [...(x ?? []), ...r]); setEnd(r.length < PAGE); }, fail); }}>Show older</button> : null}
+    <Report tick={tick} />
     <section className="group"><h3>What is kept</h3><Switch label="Keep the journal" hint="Also what ideas on the Improve page come from. Never private chats. Text you had me type, messages, passwords and codes are left out." on={d?.on ?? true} disabled={!d} set={(learn) => saveSettings({ improve: { learn } })} />
-      <p className="muted">Each line goes after {d?.keep ?? 30} days, then only the numbers of the day stay. {d ? `${num(d.rows)} ${d.rows === 1 ? 'line' : 'lines'} now.` : ''} Deleting a chat also deletes its lines here. The daily copies of my database, which I keep for a week, can still hold them.</p>{d?.rows ? <div className="row"><Sure sure="Yes, delete everything" run={() => { void part('POST /api/journal/delete', { body: { all: true } }).then((x) => { toast(`Deleted: ${num(x.deleted)}.`); again(); }, fail); }}>Delete the whole journal</Sure></div> : null}</section>
+      <p className="muted">Each line goes after {d?.keep ?? 30} days, then only the numbers of the day stay. {d ? `${num(d.rows)} ${d.rows === 1 ? 'line' : 'lines'} now.` : ''} Deleting a chat also deletes its lines here. With a line go the ideas made from it and the reports written after it. The daily copies of my database, which I keep for a week, can still hold them.</p>{d?.rows ? <div className="row"><Sure sure="Yes, delete everything" run={() => { void part('POST /api/journal/delete', { body: { all: true } }).then((x) => { toast(`Deleted: ${num(x.deleted)}${x.reports ? `, and ${num(x.reports)} ${x.reports === 1 ? 'report' : 'reports'}` : ''}.`); again(); }, fail); }}>Delete the whole journal</Sure></div> : null}</section>
   </Page>;
 }
 export default defineView({ id: 'journal', title: 'Journal', order: 69, Component: Journal, keywords: ['log', 'history', 'failed', 'wrong', 'report', 'slow'] });

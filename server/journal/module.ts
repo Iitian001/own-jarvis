@@ -9,7 +9,7 @@ import { defineModule } from '../core/module.ts';
 import { command } from '../fastlane/text.ts';
 import { Book, DAY, dayOf } from './book.ts';
 import { Collector } from './collect.ts';
-import { dropReport, makeReport, reports } from './report.ts';
+import { dropReport, dropSince, makeReport, reports } from './report.ts';
 import { versionOf } from './version.ts';
 
 const SHOW = /^(?:(?:show|open|bring up|see)(?: me)? (?:the |my |your )?(?:journal|jarvis journal)|(?:the |my )?journal (?:dikhao|dikha do|kholo|khol do|dekhna hai|open karo)|(?:mera |apna )?journal)$/;
@@ -35,16 +35,18 @@ export default defineModule({
   register(ctx) {
     const home = path.resolve(process.env.JARVIS_HOME ?? ROOT), version = versionOf(VERSION, home), book = new Book(ctx.db), changed = (): void => ctx.bus.emit({ type: 'journal.changed' }); let since = 0;
     const c = new Collector(ctx, book, version, (n) => { changed(); if ((since += n) >= 500) { since = 0; book.tidy(); } }); parts.set(ctx.db, { c, book, version }); c.listen(); ctx.onStop(() => c.flush());
+    const remove = (o: Parameters<Book['remove']>[0]): { deleted: number; reports: number } => { c.flush(); const r = book.remove(o), all = 'all' in o; if (!r.deleted && !all) return { deleted: 0, reports: 0 }; const gone = dropSince(ctx.config.dataDir, all ? 0 : r.from); ctx.bus.emit({ type: 'journal.changed', deleted: all ? 'all' : r.keys }); return { deleted: r.deleted, reports: gone }; };
     ctx.services.provide('journal', {
       spoken: (s) => c.spoken(s),
+      forget: (chat) => { remove({ chat }); },
       heard(text) {
         const w = journalWish(text); if (!w) return undefined; c.flush(); ctx.bus.emit({ type: 'ui', do: 'open-view', value: 'journal' }); if (w.do === 'show') return { ok: true, say: 'Here is the journal.' }; if (!c.on && !book.size()) return { ok: true, say: 'The journal is off, so I do not know. You can turn it on at the bottom of the Journal page.' };
-        const from = dayOf(Date.now() - w.from * DAY), to = dayOf(Date.now() - w.to * DAY), inside = (r: JournalRow): boolean => r.day >= from && r.day <= to, start = Date.now() - (w.from + 1) * DAY; return { ok: true, say: wentWrong(book.list({ only: 'failed', since: start, limit: 1000 }).filter(inside), w.when, book.list({ since: start, limit: 1000 }).filter(inside).length) };
+        const from = dayOf(Date.now() - w.from * DAY), to = dayOf(Date.now() - w.to * DAY), inside = (r: JournalRow): boolean => r.day >= from && r.day <= to, start = Date.now() - (w.from + 1) * DAY; return { ok: true, say: wentWrong(book.list({ only: 'failed', since: start, limit: 1000 }).filter(inside), w.when, book.asked(from, to)) };
       },
     });
-    ctx.http.route('GET /api/journal', { query: z.object({ q: z.string().max(200).optional(), only: z.enum(JOURNAL_FILTERS).optional(), before: z.coerce.number().int().optional(), limit: z.coerce.number().int().min(1).max(200).optional() }) }, (r) => { c.flush(); return book.list(r.query); });
+    ctx.http.route('GET /api/journal', { query: z.object({ q: z.string().max(200).optional(), only: z.enum(JOURNAL_FILTERS).optional(), before: z.coerce.number().int().optional(), last: z.string().max(100).optional(), limit: z.coerce.number().int().min(1).max(1000).optional() }) }, (r) => { c.flush(); return book.list(r.query); });
     ctx.http.route('GET /api/journal/numbers', {}, () => { c.flush(); return book.numbers(c.on); });
-    ctx.http.route('POST /api/journal/delete', { body: z.union([z.strictObject({ id: z.string().min(1).max(100) }), z.strictObject({ day: z.string().regex(/^\d{4}-\d\d-\d\d$/) }), z.strictObject({ all: z.literal(true) })]) }, (r) => { c.flush(); const deleted = book.remove(r.body); ctx.bus.emit({ type: 'journal.changed', deleted: true }); return { deleted }; });
+    ctx.http.route('POST /api/journal/delete', { body: z.union([z.strictObject({ id: z.string().min(1).max(100) }), z.strictObject({ day: z.string().regex(/^\d{4}-\d\d-\d\d$/) }), z.strictObject({ all: z.literal(true) })]) }, (r) => remove(r.body));
     ctx.http.route('POST /api/journal/report', { body: z.object({ plain: z.boolean().optional() }) }, (r) => { c.flush(); return makeReport({ db: ctx.db, dataDir: ctx.config.dataDir, logsDir: ctx.config.logsDir, root: ROOT, version, health: ctx.health.list(), plain: !!r.body.plain }); });
     ctx.http.route('GET /api/journal/reports', {}, () => reports(ctx.config.dataDir));
     ctx.http.route('DELETE /api/journal/reports/:name', {}, (r) => { if (!dropReport(ctx.config.dataDir, r.params.name!)) throw new HttpError(404, 'That report is gone.'); return { ok: true }; });

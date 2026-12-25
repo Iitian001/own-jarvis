@@ -24,7 +24,7 @@ export default defineModule({
     ctx.http.route('GET /api/conversations', { query: z.object({ q: z.string().max(200).optional() }) }, (r) => chat().talks.list(r.query.q));
     ctx.http.route('GET /api/conversations/:id/messages', {}, (r) => chat().talks.messages(r.params.id!));
     ctx.http.route('PATCH /api/conversations/:id', { body: z.object({ title: z.string().trim().min(1).max(200) }) }, (r) => { if (!chat().talks.rename(r.params.id!, r.body.title)) throw new HttpError(404, 'That conversation is gone.'); return { ok: true }; });
-    ctx.http.route('DELETE /api/conversations/:id', {}, (r) => { chat().stop(r.params.id!); const ok = chat().talks.remove(r.params.id!); if (ok) ctx.audit.add('owner', 'conversation deleted', { id: r.params.id }); return { ok }; });
+    ctx.http.route('DELETE /api/conversations/:id', {}, (r) => { chat().stop(r.params.id!); ctx.services.tryGet('journal')?.forget(r.params.id!); const ok = chat().talks.remove(r.params.id!); if (ok) ctx.audit.add('owner', 'conversation deleted', { id: r.params.id }); return { ok }; });
     ctx.http.route('GET /api/brain/mode', {}, () => ({ mode: chat().mode, modes: MODES }));
     ctx.http.route('POST /api/brain/mode', { body: z.object({ mode: Mode }) }, (r) => ({ mode: chat().setMode(r.body.mode) }));
 

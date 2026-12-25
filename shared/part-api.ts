@@ -141,10 +141,10 @@ export type PartApi = {
   'POST /api/improve/version': { body: { n: number }; reply: { ok: boolean; say: string } };
   'POST /api/improve/seen': { reply: { ok: boolean } };
   // JOURNAL
-  /** Newest first. query: q, only, before (time of the last row shown), limit. */
+  /** Newest first. query: q, only, before (time of the last row shown), last (its id), limit. */
   'GET /api/journal': { reply: JournalRow[] };
   'GET /api/journal/numbers': { reply: JournalNumbers };
-  'POST /api/journal/delete': { body: { id: string } | { day: string } | { all: true }; reply: { deleted: number } };
+  'POST /api/journal/delete': { body: { id: string } | { day: string } | { all: true }; reply: { deleted: number; /** report files that went with them, because they were written later */ reports: number } };
   /** Writes a report into the data folder and gives its text back. Nothing is sent. */
   'POST /api/journal/report': { body: { plain?: boolean }; reply: JournalReport };
   'GET /api/journal/reports': { reply: Omit<JournalReport, 'text'>[] };

@@ -30,10 +30,11 @@ function logs(dir: string, since: number): Line[] {
   }
   return out.sort((a, b) => a.ts - b.ts);
 }
-const CODE = /(?:\b(?:server|shared|web|scripts|native|node_modules)(?:\/[\w.@-]+)+|\bnode:[\w/]+)(?::\d+){0,2}|(?<=\(reading ')\w{1,40}(?='\))|\b[\w$.]{1,60}(?= is not (?:a function|defined|iterable|a constructor)\b)/g;
+/** A folder called "server" further down is somebody else's, unless a file of code with a line number stands at its end. */
+const CODE = /(?:(?<![\w/\\:.-])(?:server|shared|web|scripts|native|node_modules)(?:\/[\w.@-]+)+|\b(?:server|shared|web|scripts|native|node_modules)(?:\/[\w.@-]+)+\.(?:tsx?|m?js|rs)(?=:\d)|\bnode:[\w/]+)(?::\d+){0,2}|(?<=\(reading ')\w{1,40}(?='\))|\b[\w$.]{1,60}(?= is not (?:a function|defined|iterable|a constructor)\b)/g;
 /** Log text: places in Jarvis's own code stay readable, the rest is masked like everything else. */
-export function maskLog(text: string, root: string, m: (s: string) => string): string {
-  const here = [root, root.replace(/\\/g, '/')], t = here.reduce((s, r) => s.replaceAll(`file:///${r.replace(/^\//, '')}/`, '').replaceAll(`${r}/`, '').replaceAll(`${r}\\`, ''), text).replace(/\b(server|shared|web|scripts|native|node_modules)\\[\w.@\\-]+/g, (p) => p.replace(/\\/g, '/')); let out = '', at = 0;
+export function maskLog(line: string, root: string, m: (s: string) => string): string {
+  const text = line.slice(0, 1500), here = [root, root.replace(/\\/g, '/')], t = here.reduce((s, r) => s.replaceAll(`file:///${r.replace(/^\//, '')}/`, '').replaceAll(`${r}/`, '').replaceAll(`${r}\\`, ''), text).replace(/\b(server|shared|web|scripts|native|node_modules)\\[\w.@\\-]+/g, (p) => p.replace(/\\/g, '/')); let out = '', at = 0;
   for (const x of t.matchAll(CODE)) { out += `${m(t.slice(at, x.index))} ${x[0]} `; at = x.index + x[0].length; } return (out + m(t.slice(at))).replace(/\s+/g, ' ').trim();
 }
 const secs = (ms: number): string => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`);
@@ -57,6 +58,8 @@ export function makeReport(o: ReportOptions): JournalReport {
   h(`The last ${DAYS} days`); out.push(`Asked ${week.asked}. Done ${week.done}, failed ${week.failed}, not understood ${week.unclear}, stopped ${week.stopped}, refused ${week.refused}, you said no ${week.no}. Slow ${week.slow}, spoken ${week.spoken}, said again or corrected ${week.again}.${week.typical === undefined ? '' : ` Typical time ${secs(week.typical)}.`}`);
   if (cmp) { out.push(''); for (const [what, v] of [['Before the update', cmp.before], ['Now', cmp.after]] as const) li(`${what}, ${v.version}: ${v.asked} asked, ${v.asked ? Math.round((v.done / v.asked) * 100) : 0}% done, ${v.unclear} not understood, ${v.again} said again, typical ${v.typical === undefined ? 'not known' : secs(v.typical)}`); for (const [what, l] of [['Worked before, fails now', cmp.broke], ['Failed before, works now', cmp.mended]] as const) if (l.length) li(`${what}: ${l.map((s) => `"${words(s)}"`).join(', ')}`); }
 
+  const old = book.older(); if (old.length) { out.push('', 'Before that, only numbers:'); for (const m of old) li(`${m.month}: ${m.asked} asked, ${m.done} done, ${m.failed} failed, ${m.unclear} not understood, ${m.again} said again`); }
+
   h('What went wrong'); if (!bad.length) out.push('Nothing in this time.');
   bad.forEach((s: Sentence, i) => {
     const wrong = s.rows.filter((r) => ['failed', 'unclear', 'refused'].includes(r.result)); out.push(`${i + 1}. "${words(s.text)}": ${s.n} times, ${s.ok} done, ${s.bad} went wrong${s.again ? `, ${s.again} said again` : ''}. Way: ${s.ways.join(', ')}.${s.model ? ` In ${s.model} of them the AI service was the trouble.` : ''}`);
@@ -68,7 +71,7 @@ export function makeReport(o: ReportOptions): JournalReport {
   h('Timings'); if (!week.done) out.push('Nothing was done in this time.'); for (const [k, l] of groups(rows.filter((r) => r.result === 'done'), (r) => r.way)) li(`${k}: ${l.length} done, ${stats(l.map((r) => r.ms - r.waited))}`); const heard = rows.flatMap((r) => (r.speech?.ms ? [r.speech.ms] : [])); if (heard.length) li(`speech to text: ${heard.length} times, ${stats(heard)}`);
   const safe = <T>(q: string, ...a: unknown[]): T[] => { try { return o.db.prepare(q).all(...a) as T[]; } catch { return []; } };
   for (const [k, l] of groups(safe<{ command: string; lane: string; ms: number; ok: number }>('select command, lane, ms, ok from screen_timings where ts>? order by ts desc limit 5000', since), (x) => x.command).slice(0, 25)) li(`${/^[\w.-]{1,40}$/.test(k) ? k : hide(k)}: ${l.length} times, ${stats(l.map((x) => x.ms))}${l.some((x) => !x.ok) ? `, ${l.filter((x) => !x.ok).length} failed` : ''}`);
-  const tools = safe<{ name: string; n: number; bad: number }>("select name, count(*) n, sum(state='failed') bad from tool_calls where started>? group by name having bad>0 order by bad desc limit 20", since); if (tools.length) { h('Tools that failed'); for (const t of tools) li(`${/^mcp__/.test(t.name) ? 'a tool of an added program' : t.name}: ${t.bad} of ${t.n}`); }
+  const tools = safe<{ name: string; n: number; bad: number }>("select name, count(*) n, sum(state='failed') bad from tool_calls where started>? group by name having bad>0 order by bad desc limit 20", since); if (tools.length) { h('Tools that failed'); for (const t of tools) li(`${/^mcp__/.test(t.name) ? 'a tool of an added program' : hide(t.name.replace(/_/g, ' '))}: ${t.bad} of ${t.n}`); }
 
   // Log lines are never the owner's to share as they are: file names and window titles stand in them. So they are masked also in the plain report.
   const say = (l: Line): string => l.text.split('\n').map((t) => maskLog(t, o.root, hide)).join(' / '), trouble = groups(log.filter((l) => l.level !== 'info'), (l) => `${l.level} [${l.part}] ${say(l)}`); h('Warnings and errors in the logs'); if (!trouble.length) out.push('None in this time.'); for (const [k, l] of trouble.slice(0, 40)) li(`${l.length} x, last ${new Date(l.at(-1)!.ts).toISOString()}: ${k.slice(0, 700)}`);
@@ -82,4 +85,6 @@ export function makeReport(o: ReportOptions): JournalReport {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(file, text, { mode: 0o600 }); return { name, path: file, text, made: now, masked: !o.plain };
 }
 export function reports(dataDir: string): Omit<JournalReport, 'text'>[] { const dir = path.join(dataDir, REPORTS); try { return fs.readdirSync(dir).filter((f) => NAME.test(f)).map((name) => ({ name, path: path.join(dir, name), made: Math.round(fs.statSync(path.join(dir, name)).mtimeMs), masked: !name.includes('real-words') })).sort((a, b) => b.made - a.made); } catch { return []; } }
+/** Reports written after this moment. They can hold a line that was just deleted. */
+export function dropSince(dataDir: string, from: number): number { return reports(dataDir).filter((r) => r.made >= Math.floor(from) - 1000 && dropReport(dataDir, r.name)).length; }
 export function dropReport(dataDir: string, name: string): boolean { if (!NAME.test(name)) return false; try { fs.rmSync(path.join(dataDir, REPORTS, name)); return true; } catch { return false; } }

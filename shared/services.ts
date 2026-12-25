@@ -119,6 +119,8 @@ export interface JournalService {
   heard(text: string): { ok: boolean; say: string } | undefined;
   /** Words the microphone understood that were meant for Jarvis, just before they are sent. */
   spoken(s: { text: string; ms: number; engine: string }): void;
+  /** The owner deletes this chat: its lines, the ideas from them and later reports go too. */
+  forget(conversationId: string): void;
 }
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;

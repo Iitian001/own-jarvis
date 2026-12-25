@@ -3,6 +3,7 @@
  * asked(): the owner's sentence without the text he had typed, sent or remembered, and without codes. It runs before anything is saved.
  * mask(): only words of a fixed list stay. A list of forbidden words can always be beaten by a name nobody thought of; a list of allowed ones cannot.
  */
+import os from 'node:os';
 import { visible } from '../../shared/index.ts';
 import { hideShapes } from '../core/secrets.ts';
 import { SITES } from '../fastlane/sites.ts';
@@ -40,15 +41,31 @@ aaj abhi accha acha agla agli agar alag aur awaaz awaz baad baje band batao bata
 const PUBLIC = new Set([...SITES.flatMap((s) => s.name.split(/[^\p{L}\p{N}]+/u)), ...'jarvis windows microsoft google chrome edge firefox brave opera mozilla notepad paint calculator calc word excel powerpoint outlook onenote access teams skype vlc media player visual studio code vscode vs explorer photoshop illustrator premiere acrobat adobe reader steam obs blender git node python pycharm intellij android eclipse postman docker terminal powershell cmd winrar notion obsidian todo snipping snip clock camera photos store control panel task manager spotify whatsapp telegram youtube gmail wikipedia enter ctrl alt shift tab esc escape space win delete backspace english hindi hinglish pdf sql sqlite ai api id url http https html css js ts json npm usb wifi pc tv ok mp3 mp4 csv'.split(' ')].map((w) => w.toLowerCase()).filter((w) => w.length > 1));
 const FILE = 'pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|gif|webp|heic|mp[34]|wav|mkv|mov|avi|zip|rar|7z|exe|msi|lnk|epub|html?|json|js|ts|tsx|py|java|c|cpp|cs|rs|go|php|sql|sqlite|db|log|ini|bat|ps1|key|pem|psd|ai|svg|ics|eml|msg|bak|url|one';
 
-const SECRET = /(?<!\b(?:vs|studio|source|qr|bar|zip|my|the|this) )\bcode\b|\b(?:pass ?wor[dt]s?|pass ?codes?|pass ?phrases?|pin|otp|cvv|cvc|secret|token|api ?key|private key)\b|(?:पासवर्ड|ओटीपी|पिन)/iu;
+const SECRET = /(?<!\[)(?:(?<=\b(?:door|gate|access|log ?in|security|verification|sms|bank|unlock|lock|locker|safe|alarm|entry|entrance|backup|recovery|confirmation|pairing|secret|house|building|lift|bike) )code\b|\bcode\b(?=\W+\S*\d)|\b(?:pass ?wor[dt]s?|passwd|pwd|pass ?codes?|pass ?phrases?|pin|otp|cvv|cvc|secret|token|credentials?|security answer|maiden name|(?:api|ssh|private|public|secret|access|recovery|security|encryption|licen[cs]e|product|wifi) ?key)\b|(?:पासवर्ड|ओटीपी|पिन|कोड))/iu;
+/** "the code is …", "my gmail login is …": what comes after is one, also when the word alone would not say so. */
+const TELLS = /\b(?:code|key|combination|log ?in|username|user name|wi-?fi)\b\s*(?:is|=|:|hai)(?=\s|$)/iu;
+/** "… is my bank password", "use … as password", "put … in the password box": here it stands in front. */
+const BEFORE = /^(?!(?:what|which|where|who|how|when|kya|क्या)\b)(.*\S)(\s+(?:is|was|hai|=)\s+(?:my|the|our|his|her|your)\b.*)$/iu, PUT = /^((?:.*\b(?:and|then)\s+)?(?:use|put|enter|set|make|try|add|save|keep|store)\s+)(.+?)(\s+(?:as|in|into|to|for|on)\s+.*)$/iu;
+/** Numbers said as words, one after the other: a phone number or a PIN by voice. */
+const SPELLED = new RegExp(`(?<![\\p{L}\\p{M}])(?:(?:${'zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|shunya|ek|do|teen|tin|char|chaar|paanch|panch|chhe|chhah|che|saat|sat|aath|ath|nau|शून्य|ज़ीरो|जीरो|एक|दो|तीन|चार|पांच|पाँच|छह|छः|छे|सात|आठ|नौ|\\d{1,4}'})(?![\\p{L}\\p{M}\\p{N}])[\\s,-]*){4,}`, 'giu');
+/** Digits of other writings (४८२१, ４８２１) as 4821, and numbers said as words as a mark. */
+const plainDigits = (s: string): string => s.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[０-９]/g, (d) => String(d.charCodeAt(0) - 0xff10)), spelled = (s: string): string => s.replace(SPELLED, (m) => `[number]${/\s$/.test(m) ? ' ' : ''}`);
 /** Looks like something a machine or a careful person made up: capitals, digits and signs in one word. */
 const odd = (w: string): boolean => w.length >= 8 && !/[/\\]/.test(w) && !new RegExp(`\\.(?:${FILE})$`, 'i').test(w) && !w.includes('@') && ((/\d/.test(w) && /[a-z]/.test(w) && (/[A-Z]/.test(w.slice(1)) || /[!#$%^&*_=+~?-]/.test(w))) || (w.length >= 16 && /\d/.test(w) && /\p{L}/u.test(w)) || (w.match(/\d(?=\p{L})|\p{L}(?=\d)/gu)?.length ?? 0) > 3 || (/[!#$%^&*_=+~]/.test(w) && /\p{L}/u.test(w)));
 function codes(t: string): string {
-  const s = t.replace(/\bhttps?:\/\/\S+/gi, (u) => { try { const x = new URL(u); return `${x.protocol}//${x.host}${x.pathname.length > 1 || x.search ? '/…' : ''}`; } catch { return CUT; } });
+  const s = spelled(t).replace(/\bhttps?:\/\/\S+/gi, (u) => { try { const x = new URL(u); return `${x.protocol}//${x.host}${x.pathname.length > 1 || x.search ? '/…' : ''}`; } catch { return CUT; } });
   let out = s.replace(/(?<![\w.])\+?\d[\d ()-]{6,}\d(?!\w)/g, '[number]').replace(/^\W*\d[\d\s-]{2,9}\W*$/, '[number]').replace(/\S+/g, (w) => (/^https?:/i.test(w) ? w : odd(w.replace(/[.,;:!?"')]+$/, '')) ? '[hidden]' : w));
   out = out.replace(/\b(log ?in|sign ?in|unlock)\b(.*?)\bwith\s+.+$/i, '$1$2with [hidden]');
-  const m = SECRET.exec(out) ?? (/\bcode\b\s*(?:is|=|:|hai)/i.exec(out)); if (!m) return out; const at = m.index + m[0].length, rest = out.slice(at);
-  const is = /^(.{0,40}?)(\s(?:is|hai|to be|as|से|है)\s+|\s*[=:]\s*)(.+)$/iu.exec(rest); if (is) return `${out.slice(0, at)}${words(is[1]!)}${is[2]}[hidden]`; return out.slice(0, at) + words(rest);
+  const tells = TELLS.exec(out), m = SECRET.exec(out); if (!m && !tells) return out; if (!m) return tells![0].toLowerCase().startsWith('wi') && !SECRET.test(t) ? out : `${out.slice(0, tells!.index + tells![0].length)} [hidden]`;
+  const b = BEFORE.exec(out), p = PUT.exec(out); if (b && SECRET.test(b[2]!)) return `[hidden]${b[2]}`; if (p && SECRET.test(p[3]!) && !SECRET.test(p[2]!)) return `${p[1]}[hidden]${p[3]}`;
+  const at = m.index + m[0].length, rest = out.slice(at); out = before(out.slice(0, m.index)) + out.slice(m.index);
+  if (/^(?:.*\s)?hai\W*$/iu.test(rest) && !/^\s*(?:kya|kaun|kahan)\b/iu.test(rest)) return `${before(out.slice(0, out.length - rest.length - m[0].length))}${m[0]} [hidden]`;
+  return after(out.slice(0, out.length - rest.length), rest);
+}
+/** In front of the word "password" all everyday words stay. */
+const before = (t: string): string => t.replace(/\S+/g, (w) => { const k = clean(w).replace(/[^\p{L}\p{M}]/gu, ''); return !k || /^\[/.test(w) || (!/\d/.test(w) && k.split(' ').every((x) => WORDS.has(x) || PUBLIC.has(x))) ? w : '[hidden]'; });
+function after(out: string, rest: string): string {
+  const is = /^(.{0,40}?)(\s(?:is|hai|to be|as|से|है)\s+|\s*[=:]\s*)(.+)$/iu.exec(rest); return is ? `${out}${words(is[1]!)}${is[2]}[hidden]` : out + words(rest);
 }
 /** After the word "password" only these stay: people make passwords of everyday words. */
 const PLAIN = new Set('a an and are ask at can cannot cant change changed check copy create do does dont field fill find for forget forgot forgotten from generate generator get good help how i in into is it make manager me my need new of on old open or page please reset save saved screen settings should show site strong the this to update used what where which why window with work works you your'.split(' '));
@@ -56,22 +73,28 @@ const words = (t: string): string => t.replace(/\S+/g, (w) => { const k = clean(
 
 const TAIL = /[\s,]+(?:and|then|and then|aur|phir)\s+((?:save|copy|send|press|select)(?: (?:it|this|that|enter|all))*)(\s+as\s+.+)?$/iu;
 const cut = (content: string): string => { const t = TAIL.exec(content); return `${CUT}${t ? ` and ${t[1]}${t[2] ? ` as ${CUT}` : ''}` : ''}`; };
-const TYPE = /(^|[,.]\s*|^in [\p{L}\p{N}. ]{2,24}? |\b(?:and|then|to|jarvis|please|now|aur)\s+)(?:(type(?: in)?|dictate|paste|insert|enter)\s+(?!(?:it|this|that|into|in|key|full|full-screen|fullscreen|the (?:same|copied)|kar|karo)\b)|(write(?: down)?|jot down|note down)\s+(?!(?:an?|the|me|my|some|it|this|that|into|to|new|about)\b))(.+)$/iu;
+/** "write it down", "type this in Word": no text yet. "write a poem": an order, not the text. All else after "write" is the text. */
+const THEM = String.raw`(?:it|this|that)(?=[\s,.]*$|\s+(?:in|into|to|on|down|and|then|again|for|as|here|there|out|up|kar|karo|please)\b)`, KINDS = 'letter|poem|poetry|haiku|song|story|essay|article|paragraph|sentence|line|e-?mail|mail|message|reply|answer|note|report|summary|list|code|script|program|function|formula|page|post|tweet|caption|speech|joke|review|resume|cv|bio|application|description|document|blog|book|chapter|text|test|plan|agenda|invitation|recipe|introduction|proposal|comment|title|headline|slogan|ad|dialogue|prompt|query|macro|class|readme|card|quiz|question|questions|notes|ideas';
+const TYPE = new RegExp(String.raw`(^|[,.]\s*|^in [\p{L}\p{N}. ]{2,24}? |\b(?:and|then|to|jarvis|please|now|aur)\s+)(?:(type(?: in)?|dictate|paste|insert|enter)\s+(?!${THEM}|(?:into|in|key|full|full-screen|fullscreen|the (?:same|copied)|kar|karo)\b)|(write(?: down)?|jot down|note down)\s+(?!${THEM}|(?:(?:me|him|her|us)\s+)?(?:(?:an?|the|my|some|new)\s+)(?:\S+\s+){0,3}?(?:${KINDS})s?\b|(?:into|to|about)\b|(?:${KINDS})s?\b))(.+)$`, 'iu');
+const INTO = /\b(type|write|enter|paste)\s+(in|into|in to)\s+((?:the |my |this )?(?:\S+ ){0,2}?(?:box|field|bar|form|notepad|word|document|window|file|chat|it|here))[,:]?\s+(?!(?:and|then|please|now)\b)(\S.*)$/iu;
 const SAYING = /(?<!\b(?:open|new|an?|the|this|my) )\b(saying|that says|which says|that reads|with (?:the )?(?:text|words|message|subject|body|title)|(?:remember|note|remind (?:him|her|them)|tell (?:him|her|them|everyone)|yaad rakh(?:o|na)?|likh(?:o|na|do| do)|bol(?:o|na| do)|keh(?:na| do)|batao|bata do)(?: that| ki| ke)?)\b[:,]?\s+(?!(?:me|us|my name|kya|the time)\b)(\S.*)$/iu;
 const MESSAGE = /^((?:send )?(?:an? )?(?:message|msg|dm|text|whatsapp|telegram|sms|tell|reply|email|mail|e-mail)(?: to| back to)?)\s+(?!(?:me|us|kholo|khol|open|dikhao|band|close|web|app|from|about|settings|show|check|on|par|pe|now|is|for)\b)(\S+)\s+(?!(?:kholo|khol|dikhao|band|open|web)\b)(\S.*)$/iu;
 const KO = /\b(ko)\s+((?:(?:whats ?app|telegram|sms|mail)\s+(?:par|pe|pr|karo)?\s*)?(?:message|msg|text|bolo|bol do|likho|bhejo|batao|mail|whatsapp)(?:\s+(?:karo|kar do|kardo|bhejo|likho|karna))?)(?:\s+(?:ki|ke|that))?\s+(\S.*)$/iu;
 /** "send Rohan I am late", "send happy birthday to Rohan": who gets it stays, the words do not. */
 const SEND = /(^|,\s*|\b(?:and|then)\s+)send\s+(?!(?:an?|the|it|this|that|these|those|him|her|them|me|my|all|email|mail|message|whatsapp|to|now)\b)(?:(.+)(\s+to\s+\S.*)|(\S+)\s+(\S.*))$/iu, SEND_THEM = /(^|,\s*|\b(?:and|then)\s+)(send\s+(?:him|her|them)|tweet|comment|post(?:\s+(?:on|to|in)\s+[^\s:]+)?:?)\s+(?!(?:an?|the|it|this|that|these|those|my|on|to|in|office)\b)(\S.*)$/iu;
-const LETTER = /\b((?:email|mail|message|msg|letter|reply|note|post|comment|text|status)(?:\s+(?:to|for|on|in)\s+[^\s:]+(?:\s+(?!that\b)[^\s:]+)?)?)(\s+that|\s*:)\s+(\S.*)$/iu, FORM = /\b(fill\b.*?\bwith)\s+(\S.*)$/iu, QUOTED = /(["“])[^"“”]+(["”])/gu, WRITES = /\b(?:send|write|type|tweet|post|comment|reply|say|tell|message|text|email|mail|paste|enter|fill|likho|bolo|bhejo|note|remember)\b/iu;
+const ASK = /^(.*?\b(?:let\s+\S+(?:\s+\S+)?\s+know|(?:inform|notify|warn|ask|remind)\s+(?!(?:me|us|you|for|the (?:web|internet))\b)(?:(?:my|the)\s+)?\S+|write (?:back )?to\s+(?:(?:my|the)\s+)?\S+))\s+(\S.*)$/iu, NOTE = /\b((?:make|take|add|create|save|keep|leave)\s+(?:an?\s+)?(?:new\s+|quick\s+)?(?:note|memo))\s+(?!(?:in|on|and|then|called|named|app|please|with|to|for|from|page|window)\b)(\S.*)$/iu;
+const THIS = /\b((?:save|copy|note|add|keep|translate|summarise|summarize|check|correct)\s+(?:this|the following|the text)\s*:)\s*(\S.*)$/iu, CLIP = /\b(copy|translate|spell)\s+(?!(?:it|this|that|these|the|my|all|everything|selected|page|text)\b)(\S.*?)(\s+(?:to|into|in)\s+(?:the\s+|my\s+)?(?:clipboard|\p{L}+))$/iu;
+const KO_END = /\b(ko)\s+((?!(?:whats ?app|telegram|message|msg)\b)\S+(?:\s+\S+){2,})\s+((?:bhej|bol|likh|keh|bata|message|msg|text)(?:\s?(?:do|dena|dijiye|kar do|karo)|o)?)$/iu, KO_HI = /(को)\s+((?:(?:व्हाट्सएप|व्हाट्सऐप|मेल)\s+(?:पर\s+)?)?(?:मैसेज|संदेश|मेसेज|बोलो|बोल|बताओ|बता|कहो|कह|लिखो|लिख|भेजो|मेल)(?:\s+(?:करो|कर दो|दो|भेजो|लिखो))?)(?:\s+(?:कि|की))?\s+(\S.*)$/u, HI = /(^|\s)(लिखो|टाइप करो|याद रखो|याद रखना|नोट करो)(?:\s+(?:कि|की))?\s+(\S.*)$/u, TELLING = /\b(telling|informing|asking|subject|body)(?:\s+(?:him|her|them))?\s+(\S.*)$/iu;
+const LETTER = /\b((?:email|mail|message|msg|letter|reply|note|post|comment|text|status)(?:\s+(?:to|for|on|in)\s+[^\s:]+(?:\s+(?!that\b)[^\s:]+)?)?)(\s+that|\s*:)\s+(\S.*)$/iu, FORM = /\b(fill\b.*?\bwith)\s+(\S.*)$/iu, QUOTED = /(["“])[^"“”]+(["”])/gu, WRITES = /\b(?:send|write|type|draft|compose|tweet|post|comment|reply|say|tell|message|text|email|mail|paste|enter|fill|likho|bolo|bhejo|note|remember)\b/iu;
 const LIKHO = /^(.+?)\s+(likho|likh do|type karo|type kar do|लिखो)\b/iu;
 
 /** The owner's sentence as it may be written down: what he wanted, not the text itself. */
 export function asked(raw: string, redact: (s: string) => string = hideShapes): string {
-  let t = visible(redact(raw)).trim(); const line = t.split('\n'); if (line.length > 1) t = `${line[0]!.trim()} ${CUT}`; t = t.replace(/\s+/g, ' ');
+  let t = plainDigits(visible(redact(raw).slice(0, 2000))).trim(); const line = t.split('\n'); if (line.length > 1) t = `${line[0]!.trim()} ${CUT}`; t = t.replace(/\s+/g, ' ');
   const bare = t.replace(/^(?:hey |ok |okay )?jarvis[,.!]?\s+/i, '').replace(/^(?:please|can you|could you|will you)\s+/i, ''); if (bare !== t && /^\S/.test(bare)) t = bare;
   if (WRITES.test(t)) t = t.replace(QUOTED, `$1${CUT}$2`).replace(FORM, `$1 ${CUT}`);
-  t = t.replace(SEND, (_, a: string, _what: string | undefined, to: string | undefined, who: string | undefined) => `${a}send ${to ? `${CUT}${to}` : `${who!} ${CUT}`}`).replace(SEND_THEM, `$1$2 ${CUT}`).replace(LETTER, `$1$2 ${CUT}`);
-  t = t.replace(KO, (_, ko: string, how: string) => `${ko} ${how.trim()} ${CUT}`); if (!t.includes(CUT)) t = t.replace(MESSAGE, (_, how: string, who: string) => `${how} ${who} ${CUT}`);
+  t = t.replace(SEND, (_, a: string, _what: string | undefined, to: string | undefined, who: string | undefined) => `${a}send ${to ? `${CUT}${to}` : `${who!} ${CUT}`}`).replace(SEND_THEM, `$1$2 ${CUT}`).replace(LETTER, `$1$2 ${CUT}`).replace(INTO, `$1 $2 $3 ${CUT}`).replace(THIS, `$1 ${CUT}`).replace(CLIP, `$1 ${CUT}$3`).replace(ASK, `$1 ${CUT}`).replace(NOTE, `$1 ${CUT}`).replace(KO_HI, `$1 $2 ${CUT}`).replace(HI, `$1$2 ${CUT}`); if (WRITES.test(t)) t = t.replace(TELLING, `$1 ${CUT}`);
+  t = t.replace(KO, (_, ko: string, how: string) => `${ko} ${how.trim()} ${CUT}`).replace(KO_END, `$1 ${CUT} $3`); if (!t.includes(CUT)) t = t.replace(MESSAGE, (_, how: string, who: string) => `${how} ${who} ${CUT}`);
   t = t.replace(SAYING, (_, how: string, what: string) => `${how} ${what === CUT ? CUT : cut(what)}`).replace(TYPE, (_, a: string, how: string | undefined, write: string | undefined, what: string) => `${a}${how ?? write} ${cut(what)}`).replace(LIKHO, (all, what: string, how: string) => (what.includes(CUT) || /\b(?:me|mein|में)$/iu.test(what) ? all : `${CUT} ${how}`));
   t = codes(t); return t.length > MOST ? `${t.slice(0, MOST)} ${CUT}` : t;
 }
@@ -83,17 +106,28 @@ export const saidWords = (text: string): Set<string> => new Set(letters(text));
 export const programsIn = (text: string): string[] => { const t = ` ${letters(text).join(' ')} `; return [...new Set(APPS.filter((a) => t.includes(` ${a.toLowerCase()} `)))].slice(0, 8); };
 const APPS = [...SITES.map((s) => s.name), 'Notepad', 'Paint', 'Calculator', 'Chrome', 'Edge', 'Firefox', 'Word', 'Excel', 'PowerPoint', 'File Explorer', 'Settings', 'VS Code', 'Visual Studio Code', 'Teams', 'VLC'].filter((a) => a.length > 1 && !/^(X|Google)\b/.test(a));
 
+const FAULTS = new Set('error exception type syntax reference range eval abort aggregate assertion sqlite argument operation null pointer access io com socket gate refused replan unsure dom'.split(' '));
 /** Only words of the list, words in `mine` and small numbers stay. Everything else becomes a mark. */
-export function mask(text: string, o: { mine?: Set<string>; /** names of this computer and its owner: never, also when they are everyday words */ never?: Set<string> } = {}): string {
-  let first = true; const known = (w: string): boolean => o.mine?.has(w) || WORDS.has(w) || PUBLIC.has(w);
-  const one = visible(hideShapes(text)).replace(/\b(?:HTTP|status)[ :]+(\d{3})\b/gi, 'HTTP_$1').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, ' [address] ').replace(/\b(?:https?|file|wss?):\/\/[^\s"'<>)]+/gi, (u) => { const h = /^(https?:\/\/)(127\.0\.0\.1|localhost)\b/i.exec(u); return h ? ' [this laptop] ' : ' [address] '; })
+export function mask(text: string, o: { mine?: Set<string>; /** names of this computer and its owner: never, also when they are everyday words */ never?: Set<string>; /** the everyday words go too: names of windows and what stands in quotes */ strict?: boolean } = {}): string {
+  let first = true; const known = (w: string): boolean => o.mine?.has(w) || (!o.strict && WORDS.has(w)) || PUBLIC.has(w);
+  const one = spelled(plainDigits(visible(hideShapes(text).slice(0, 4000)))).replace(/\b(?:HTTP|status)[ :]+(\d{3})\b/gi, 'HTTP_$1').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, ' [address] ').replace(/\b(?:https?|file|wss?):\/\/[^\s"'<>)]+/gi, (u) => { const h = /^(https?:\/\/)(127\.0\.0\.1|localhost)\b/i.exec(u); return h ? ' [this laptop] ' : ' [address] '; })
     .replace(/(["'(]?)(?:\\\\|\b[A-Za-z]:[\\/]|~[\\/]|(?<![\w:/.…])\/(?=[\w.-]+\/))[^"'()\n:*?<>|]*/g, '$1[path]').replace(new RegExp(`(?:"[^"\\n]*|[\\p{L}\\p{M}\\p{N}_.()-]+)\\.(?:${FILE})(?![\\p{L}\\p{N}])"?`, 'giu'), '[file]').replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '[address]').replace(/\b(?:[\w-]+\.)+(?:com|in|org|net|io|co|app|dev|edu|gov|me|info|xyz|de|uk|us)\b/gi, '[address]');
   return one.replace(/\[(?:…|\w+(?: \w+)?)\]|0x[0-9a-f]+|\p{L}[\p{L}\p{M}\p{N}'’_]*|\d{1,2}:\d\d(?!\d)|\d[\d.,:]*|[.!?]/giu, (w) => {
-    if (w[0] === '[') { first = false; return w; } if (/^[.!?]$/.test(w)) { first = true; return w; } if (/^0x/i.test(w)) return w;
+    if (w[0] === '[') { first = false; return w; } if (/^[.!?]$/.test(w)) { first = true; return w; } if (/^0x/i.test(w)) return w.length <= 10 ? w : '[number]';
     if (/^\d/.test(w)) { first = false; const d = w.replace(/\D/g, ''); return o.mine?.has(w) || /^\d{1,2}:\d\d$/.test(w) || d.length < 3 || w === '100' ? w : /[.,:]$/.test(w) ? `[number]${w.at(-1)}` : '[number]'; }
     const k = w.toLowerCase().normalize('NFKC').replace(/['’]/g, ''), start = first; first = false; if (o.never?.has(k)) return CUT; if (PUBLIC.has(k) || o.mine?.has(k)) return w;
-    if (/^[A-Z]{2,}(?:_[A-Z0-9]+)+$|^E[A-Z]{4,12}$|^(?:[A-Z][a-z]+)*(?:Error|Exception)$/.test(w)) return w; return known(k) && (start || w === 'I' || /^I['’]/.test(w) || w === w.toLowerCase() || w === w.toUpperCase()) ? w : CUT;
+    if (/^(?:ERR|SQLITE|UND|WSA|RPC|HTTP|DXGI|STATUS|UIA)(?:_[A-Z0-9]+)+$/.test(w) || w in os.constants.errno || (/^(?:[A-Z][a-z]+)*(?:Error|Exception)$/.test(w) && w.match(/[A-Z][a-z]+/g)!.every((x) => FAULTS.has(x.toLowerCase()) || WORDS.has(x.toLowerCase())))) return w; return known(k) && (start || w === 'I' || /^I['’]/.test(w) || w === w.toLowerCase() || w === w.toUpperCase()) ? w : CUT;
   }).replace(/(?:\d{1,2}[ -]){3,}\d{1,2}/g, '[number]').replace(/\[…\](?:[\s,'’-]*\[…\])+/g, CUT).replace(/[ \t]+/g, ' ').trim();
 }
+/** Words he said that were left out of the kept sentence. They must not come back in a step or a reason. */
+const SMALL = new Set('a an the to in on of it is i and or not for with at was that this no did do'.split(' '));
+export function leftOut(raw: string, text: string): Set<string> { if (whole(text)) return new Set(); const kept = saidWords(text); return new Set([...saidWords(plainDigits(visible(raw.slice(0, 20_000))))].filter((w) => !kept.has(w) && !SMALL.has(w))); }
+/** "Switch to my letter - Notepad" is a window with somebody's words in its name: only the program stays. */
+const WINDOW = /^((?:Switch to|Minimise|Maximise|Restore|Close)\s+|Move\s+)(.+?)(\s+to (?:the (?:left|right|top|bottom|middle|other)\b.*))?$/;
 /** A reason in Jarvis's own words. What stood on the screen, in a mail or on a page is not one of them. */
-export const reasonOf = (text: string, said: string): string => { const t = mask(text.replace(/\s+/g, ' ').slice(0, 600), { mine: new Set([...saidWords(said), 'will']) }); return t.length > 260 ? `${t.slice(0, 259)}…` : t; };
+export const reasonOf = (text: string, said: string, o: { gone?: Set<string>; step?: boolean } = {}): string => {
+  const mine = new Set([...saidWords(said), 'will']), hard = (s: string): string => mask(s, { mine, strict: true }); let s = text.replace(/\s+/g, ' ').slice(0, 600);
+  if (o.step) s = s.replace(WINDOW, (_, a: string, title: string, to: string | undefined) => `${a}${hard(title)}${to ?? ''}`);
+  // In quotes stand names of buttons, chats and windows. Two everyday words are a button, more are somebody's text.
+  s = s.replace(/(["“])([^"“”]{1,400})(["”])/g, (_, a: string, x: string, b: string) => `${a}${x.trim().split(/\s+/).length > 2 ? hard(x) : x}${b}`); if (o.gone?.size) s = s.replace(/[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)?/gu, (w) => (o.gone!.has(w.toLowerCase().normalize('NFKC').replace(/['’]/g, '')) ? CUT : w));
+  const t = mask(s, { mine }); return t.length > 260 ? `${t.slice(0, 259)}…` : t; };
