@@ -106,5 +106,8 @@ unsafe fn place(w: HWND, what: &str) -> std::result::Result<(), String> {
         let (l, rt, t, b) = (what.ends_with("left"), what.ends_with("right"), what.starts_with("top"), what.starts_with("bottom")); let cx = if l || rt { aw / 2 } else { aw }; let cy = if t || b { ah / 2 } else { ah }; (if rt { a.right - cx } else { a.left }, if b { a.bottom - cy } else { a.top }, cx, cy) };
     // Windows adds an invisible border. Without it two halves would leave a gap.
     let mut v = RECT::default(); let edge = if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut v as *mut _ as _, 16).is_ok() && v.right > v.left { (v.left - r.left, v.top - r.top, r.right - v.right, r.bottom - v.bottom) } else { (0, 0, 0, 0) };
-    SetWindowPos(w, None, x - edge.0, y - edge.1, cx + edge.0 + edge.2, cy + edge.1 + edge.3, SWP_NOZORDER | SWP_NOACTIVATE).map_err(|e| e.message())
+    let (x, y, cx, cy) = (x - edge.0, y - edge.1, cx + edge.0 + edge.2, cy + edge.1 + edge.3);
+    // A program that has only just started sets its own size once more. Told again a few times; one that cannot be that size keeps its own.
+    for n in 0..4 { SetWindowPos(w, None, x, y, cx, cy, SWP_NOZORDER | SWP_NOACTIVATE).map_err(|e| e.message())?; if n > 0 || !crate::state::nap(120) { let mut r = RECT::default(); let _ = GetWindowRect(w, &mut r); if (r.left, r.top, r.right - r.left, r.bottom - r.top) == (x, y, cx, cy) { break } } if !crate::state::nap(60) { break } }
+    Ok(())
 }

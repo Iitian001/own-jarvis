@@ -29,6 +29,8 @@ export function programs(t: string, raw: string, x: Ctx, opening: (what: string,
   /** Steps that bring a program to the front, started if it is not there. Nothing else counts: not a web page, not a file. */
   const bring = (name: string): Act[] | undefined => { const w = window(name); if (w) return [{ do: 'focus', windowId: w.hwnd }]; const h = opening(name, x); return h?.kind === 'do' && h.acts.length === 1 && ['app', 'front'].includes(h.acts[0]!.do) ? h.acts : undefined; };
 
+  const blank = (a: Act[]): Act[] => (a[0]?.do === 'app' && /^notepad$/i.test(a[0].name) ? [{ do: 'blank' }] : []);
+
   /* ---------- text and clipboard ---------- */
   if (R(`copy(?: (?:${IT}|the selection|the text))?|(?:${IT} )?copy ${DO}`)) return act([{ do: 'keys', chord: 'ctrl+c' }], 'copy');
   if (R(`paste(?: (?:${IT}|here|it here))?|(?:(?:${IT}|yaha|yahan|idhar) )?paste ${DO}`)) return act([{ do: 'keys', chord: 'ctrl+v' }], 'paste');
@@ -42,9 +44,9 @@ export function programs(t: string, raw: string, x: Ctx, opening: (what: string,
   const words = (s: string): string | undefined => { const text = asSaid(raw, s, true); return MORE.test(s) && /\b(send|save|delete|close|open|press|click|bhejo|then|phir)\b/.test(s) ? undefined : text.replace(/^(["“])(.+)(["”])$/s, '$2'); };
   /** "write a letter to my boss" is work for the model. "type" is always meant word for word. */
   const literal = (verb: string, s: string): boolean => verb === 'type' || (!/^(a|an|the|my|some|something|me|down|about|in|to|for|code|how)\b/.test(s) && !/\babout\b/.test(s));
-  if (R(`(?:open|launch|start) (.+?) (?:and|and then|then) (type|write) (.+)`) || R(`(.+?) (?:kholo|khol do|khol kar|kholkar|khol ke|open karo) (?:aur |and )?(?:(?:usme|isme|us me) )?(type|likho) (.+)`)) { if (!literal(m[2]!, m[3]!)) return undefined; const a = bring(m[1]!), text = words(m[3]!); return a && text ? act([...a, { do: 'type', text }], 'type') : null; }
+  if (R(`(?:open|launch|start) (.+?) (?:and|and then|then) (type|write) (.+)`) || R(`(.+?) (?:kholo|khol do|khol kar|kholkar|khol ke|open karo) (?:aur |and )?(?:(?:usme|isme|us me) )?(type|likho) (.+)`)) { if (!literal(m[2]!, m[3]!)) return undefined; const a = bring(m[1]!), text = words(m[3]!); return a && text ? act([...a, ...blank(a), { do: 'type', text }], 'type') : null; }
   if (R(`(yaha|yahan|idhar) (.+) (?:likho|likh do|type ${DO})`) || R(`(.+?) ${IN} (.+) (?:likho|likh do|type ${DO})`) || R(`(?:open )?(.+?) (?:kholo|khol ke|kholkar|khol kar) (?:aur |and )?(?:(?:usme|isme) )?(.+) (?:likho|likh do)`)) {
-    const here = /^(yaha|yahan|is|isi|idhar)$/.test(m[1]!), a = here ? [] : bring(m[1]!); if (!a) return undefined; if (MORE.test(m[2]!)) return null; return act([...a, { do: 'type', text: asSaid(raw, m[2]!) }], 'type'); }
+    const here = /^(yaha|yahan|is|isi|idhar)$/.test(m[1]!), a = here ? [] : bring(m[1]!); if (!a) return undefined; if (MORE.test(m[2]!)) return null; return act([...a, ...blank(a), { do: 'type', text: asSaid(raw, m[2]!) }], 'type'); }
   if (R(`type (.+) (?:in|into|on) (.+)`) && !MORE.test(m[1]!)) { const w = window(m[2]!); if (w) return act([{ do: 'focus', windowId: w.hwnd }, { do: 'type', text: asSaid(raw, m[1]!) }], 'type'); }
 
   /* ---------- saving ---------- */

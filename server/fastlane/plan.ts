@@ -64,6 +64,7 @@ export class Job {
       case 'tool': { const r = await this.d.tool(a.name, a.input); if (!r.ok) throw new Refused('now', r.text); this.saidBack = r.text; return; }
       case 'brightness': { const r = await this.d.tool('set_brightness', {}), n = r.ok ? /\d+/.exec(r.text)?.[0] : undefined; if (!n) throw new Refused('now', r.text); return this.act({ do: 'tool', name: 'set_brightness', input: { level: Math.max(0, Math.min(100, +n + a.by)) } }, by); }
       case 'save': return this.save(by);
+      case 'blank': { await this.d.control.landed(this.signal); const l = await this.see1(); if (/\.exe$/i.test(l.app) && /^notepad/i.test(l.app) && !/^\W*untitled/i.test(l.title)) { await this.step({ do: 'keys', chord: 'ctrl+t' }, by); await this.when((n) => /^\W*untitled/i.test(n.title), 3000); } return; }
       case 'saveAs': return this.saveAs(a, by);
       case 'newFolder': case 'rename': return this.naming(a, by);
       case 'window': if (a.what === 'close') return this.shut(a, by); await this.step(a, by); return;
@@ -122,6 +123,7 @@ export class Job {
   /** A name typed right into the list of the folder in front. */
   private async naming(a: { do: 'newFolder' | 'rename'; name: string }, by: By): Promise<void> {
     await this.step({ do: 'keys', chord: a.do === 'rename' ? 'f2' : 'ctrl+shift+n' }, by); const open = (l: Look): boolean => l.controls.some((c) => c.focused && /^edit\b/.test(c.role) && !/address|search/i.test(c.name));
+    if (a.do === 'newFolder' && !(await this.when(open, 4000)) && (await this.see1()).controls.some((c) => /^(item|row) selected/.test(c.role) && /^new folder( \(\d+\))?$/i.test(c.name))) await this.step({ do: 'keys', chord: 'f2' }, by); // it is there, but its name was not opened for writing
     if (!(await this.when(open, 4000))) throw new Replan(a.do === 'rename' ? 'Nothing is selected in this folder.' : 'I cannot make a folder here.'); const steady = (s: Step): Promise<unknown> => this.d.control.steady(s, this.lane, this.who(by));
     await steady({ do: 'type', text: a.name }); await steady({ do: 'keys', chord: 'enter' }); await this.when((l) => !open(l), 2000);
   }

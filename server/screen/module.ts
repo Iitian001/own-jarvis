@@ -82,16 +82,16 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
             let x = toStep(s), into = ''; const at = x.do === 'press' ? x.at : x.do === 'type' ? x.into : undefined; if (at && 'name' in at) { const { title, ...ref } = await c.byName(a.lane, at, x.do === 'type', w.signal); into = title; x = x.do === 'press' ? { ...x, at: ref } : { ...(x as Extract<Step, { do: 'type' }>), into: ref }; }
             if (a.lane === 'desktop' && i === a.steps.length - 1) was = await c.desktop.mark().catch(() => undefined);
             const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }; if (x.do === 'type') await c.write(x, into, a.lane, who); else await c.steady(x, a.lane, who); done.push(s.do); } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
-          if (!note) await settle(w.signal, a.lane, was);
+          if (!note) await settle(w.signal, a.lane, was, a.steps.some((s) => s.do === 'keys' && /ctrl\+(shift\+)?[sop]$|f12$/i.test(s.chord)) ? 2000 : 700); // a window for saving, opening or printing takes its time
           const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch((e: unknown) => { if (e instanceof Replan || e instanceof Refused) return null; throw e; });
           const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : head;
         }),
       }));
       /** Wait for the screen to become quiet, so the next look is not of a half-drawn page. */
-      const settle = async (signal: AbortSignal, l: Lane, was?: { front: number; gen?: number }): Promise<void> => {
+      const settle = async (signal: AbortSignal, l: Lane, was?: { front: number; gen?: number }, idle = 700): Promise<void> => {
         signal.throwIfAborted(); if (l !== 'desktop') { await new Promise((r) => setTimeout(r, 80)); return; } await hands.ask('settle', { quiet: 60, ms: 1200 });
         // A dialog or a new line in a list can take half a second. Without waiting for it the look would show the screen as it was before.
-        if (!was || was.gen === undefined) return; let m = was, seen = false, last = Date.now(); for (const t0 = Date.now(); Date.now() - t0 < 2500; await sleep(120, signal)) { const now = await c.desktop.changed(m); if (now === undefined) return; if (now) { seen = true; last = Date.now(); m = await c.desktop.mark(); } else if (Date.now() - last > (seen ? 350 : 700)) return; }
+        if (!was || was.gen === undefined) return; let m = was, seen = false, last = Date.now(); for (const t0 = Date.now(); Date.now() - t0 < 3000; await sleep(120, signal)) { const now = await c.desktop.changed(m); if (now === undefined) return; if (now) { seen = true; last = Date.now(); m = await c.desktop.mark(); } else if (Date.now() - last > (seen ? 350 : idle)) return; }
       };
       ctx.tools.register(defineTool({
         name: 'volume', title: 'Change the volume', description: 'Set the laptop volume (level 0-100), change it by some points, or mute.', input: z.object({ level: z.number().min(0).max(100).optional(), by: z.number().min(-100).max(100).optional(), mute: z.boolean().optional() }), risk: 1, kind: 'local', reversible: true, available,
