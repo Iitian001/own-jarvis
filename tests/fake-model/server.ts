@@ -30,7 +30,7 @@ const toolsOf = (body: any): any[] => { const flat = (ts: any[], ns?: string): a
 
 export class FakeModel {
   requests: Seen[] = []; active = 0; peak = 0; aborted = 0; url = ''; port = 0;
-  models = [{ id: 'fake-fast', name: 'Fake Fast' }, { id: 'fake-smart', name: 'Fake Smart' }];
+  models: { id: string; name: string; efforts?: string[] }[] = [{ id: 'fake-fast', name: 'Fake Fast' }, { id: 'fake-smart', name: 'Fake Smart' }];
   /** When set, a request without this bearer token gets 401. */ key?: string;
   /** Behaves like the ChatGPT plan route: anything the documents do not allow is refused, whatever the script says. */ strictPlan = false; problems: string[] = [];
   /** The plan is used up: 'http' = refused before the stream, 'stream' = the stream opens and then fails. */ limit?: 'http' | 'stream';
@@ -75,7 +75,7 @@ export class FakeModel {
     const path = (q.url ?? '').split('?')[0]!, api = path.endsWith('/responses') ? 'responses' : path.endsWith('/chat/completions') ? 'chat' : 'other';
     const json = (code: number, b: unknown, h = {}) => { s.writeHead(code, { 'content-type': 'application/json', ...h }); s.end(JSON.stringify(b)); }; const seen = this.see(q.method ?? '', path, q.headers, body, api, 'http');
     if (this.key && q.headers.authorization !== `Bearer ${this.key}`) return json(401, { error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } });
-    if (path.endsWith('/models')) return json(200, { object: 'list', data: this.models.map((m) => ({ id: m.id, object: 'model' })), models: this.models.map((m) => ({ slug: m.id, display_name: m.name, visibility: 'list' })) });
+    if (path.endsWith('/models')) return json(200, { object: 'list', data: this.models.map((m) => ({ id: m.id, object: 'model', ...(m.efforts ? { supported_reasoning_efforts: m.efforts } : {}) })), models: this.models.map((m) => ({ slug: m.id, display_name: m.name, visibility: 'list', ...(m.efforts ? { supported_reasoning_efforts: m.efforts } : {}) })) });
     if (api === 'other' || q.method !== 'POST') return json(404, { error: { message: 'not found' } });
     const wrong = this.strictPlan ? (api === 'responses' ? planProblem(body) : 'route') : undefined; if (wrong) { this.problems.push(wrong); return json(400, { error: { code: UNSUPPORTED, param: wrong, message: `Unsupported: ${wrong}`, type: 'invalid_request_error' } }); }
     if (this.limit === 'http') return json(429, { error: { code: LIMIT, message: 'ChatGPT plan usage limit reached' } });

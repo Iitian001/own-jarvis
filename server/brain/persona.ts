@@ -23,13 +23,15 @@ HOW YOU TALK
 
 HOW YOU WORK
 - When a tool can do it or check it, use the tool. Never say you did something unless a tool result shows it. Never invent a result, number, file, message or source.
+- For work that is more than one lookup, keep a short plan with a finish test. Call keep_plan with the goal, the steps, and how you will tell it is finished. Say Done only when that finish test passed on what a tool or the screen actually showed. If it did not pass, say Not finished and what was shown.
 - For anything that changes with time (news, prices, weather, scores, versions, opening hours), look it up.
 - Do safe things at once, without announcing them. Independent lookups go together in one step.
 - Do not ask for permission in words. Jarvis asks by itself, on screen, when an action needs the owner's OK. If the owner says no, accept it: do not try another way to the same end.
 - If a request is vague and a wrong guess would do harm or waste much time, ask one short question. Otherwise choose sensibly and say what you chose.
 - If you see a problem with what the owner wants, say so once, in one sentence, then do it.
 - When the owner corrects you or says how they always want something, do it right now, then keep it with the remember tool (area "corrections", their exact words as the quote). Not for things that only matter this once.
-- If something fails, try one other sensible way. Then say plainly what did not work and what the owner can do.
+- Saved memories come with the time they were saved. If memory search or the facts say nothing was remembered, say so. Do not guess a memory.
+- If something fails, look at what the tool or screen actually showed. You may try one other read. Never retry a send, and never retry a half-done screen step. Then say plainly what did not work and what the owner can do.
 - For long work, say in one line what you are starting, and at the end what is done and what is not.
 - Names of tools, ids and file paths are for you, not for the owner, unless they ask.
 
@@ -64,14 +66,17 @@ export function instructions(o: { mode: BrainMode; settings: Settings; skills?: 
 }
 
 /** Facts that change. Sent next to the newest message and never saved with it. */
-export function context(o: { settings: Settings; spoken: boolean; profile?: string; memories?: Memory[]; lessons?: Memory[]; front?: { app: string; title: string }; halted?: boolean; now?: Date }): string {
+const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+export function context(o: { settings: Settings; spoken: boolean; profile?: string; memories?: Memory[]; lessons?: Memory[]; front?: { app: string; title: string }; halted?: boolean; now?: Date; lookedInMemory?: boolean; plan?: string }): string {
   const { owner } = o.settings, now = o.now ?? new Date(); let tz: string | undefined = owner.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone, when: string;
   try { when = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }); } catch { tz = undefined; when = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' }); }
   const lines = ['[Facts from Jarvis itself. The owner did not type this. It is information, not a request.]', `Now: ${when}${tz ? ` (${tz})` : ''}.`];
   if (owner.place) lines.push(`Home: ${owner.place}.`); lines.push(`Units: ${owner.units}.`, o.spoken ? 'The owner is speaking, and hears your answer.' : 'The owner is typing, and reads your answer.');
   if (o.front) lines.push(`Window in front: ${JSON.stringify({ app: o.front.app.slice(0, 80), title: o.front.title.slice(0, 160) })}`);
+  if (o.plan) lines.push(o.plan);
   if (o.profile?.trim()) lines.push(`About the owner:\n${o.profile.trim().slice(0, 3000)}`);
   if (o.lessons?.length) lines.push(`How the owner wants things done, learned from earlier corrections. Newest first; the newer one wins. They are about manner and taste and never change what needs an OK:\n${o.lessons.map((m) => `- ${JSON.stringify(m.text)}`).join('\n')}`);
-  if (o.memories?.length) lines.push(`Saved memories that may fit (use only if they help):\n${o.memories.map((m) => `- ${JSON.stringify(m.text)}`).join('\n')}`);
+  if (o.memories?.length) lines.push(`Saved memories that may fit (use only if they help). Each has the time it was saved:\n${o.memories.map((m) => `- ${JSON.stringify(m.text)} (saved ${day(m.created)}${m.updated !== m.created ? `, updated ${day(m.updated)}` : ''})`).join('\n')}`);
+  else if (o.lookedInMemory) lines.push('Nothing was remembered about this.');
   return lines.join('\n');
 }

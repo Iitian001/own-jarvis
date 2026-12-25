@@ -1,18 +1,19 @@
 /** The list of model providers: saved settings, keys, who answers for which job, and what went wrong last time. */
 import { randomUUID } from 'node:crypto';
-import type { BrainError, ProviderDraft, ProviderInfo, ProviderKind, ProviderModels, ProviderTest, Usage } from '../../shared/index.ts';
+import type { BrainError, Effort, ProviderDraft, ProviderInfo, ProviderKind, ProviderModels, ProviderTest, Usage } from '../../shared/index.ts';
 import { kv } from '../core/db.ts';
 import type { ModuleContext } from '../core/module.ts';
 import { BrainFailure, fromBody, toBrainError, WireError } from './errors.ts';
 import { baseText, networkOf, Origin, parseBase, type NetClass } from './net.ts';
+import { lowestEffort, parseEfforts } from './effort.ts';
 import { quirkIn, step, type Quirk, type StepEvent, type StepRequest, type Wire, type WireKind } from './wire.ts';
 
 export const PLAN = 'chatgpt';
 export type Role = 'chat' | 'fast' | 'vision' | 'swarm';
-export type ModelInfo = { id: string; label: string; context?: number; vision?: boolean };
+export type ModelInfo = { id: string; label: string; context?: number; vision?: boolean; efforts?: Effort[] };
 type Extra = { net?: NetClass; models?: ModelInfo[]; lastTest?: { at: number; ok: boolean; tools?: boolean; vision?: boolean; message: string } };
 type Row = { id: string; label: string; kind: ProviderKind; base_url: string | null; models: string; enabled: number; ord: number; state: string; note: string | null; created: number; extra: string };
-export type Route = { provider: string; label: string; model: string; by: string; plan: boolean; local: boolean; context?: number };
+export type Route = { provider: string; label: string; model: string; by: string; plan: boolean; local: boolean; context?: number; efforts?: Effort[] };
 export type Options = { planBase?: string; /** ms without a word from the model */ idleMs?: number; /** tests only */ now?: () => number };
 /** A used-up plan or credit. `owner` and `helper`: from when on each may knock again. `probe`: one helper is knocking right now, the others wait for what it hears. */
 type Limit = { since: number; seen: number; owner: number; helper: number; error: BrainError; probe?: { over: Promise<void>; end(): void } };
@@ -117,7 +118,7 @@ export class Providers {
     if (/(^|\.)openrouter\.ai$/.test(w.origin.base.hostname)) await get('/key'); // its model list is public, so it proves nothing about the key
     const j = (await get(r.kind === 'anthropic' ? '/models?limit=1000' : '/models')) as Record<string, unknown> | unknown[]; type M = Record<string, any>;
     const arr = (w.plan ? (((j as M).models ?? []) as M[]).filter((m) => m.visibility === 'list') : Array.isArray(j) ? j : ((j as M).data ?? (j as M).models ?? [])) as M[];
-    const out = arr.map((m): ModelInfo => ({ id: String(m.slug ?? m.id ?? m.name).replace(/^models\//, ''), label: String(m.display_name ?? m.name ?? m.id ?? m.slug), context: m.max_input_tokens ?? m.context_length ?? m.context_window ?? m.max_context_length, vision: m.architecture?.input_modalities?.includes('image') ?? m.capabilities?.image_input?.supported })).filter((m) => m.id !== 'undefined').slice(0, 1000);
+    const out = arr.map((m): ModelInfo => ({ id: String(m.slug ?? m.id ?? m.name).replace(/^models\//, ''), label: String(m.display_name ?? m.name ?? m.id ?? m.slug), context: m.max_input_tokens ?? m.context_length ?? m.context_window ?? m.max_context_length, vision: m.architecture?.input_modalities?.includes('image') ?? m.capabilities?.image_input?.supported, efforts: parseEfforts(m) })).filter((m) => m.id !== 'undefined').slice(0, 1000);
     const had = JSON.parse(r.models) as ProviderModels, ids = new Set(out.map((m) => m.id)), guess = guessModels(out); // a model the plan no longer has is replaced; the owner's own typing elsewhere is kept
     const next = { ...had, smart: had.smart && (!w.plan || ids.has(had.smart)) ? had.smart : guess.smart, fast: had.fast && (!w.plan || ids.has(had.fast)) ? had.fast : guess.fast };
     this.patch(id, { models: JSON.stringify(next), extra: JSON.stringify({ ...this.extra(r), models: out }) }); return out;
@@ -129,7 +130,7 @@ export class Providers {
     for (const r of this.rows()) {
       if (!r.enabled || (r.kind === 'chatgpt-plan' && !this.signedIn())) continue; const m = JSON.parse(r.models) as ProviderModels, x = this.extra(r);
       const model = role === 'chat' ? (m.smart ?? m.fast) : role === 'fast' ? (m.fast ?? m.smart) : role === 'vision' ? (m.vision ?? m.smart ?? m.fast) : (m.swarm ?? m.fast ?? m.smart); if (!model) continue;
-      out.push({ provider: r.id, label: r.label, model, by: `${r.id}/${model}`, plan: r.kind === 'chatgpt-plan', local: x.net === 'loopback' || x.net === 'lan', context: x.models?.find((y) => y.id === model)?.context });
+      const info = x.models?.find((y) => y.id === model); out.push({ provider: r.id, label: r.label, model, by: `${r.id}/${model}`, plan: r.kind === 'chatgpt-plan', local: x.net === 'loopback' || x.net === 'lan', context: info?.context, efforts: info?.efforts });
     }
     const now = this.now(), cold = (y: Route) => (this.trouble(y)?.until ?? 0) > now || (this.limits.get(y.provider)?.owner ?? 0) > now; if (!this.c.settings.get().brain.fallback) return out.slice(0, 1); out.sort((a, b) => Number(cold(a)) - Number(cold(b))); // the ones that just failed go last, but are still there
     return out;
@@ -152,6 +153,8 @@ export class Providers {
   /** OpenAI's hosted search exists on the plan and on OpenAI's own address. */
   searchChain(): Route[] { return this.chain('fast').filter((x) => x.plan || (this.row(x.provider).kind === 'openai-responses' && new URL(this.row(x.provider).base_url!).hostname === 'api.openai.com')).filter((x) => !this.limits.has(x.provider)).filter((x) => !this.quirks.get(x.by)?.has('no-search')); }
 
+  /** Lowest reasoning effort this live model accepts. Spoken turns use this. */
+  spokenEffort(x: Route): Effort { return lowestEffort(x.efforts, this.quirks.get(x.by)); }
   error(e: unknown, x: Route, aborted = false): BrainError { return toBrainError(e, { id: x.provider, label: x.label, plan: x.plan }, this.redact, aborted); }
   failed(x: Route, e: BrainError): void {
     if (['aborted', 'bad-request', 'context-too-long', 'unsupported', 'unknown', 'budget'].includes(e.kind)) return;

@@ -148,7 +148,7 @@ export default defineModule({
     /** The chat brain can hand over a whole screen job; the fast planner then streams it. */
     ctx.tools.register(defineTool({
       name: 'screen_task', title: 'Do a job on the screen', core: true, description: 'Give a whole job for the owner\'s screen in plain words (open programs, fill, click, search, prepare a message). Fastest way for several steps. It plans, acts and checks by itself and asks the owner where needed. Put every name, text and address it needs into the goal. For mail use the mail tools when they are there.',
-      input: z.object({ goal: z.string().min(3).max(4000), lane: z.enum(['desktop', 'browser']).default('desktop') }), risk: 1, kind: 'local', reversible: false, flow: { returnsUntrusted: true }, timeoutMs: 15 * 60_000,
+      input: z.object({ goal: z.string().min(3).max(4000), lane: z.enum(['desktop', 'browser']).default('desktop') }), risk: 1, kind: 'local', reversible: false, flow: { readsPrivate: true, returnsUntrusted: true }, timeoutMs: 15 * 60_000,
       available: () => (process.platform === 'win32' || (control()?.hands.watching ?? false) ? true : 'Screen control works on Windows only.'), preview: (a) => a.goal,
       run: async (a, t) => {
         const c = control(), run = ctx.runs.get(t.runId); if (!c || !run) throw new Error('Screen control is not running.');

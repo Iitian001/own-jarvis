@@ -63,7 +63,7 @@ export default defineModule({
     };
     ctx.services.provide('memory', service);
 
-    const line = (m: Memory) => `[${m.id}] ${m.text} (${m.area}, ${day(m.created)})`;
+    const line = (m: Memory) => `[${m.id}] ${m.text} (${m.area}, saved ${day(m.created)}${m.updated !== m.created ? `, updated ${day(m.updated)}` : ''})`;
     ctx.tools.register(defineTool({
       name: 'remember', title: 'Remember this', core: true, risk: 1, kind: 'local', reversible: true, flow: { persists: true },
       description: 'Keep a lasting fact about the owner. Only for something the owner said in this chat: "quote" must be their exact words. Never for passwords, keys or card numbers. If it corrects an old memory, give its id in replaces. When the owner corrects you ("no, not like that", "shorter", "always do X") and it should hold from now on, save one short order with area "corrections", for example: Keep answers to two sentences.',
