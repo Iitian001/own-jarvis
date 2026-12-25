@@ -5,7 +5,7 @@
 import type { BrainService, Lane, Look, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { Moved, OWN_APP, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
-import { findControl } from '../screen/find.ts';
+import { findPlace } from '../screen/find.ts';
 import { lookText } from '../screen/module.ts';
 import { appNames, type Act, type Contact } from './grammar.ts';
 import { recipe, RECIPES, type Args, type Final } from './recipes.ts';
@@ -108,14 +108,15 @@ export class Job {
   }
   /** Finds a control by name and waits for it when the page is still loading. Exact name, one clear near name, or nothing: never a guess between two. */
   private async named(a: Extract<Step, { do: 'press' | 'type' }>, by: By, waitMs = by === 'owner' ? 1200 : 6000): Promise<void> {
-    const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at)) { await this.step(a, by); return; }
+    const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at || 'automationId' in at)) { await this.step(a, by); return; }
     let seen = '', still = Date.now(), moved = 0;
     for (const end = Date.now() + waitMs; ; ) {
       const l = await this.d.control.look(this.lane, { signal: this.signal }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
-      const { hit, many } = findControl(l, at.name, { type: a.do === 'type', role: at.role });
+      const asked = 'automationId' in at ? at.automationId : at.name;
+      const { hit, many } = findPlace(l, at, { type: a.do === 'type' });
       if (hit) { mark(); try { if (a.do === 'press') await this.step({ ...a, at: { ref: hit.ref } }, by); else await this.d.control.write({ ...a, into: { ref: hit.ref } }, l.title, this.lane, this.who(by)); return; } catch (e) { if (!(e instanceof Moved) || moved++ > 5) throw e; seen = ''; continue; } }
-      if (many) { mark(); throw new Unsure(`I see more than one "${at.name}" here. Which one do you mean: ${many.slice(0, 4).join(', ')}?`); }
-      if (Date.now() > end || Date.now() - still > 1500) { mark(); throw new Replan(`I cannot find "${at.name}" on the screen.`); } await sleep(40, this.signal); await this.d.control.clear(this.signal);
+      if (many) { mark(); throw new Unsure(`I see more than one "${asked}" here. Which one do you mean: ${many.slice(0, 4).join(', ')}?`); }
+      if (Date.now() > end || Date.now() - still > 1500) { mark(); throw new Replan(`I cannot find "${asked}" on the screen.`); } await sleep(40, this.signal); await this.d.control.clear(this.signal);
     }
   }
   private see1(): Promise<Look> { return this.d.control.look(this.lane, { signal: this.signal }); }

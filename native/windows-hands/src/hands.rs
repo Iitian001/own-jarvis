@@ -83,9 +83,13 @@ fn target(u: &Uia, s: &Value, wait: bool) -> R<Item> {
         if let Some((i, twin)) = eyes::find(q) {
             if twin { return Err(json!({"err":"ambiguous","line":line(&i)})) }
             // The list may be a few ms old: ask the control itself before trusting it.
-            if let Some(f) = eyes::refetch(u, &i) { if f.name == i.name && f.role == i.role { if !f.enabled { return Err(json!({"err":"disabled","line":line(&f)})) } return Ok(f) } }
+            if let Some(f) = eyes::refetch(u, &i) {
+                // Found by AutomationId: the visible name may have changed with language. The id and the role must still be the same.
+                let same = if q["aid"].as_str().is_some_and(|a| !a.is_empty()) { !f.aid.is_empty() && f.aid == i.aid && f.role == i.role } else { f.name == i.name && f.role == i.role };
+                if same { if !f.enabled { return Err(json!({"err":"disabled","line":line(&f)})) } return Ok(f) }
+            }
             eyes::dirty(0);
-        } else if q["id"].is_u64() && q["name"].is_null() { return Err(e("gone")) }
+        } else if (q["id"].is_u64() || q["aid"].as_str().is_some_and(|a| !a.is_empty())) && q["name"].is_null() { return Err(e("gone")) }
         if !wait || Instant::now() >= end { return Err(e("not_found")) }
         seq = eyes::wait_change(seq, 40); // wakes the moment the list changes; 40 ms only so a pause is noticed
     }

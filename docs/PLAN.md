@@ -31,6 +31,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/approval-key` adds Ctrl+Alt+Y / Ctrl+Alt+N.
 - **Cloud:** `work/overlay-bar` adds the command bar and glass display.
 - **Cloud:** `work/contacts` adds a contact list the owner edits.
+- **Cloud:** `work/automation-id` caches AutomationId on each control and finds by id. Office ribbon and Teams meeting buttons stay findable when the name changes.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -142,6 +143,13 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 "Save Priya, then message Priya."
 - [x] Store, Contacts page, lookup only when exactly one person fits, sending still asks, outside text cannot save a contact, WhatsApp is not scraped
 - [ ] Owner tries it on the laptop
+
+### 13. AutomationId: find a control when its name changes. Branch `work/automation-id`
+Office ribbon buttons and Teams meeting buttons keep a stable id. The visible name changes with language.
+- [x] The helper caches AutomationId on each control (`native/windows-hands/src/eyes.rs`) and finds by that id. Two controls with the same id are never guessed between
+- [x] A look carries the id. `screen_do` can press or type by `automationId`. English names such as Save, Hang up and Mute find the Office and Teams ids when the ribbon or the meeting bar is in another language
+- [x] Tests that run on Linux (`tests/screen/automation-id.test.ts`): German Office names, Teams meeting ids, no guess between two ids, hang-up and Send still ask
+- [ ] Real Windows: Word or Excel ribbon in English and one other UI language; Teams meeting Mute and Hang up by id. Approvals stay
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

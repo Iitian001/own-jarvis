@@ -1,8 +1,8 @@
 import type { Fact, Lane, Look, RunHandle, ScreenTarget } from '../../shared/index.ts';
 import type { Msg } from './hands.ts';
 
-/** A place on screen: from the newest look, by pixel, or by its name (bound when it appears). */
-export type At = ScreenTarget | { name: string; role?: string };
+/** A place on screen: from the newest look, by pixel, by its name, or by AutomationId (bound when it appears). */
+export type At = ScreenTarget | { name: string; role?: string } | { automationId: string; role?: string };
 export type Step =
   /** shows: our own code chose this line because pressing it only shows something, a chat in the list or a video in the results. review.ts still checks that by its address. is: what it must still be called and lead to when it is pressed, because pages put other content into the same line. No tool input or plan line can set them. */
   | { do: 'press'; at: At; button?: 'left' | 'right'; count?: 1 | 2; shows?: boolean; is?: { name: string; href?: string } }

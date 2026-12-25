@@ -27,6 +27,7 @@ Close the running Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`
 - A mission can pause for a limit that a late answer has already cleared. Then it is woken at once, once in ten minutes.
 - A button without a real press command gets a checked mouse click. "Default action" can say "done" and do nothing (seen on real Windows).
 - Chrome, Edge and Electron keep the page tree asleep until an assistive tool asks. Before a read, the helper sends `WM_GETOBJECT` to each `Chrome_RenderWidgetHostHWND`, waits until a Document exists, then reads (`wake.rs`). It never sets the global screen-reader flag, and never starts Chrome with a debug port.
+- Each cached control keeps its AutomationId. Find by that id when the visible name changed. Office ribbon ids (`FileSave`, `TabHome`, `FontSize`) and Teams meeting ids (`microphone-button`, `hangup-button`) stay the same within a version. Finding by id still goes through review and the gate: hang-up, send, pay and delete still ask.
 - With a mail account connected, mail goes through `server/mail`; without one, the Gmail page is used.
 - Every file that is not in `scripts/changeable.mjs` is protected from Jarvis's own updates. `tests/improve/tricks.test.ts` looks for exact pieces of some files; if it says "the file changed, so this trick needs a new place", move the trick, do not remove it.
 

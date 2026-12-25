@@ -17,10 +17,10 @@ class NoHands implements HandsApi {
   ask(): Promise<Record<string, unknown>> { return Promise.resolve({ err: 'helper_gone' }); } do(): Promise<Record<string, unknown>> { return this.ask(); }
 }
 const Ref = z.string().regex(/^[db]\d+$/).describe('ref from the newest look, like d12 or b7');
-const Place = { ref: Ref.optional(), name: z.string().max(200).optional().describe('exact visible name, when there is no ref yet'), x: z.number().optional(), y: z.number().optional() };
+const Place = { ref: Ref.optional(), name: z.string().max(200).optional().describe('exact visible name, when there is no ref yet'), automationId: z.string().max(160).optional().describe('AutomationId, when the visible name may have changed with language'), x: z.number().optional(), y: z.number().optional() };
 const StepInput = z.discriminatedUnion('do', [
   z.object({ do: z.literal('press'), ...Place, button: z.enum(['left', 'right']).optional(), double: z.boolean().optional() }),
-  z.object({ do: z.literal('type'), ref: Ref.optional(), name: z.string().max(200).optional(), text: z.string().max(20_000), append: z.boolean().optional() }),
+  z.object({ do: z.literal('type'), ref: Ref.optional(), name: z.string().max(200).optional(), automationId: z.string().max(160).optional(), text: z.string().max(20_000), append: z.boolean().optional() }),
   z.object({ do: z.literal('keys'), chord: z.string().min(1).max(40).describe('like ctrl+f, enter, pagedown') }),
   z.object({ do: z.literal('scroll'), dy: z.number().min(-5000).max(5000).describe('pixels, positive is down') }),
   z.object({ do: z.literal('open'), url: z.string().max(4000) }),
@@ -30,9 +30,9 @@ const StepInput = z.discriminatedUnion('do', [
   z.object({ do: z.literal('drag'), from: z.object({ ref: Ref.optional(), x: z.number().optional(), y: z.number().optional() }), to: z.object({ ref: Ref.optional(), x: z.number().optional(), y: z.number().optional() }) }),
 ]);
 type StepIn = z.output<typeof StepInput>;
-const place = (s: { ref?: string; name?: string; x?: number; y?: number }): At | undefined => (s.ref ? { ref: s.ref } : s.name ? { name: s.name } : s.x !== undefined && s.y !== undefined ? { x: s.x, y: s.y } : undefined);
+const place = (s: { ref?: string; name?: string; automationId?: string; x?: number; y?: number }): At | undefined => (s.ref ? { ref: s.ref } : s.automationId ? { automationId: s.automationId } : s.name ? { name: s.name } : s.x !== undefined && s.y !== undefined ? { x: s.x, y: s.y } : undefined);
 const toStep = (s: StepIn): Step => {
-  if (s.do === 'press') { const at = place(s); if (!at) throw new Error('press needs a ref, a name, or x and y'); return { do: 'press', at, ...(s.button ? { button: s.button } : {}), ...(s.double ? { count: 2 as const } : {}) }; }
+  if (s.do === 'press') { const at = place(s); if (!at) throw new Error('press needs a ref, a name, an AutomationId, or x and y'); return { do: 'press', at, ...(s.button ? { button: s.button } : {}), ...(s.double ? { count: 2 as const } : {}) }; }
   if (s.do === 'type') { const into = place(s); return { do: 'type', text: s.text, ...(into ? { into } : {}), ...(s.append ? { replace: false } : {}) }; }
   if (s.do === 'drag') { const from = place(s.from), to = place(s.to); if (!from || !to) throw new Error('drag needs a ref, or x and y, for both ends'); return { do: 'drag', from, to }; }
   return s;
@@ -41,7 +41,7 @@ const coming = (l: StepIn[]): Step[] => { const out: Step[] = []; for (const s o
 const lane = z.enum(['desktop', 'browser']).default('desktop').describe("desktop = the owner's programs on screen; browser = Jarvis's own browser window");
 /** One short line per control. Secrets never have a value here. */
 export function lookText(l: Look, max = 160): string {
-  const c = l.controls.slice(0, max).map((c) => `[${c.ref}] ${c.role} "${one(c.name)}"${c.secret ? ' (secret, owner types this)' : c.value ? ` = ${JSON.stringify(c.value.slice(0, 200))}` : ''}${c.focused ? ' *cursor*' : ''}${'href' in c && typeof c.href === 'string' ? ` -> ${c.href.slice(0, 200)}` : ''}`);
+  const c = l.controls.slice(0, max).map((c) => `[${c.ref}] ${c.role} "${one(c.name)}"${c.automationId ? ` id:${one(c.automationId, 160)}` : ''}${c.secret ? ' (secret, owner types this)' : c.value ? ` = ${JSON.stringify(c.value.slice(0, 200))}` : ''}${c.focused ? ' *cursor*' : ''}${'href' in c && typeof c.href === 'string' ? ` -> ${c.href.slice(0, 200)}` : ''}`);
   const p = l.jpeg, other = l.windows?.map((w) => `[${w.id}] "${one(w.title, 80)}" (${one(w.app)})${w.min ? ' minimised' : ''}`);
   return [`Window: ${one(l.title)} (${one(l.app)})${l.windowId ? ` [${l.windowId}]` : ''}${l.url ? `\nAddress: ${l.url}` : ''}`, p?.scale ? `Picture: for a point in it use x = ${p.x} + ${p.scale} * its x, y = ${p.y} + ${p.scale} * its y.` : '', ...c, l.controls.length > max ? `(${l.controls.length - max} more not shown)` : '', l.text ? `Text on the page:\n${l.text.slice(0, 5000)}` : '', other?.length ? `Other open windows, for focus and window: ${other.join(', ')}` : ''].filter(Boolean).join('\n');
 }
@@ -86,11 +86,11 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
           const done: string[] = []; let note = '';
           let was: { front: number; gen?: number } | undefined;
           for (const [i, s] of a.steps.entries()) { t.report(`${s.do} ${'name' in s ? s.name ?? '' : ''}`); try {
-            for (let tries = 0; ; tries++) try { let x = toStep(s), into = ''; const at = x.do === 'press' ? x.at : x.do === 'type' ? x.into : undefined; if (at && 'name' in at) { const { title, ...ref } = await c.byName(a.lane, at, x.do === 'type', w.signal); into = title; x = x.do === 'press' ? { ...x, at: ref } : { ...(x as Extract<Step, { do: 'type' }>), into: ref }; }
+            for (let tries = 0; ; tries++) try { let x = toStep(s), into = ''; const at = x.do === 'press' ? x.at : x.do === 'type' ? x.into : undefined; if (at && ('name' in at || 'automationId' in at)) { const { title, ...ref } = await c.byName(a.lane, at, x.do === 'type', w.signal); into = title; x = x.do === 'press' ? { ...x, at: ref } : { ...(x as Extract<Step, { do: 'type' }>), into: ref }; }
             if (a.lane === 'desktop' && i === a.steps.length - 1) was = await c.desktop.mark().catch(() => undefined);
             const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }; if (x.do === 'type') await c.write(x, into, a.lane, who); else await c.steady(x, a.lane, who); done.push(s.do); break;
             // A page that is still being drawn swaps its controls. Refused for that reason, nothing was pressed: find the name again.
-            } catch (e) { if (!(e instanceof Replan) || tries > 2 || !('name' in s && s.name) || !/^(That is no longer on the screen|The target changed)/.test(e.message)) throw e; await sleep(150, w.signal); } } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
+            } catch (e) { if (!(e instanceof Replan) || tries > 2 || !(('name' in s && s.name) || ('automationId' in s && s.automationId)) || !/^(That is no longer on the screen|The target changed)/.test(e.message)) throw e; await sleep(150, w.signal); } } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
           if (!note) await settle(w.signal, a.lane, was, a.steps.some((s) => s.do === 'keys' && /ctrl\+(shift\+)?[sop]$|f12$/i.test(s.chord)) ? 2000 : 700); // a window for saving, opening or printing takes its time
           const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch((e: unknown) => { if (e instanceof Replan || e instanceof Refused) return null; throw e; });
           if (!note && l) {

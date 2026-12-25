@@ -5,6 +5,7 @@ import { chromium, type BrowserContext, type CDPSession, type Page } from 'playw
 import type { Control, Look } from '../../shared/index.ts';
 import type { BrowserLane } from './control.ts';
 import { pick } from '../fastlane/text.ts';
+import { findByAutomationId } from './automation-id.ts';
 import { PAGE } from './page.ts';
 import { chord, host } from './review.ts';
 import { nothing, Refused, Replan, sleep, type At, type Found, type Step } from './types.ts';
@@ -61,7 +62,10 @@ export class Browser implements BrowserLane {
   }
   private async where(a: At, signal: AbortSignal): Promise<{ x: number; y: number; id?: string }> {
     if ('x' in a) return { x: a.x, y: a.y }; let n: number;
-    if ('name' in a) {
+    if ('automationId' in a) {
+      const l = await this.look({ signal }), { hit, many } = findByAutomationId(l, a.automationId, { role: a.role });
+      if (many) throw new Replan(`Several things match "${a.automationId}".`); if (!hit) throw new Replan(`I cannot find "${a.automationId}" on the page.`); n = Number(hit.ref.slice(1));
+    } else if ('name' in a) {
       const l = await this.look({ signal }), m = pick(a.name, l.controls.filter((c) => !a.role || c.role === a.role).map((c) => ({ names: [c.name], c })));
       if (m.kind === 'many') throw new Replan(`Several things match "${a.name}".`); if (m.kind === 'none') throw new Replan(`I cannot find "${a.name}" on the page.`); n = Number(m.item.c.ref.slice(1));
     } else n = Number(a.ref.replace(/^b/, ''));
@@ -76,7 +80,7 @@ export class Browser implements BrowserLane {
     if (s.do === 'open') { await this.start(); return { ...nothing('browser', this.app), opaque: false, id: s.url, url: this.page?.url() }; }
     const target = s.do === 'press' ? s.at : s.do === 'type' ? s.into : undefined; if (!target) return this.read(undefined, signal);
     const p = await this.where(target, signal), f = await this.read(p, signal);
-    if (p.id && p.id !== f.id && !f.id.endsWith('<' + p.id) && !p.id.endsWith('<' + f.id)) throw new Replan(`Something covers "${'name' in target ? target.name : 'it'}".`); return f;
+    if (p.id && p.id !== f.id && !f.id.endsWith('<' + p.id) && !p.id.endsWith('<' + f.id)) throw new Replan(`Something covers "${'name' in target ? target.name : 'automationId' in target ? target.automationId : 'it'}".`); return f;
   }
   private async move(x: number, y: number): Promise<void> { await (await this.current()).cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }); }
   private async click(x: number, y: number, button: 'left' | 'right' = 'left', clickCount = 1): Promise<void> { const { cdp } = await this.current(), m = { x, y, button, clickCount }; await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...m }); await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...m }); }
