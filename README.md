@@ -33,7 +33,7 @@ Your data is in `%LOCALAPPDATA%\Jarvis`, not in this folder. Voice downloads abo
 - **Jarvis can improve its own code** (page Improve). It asks once, tests the change and restarts. Go back on that page, or with `npm start -- --previous` or `npm start -- --original` if the page does not open.
 - **Email** works with an app password for Gmail, Yahoo, iCloud and some Zoho accounts. Paste it only in Settings, Mail. Outlook does not work yet.
 - Windows may block `jarvis.exe` or `native/bin/jarvis-hands.exe`, because they are not signed. Without the first there is no window (`npm start -- --browser` still works), without the second no control of other apps.
-- Something does not work? `npm run doctor` says in plain words what works on this laptop and what does not. It prints nothing private.
+- Something does not work? `npm run doctor` says in plain words what works on this laptop and what does not. It prints nothing private. It looks at voice files, speech engines, start health and the last provider Test. It does not open the microphone. Settings, Status shows the same voice and start health.
 
 ## Continue the work with Claude Code
 In this folder run `claude`, then say: **Read docs/HANDOFF.md and continue.**

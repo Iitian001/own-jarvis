@@ -95,8 +95,10 @@ class Voice implements VoiceService {
   }
   private push(): void {
     const status = this.status(), key = JSON.stringify(status); if (key !== this.lastStatus) { this.lastStatus = key; this.ctx.bus.emit({ type: 'voice.status', status }); }
-    const size = Math.ceil(this.store.missing(['browser', ...this.plan().now]) / 1e6), h = this.host;
-    this.ctx.health.set({ part: 'voice', label: 'Voice', ...(this.error ? { status: 'broken', detail: this.error, fix: 'Press the microphone to try again.' } : this.loading ? { status: 'starting', detail: this.pct !== undefined ? 'Getting the voice files' : 'Loading' } : h ? { status: 'ok', detail: `Hears with ${this.remotes.stt?.id ?? h.sttId}, speaks with ${this.remotes.tts?.id ?? h.ttsId}` } : size ? { status: 'needs-setup', detail: `The voice files are not on this laptop yet (${size} MB)`, fix: 'Press the microphone once.' } : { status: 'off', detail: 'Press the microphone to talk' }) });
+    const { now } = this.plan(), size = Math.ceil(this.store.missing(['browser', ...now]) / 1e6), h = this.host;
+    const files = (['browser', ...now] as const).map((id) => this.store.state(id)), bad = files.includes('bad'), ready = files.every((s) => s === 'ok');
+    const stamp = ready ? 'Voice files are on this laptop (checksum stamp and sizes match).' : bad ? 'A voice file is damaged or incomplete.' : `The voice files are not on this laptop yet (${size} MB).`;
+    this.ctx.health.set({ part: 'voice', label: 'Voice', ...(this.error ? { status: 'broken', detail: this.error, fix: 'Press the microphone to try again.' } : this.loading ? { status: 'starting', detail: this.pct !== undefined ? 'Getting the voice files' : 'Loading' } : h ? { status: 'ok', detail: `${stamp} Hears with ${this.remotes.stt?.id ?? h.sttId}, speaks with ${this.remotes.tts?.id ?? h.ttsId}. Engines are loaded.` } : bad ? { status: 'broken', detail: stamp, fix: 'Press the microphone once to get the files again.' } : size ? { status: 'needs-setup', detail: stamp, fix: 'Press the microphone once.' } : { status: 'off', detail: `${stamp} Press the microphone to talk. Engines load then.` }) });
   }
 
   /* ---------- the listening page ---------- */

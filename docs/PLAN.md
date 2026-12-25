@@ -17,6 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status. Not joined yet.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -59,6 +60,11 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] The windows themselves, the shortcut, focus back to the program that was in front
 - [ ] Screen control must not see it, press it, or count it as something in the way
 - [ ] Pictures and times on real Windows
+
+### 4. Doctor and Status: voice and start health. Branch `work/doctor-voice`
+- [x] Doctor reports voice files and checksums, speech engines, WebView2 on Windows, a Node 24 note, a microphone privacy hint on Windows, and the last provider Test. It does not open the microphone and does not download voice files
+- [x] Status shows start health, voice files, and the last provider Test
+- [ ] Laptop: `npm run doctor` on the real Windows laptop, including WebView2 and the microphone privacy hint
 
 ## ⬜ Faults that are known
 - [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
