@@ -26,6 +26,21 @@ test('a list that never comes holds nothing up for long, and other commands do n
 test('"open calculator and work out 12 plus 30": no question, no model, and the answer is read from the calculator', async () => {
   const r = await fresh(0, (d) => { d.on1['app:Calculator'] = () => { d.calculator(); }; }); try { const q = autoAnswer(r.app, false); for (const [s, a] of [['open calculator and work out 12 plus 30', '12 + 30 = 42'], ['Open the calculator app and then work out 12 plus 30 in it.', '12 + 30 = 42'], ['calculate 7.5 times 4 in the calculator', '7.5 * 4 = 30'], ['work out two hundred and six minus thirty five on the calculator', '206 - 35 = 171']] as const) { const x = await r.say(s); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.equal(x.say, a); } assert.equal(q.length, 0); assert.equal(r.models(), 0); assert.equal(r.d.opened.length, 1, 'the open calculator is used again'); } finally { await r.app.close(); }
 });
+test('a calculator whose buttons are named with digits and signs still works out the sum', async () => {
+  const r = await fresh(0, (d) => { d.on1['app:Calculator'] = () => { d.calculator(true, 'digits'); }; }); try { const q = autoAnswer(r.app, false), x = await r.say('open calculator and work out 12 plus 30'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.equal(x.say, '12 + 30 = 42'); assert.equal(q.length, 0); q.off(); } finally { await r.app.close(); }
+});
+test('a calculator whose buttons have no names says so, and presses nothing', async () => {
+  const r = await fresh(0, (d) => { d.on1['app:Calculator'] = () => { d.calculator(true, 'none'); }; }); try { const q = autoAnswer(r.app, true), x = await r.say('open calculator and work out 12 plus 30'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say!, /no names I can press/); assert.deepEqual(r.d.effects, []); q.off(); } finally { await r.app.close(); }
+});
+test('without screen hands, opening a program says so instead of handing the sentence on', async () => {
+  if (process.platform === 'win32') return;
+  const app = await testApp([screenModule(), fastlane]); try {
+    app.ctx.db.prepare("insert into conversations(id,title,created,updated) values('c','t',0,0)").run();
+    const say = (text: string) => app.ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c', source: 'typed', signal: new AbortController().signal });
+    for (const s of ['open youtube', 'open whatsapp', 'open calculator', 'play kesariya on youtube']) { const x = await say(s); assert.ok(x.handled && !x.ok, s + JSON.stringify(x)); assert.match(x.say!, /Windows only/); }
+    assert.equal((await say('what is the capital of France')).handled, false);
+  } finally { await app.close(); }
+});
 test('sums: only two plain numbers; everything longer goes to the planner', () => {
   const x: Ctx = { apps: ['Calculator'], open: [], people: () => [], files: [] }, got = (s: string) => { const h = instant(s, x), a = h?.kind === 'do' ? h.acts[0]! : undefined; return a?.do === 'sum' ? `${a.a}${a.op}${a.b}` : a?.do ?? 'model'; };
   for (const [s, w] of Object.entries({ 'open calculator and add 12 and 30': '12+30', 'open calculator and divide it': 'model', 'open calculator and work out 2 + 3 * 4': 'model', 'open calculator and work out 12 plus 30 and send it to Amma': 'model', 'open the calculator': 'app', 'open calc and do 1,200 / 4': '1200/4', 'use calculator to work out 12 into 30': '12*30', 'calculate 9 x 9 using calculator': '9*9', 'open calculator and work out my taxes': 'model' })) assert.equal(got(s), w, s);

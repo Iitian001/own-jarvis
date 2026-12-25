@@ -30,11 +30,13 @@
 | Yes and Stop by voice | 🟡 | Same |
 | Page, themes, all views, phone size | 🟡 | Linux browser with a practice AI |
 | Several agents at once | 🟡 | Practice AI |
-| Web versions: find, open, switch and close the right tab; YouTube; signed out | 🟡 | Windows, in a normal Edge, on practice pages. On a real site only YouTube, see below |
+| Web versions: find, open, switch and close the right tab; YouTube; signed out | 🟡 | Windows, in a normal Edge, on practice pages. Linux, 25 Dec, same practice pages in Chromium (`web.e2e.ts`). On a real site only YouTube, see below |
 | "open youtube and play (a song)" on the real YouTube, signed out | 🟡 the right video page opens, but no song was ever seen playing | Windows, 25 Dec, in Edge, on film: YouTube asks that machine to sign in, and Jarvis says so |
 | Notepad, File Explorer, Settings, Paint, Control Panel, windows side by side, copy between programs | ✅ Windows Server, 🟡 Windows 11 | Windows (`programs-live.ts`). On Windows 11 some checks still fail, see `docs/PLAN.md`. Never on the laptop |
 | "email (name) subject ... saying ..." in the browser: asks once, Yes sends, No does not | 🟡 | Windows, on film, on a practice mail page |
-| Sending a WhatsApp or Telegram message | 🟡 | Windows, in a normal Edge, on practice pages: one question, sent once. Never on the real sites |
+| Sending a WhatsApp or Telegram message | 🟡 | Windows, in a normal Edge, on practice pages: one question, sent once. Linux, 25 Dec, same practice pages. Never on the real sites |
+| Linux: open a program or a site from the live page | 🟡 | 25 Dec: the page says "Screen control works on Windows only." Real clicks were not faked |
+| Mail settings page, add a practice account | ❌ on this Linux VM | `tests/mail/page.e2e.ts`: `localhost` goes to IPv6, the practice server listens on 127.0.0.1 |
 | Email | 🟡 | Practice mail server |
 | Jarvis improves its own code, restarts, goes back | 🟡 | Windows and Linux, practice AI |
 | "Plan limit reached" message, and going on afterwards | 🟡 | Practice AI |

@@ -12,7 +12,7 @@ import { safeToOpen, type Places } from './places.ts';
 const plain = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** People say "word" for "Microsoft Word". Never guesses between two equally good names. */
 export function pickApp(name: string, apps: AppEntry[]): { app?: AppEntry; close: string[] } {
-  const q = plain({ calculator: 'calculator', files: 'file explorer', explorer: 'file explorer', browser: 'edge', 'vs code': 'visual studio code', vscode: 'visual studio code', cmd: 'command prompt', store: 'microsoft store' }[plain(name)] ?? name), w = q.split(' ');
+  const q = plain({ calculator: 'calculator', calc: 'calculator', files: 'file explorer', explorer: 'file explorer', browser: 'edge', 'vs code': 'visual studio code', vscode: 'visual studio code', cmd: 'command prompt', store: 'microsoft store', 'ms paint': 'paint', charmap: 'character map', 'word pad': 'wordpad', stickies: 'sticky notes', 'one note': 'onenote', 'windows media player': 'media player' }[plain(name)] ?? name), w = q.split(' ');
   const s = apps.map((a) => { const n = plain(a.name), bad = /\b(uninstall|readme|help|website|release notes|documentation)\b/.test(n) && !/\b(uninstall|help|website)\b/.test(q) ? 60 : 0; const v = n === q ? 100 : n.replace(/^(microsoft|google|adobe|mozilla) /, '') === q ? 95 : n.startsWith(q + ' ') ? 80 : (` ${n} `).includes(` ${q} `) ? 70 : w.every((x) => n.split(' ').some((y) => y.startsWith(x))) ? 55 : q.length > 3 && n.replace(/ /g, '').includes(q.replace(/ /g, '')) ? 50 : 0; return { a, v: v - bad - n.length / 100 }; }).filter((x) => x.v > 40).sort((x, y) => y.v - x.v);
   return { app: s[0]?.a, close: [...new Set(s.slice(0, 5).map((x) => x.a.name))] };
 }

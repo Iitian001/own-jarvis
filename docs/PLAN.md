@@ -16,7 +16,7 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
 ## Who works on what now (25 Dec 2026)
-- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone. `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only". It is not pushed.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -33,7 +33,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 | **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
 
 ## 🟡 Half done, each on its own branch
-All three hold the newest `main` and pass the type check. None of them can be used yet.
+The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/more-apps` is a Linux pass on top of `main`.
 
 ### 1. Protocols: one sentence starts many things. Branch `work/protocols`
 "When I say work mode, open Chrome, VS Code and Spotify ..."
@@ -60,10 +60,17 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Screen control must not see it, press it, or count it as something in the way
 - [ ] Pictures and times on real Windows
 
+### 4. More apps. Branch `work/more-apps` (Linux only, not joined)
+- [x] Linux: Jarvis UI, Settings Screen, practice WhatsApp, Telegram and YouTube in a real Chromium
+- [x] Calculator sums also press buttons named `0`/`+`/`=`; unnamed buttons stop with plain words
+- [x] On Linux, "open youtube" and the like say "Screen control works on Windows only."
+- [x] Everyday names: ms paint, charmap, word pad, stickies, one note, windows media player
+- [ ] Owner's Windows laptop: real programs and real sites in the list below
+
 ## ⬜ Faults that are known
 - [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
 - [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
-- [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four"
+- [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four". On `work/more-apps`, unnamed buttons now stop with "this calculator's buttons have no names I can press." The laptop still has to prove a real old Calculator.
 - [ ] "Save it as my house in pictures" is not understood without the AI
 - [ ] A page that does not load is still answered with "Done"
 - [ ] Own names for own sites ("open my music app"), and "open <address> and play a song" there
@@ -82,6 +89,13 @@ Phone access · camera · Outlook sign-in · world map · a race against Skydive
 - [ ] Sleep and wake; a whole day without a stop
 - [ ] Voice with the real microphone
 - The rest of the list is in `docs/TESTED.md`
+
+### Apps that still need the owner's Windows laptop
+Linux cannot open these. Practice pages and a pretend desktop are not the real thing.
+
+**Programs:** Notepad, File Explorer, Settings, Paint, Calculator (Store and old), Control Panel, WordPad, Character Map, Clock, Calendar, Mail, Photos, Snipping Tool, Sticky Notes, OneNote, Media Player, Word, Excel, PowerPoint, Outlook, VLC, Spotify, WhatsApp, Teams, Zoom, Chrome, Edge, Firefox, VS Code.
+
+**Real sites, signed in as the owner:** WhatsApp Web, Telegram Web, YouTube (a song that really plays), Instagram, Messenger, Discord, Slack, Teams, Google Chat, Google Messages, Snapchat, YouTube Music, Spotify, Netflix, Prime Video, JioHotstar, JioSaavn, Gaana, SonyLIV, ZEE5, Gmail, Drive, Docs, Sheets, Slides, Forms, Calendar, Meet, Photos, Maps, Translate, Keep, Classroom, Contacts, News, Google, Outlook, Microsoft 365, OneDrive, Zoom, Notion, Canva, Figma, GitHub, Stack Overflow, ChatGPT, Claude, Gemini, Perplexity, Copilot, LinkedIn, X, Facebook, Threads, Reddit, Pinterest, Quora, Amazon, Flipkart, Myntra, Meesho, AJIO, Swiggy, Zomato, Zepto, Blinkit, BigBasket, IRCTC, MakeMyTrip, BookMyShow, Wikipedia, Cricbuzz, ESPNcricinfo, Naukri, Trello, Dropbox, Twitch, Udemy, Bing, DuckDuckGo.
 
 ## Tools on the laptop
 Node 24 and Git are enough for everything except `native/`. For Rust parts also: Rust (https://rustup.rs) and "Desktop development with C++" from the Visual Studio Build Tools. Without them, push the branch: the cloud can build `native/`.
