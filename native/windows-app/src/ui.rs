@@ -22,6 +22,7 @@ const FIRST: &str = "Jarvis now starts by itself when you sign in to Windows, an
 struct Ui {
     hwnd: HWND, keeper: Keeper, web: Rc<Web>, icon: HICON, phase: RefCell<Phase>, /** what the page shows belongs to this port */ shown: Cell<u16>, links: Cell<u32>, asked: Cell<Option<Instant>>, /** why there is no page, in plain words */ wrong: RefCell<Option<String>>, breaks: RefCell<Vec<Instant>>,
     strip: Cell<bool>, font: Cell<HFONT>, big: Cell<HFONT>, keys: Cell<Option<&'static str>>, leaving: Cell<bool>, told: Cell<bool>, asleep: Cell<bool>,
+    /** the window part is broken and is made again soon */ broken: Cell<bool>, /** is the icon next to the clock? */ there: Cell<bool>, /** no page yet: how often tried, and when */ lost: Cell<(u32, Option<Instant>)>,
 }
 thread_local! { static UI: Cell<Option<&'static Ui>> = const { Cell::new(None) }; }
 fn ui() -> Option<&'static Ui> { UI.with(|u| u.get()) }
@@ -35,10 +36,10 @@ pub fn run(hidden: bool) -> Result<()> { unsafe {
     SetPropW(hwnd, &HSTRING::from(conf::tag()), Some(HANDLE(1 as _)))?; let dark = BOOL(1); let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
     for (id, name) in BUTTONS { CreateWindowExW(WINDOW_EX_STYLE(0), w!("BUTTON"), name, WS_CHILD | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32), 0, 0, 10, 10, Some(hwnd), Some(HMENU(id as _)), Some(inst), None)?; }
     let h = hwnd.0 as isize; let keeper = Keeper::start(move || { let _ = PostMessageW(Some(HWND(h as _)), M_PHASE, WPARAM(0), LPARAM(0)); });
-    let u: &'static Ui = Box::leak(Box::new(Ui { hwnd, keeper, web: Web::new(), icon, phase: RefCell::new(Phase::Starting), shown: Cell::new(0), links: Cell::new(0), asked: Cell::new(None), wrong: RefCell::new(None), breaks: Default::default(), strip: Cell::new(false), font: Default::default(), big: Default::default(), keys: Cell::new(None), leaving: Cell::new(false), told: Cell::new(false), asleep: Cell::new(false) }));
-    UI.with(|c| c.set(Some(u))); u.fonts(); u.tray(NIM_ADD);
+    let u: &'static Ui = Box::leak(Box::new(Ui { hwnd, keeper, web: Web::new(), icon, phase: RefCell::new(Phase::Starting), shown: Cell::new(0), links: Cell::new(0), asked: Cell::new(None), wrong: RefCell::new(None), breaks: Default::default(), strip: Cell::new(false), font: Default::default(), big: Default::default(), keys: Cell::new(None), leaving: Cell::new(false), told: Cell::new(false), asleep: Cell::new(false), broken: Cell::new(false), there: Cell::new(false), lost: Cell::new((0, None)) }));
+    UI.with(|c| c.set(Some(u))); u.fonts(); u.tray(NIM_ADD); if !u.there.get() { log("the icon next to the clock is not there yet") }
     // From the very first start on it comes back with Windows. That is said in the window, with a button to turn it off, and never turned on again by itself.
-    if !conf::is("started") { conf::put("started", json!(true)); setup::set_autostart(true); conf::put("told", json!(false)); } u.strip.set(conf::get("told") == json!(false) && setup::autostart());
+    if conf::first() && conf::put("started", json!(true)) { setup::set_autostart(true); conf::put("told", json!(false)); } u.strip.set(conf::get("told") == json!(false) && setup::autostart());
     for (m, name) in [(MOD_CONTROL | MOD_ALT, "Ctrl+Alt+J"), (MOD_CONTROL | MOD_ALT | MOD_SHIFT, "Ctrl+Alt+Shift+J")] { if RegisterHotKey(Some(hwnd), 1, m | MOD_NOREPEAT, 'J' as u32).is_ok() { u.keys.set(Some(name)); break } } if u.keys.get().is_none() { log("no global shortcut: other programs use both") }
     u.awake(); SetTimer(Some(hwnd), T_PAINT, 500, None); u.make(); if !hidden { u.open() } log(&format!("started, {}", if hidden { "by Windows" } else { "by the owner" }));
     let mut m = MSG::default(); while GetMessageW(&mut m, None, 0, 0).as_bool() { if !IsDialogMessageW(hwnd, &m).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } } Ok(())
@@ -64,7 +65,7 @@ impl Ui {
         self.keep_place(); let _ = ShowWindow(self.hwnd, SW_HIDE); self.layout();
         if !conf::is("closed") { conf::put("closed", json!(true)); self.say("Jarvis keeps running", "Its icon is next to the clock, maybe behind the small arrow. Right-click it to quit.") }
     } }
-    fn keep_place(&self) { unsafe { let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() }; if self.told.get() && GetWindowPlacement(self.hwnd, &mut p).is_ok() { let r = p.rcNormalPosition; conf::put("window", json!([r.left, r.top, r.right, r.bottom, (p.showCmd == SW_SHOWMAXIMIZED.0 as u32) as i32])) } } }
+    fn keep_place(&self) { unsafe { let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() }; if self.told.get() && GetWindowPlacement(self.hwnd, &mut p).is_ok() { let r = p.rcNormalPosition; conf::put("window", json!([r.left, r.top, r.right, r.bottom, (p.showCmd == SW_SHOWMAXIMIZED.0 as u32) as i32])); } } }
     /// Is there a page to look at? Short breaks are shown by the page itself; it finds its way back.
     fn page(&self) -> bool { self.shown.get() != 0 && self.web.there() && self.wrong.borrow().is_none() && !self.leaving.get() && !matches!(&*self.phase.borrow(), Phase::Trouble(_, _, n) if *n > 2) }
     fn strip_height(&self) -> i32 { if self.strip.get() { self.scale()(56) } else { 0 } }
@@ -114,22 +115,31 @@ impl Ui {
     /* ---------- the page ---------- */
     fn make(&'static self) {
         if self.leaving.get() || self.web.there() { return }
-        if web::installed().is_none() { *self.wrong.borrow_mut() = Some("The WebView2 part of Windows is missing on this computer, and my window needs it. Get WebView2 from Microsoft (choose \"Evergreen Bootstrapper\"), then press Try now.".into()); log("WebView2 is missing"); self.layout(); return }
+        if web::installed().is_none() { *self.wrong.borrow_mut() = Some("The WebView2 part of Windows is missing on this computer, and my window needs it. Get WebView2 from Microsoft (choose \"Evergreen Bootstrapper\"), then press Try now.".into()); if !self.broken.replace(true) { log("WebView2 is missing") } self.layout(); self.again(30_000); return }
         self.web.make(self.hwnd, Rc::new(move |t| self.told(t)));
     }
     fn told(&'static self, t: Told) { match t {
-        Told::Made => { log(&format!("window ready, WebView2 {}", web::installed().unwrap_or_default())); *self.wrong.borrow_mut() = None; self.shown.set(0); self.layout(); self.follow() }
-        Told::Failed(why) => { log(&format!("WebView2: {why}")); let n = self.broke(); if n > 4 { *self.wrong.borrow_mut() = Some(format!("The WebView2 part of Windows did not start. ({why})")); self.layout() } else { unsafe { SetTimer(Some(self.hwnd), T_MAKE, 1500, None); } } }
+        Told::Opened => self.lost.set((0, None)),
+        // The server went away just then, or another program has its port. T_PAINT asks for a new link.
+        Told::Lost => { self.lost.set((self.lost.get().0 + 1, Some(Instant::now()))); self.shown.set(0); self.layout() }
+        Told::Made => { log(&format!("window ready, WebView2 {}", web::installed().unwrap_or_default())); *self.wrong.borrow_mut() = None; self.broken.set(false); self.shown.set(0); self.layout(); self.follow() }
+        Told::Failed(why) => { log(&format!("WebView2: {why}")); let n = self.broke(); if n > 4 { *self.wrong.borrow_mut() = Some(format!("The WebView2 part of Windows did not start. ({why})")); self.layout() } self.again(if n > 4 { 30_000 } else { 1500 }) } // never given up: it must come back without anybody looking
         // Not from inside its own message: the window part is thrown away.
-        Told::Broken => { let n = self.broke(); self.shown.set(0); unsafe { SetTimer(Some(self.hwnd), T_MAKE, if n > 3 { 30_000 } else { 300 }, None); } }
+        Told::Broken => { let n = self.broke(); self.shown.set(0); self.again(if n > 3 { 30_000 } else { 300 }) }
         Told::Link => { if self.asked.get().is_none_or(|t| t.elapsed() > Duration::from_secs(8)) { self.asked.set(Some(Instant::now())); self.shown.set(0); self.follow() } }
         Told::Title(t) => unsafe { let t = if t.starts_with("Jarvis") { t } else { "Jarvis".into() }; let _ = SetWindowTextW(self.hwnd, &HSTRING::from(t)); }, // screen control knows our window by its program and by this name
         Told::Notice(a, b) => { if unsafe { GetForegroundWindow() } != self.hwnd { self.say(&a, &b) } }
     } }
+    fn again(&self, ms: u32) { self.broken.set(true); unsafe { SetTimer(Some(self.hwnd), T_MAKE, ms, None); } }
+    /// Every half second: what did not work the first time is tried again.
+    fn tick(&self) {
+        if self.leaving.get() { return } if !self.there.get() { self.tray(NIM_ADD) }
+        let (n, at) = self.lost.get(); if self.shown.get() == 0 && at.is_some_and(|t| t.elapsed() > Duration::from_secs((n as u64 * 2).min(30))) { self.follow() }
+    }
     fn broke(&self) -> usize { let mut b = self.breaks.borrow_mut(); b.retain(|t| t.elapsed() < Duration::from_secs(120)); b.push(Instant::now()); b.len() }
     /// Opens the page of the running server, with a new sign-in link when this window does not show it yet.
     fn follow(&self) {
-        let Phase::Ready(r) = self.phase.borrow().clone() else { return }; if !self.web.there() || self.shown.get() == r.port || self.leaving.get() { return }
+        let Phase::Ready(r) = self.phase.borrow().clone() else { return }; if !self.web.there() || self.broken.get() || self.shown.get() == r.port || self.leaving.get() { return }
         self.shown.set(r.port); let n = self.links.get() + 1; self.links.set(n); let h = self.hwnd.0 as isize;
         std::thread::spawn(move || { let l = net::link(&r, n).map(|l| Box::into_raw(Box::new((l, r.port))) as isize).unwrap_or(0); unsafe { if PostMessageW(Some(HWND(h as _)), M_LINK, WPARAM(0), LPARAM(l)).is_err() && l != 0 { drop(Box::from_raw(l as *mut (String, u16))) } } });
     }
@@ -143,7 +153,7 @@ impl Ui {
     fn state(&self) -> &'static str { if self.leaving.get() { "Jarvis is closing" } else { match &*self.phase.borrow() { Phase::Ready(_) => "Jarvis is running", Phase::Trouble(..) => "Jarvis stopped, starting again", _ => "Jarvis is starting" } } }
     fn tray(&self, how: NOTIFY_ICON_MESSAGE) { unsafe {
         let mut d = self.data(); d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP; d.uCallbackMessage = M_TRAY; d.hIcon = LoadIconMetric(Some(GetModuleHandleW(None).unwrap_or_default().into()), PCWSTR(1 as _), LIM_SMALL).unwrap_or(self.icon); put(&mut d.szTip, self.state());
-        let ok = Shell_NotifyIconW(how, &d).as_bool(); if how == NIM_ADD { d.Anonymous.uVersion = NOTIFYICON_VERSION_4; let _ = Shell_NotifyIconW(NIM_SETVERSION, &d); if !ok { log("the icon next to the clock is not there yet") } } if d.hIcon != self.icon { let _ = DestroyIcon(d.hIcon); }
+        let mut ok = Shell_NotifyIconW(how, &d).as_bool(); if how == NIM_ADD { ok = ok || Shell_NotifyIconW(NIM_MODIFY, &d).as_bool(); /* right after sign-in Windows can say no and still have done it */ if ok { d.Anonymous.uVersion = NOTIFYICON_VERSION_4; let _ = Shell_NotifyIconW(NIM_SETVERSION, &d); } if !self.there.replace(ok) && ok { log("the icon is next to the clock") } } if d.hIcon != self.icon { let _ = DestroyIcon(d.hIcon); }
     } }
     fn say(&self, title: &str, text: &str) { unsafe { let mut d = self.data(); d.uFlags = NIF_INFO; d.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME | NIIF_NOSOUND; put(&mut d.szInfoTitle, title); put(&mut d.szInfo, text); let _ = Shell_NotifyIconW(NIM_MODIFY, &d); } }
     fn menu(&self, x: i32, y: i32) { unsafe {
@@ -174,7 +184,7 @@ pub fn browser_pid() -> u32 { ui().map(|u| u.web.pid.get()).unwrap_or(0) }
 extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe {
     let Some(u) = ui() else { return DefWindowProcW(h, m, w, l) };
     if m == ask_msg() { if u.leaving.get() { return LRESULT(2) } match w.0 { 1 => u.open(), 2 => u.quit(), 3 => u.command(RESTART), _ => {} } return LRESULT(1) }
-    if m == taskbar_msg() { u.tray(NIM_ADD); return LRESULT(0) }
+    if m == taskbar_msg() { u.there.set(false); u.tray(NIM_ADD); return LRESULT(0) }
     match m {
         WM_CLOSE => { u.hide(); LRESULT(0) }
         WM_SIZE => { u.layout(); LRESULT(0) }
@@ -185,9 +195,9 @@ extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsa
         WM_SETFOCUS => { if u.page() { u.web.focus() } LRESULT(0) }
         WM_COMMAND => { u.command(w.0 & 0xffff); LRESULT(0) }
         WM_HOTKEY => { if !u.leaving.get() { u.open() } LRESULT(0) }
-        WM_TIMER => { match w.0 { T_PAINT => if !u.page() && IsWindowVisible(h).as_bool() { let _ = InvalidateRect(Some(h), None, false); }, T_MAKE => { let _ = KillTimer(Some(h), T_MAKE); if u.shown.get() == 0 { u.web.close(); u.make() } } _ => {} } LRESULT(0) }
+        WM_TIMER => { match w.0 { T_PAINT => { u.tick(); if !u.page() && IsWindowVisible(h).as_bool() { let _ = InvalidateRect(Some(h), None, false); } }, T_MAKE => { let _ = KillTimer(Some(h), T_MAKE); if u.broken.get() { u.web.close(); u.make() } } _ => {} } LRESULT(0) }
         M_PHASE => { u.phase(); LRESULT(0) }
-        M_LINK => { if l.0 == 0 { u.shown.set(0); log("no sign-in link yet") } else { let b = Box::from_raw(l.0 as *mut (String, u16)); u.web.open(&b.0, b.1); u.layout() } LRESULT(0) }
+        M_LINK => { if l.0 == 0 { log("no sign-in link yet"); u.told(Told::Lost) } else { let b = Box::from_raw(l.0 as *mut (String, u16)); u.web.open(&b.0, b.1); u.layout() } LRESULT(0) }
         M_SAY => { u.say("Jarvis", &Box::from_raw(l.0 as *mut String)); LRESULT(0) }
         M_TRAY => { let (x, y) = ((w.0 & 0xffff) as i16 as i32, (w.0 >> 16 & 0xffff) as i16 as i32); match (l.0 & 0xffff) as u32 { NIN_SELECT | KEYSELECT | NIN_BALLOONUSERCLICK => if !u.leaving.get() { u.open() }, WM_CONTEXTMENU => u.menu(x, y), _ => {} } LRESULT(0) }
         WM_POWERBROADCAST => { match w.0 as u32 { PBT_APMRESUMEAUTOMATIC => { log("the laptop is awake again"); u.keeper.send(Cmd::Wake); u.awake() } PBT_APMSUSPEND => log("the laptop goes to sleep"), PBT_APMPOWERSTATUSCHANGE => u.awake(), _ => {} } LRESULT(1) }

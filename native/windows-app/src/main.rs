@@ -21,14 +21,14 @@ fn go() -> i32 { unsafe {
     }
     if let Err(e) = bad { conf::log(&e); MessageBoxW(None, &HSTRING::from(e), w!("Jarvis"), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND); return 1 }
     // One copy for one data folder. A second start only opens the window of the first, or waits when that one is just leaving.
-    let name = HSTRING::from(format!("Local\\JarvisApp-{}", conf::tag())); let t = Instant::now(); let lock = loop {
+    let name = lock_name(); let t = Instant::now(); let lock = loop {
         let h = CreateMutexW(None, false, &name); if let Ok(h) = h { if GetLastError() != ERROR_ALREADY_EXISTS { break h } let _ = CloseHandle(h); }
         if ask(match arg.as_str() { "--restart" => 3, "--hidden" => 0, _ => 1 }) == Some(1) { return 0 }
         if t.elapsed() > Duration::from_secs(40) { MessageBoxW(None, w!("Another Jarvis is running, but it does not answer. End \"Jarvis\" in Task Manager, then start it again."), w!("Jarvis"), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND); return 1 } std::thread::sleep(Duration::from_millis(200));
     };
     let r = ui::run(arg == "--hidden"); if let Err(e) = &r { conf::log(&format!("window: {e}")) }
     // Leave nothing behind: the browser part of the window goes by itself, normally within a second.
-    let pid = ui::browser_pid(); if pid != 0 { if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) { if WaitForSingleObject(p, 6000) != WAIT_OBJECT_0 { conf::log("the window part did not leave, so it is ended"); let _ = TerminateProcess(p, 1); } let _ = CloseHandle(p); } }
+    let pid = ui::browser_pid(); if pid != 0 { if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pid) { if keeper::path_of(pid).to_lowercase().ends_with("\\msedgewebview2.exe") && WaitForSingleObject(p, 6000) != WAIT_OBJECT_0 { conf::log("the window part did not leave, so it is ended"); let _ = TerminateProcess(p, 1); } let _ = CloseHandle(p); } }
     conf::log("closed"); let _ = CloseHandle(lock); r.is_err() as i32
 } }
 /// The window of the running copy with our data folder.
@@ -38,7 +38,8 @@ fn ask(what: usize) -> Option<usize> { unsafe {
     (SendMessageTimeoutW(w, ui::ask_msg(), WPARAM(what), LPARAM(0), SMTO_ABORTIFHUNG, 5000, Some(&mut out)).0 != 0).then_some(out)
 } }
 /// Asks the running copy to leave and waits until it is gone. 0 also when none runs.
+/// Its lock is what counts, not its window: that one comes a moment after the start and goes a moment before the end.
 fn quit() -> i32 { unsafe {
-    let Some(w) = other() else { return 0 }; let mut pid = 0; GetWindowThreadProcessId(w, Some(&mut pid)); let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return 1 }; ask(2);
-    let r = WaitForSingleObject(p, 45_000); let _ = CloseHandle(p); if r == WAIT_OBJECT_0 { 0 } else { 1 }
+    let t = Instant::now(); loop { let Ok(h) = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &lock_name()) else { return 0 }; let _ = CloseHandle(h); if t.elapsed() > Duration::from_secs(45) { return 1 } ask(2); std::thread::sleep(Duration::from_millis(100)) }
 } }
+fn lock_name() -> HSTRING { HSTRING::from(format!("Local\\JarvisApp-{}", conf::tag())) }

@@ -1,8 +1,8 @@
 //! Keeps the server running: starts scripts/start.mjs without a window, writes down what it says, checks that it answers, and starts it again after a crash, a hang or a sleep.
 //! The server ends by itself when our end of its input closes, so nothing stays behind even when this program is ended the hard way.
 use crate::{conf::{self, conf, log}, net::{self, Run}};
-use std::{ffi::c_void, io::{BufRead, BufReader}, os::windows::{io::AsRawHandle, process::CommandExt}, process::{Child, Command, Stdio}, sync::{mpsc::{self, Receiver, RecvTimeoutError, Sender}, Arc, Mutex}, thread, time::{Duration, Instant, SystemTime}};
-use windows::Win32::{Foundation::*, System::{JobObjects::*, Threading::*}};
+use std::{collections::HashMap, ffi::c_void, io::{BufRead, BufReader}, os::windows::{io::AsRawHandle, process::CommandExt}, process::{Child, Command, Stdio}, sync::{mpsc::{self, Receiver, RecvTimeoutError, Sender}, Arc, Mutex}, thread, time::{Duration, Instant, SystemTime}};
+use windows::Win32::{Foundation::*, System::{Diagnostics::ToolHelp::*, JobObjects::*, Threading::*}};
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Phase { Starting, Ready(Run), /** what went wrong, when it is tried again, how often in a row */ Trouble(String, Instant, u32), Gone }
@@ -64,7 +64,7 @@ impl Work {
         loop {
             match self.rx.recv_timeout(Duration::from_millis(if ready { 500 } else { 150 })) {
                 Ok(Cmd::Quit) | Err(RecvTimeoutError::Disconnected) => return Why::Quit, Ok(Cmd::Bye) => return Why::Bye, Ok(Cmd::Restart) => { log("restart, asked by the owner"); return Why::Again } Ok(Cmd::Previous) => { *extra = Some("--previous"); return Why::Again }
-                Ok(Cmd::Hard) => { if let Some(k) = kid { kill(k); let _ = k.p.wait(); } return Why::Again } Ok(Cmd::Wake) => { misses = 0; next = Instant::now() } Err(RecvTimeoutError::Timeout) => {}
+                Ok(Cmd::Hard) => { match kid { Some(k) => { kill(k); let _ = k.p.wait(); } /* started in a terminal: only the process that really holds the port */ None => if let Some(r) = net::run_file().filter(net::ours) { stop(r.pid) } } return Why::Again } Ok(Cmd::Wake) => { misses = 0; next = Instant::now() } Err(RecvTimeoutError::Timeout) => {}
             }
             // This thread did not run for a while: the laptop slept. The server gets a fresh chance, and is looked at now.
             let now = SystemTime::now(); let gap = now.duration_since(seen).unwrap_or_default(); seen = now; if gap > Duration::from_secs(20) { log(&format!("back after {} s without running", gap.as_secs())); misses = 0; absent = Instant::now(); next = absent }
@@ -98,14 +98,22 @@ fn end(mut k: Kid, secs: u64) {
     drop(k.p.stdin.take()); let t = Instant::now(); while t.elapsed() < Duration::from_secs(secs) && !(matches!(k.p.try_wait(), Ok(Some(_))) && left(&k).is_empty()) { thread::sleep(Duration::from_millis(50)) }
     let n = left(&k).len(); if n > 0 { log(&format!("{n} processes did not leave, so they are ended")) } kill(&mut k); let _ = k.p.wait(); log(&format!("server ended in {} ms", t.elapsed().as_millis())); unsafe { let _ = CloseHandle(k.job); }
 }
-fn kill(k: &mut Kid) { for _ in 0..3 { let l = left(k); if l.is_empty() { break } for p in l { unsafe { if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, p) { let _ = TerminateProcess(h, 1); let _ = CloseHandle(h); } } } thread::sleep(Duration::from_millis(100)) } }
+fn kill(k: &mut Kid) { for _ in 0..3 { let l = left(k); if l.is_empty() { break } for p in l { stop(p) } thread::sleep(Duration::from_millis(100)) } }
+fn stop(p: u32) { unsafe { if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, p) { let _ = TerminateProcess(h, 1); let _ = CloseHandle(h); } } }
+/// Our processes that still run. The owner can have the same Node: one that was started by a program he opened through Jarvis (his editor) is his.
 fn left(k: &Kid) -> Vec<u32> { unsafe {
     #[repr(C)] struct List { all: u32, n: u32, ids: [usize; 512] } let mut l = List { all: 0, n: 0, ids: [0; 512] };
     if QueryInformationJobObject(Some(k.job), JobObjectBasicProcessIdList, &mut l as *mut _ as *mut c_void, size_of::<List>() as u32, None).is_err() && l.n == 0 { return vec![] }
-    l.ids[..(l.n as usize).min(512)].iter().map(|&p| p as u32).filter(|&p| mine(p)).collect()
+    let ids: Vec<u32> = l.ids[..(l.n as usize).min(512)].iter().map(|&p| p as u32).collect(); let v: Vec<u32> = ids.iter().copied().filter(|&p| mine(p)).collect(); if v.is_empty() { return v } let all = parents();
+    v.into_iter().filter(|p| { let mut q = *p; for _ in 0..64 { let Some((up, _)) = all.get(&q) else { break }; if !ids.contains(up) { break } let Some((_, n)) = all.get(up) else { break }; if !["node.exe", "jarvis-hands.exe", "cmd.exe", "conhost.exe"].contains(&n.as_str()) && !mine(*up) { return false } q = *up } true }).collect()
+} }
+/// Every process: who started it, and its file name in small letters.
+fn parents() -> HashMap<u32, (u32, String)> { unsafe {
+    let mut m = HashMap::new(); let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return m }; let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() }; let mut ok = Process32FirstW(s, &mut e).is_ok();
+    while ok { let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(260); m.insert(e.th32ProcessID, (e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase())); ok = Process32NextW(s, &mut e).is_ok() } let _ = CloseHandle(s); m
 } }
 fn mine(pid: u32) -> bool { let f = path_of(pid).to_lowercase(); f == conf().node.to_string_lossy().to_lowercase() || f.ends_with("\\jarvis-hands.exe") }
-fn path_of(pid: u32) -> String { unsafe {
+pub fn path_of(pid: u32) -> String { unsafe {
     let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() }; let mut b = [0u16; 1024]; let mut n = 1024; let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(b.as_mut_ptr()), &mut n).is_ok(); let _ = CloseHandle(h);
     if ok { String::from_utf16_lossy(&b[..n as usize]) } else { String::new() }
 } }

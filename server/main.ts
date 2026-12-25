@@ -10,7 +10,8 @@ const starter = process.send && Number(process.env.JARVIS_STARTER) || 0;
 const tell = (m: object): Promise<void> => new Promise((r) => { if (starter && process.connected) process.send!(m, () => r()); else r(); });
 /** The Jarvis program shows the page and asks for its own link; what is printed goes to a log file, where a link does not belong. */
 const IN_APP = process.env.JARVIS_APP === '1';
-const config = loadConfig(), runFile = path.join(config.dataDir, 'run.json');
+const config = loadConfig(); delete process.env.JARVIS_APP; delete process.env.JARVIS_NO_BROWSER; // only for us: a terminal the owner opens through Jarvis would get them too, and "npm start" there would open nothing
+const runFile = path.join(config.dataDir, 'run.json');
 
 function openBrowser(url: string): void {
   const [cmd, args]: [string, string[]] = process.platform === 'win32' ? ['cmd.exe', ['/d', '/s', '/c', 'start', '""', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];

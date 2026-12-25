@@ -20,6 +20,8 @@ fn owner(port: u16) -> Option<u32> { unsafe {
     rows.iter().find(|r| u16::from_be(r.dwLocalPort as u16) == port && r.dwLocalAddr == u32::from_ne_bytes([127, 0, 0, 1])).map(|r| r.dwOwningPid)
 } }
 pub fn ours(r: &Run) -> bool { owner(r.port) == Some(r.pid) }
+/// Is it still our server that stands at this port, right now? After a crash any program could take the port.
+pub fn still(port: u16) -> bool { run_file().is_some_and(|r| r.port == port && ours(&r)) }
 
 pub fn ask(port: u16, method: &str, path: &str, headers: &[(&str, &str)], body: &str, wait: Duration) -> Option<(u16, String)> {
     let end = Instant::now() + wait; let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), wait).ok()?; let _ = s.set_write_timeout(Some(wait));

@@ -1,12 +1,12 @@
 //! The page of Jarvis inside our own window (WebView2, a part of Windows 11). Only the address of our own server ever opens here:
 //! links to other places go to the owner's normal browser, and only that page may use the microphone.
-use crate::conf::{conf, log};
+use crate::{conf::{conf, log}, net};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 use webview2_com::{take_pwstr, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, DocumentTitleChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, WebMessageReceivedEventHandler, Microsoft::Web::WebView2::Win32::*};
 use windows::{core::{Result, *}, Win32::{Foundation::*, UI::{Shell::ShellExecuteW, WindowsAndMessaging::*}}};
 
 /// What the window has to know.
-pub enum Told { /** the page wants to be signed in again */ Link, Title(String), Notice(String, String), /** the picture of the page is gone: make it new */ Broken, Failed(String), Made }
+pub enum Told { /** the page wants to be signed in again */ Link, Title(String), Notice(String, String), /** the picture of the page is gone: make it new */ Broken, Failed(String), Made, /** our page did not come */ Lost, Opened }
 type Tell = Rc<dyn Fn(Told)>;
 pub struct Web { ctl: RefCell<Option<ICoreWebView2Controller>>, view: RefCell<Option<ICoreWebView2>>, /** the one address that may open */ port: Rc<Cell<u16>>, making: Cell<bool>, pub pid: Cell<u32> }
 
@@ -44,13 +44,14 @@ impl Web {
         if let Ok(s) = s.cast::<ICoreWebView2Settings6>() { s.SetIsSwipeNavigationEnabled(false)?; }
         if let Ok(c) = c.cast::<ICoreWebView2Controller2>() { c.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: 11, G: 18, B: 20 })?; }
 
-        let port = self.port.clone();
-        v.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let u = text(|p| a.Uri(p)); if !own(&u, port.get()) { a.SetCancel(true)?; if yes(|b| a.IsUserInitiated(b)) { outside(&u, port.get()) } else { log("something else wanted to open in the window: refused") } } Ok(()) })), &mut tok)?;
+        let last = Rc::new(Cell::new(0u64)); let (port, id) = (self.port.clone(), last.clone());
+        v.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let u = text(|p| a.Uri(p)); if !own(&u, port.get()) { a.SetCancel(true)?; if yes(|b| a.IsUserInitiated(b)) { outside(&u, port.get()) } else { log("something else wanted to open in the window: refused") } } else { let mut n = 0; a.NavigationId(&mut n)?; id.set(n) } Ok(()) })), &mut tok)?;
         let port = self.port.clone(); // frames: our own page, or what it made itself
         v.add_FrameNavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let u = text(|p| a.Uri(p)); if !(own(&u, port.get()) || u.starts_with(&format!("blob:http://127.0.0.1:{}/", port.get())) || u == "about:blank" || u == "about:srcdoc") { a.SetCancel(true)? } Ok(()) })), &mut tok)?;
         // Refusing alone is too late: the first request is already on its way then (seen on real Windows). So a page from elsewhere gets its answer here. That does not hold for frames: they are never shown, but only the frame-src rule our server sends with every page keeps their first request in.
-        let port = self.port.clone(); v.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)?;
-        v.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let q = a.Request()?; if !own(&text(|p| q.Uri(p)), port.get()) { a.SetResponse(&env.CreateWebResourceResponse(None, 403, w!("No"), w!(""))?)? } Ok(()) })), &mut tok)?;
+        // The same for our own address when another program stands there now: it would get our page's place, and with it the sign-in and the microphone.
+        let (port, t) = (self.port.clone(), tell.clone()); v.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)?;
+        v.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let q = a.Request()?; let ours = own(&text(|p| q.Uri(p)), port.get()); if ours && net::still(port.get()) { return Ok(()) } a.SetResponse(&env.CreateWebResourceResponse(None, 403, w!("No"), w!(""))?)?; if ours { log("our server is not at its port, so nothing is opened there"); t(Told::Lost) } Ok(()) })), &mut tok)?;
         let port = self.port.clone();
         v.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; a.SetHandled(true)?; let u = text(|p| a.Uri(p)); if yes(|b| a.IsUserInitiated(b)) { outside(&u, port.get()) } else { log("a link opened itself: refused") } Ok(()) })), &mut tok)?;
         let port = self.port.clone();
@@ -62,7 +63,7 @@ impl Web {
         let t = tell.clone(); v.add_DocumentTitleChanged(&DocumentTitleChangedEventHandler::create(Box::new(move |v, _| { if let Some(v) = v { t(Told::Title(text(|p| v.DocumentTitle(p)))) } Ok(()) })), &mut tok)?;
         let t = tell.clone(); v.add_ProcessFailed(&ProcessFailedEventHandler::create(Box::new(move |_, a| { let mut k = COREWEBVIEW2_PROCESS_FAILED_KIND::default(); if let Some(a) = a { a.ProcessFailedKind(&mut k)?; } log(&format!("a part of the window crashed ({})", k.0));
             if [COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED].contains(&k) { t(Told::Broken) } Ok(()) })), &mut tok)?;
-        v.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; if yes(|b| a.IsSuccess(b)) { log("the page is open") } else { let mut e = COREWEBVIEW2_WEB_ERROR_STATUS::default(); a.WebErrorStatus(&mut e)?; log(&format!("the page did not open ({})", e.0)) } Ok(()) })), &mut tok)?;
+        let t = tell.clone(); v.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let mut n = 0; a.NavigationId(&mut n)?; if yes(|b| a.IsSuccess(b)) { log("the page is open"); t(Told::Opened) } else { let mut e = COREWEBVIEW2_WEB_ERROR_STATUS::default(); a.WebErrorStatus(&mut e)?; log(&format!("the page did not open ({})", e.0)); if n == last.get() && e != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { t(Told::Lost) } } Ok(()) })), &mut tok)?;
         let mut pid = 0; if v.BrowserProcessId(&mut pid).is_ok() { self.pid.set(pid) } *self.view.borrow_mut() = Some(v); *self.ctl.borrow_mut() = Some(c); Ok(())
     } }
     pub fn open(&self, url: &str, port: u16) { self.port.set(port); let v = self.view.borrow().clone(); if let Some(v) = v { if let Err(e) = unsafe { v.Navigate(&HSTRING::from(url)) } { log(&format!("navigate: {e}")) } } }

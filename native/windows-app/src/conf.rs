@@ -30,11 +30,17 @@ fn find_node() -> Option<PathBuf> {
 pub fn tag() -> String { let mut h = 0xcbf29ce484222325u64; for b in conf().data.to_string_lossy().to_lowercase().bytes() { h = (h ^ b as u64).wrapping_mul(0x100000001b3) } format!("{h:016x}") }
 
 fn file() -> PathBuf { conf().data.join("app").join("settings.json") }
-pub fn get(k: &str) -> Value { fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).map(|v| v[k].clone()).unwrap_or(Value::Null) }
+/// Everything in the file. None = there is no file yet. Not readable (a virus scanner holds it) is an error, and is never taken for "new here".
+fn all() -> std::io::Result<Option<Value>> {
+    let mut n = 0; loop { match fs::read_to_string(file()) { Ok(t) => return Ok(Some(serde_json::from_str(&t).ok().filter(Value::is_object).unwrap_or_else(|| json!({"started": true, "told": true, "closed": true})))), Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None), Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return Ok(Some(json!({"started": true, "told": true, "closed": true}))), Err(e) if n >= 10 => return Err(e), Err(_) => { n += 1; std::thread::sleep(std::time::Duration::from_millis(50)) } } }
+}
+/// The very first start: nothing was ever written down. A damaged file is not that, or "Start with Windows" would come back by itself.
+pub fn first() -> bool { matches!(all(), Ok(None)) }
+pub fn get(k: &str) -> Value { all().ok().flatten().map(|v| v[k].clone()).unwrap_or(Value::Null) }
 pub fn is(k: &str) -> bool { get(k) == json!(true) }
-pub fn put(k: &str, v: Value) {
-    let mut all: Value = fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str(&t).ok()).filter(Value::is_object).unwrap_or(json!({})); all[k] = v;
-    let tmp = file().with_extension("tmp"); if let Err(e) = fs::write(&tmp, all.to_string()).and_then(|_| fs::rename(&tmp, file())) { log(&format!("settings not saved: {e}")) }
+pub fn put(k: &str, v: Value) -> bool {
+    let tmp = file().with_extension("tmp"); let r = all().and_then(|a| { let mut a = a.unwrap_or(json!({})); a[k] = v; let mut f = fs::File::create(&tmp)?; f.write_all(a.to_string().as_bytes())?; f.sync_all()?; drop(f); fs::rename(&tmp, file()) });
+    if let Err(e) = &r { log(&format!("settings not saved: {e}")) } r.is_ok()
 }
 
 /// Two files of this size at most: app.log and app.log.old.
