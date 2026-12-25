@@ -50,7 +50,7 @@ unsafe extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let up = k.flags.contains(LLKHF_UP);
         let talk = TALK_VK.load(Relaxed);
         match crate::approve::key(k.vkCode, up, org) {
-            crate::approve::How::Swallow => return LRESULT(1),
+            crate::approve::How::Swallow | crate::approve::How::Answer(_) => return LRESULT(1),
             crate::approve::How::Hold => {}
             crate::approve::How::Pass if org != 0 && talk != 0 && k.vkCode == talk => {
                 event(json!({"ev":"talk","down":!up,"t":now_ms()}));
@@ -73,7 +73,7 @@ unsafe extern "system" fn win_event(_h: HWINEVENTHOOK, ev: u32, hwnd: HWND, obj:
     if hwnd.0.is_null() { return; }
     match ev {
         EVENT_SYSTEM_FOREGROUND => { crate::eyes::foreground(hwnd.0 as isize); }
-        EVENT_SYSTEM_DESKTOPSWITCH => { event(json!({"ev":"desktop_switch","t":now_ms()})); }
+        EVENT_SYSTEM_DESKTOPSWITCH => { crate::approve::desktop_switch(); event(json!({"ev":"desktop_switch","t":now_ms()})); }
         EVENT_OBJECT_LOCATIONCHANGE if obj != OBJID_WINDOW.0 => {}
         EVENT_SYSTEM_MENUPOPUPSTART | EVENT_SYSTEM_MENUPOPUPEND => crate::eyes::dirty(0),
         _ => if obj != OBJID_CURSOR.0 && obj != OBJID_CARET.0 { crate::eyes::dirty(hwnd.0 as isize) },

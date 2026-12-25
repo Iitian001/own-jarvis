@@ -1,26 +1,29 @@
 //! The owner's real hands. The bar and the glass display let every click through to the program under them, so nothing can press their buttons by accident or on purpose.
 //! A real click or key is seen here, before any program gets it. Windows marks everything a program made up, and that never counts: not from Jarvis's own screen control, not from another program.
 //! The hooks exist only while the bar or a question is on the screen.
+use crate::keys::{How, Keys, Question};
 use std::sync::{atomic::{AtomicU32, Ordering::SeqCst}, mpsc, Mutex, MutexGuard};
-use windows::Win32::{Foundation::*, Graphics::Dwm::*, System::Threading::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
+use windows::Win32::{Foundation::*, Graphics::Dwm::*, System::{SystemInformation::GetTickCount64, Threading::*}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Id { /** glass without a button: a click there does nothing, also not to what is under it */ Pane, Field, Body, Open, Stop, Mic, Yes, No, /** a pasted text, by number */ Chip(u8) }
 #[derive(Clone, Copy, Debug)]
 pub struct Zone { pub id: Id, pub win: isize, pub r: RECT }
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Hit { Click(Id, isize, POINT), Wheel(isize, i32), /** a real click somewhere else */ Away, Esc, Yes, No }
+#[derive(Clone, PartialEq, Debug)]
+pub enum Hit { Click(Id, isize, POINT), Wheel(isize, i32), /** a real click somewhere else */ Away, Esc, /** Ctrl+Alt+Y or N, and the question it was pressed for */ Key(bool, Question) }
 /// What the keys mean right now.
-#[derive(Clone, Copy, Default)]
-pub struct Want { /** the bar: when it is in front, only a real hand may type into it */ pub typing: isize, pub esc: bool, /** Esc also goes on to the program, so that Esc twice still stops a job */ pub pass: bool, pub answer: bool }
+#[derive(Clone, Default)]
+pub struct Want { /** the bar: when it is in front, only a real hand may type into it */ pub typing: isize, pub esc: bool, /** Esc also goes on to the program, so that Esc twice still stops a job */ pub pass: bool, /** the question that Ctrl+Alt+Y and N are for. None: they are not for us, the hands helper has them */ pub answer: Option<Question> }
 
 /// Shared by the window thread and the thread with the hooks. Held only for a moment on both sides: the owner's mouse waits for it.
-struct Now { want: Want, zones: Vec<Zone>, hits: Vec<Hit>, nudge: (isize, u32), /** where the pointer was moved to by a real hand. None: a program moved it since, or nobody did yet */ hand: Option<POINT>, held: u8, mods: u32, eaten: Vec<u32>, /** real key presses that the bar has not seen yet */ keys: Vec<u32> }
-static NOW: Mutex<Now> = Mutex::new(Now { want: Want { typing: 0, esc: false, pass: false, answer: false }, zones: vec![], hits: vec![], nudge: (0, 0), hand: None, held: 0, mods: 0, eaten: vec![], keys: vec![] });
+struct Now { want: Want, zones: Vec<Zone>, hits: Vec<Hit>, nudge: (isize, u32), /** where the pointer was moved to by a real hand. None: a program moved it since, or nobody did yet */ hand: Option<POINT>, held: u8, yes_no: Keys, eaten: Vec<u32>, /** real key presses that the bar has not seen yet */ keys: Vec<u32> }
+static NOW: Mutex<Now> = Mutex::new(Now { want: Want { typing: 0, esc: false, pass: false, answer: None }, zones: vec![], hits: vec![], nudge: (0, 0), hand: None, held: 0, yes_no: Keys::new(), eaten: vec![], keys: vec![] });
 fn now() -> MutexGuard<'static, Now> { NOW.lock().unwrap_or_else(|e| e.into_inner()) }
 /// The thread with the hooks; 0 = nobody listens. It does nothing else, so drawing never holds up the owner's mouse.
 static EAR: AtomicU32 = AtomicU32::new(0);
-const LCTRL: u32 = 1; const RCTRL: u32 = 2; const LALT: u32 = 4; const RALT: u32 = 8;
+fn ms() -> u64 { unsafe { GetTickCount64() } }
+/// What Windows says of a key.
+fn down(vk: u32) -> bool { unsafe { GetAsyncKeyState(vk as i32) < 0 } }
 
 /// In the test program for the Windows check all input comes from a program. There, and only there, a secret number stands for the owner's hand.
 #[cfg(feature = "practice")]
@@ -36,7 +39,7 @@ fn covered(win: isize, p: POINT) -> bool { unsafe {
 impl Now { fn hit(&mut self, h: Hit) { if self.hits.len() < 64 { self.hits.push(h) } unsafe { let _ = PostMessageW(Some(HWND(self.nudge.0 as _)), self.nudge.1, WPARAM(0), LPARAM(0)); } } }
 pub fn hits() -> Vec<Hit> { std::mem::take(&mut now().hits) }
 pub fn zones(z: Vec<Zone>) { now().zones = z }
-pub fn want(w: Want) { now().want = w }
+pub fn want(w: Want) { let mut n = now(); n.yes_no.arm(w.answer.clone(), ms()); n.want = w }
 /// Did a real hand press this key? Each press counts once. `scan` as in the message, with 256 for the extended keys.
 pub fn pressed(scan: u32) -> bool { let mut n = now(); n.keys.iter().position(|k| *k == scan).map(|i| { n.keys.drain(..=i); }).is_some() }
 
@@ -51,16 +54,13 @@ fn mouse(what: u32, m: &MSLLHOOKSTRUCT) -> bool {
 }
 fn down_or_wheel(what: u32) -> bool { matches!(what, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL) }
 fn key(k: &KBDLLHOOKSTRUCT) -> bool {
-    let front = unsafe { GetForegroundWindow().0 as isize }; let up = k.flags.contains(LLKHF_UP); let real = (k.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)).0 == 0 || stands_for_a_hand(k.dwExtraInfo); let mut n = now(); let t = n.want; let typing = t.typing != 0 && front == t.typing;
+    let front = unsafe { GetForegroundWindow().0 as isize }; let up = k.flags.contains(LLKHF_UP); let real = (k.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)).0 == 0 || stands_for_a_hand(k.dwExtraInfo); let mut n = now(); let t = n.want.clone(); let typing = t.typing != 0 && front == t.typing;
     // What a program types never gets into the bar. Letting go of a key is no typing.
     if !real { return typing && !up }
-    let bit = match VIRTUAL_KEY(k.vkCode as u16) { VK_LCONTROL => LCTRL, VK_RCONTROL => RCTRL, VK_LMENU => LALT, VK_RMENU => RALT, _ => 0 }; if up { n.mods &= !bit } else { n.mods |= bit }
+    // The same rules as in the hands helper: left Alt only, every key by itself, pressed since the question is there, and Windows must agree.
+    match n.yes_no.key(k.vkCode, up, 1, ms(), down) { How::Swallow => return true, How::Answer(yes) => { if let Some(q) = n.yes_no.q.clone() { n.hit(Hit::Key(yes, q)) } return true } How::Pass | How::Hold => {} }
     if up { return n.eaten.iter().position(|x| *x == k.vkCode).map(|i| n.eaten.remove(i)).is_some() }
     let eat = |n: &mut Now, h: Hit| { if !n.eaten.contains(&k.vkCode) { n.eaten.push(k.vkCode); n.hit(h) } true };
-    // The left Alt key and Ctrl, never AltGr: on many keyboards AltGr with Y or N writes a letter.
-    // Both must be seen: `mods` knows what a real hand pressed, and Windows knows what is still held. After Ctrl+Alt+Del or a locked screen we never saw the keys go up.
-    let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
-    if t.answer && n.mods & (LALT | RALT) == LALT && n.mods & (LCTRL | RCTRL) != 0 && held(VK_LMENU) && !held(VK_RMENU) && held(VK_CONTROL) { if k.vkCode == 'Y' as u32 { return eat(&mut n, Hit::Yes) } if k.vkCode == 'N' as u32 { return eat(&mut n, Hit::No) } }
     if t.esc && !typing && k.vkCode == VK_ESCAPE.0 as u32 { if t.pass { n.hit(Hit::Esc) } else { return eat(&mut n, Hit::Esc) } }
     if typing { if n.keys.len() > 63 { n.keys.remove(0); } n.keys.push(k.scanCode & 0xff | if k.flags.contains(LLKHF_EXTENDED) { 256 } else { 0 }) } false
 }
@@ -70,11 +70,11 @@ unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT { i
 /// Watches, or stops watching. `tell` gets message `m` when there is something in `hits`. False: Windows did not allow it, and then nothing can be answered here.
 pub fn watch(on: bool, tell: HWND, m: u32) -> bool { unsafe {
     let ear = EAR.load(SeqCst); if on == (ear != 0) { return true }
-    if !on { EAR.store(0, SeqCst); let _ = PostThreadMessageW(ear, WM_QUIT, WPARAM(0), LPARAM(0)); let mut n = now(); (n.zones, n.hits, n.want) = (vec![], vec![], Want::default()); return true }
-    { let mut n = now(); (n.hits, n.hand, n.held, n.mods, n.eaten, n.keys) = (vec![], None, 0, 0, vec![], vec![]); n.nudge = (tell.0 as isize, m) }
+    if !on { EAR.store(0, SeqCst); let _ = PostThreadMessageW(ear, WM_QUIT, WPARAM(0), LPARAM(0)); let mut n = now(); (n.zones, n.hits, n.want) = (vec![], vec![], Want::default()); n.yes_no.arm(None, 0); return true }
+    { let mut n = now(); (n.hits, n.hand, n.held, n.eaten, n.keys) = (vec![], None, 0, vec![], vec![]); n.nudge = (tell.0 as isize, m) }
     let (tx, rx) = mpsc::channel(); std::thread::spawn(move || {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL); let mut q = MSG::default(); let _ = PeekMessageW(&mut q, None, 0, 0, PM_NOREMOVE); // the first look makes the queue
-        let down = |k: VIRTUAL_KEY| GetAsyncKeyState(k.0 as i32) < 0; now().mods = [(VK_LCONTROL, LCTRL), (VK_RCONTROL, RCTRL), (VK_LMENU, LALT), (VK_RMENU, RALT)].iter().filter(|x| down(x.0)).map(|x| x.1).sum();
+        now().yes_no.begin(down);
         let hooks = || [SetWindowsHookExW(WH_MOUSE_LL, Some(on_mouse), None, 0), SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), None, 0)]; let mut h = hooks(); let ok = h.iter().all(|x| x.is_ok()); let _ = tx.send(ok.then(|| GetCurrentThreadId()));
         // Windows silently drops a hook that once answered late. New ones every 3 seconds; the new one is there before the old one goes.
         if ok { SetTimer(None, 0, 3000, None); while GetMessageW(&mut q, None, 0, 0).as_bool() { if q.message == WM_TIMER { let new = hooks(); for (old, new) in h.iter_mut().zip(new) { if new.is_ok() { if let Ok(x) = std::mem::replace(old, new) { let _ = UnhookWindowsHookEx(x); } } } } } }

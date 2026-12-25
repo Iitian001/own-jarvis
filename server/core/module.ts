@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Services } from '../../shared/index.ts';
+import type { ApprovalDisplay, ApprovalKeys } from './approval-keys.ts';
 import type { Artifacts } from './artifacts.ts';
 import type { Audit } from './audit.ts';
 import type { Bus } from './bus.ts';
@@ -36,8 +37,10 @@ export type ModuleContext = {
   http: HttpApiServer; ws: WsApi; health: HealthBoard; services: ServiceMap;
   /** Runs on shutdown, newest first. */
   onStop(fn: () => void | Promise<void>): void;
-  /** Screen helper: real approval keys. Core answers; this part only reports what the helper saw. */
-  bindApprovalKeys?(h: { arm(on: boolean): void; listen(fn: (yes: boolean) => void): void }): void;
+  /** Screen helper: real approval keys. Core answers; this part only passes on which question is on show, and which one the helper saw a key for. */
+  bindApprovalKeys?(h: ApprovalKeys): void;
+  /** Glass display: what it shows of the question, and the keys it saw. Core answers. */
+  bindApprovalDisplay?(d: ApprovalDisplay): void;
 };
 
 export type JarvisModule = {

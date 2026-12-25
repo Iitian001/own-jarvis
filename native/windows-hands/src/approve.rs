@@ -1,59 +1,37 @@
 //! Approval keys. Ctrl+Alt+Y allows, Ctrl+Alt+N refuses. Only a real key counts: injected or tagged input is ignored.
 //! While a question is open these keys, and the Ctrl and Alt that make the chord, do not pause the hands.
+//! The hands report. The watcher sees the same keys, often first: it lets them go on and only knows that they are no reason to pause.
+//! The rules are in keys.rs; the server decides whether an answer counts (server/core/approval-keys.ts).
+pub use crate::keys::*;
 use crate::state::*;
 use serde_json::json;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::*};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering::*};
+use std::sync::Mutex;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 
-pub static ARMED: AtomicBool = AtomicBool::new(false);
-static CTRL: AtomicU8 = AtomicU8::new(0); // how many real Ctrl keys are down
-static ALT: AtomicU8 = AtomicU8::new(0);
-static HELD: AtomicU8 = AtomicU8::new(0); // 1 = Y down as a chord, 2 = N
-static DOWN: AtomicU8 = AtomicU8::new(0); // bit 1 = real Y is down, bit 2 = real N
-static WAIT: AtomicBool = AtomicBool::new(false); // Y or N was already down when the question opened
+// The hook thread owns the state and takes over a new question at the next key, so it never waits for another thread.
+static NEXT: Mutex<(u64, Option<Question>, u64)> = Mutex::new((0, None, 0));
+static SEQ: AtomicU64 = AtomicU64::new(0);
+static AWAY: AtomicU64 = AtomicU64::new(0); // when the desktop last changed, ms + 1
+thread_local! { static KEYS: RefCell<(u64, u64, Keys)> = RefCell::new((0, 0, Keys::default())); }
 
-const Y: u32 = 0x59;
-const N: u32 = 0x4E;
+pub fn arm(q: Option<Question>) { let mut n = NEXT.lock().unwrap_or_else(|e| e.into_inner()); *n = (n.0 + 1, q, now_ms()); SEQ.store(n.0, SeqCst); }
+/// The watcher does not answer, so it need not know which question it is.
+pub fn arm_watcher(on: bool) { arm(on.then(|| Question { id: "open".into(), digest: String::new() })) }
+pub fn desktop_switch() { AWAY.store(now_ms() + 1, SeqCst) }
 
-pub fn arm(on: bool) {
-    ARMED.store(on, SeqCst);
-    if on { WAIT.store(DOWN.load(SeqCst) != 0, SeqCst); }
-    else { HELD.store(0, SeqCst); WAIT.store(false, SeqCst); }
-}
-
-fn bump(n: &AtomicU8, up: bool) {
-    if up { let _ = n.fetch_update(SeqCst, SeqCst, |v| Some(v.saturating_sub(1))); }
-    else { let _ = n.fetch_update(SeqCst, SeqCst, |v| Some(v.saturating_add(1).min(4))); }
-}
-fn is_ctrl(vk: u32) -> bool { matches!(vk, 0x11 | 0xA2 | 0xA3) }
-fn is_alt(vk: u32) -> bool { matches!(vk, 0x12 | 0xA4 | 0xA5) }
-fn chord() -> bool { CTRL.load(SeqCst) > 0 && ALT.load(SeqCst) > 0 }
-
-/// What the hook should do with this key. `org` is 0 ours, 1 a person, 2 injected by another program.
-pub enum How { Pass, Hold, Swallow }
-
+/// Called from the hook, for every key.
 pub fn key(vk: u32, up: bool, org: u8) -> How {
-    if org == 1 {
-        if is_ctrl(vk) { bump(&CTRL, up); }
-        if is_alt(vk) { bump(&ALT, up); }
-        if vk == Y || vk == N {
-            let bit = if vk == Y { 1 } else { 2 };
-            if up { let _ = DOWN.fetch_update(SeqCst, SeqCst, |v| Some(v & !bit)); if DOWN.load(SeqCst) == 0 { WAIT.store(false, SeqCst); } }
-            else { let _ = DOWN.fetch_update(SeqCst, SeqCst, |v| Some(v | bit)); }
+    KEYS.with(|k| {
+        let Ok(mut k) = k.try_borrow_mut() else { return How::Pass }; let (seq, away, keys) = &mut *k;
+        let a = AWAY.load(SeqCst); if a != *away { *away = a; keys.forget(a) }
+        if SEQ.load(SeqCst) != *seq { match NEXT.try_lock() { Ok(n) => { *seq = n.0; keys.arm(n.1.clone(), n.2) } Err(_) => keys.arm(None, 0) } } // just being changed: no question for this one key
+        let how = keys.key(vk, up, org, now_ms(), |vk| unsafe { GetAsyncKeyState(vk as i32) } < 0);
+        match (how, WATCHER.load(SeqCst), &keys.q) {
+            (How::Swallow | How::Answer(_), true, _) => How::Hold, // the hands get it from here
+            (How::Answer(yes), false, Some(q)) => { event(json!({"ev":"answer","yes":yes,"q":q.id,"digest":q.digest,"via":"hardware-key","t":now_ms()})); How::Swallow }
+            (h, ..) => h,
         }
-    }
-    if !ARMED.load(SeqCst) { return How::Pass; }
-    if is_ctrl(vk) || is_alt(vk) { return if org == 1 { How::Hold } else { How::Pass }; }
-    if vk != Y && vk != N { return How::Pass; }
-    if org != 1 { return How::Pass; } // a simulated key never answers
-    let bit = if vk == Y { 1 } else { 2 };
-    if up {
-        if HELD.load(SeqCst) == bit { HELD.store(0, SeqCst); return How::Swallow; }
-        return How::Pass;
-    }
-    if WAIT.load(SeqCst) || !chord() { return How::Pass; }
-    if HELD.swap(bit, SeqCst) == bit { return How::Swallow; } // key repeat
-    if !WATCHER.load(SeqCst) {
-        event(json!({"ev":"answer","yes": vk == Y,"via":"hardware-key","t": now_ms()}));
-    }
-    How::Swallow
+    })
 }

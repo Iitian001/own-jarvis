@@ -24,7 +24,7 @@
 | "Open the calculator and work out 12 plus 30" | ✅ worked, asked for every button | Laptop, real plan. Now it should ask nothing: 🟡 only on a pretend desktop |
 | Helper batch for steps that need no question | 🟡 | Linux, pretend desktop (`tests/screen/batch-steps.test.ts`). Real helper batch, pause mid-batch, and a 6-step Calculator task need Windows |
 | Mouse, keyboard, reading windows, Stop, 36 attacks on the helper | ✅ | Windows |
-| Approval key Ctrl+Alt+Y / Ctrl+Alt+N | 🟡 | Gate, page hint and helper wiring tested on Linux. Real key, simulated key refused, and mouse Allow after the key need Windows |
+| Approval key Ctrl+Alt+Y / Ctrl+Alt+N | 🟡 | Key rules in the helper, gate, page hint and wiring tested on Linux. Real key with the watcher running, simulated key refused, AltGr, Ctrl+Alt+Del, and mouse Allow after the key need Windows |
 | Watching the owner's mouse and keyboard while a browser loads a heavy page, the processor is full, or the watcher freezes or is ended, also right before a step | ✅ | Windows. Never on the laptop, and why it failed there is not proven |
 | `npm run doctor` | ✅ | Windows. Linux cloud, 25 Dec: voice files, checksums, engines, Node 24 note, last Test. WebView2 and microphone privacy wait for Windows |
 | Real sleep and wake, real lock screen, a real antivirus | ❌ | Windows only with a frozen helper and with another desktop in front |

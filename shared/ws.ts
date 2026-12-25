@@ -110,6 +110,9 @@ export type ServerEvent =
   | { type: 'screen.target'; rect: [number, number, number, number]; what: string }
   /** To the program with the command bar. */
   | { type: 'overlay'; do: 'bar' | 'close' }
+  /** Only to the glass display: its own Ctrl+Alt+Y and N may answer this question (empty: none), and: a yes came too early, scroll on. */
+  | { type: 'overlay.keys'; id: string; digest: string }
+  | { type: 'overlay.read'; id: string; digest: string }
   | { type: 'screen.action'; runId: string; text: string; ms: number; ok: boolean }
   | { type: 'auth'; signedIn: boolean; account?: string; plan?: string; note?: string; /** the sign-in ran out by itself, nobody signed out */ ended?: boolean }
   | { type: 'providers'; providers: ProviderInfo[] }

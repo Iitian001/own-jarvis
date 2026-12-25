@@ -113,7 +113,7 @@ export class Hands extends EventEmitter implements HandsApi {
           if (m.ev === 'watcher_gone') { if (!this.said.has(w)) this.said.set(w, BYE[String(m.why)] ?? 'it closed by itself'); return; } // its end tells the rest
           if (m.ev === 'killed' && this.p) this.said.set(this.p, 'it did not stop when told, so the watcher ended it');
           // The hands hung while the owner pressed Esc twice, so they were ended. That is a stop, not a crash to carry on from.
-          if (m.ev === 'killed' && m.stop) { this.live = false; this.reborn = false; this.emit('stopped', { why: 'esc esc' }); } else if (m.ev) this.emit(m.ev as string, m); });
+          if (m.ev === 'killed' && m.stop) { this.live = false; this.reborn = false; this.emit('stopped', { why: 'esc esc' }); } else if (m.ev && m.ev !== 'answer') /* approval keys: only the hands report them */ this.emit(m.ev as string, m); });
         w.once('error', (e) => { clearTimeout(t); if (w.pid === undefined) gone(); this.o.log?.(`watcher did not start: ${(e as NodeJS.ErrnoException).code ?? 'unknown reason'}`); no(new Error(/UNKNOWN|EACCES|EPERM/.test(String(e)) ? 'Windows blocked the watcher for your mouse and keyboard. Check Windows Security, "Smart App Control" and your antivirus history.' : `${WAY} did not start: ${e.message}`)); });
         w.once('exit', (c, sig) => { clearTimeout(t); if (this.w === w) { gone(); void this.hold(); this.ended('watcher', w, born, c, sig); } else this.said.delete(w); no(new Error(this.why || `${WAY} closed.`)); this.emit('watcher_gone', {}); });
       });

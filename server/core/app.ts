@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { answerByKey, type ApprovalDisplay, type ApprovalKeys } from './approval-keys.ts';
 import { Artifacts } from './artifacts.ts';
 import { Audit } from './audit.ts';
 import { Sessions } from './auth-session.ts';
@@ -56,8 +57,8 @@ async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, un
   health.set(startHealth());
 
   const stops: (() => void | Promise<void>)[] = [];
-  let keys: { arm(on: boolean): void; listen(fn: (yes: boolean) => void): void } | undefined;
-  const ctxFor = (part: string): ModuleContext => ({ config, db, bus, log: logs.log(part), gate, runs, tools, safety, secrets, settings, audit, artifacts, http, ws, health, services, onStop: (fn) => { stops.unshift(fn); }, bindApprovalKeys: (h) => { keys = h; } });
+  let keys: ApprovalKeys | undefined, display: ApprovalDisplay | undefined;
+  const ctxFor = (part: string): ModuleContext => ({ config, db, bus, log: logs.log(part), gate, runs, tools, safety, secrets, settings, audit, artifacts, http, ws, health, services, onStop: (fn) => { stops.unshift(fn); }, bindApprovalKeys: (h) => { keys = h; }, bindApprovalDisplay: (d) => { display = d; } });
   const found = o.modules ? o.modules.map((mod) => ({ folder: mod.id, mod, error: undefined })) : await findModules(log);
   const good: { mod: JarvisModule; ctx: ModuleContext }[] = [];
   const broken = (id: string, e: unknown) => { log.error(`part ${id}`, e); health.set({ part: id, label: id, status: 'broken', detail: e instanceof Error ? e.message : String(e) }); };
@@ -68,11 +69,7 @@ async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, un
   const port = await http.listen(), url = `http://127.0.0.1:${port}`;
   for (const g of good) { if (g.mod.start) void Promise.resolve().then(() => g.mod.start!(g.ctx)).catch((e: unknown) => broken(g.mod.id, e)); }
   // A real key the helper saw. The page cannot claim this: HTTP and the socket only accept click or voice.
-  if (keys) {
-    keys.listen((yes) => { const q = gate.open()[0]; if (q) gate.answer(q.id, q.digest, yes, 'key', false); });
-    bus.on('approval.request', () => keys!.arm(true));
-    bus.on('approval.resolved', () => { if (!gate.pending) keys!.arm(false); });
-  }
+  if (keys || display) answerByKey(gate, bus, { keys, display });
   stops.push(startTelemetry(bus, config.dataDir, () => ws.pages > 0));
   const backup = () => { backupDaily(db, config.dataDir).catch((e: unknown) => { onError(e, 'backup'); health.set({ part: 'storage', label: 'Memory and settings', status: 'broken', detail: `The daily copy did not work: ${e instanceof Error ? e.message : String(e)}` }); }); };
   const t1 = setTimeout(backup, 60_000), t2 = setInterval(backup, 6 * 3600e3); t1.unref(); t2.unref();
