@@ -75,7 +75,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
       };
       ctx.tools.register(defineTool({
         name: 'screen_look', title: 'Look at the screen', core: true, description: 'Read the window in front as a list of controls with refs. Set picture only when the text is not enough. Look before screen_do unless you already have fresh refs.',
-        input: z.object({ lane, picture: z.boolean().default(false) }), risk: 0, kind: 'read', reversible: true, flow: { readsPrivate: false, returnsUntrusted: true }, timeoutMs: 45_000, available,
+        input: z.object({ lane, picture: z.boolean().default(false) }), risk: 0, kind: 'read', reversible: true, flow: { readsPrivate: true, returnsUntrusted: true }, timeoutMs: 45_000, available,
         preview: (a) => `Read ${a.lane === 'browser' ? "Jarvis's browser window" : 'the window in front'}${a.picture ? ' and take a picture' : ''}`,
         run: (a, t) => task(t, 'Looking at the screen', async (w) => {
           const l = await c.look(a.lane, { picture: a.picture, signal: w.signal, run: w.run }); return show(l);
@@ -83,7 +83,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
       }));
       ctx.tools.register(defineTool({
         name: 'screen_do', title: 'Use the screen', core: true, description: 'Do up to 12 steps, then look again. Put steps that belong together in one call. Steps that send, buy, delete or are unclear ask the owner by themselves: never ask in chat first, and never try another way around a refusal. Passwords are typed by the owner.',
-        input: z.object({ lane, steps: z.array(StepInput).min(1).max(12) }), risk: 1, kind: 'local', reversible: false, flow: { returnsUntrusted: true }, timeoutMs: 15 * 60_000, available,
+        input: z.object({ lane, steps: z.array(StepInput).min(1).max(12) }), risk: 1, kind: 'local', reversible: false, flow: { readsPrivate: true, returnsUntrusted: true }, timeoutMs: 15 * 60_000, available,
         preview: (a) => a.steps.map((s) => JSON.stringify(s)).join('\n'),
         run: (a, t) => task(t, 'Working on the screen', async (w) => {
           const done: string[] = []; let note = '';

@@ -5,6 +5,7 @@ import { HttpError } from '../core/http.ts';
 import { defineModule } from '../core/module.ts';
 import { providers } from '../providers/module.ts';
 import { Chat } from './chat.ts';
+import { planText } from './finish.ts';
 import { MODES } from './persona.ts';
 
 const Mode = z.enum(['calm', 'live', 'watch', 'coach']);
@@ -28,6 +29,13 @@ export default defineModule({
     ctx.http.route('GET /api/brain/mode', {}, () => ({ mode: chat().mode, modes: MODES }));
     ctx.http.route('POST /api/brain/mode', { body: z.object({ mode: Mode }) }, (r) => ({ mode: chat().setMode(r.body.mode) }));
 
+    ctx.tools.register(defineTool({
+      name: 'keep_plan', title: 'Keep a short plan', core: true, risk: 0, kind: 'local', reversible: true,
+      description: 'Keep a short plan for this job: the goal, the steps, and a finish test. Say Done only after that finish test passed on what a tool or the screen actually showed.',
+      input: z.object({ goal: z.string().min(3).max(400), steps: z.string().min(3).max(800), finish: z.string().min(3).max(400).describe('how to tell the job is finished, from what a tool or the screen shows') }),
+      preview: (a) => `Plan: ${a.goal}`,
+      run: async (a, c) => { chat().plans.set(c.runId, { goal: a.goal, steps: a.steps, finish: a.finish }); return planText({ goal: a.goal, steps: a.steps, finish: a.finish }); },
+    }));
     ctx.tools.register(defineTool({
       name: 'set_mode', title: 'Change how I talk', core: true, risk: 1, kind: 'local', reversible: true,
       description: 'Change your own manner when the owner asks for it. calm = everyday; live = short lines while something is happening; watch = security and checks; coach = learning and planning. This never changes what you are allowed to do. Auto mode can only be switched on by the owner on screen.',

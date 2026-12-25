@@ -35,6 +35,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/automation-id` caches AutomationId on each control and finds by id. Office ribbon and Teams meeting buttons stay findable when the name changes.
 - **Cloud:** `work/chat-maps` adds control maps for WhatsApp Desktop, Telegram Desktop and Teams. Send still asks. Chat history is not given to the model. The web fast lane stays where it already works.
 - **Cloud:** `work/file-find` finds files by name faster, and can tidy Downloads after a yes.
+- **Cloud:** `work/finish-memory` keeps a short plan with a finish test, recalls memory with time, and never retries a send or a half-done screen step.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -176,6 +177,16 @@ Find a file by name in the usual folders. On Windows, Windows Search is tried fi
 - [x] Windows Search (`SystemIndex`) through the existing helper, then the name list, then the walk. Linux uses the name list and the walk
 - [x] Downloads tidy: preview, always asks, Undo, no delete, programs and folders stay, outside text refused, agents cannot start it
 - [ ] Owner tries a real Documents folder and Downloads on the laptop. Windows Search itself is unproven here
+
+### 17. Brain finish check and timed memory. Branch `work/finish-memory`
+Keep a short plan with a finish test. Done only when that test passed on what the tool or screen showed. Recall memory with time; if nothing was remembered, say so. Never retry a send or a half-done screen step. Screen reads are private. Spoken turns use the lowest reasoning effort the live model accepts. Background ChatGPT use stays off until the owner turns it on. The plan route stays on `api.openai.com`.
+- [x] Short plan with a finish test (`server/brain/finish.ts`, `keep_plan`). Chat says Done only when the test passed on tool or screen results
+- [x] Memory recall includes the saved time. Empty recall says nothing was remembered (`server/brain/persona.ts`, `memory_search`)
+- [x] A send and a half-done screen step are refused if the model tries them again in the same turn
+- [x] `screen_look`, `screen_do` and `screen_task` are marked private
+- [x] Spoken turns use the lowest effort the live model list accepts (`none` or `low`)
+- [x] Background ChatGPT use stays off until the owner turns it on. No call to `chatgpt.com/backend-api`
+- [ ] Owner tries a spoken turn and a memory question on the laptop with a real ChatGPT sign-in
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
