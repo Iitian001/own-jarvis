@@ -24,7 +24,7 @@ The page knows it is in the program by `web/src/lib/app.ts` and can say two thin
 | Part | Folders | WS messages it handles | Tables | Services |
 |---|---|---|---|---|
 | CORE (done) | `server/core`, `server/main.ts`, `shared/`, `scripts/`, `tests/core`, `tests/fake-model`, `tests/helpers.ts` | `hello`, `approval.answer`, `stop.all`, `kill`, `kill.release`, `mode.set` | kv, settings, secrets, auth_sessions, runs, tool_calls, approvals, grants, audit, artifacts, usage | |
-| Approval key | `native/windows-hands` (`approve.rs`), `server/core/approval-keys.ts` | helper event `answer` with `via: hardware-key` and the question's id and digest | | |
+| Approval key | `native/windows-hands` (`approve.rs`, `keys.rs`), `native/windows-app` (`real.rs`), `server/core/approval-keys.ts` | helper event `answer` with `via: hardware-key` and the question's id and digest | | |
 | BRAIN | `server/brain`, `server/auth`, `server/providers` | `chat.send`, `chat.stop` | conversations, messages, msg_fts, native_items, summaries, providers; writes usage | `brain`, `auth`, `providers` |
 | TOOLS | `server/tools`, `server/memory`, `server/contacts`, `server/schedule`, `server/mcp` | | memories, mem_fts, memory_tombstones, contacts, jobs, fires, nudges, mcp_servers, mcp_tools | `memory`, `contacts`, `schedule` |
 | SWARM | `server/swarm`, `server/skills` | `mission.start`, `mission.stop` | missions, agents, steps, skills | `swarm`, `skills` |

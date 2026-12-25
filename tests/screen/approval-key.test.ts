@@ -56,7 +56,7 @@ test('the question goes to the hands only; the watcher learns that one is open, 
 });
 
 const rustc = (() => { try { execFileSync('rustc', ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
-test('the key rules inside the helper (native/windows-hands/src/approve.rs)', { skip: rustc ? false : 'needs Rust' }, () => {
-  const out = path.join(tempDir(), 'approve'), src = path.join(import.meta.dirname, '../../native/windows-hands/src/approve.rs');
+test('the key rules inside the helper and the glass display (native/windows-hands/src/keys.rs)', { skip: rustc ? false : 'needs Rust' }, () => {
+  const out = path.join(tempDir(), 'keys'), src = path.join(import.meta.dirname, '../../native/windows-hands/src/keys.rs');
   execFileSync('rustc', ['--edition', '2021', '--test', '-A', 'dead_code', '-o', out, src], { stdio: 'pipe' }); assert.match(execFileSync(out, { encoding: 'utf8' }), /test result: ok\. \d{2,} passed; 0 failed/);
 });

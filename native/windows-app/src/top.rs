@@ -1,7 +1,7 @@
 //! On top of every program: the command bar (Ctrl+Alt+Space) and the glass display that shows what Jarvis does. A process of its own, started by side.rs.
 //! None of these windows can be clicked by a program: clicks fall through to what is under them, and only the owner's real hands count (real.rs).
 //! Nothing runs while nothing is shown: one thread waits for the server, one for the shortcut.
-use crate::{conf::log, draw::{self, Bar, EDGE}, glow::{self, Core}, live::{self, In, Live}, pic::{Art, Pic}, real::{self, Hit, Id, Want, Zone}, side, work::{self, Is, Kind, Shape, Show, Work}};
+use crate::{conf::log, keys::Question, draw::{self, Bar, EDGE}, glow::{self, Core}, live::{self, In, Live}, pic::{Art, Pic}, real::{self, Hit, Id, Want, Zone}, side, work::{self, Is, Kind, Shape, Show, Work}};
 use serde_json::{json, Value};
 use std::{cell::Cell, collections::VecDeque, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use windows::{core::*, Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::{DataExchange::*, LibraryLoader::GetModuleHandleW, Memory::*, Ole::CF_UNICODETEXT, Threading::*}, UI::{HiDpi::*, Input::{Ime::ImmDisableIME, KeyboardAndMouse::*}, WindowsAndMessaging::*}}};
@@ -38,6 +38,7 @@ fn pane(inst: HINSTANCE, front: bool) -> Result<HWND> { unsafe {
     if let Err(e) = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE) { log(&format!("pictures of the screen will show the glass: {e}")) } Ok(h)
 } }
 fn show(h: HWND) { unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER); } }
+fn question(e: &Value) -> Option<Question> { let s = |k: &str| e[k].as_str().filter(|s| !s.is_empty()).map(String::from); Some(Question { id: s("id")?, digest: s("digest")? }) }
 fn hide(h: HWND) { unsafe { let _ = ShowWindow(h, SW_HIDE); } }
 /// Is this the window with the page of Jarvis?
 fn ours(h: HWND) -> bool { unsafe { let mut c = [0u16; 16]; let n = GetClassNameW(h, &mut c) as usize; String::from_utf16_lossy(&c[..n]) == "JarvisApp" } }
@@ -81,7 +82,7 @@ struct Cfg { bar: bool, glass: bool, keys: String }
 #[derive(Default)]
 struct Open { on: bool, field: Field, talk: String, last: Option<Instant>, /** the program that was in front */ was: isize, pasted: Vec<String>, error: String, scroll: f32, max: f32, follow: bool, focus: bool, drawn: Option<Instant>, dirty: bool, since: Option<Instant>, pic: Option<Pic>, core: [f32; 3], at: (i32, i32), zones: Vec<(Id, [f32; 4])>, s: f32, area: [i32; 4], home: HMONITOR, said: Vec<String>, back: usize }
 #[derive(Default)]
-struct Glass { on: bool, pic: Option<Pic>, core: [f32; 3], at: (i32, i32), zones: Vec<(Id, [f32; 4])>, s: f32, scroll: f32, max: f32, /** the question, and since when it stands there */ ask: String, since: Option<Instant>, /** the owner saw all of it */ read: bool, /** what was answered; nothing can be pressed any more */ sent: Option<String>, seen: Option<(Show, String, f32, String, HMONITOR, bool)> }
+struct Glass { on: bool, pic: Option<Pic>, core: [f32; 3], at: (i32, i32), zones: Vec<(Id, [f32; 4])>, s: f32, scroll: f32, max: f32, /** the question, and since when it stands there */ ask: String, since: Option<Instant>, /** the owner saw all of it */ read: bool, /** what was answered; nothing can be pressed any more */ sent: Option<String>, seen: Option<(Show, String, f32, String, HMONITOR, bool)>, /** the server lets our own Ctrl+Alt+Y and N answer this one */ keys: Option<Question>, /** what the server knows of the question here */ told: Value }
 struct Top { main: HWND, bar: HWND, glass: HWND, mark: HWND, edges: [HWND; 4], art: Art, live: Arc<Live>, news: Arc<Mutex<VecDeque<In>>>, work: Work, cfg: Cfg, /** the shortcut that works now */ hot: String, why: String, b: Open, g: Glass, bcore: Core, gcore: Core, tick: u32, step: Instant, /** the target that is marked: its time and how it was drawn */ m: (Option<Instant>, f32), edge: Option<(HMONITOR, String)>, watching: bool, /** Windows refused the hooks, and when */ deaf: Option<Instant>, typing: bool }
 
 /// Runs until the program that started us is gone.
@@ -126,8 +127,8 @@ impl Top {
     /* ---------- news from the server ---------- */
     fn events(&mut self) {
         let l = std::mem::take(&mut *self.news.lock().unwrap_or_else(|e| e.into_inner())); let now = Instant::now();
-        for i in l { let t = match i { In::Lost => { self.work.lost(now); self.g.sent = None; self.b.dirty = true; continue } In::Event(t) => t }; let Ok(e) = serde_json::from_str::<Value>(&t) else { continue };
-            match e["type"].as_str().unwrap_or("") { "overlay" => { if e["do"] == "bar" { self.open() } else { self.close(true) } continue } "hello" | "settings" => { self.settings(&e["settings"]); if e["type"] == "hello" { self.typing = false } } _ => {} }
+        for i in l { let t = match i { In::Lost => { self.work.lost(now); self.g.keys = None; self.g.told = Value::Null; self.g.sent = None; self.b.dirty = true; continue } In::Event(t) => t }; let Ok(e) = serde_json::from_str::<Value>(&t) else { continue };
+            match e["type"].as_str().unwrap_or("") { "overlay" => { if e["do"] == "bar" { self.open() } else { self.close(true) } continue } "overlay.keys" => { self.g.keys = question(&e); continue } "overlay.read" => { if question(&e).is_some_and(|q| self.g.on && self.g.ask == format!("{} {}", q.id, q.digest)) { self.read(200.0) } continue } "hello" | "settings" => { self.settings(&e["settings"]); if e["type"] == "hello" { self.typing = false; self.g.keys = None; self.g.told = Value::Null } } _ => {} }
             if self.work.hear(&e, now) { self.b.dirty = true } if matches!(e["type"].as_str(), Some("hello" | "settings")) { self.note() }
             if let Some(t) = self.work.error.take() { if self.g.sent.is_some() { self.g.sent = Some(t) } else if self.b.on { self.b.error = t; self.b.dirty = true } }
         }
@@ -193,7 +194,7 @@ impl Top {
         self.b.dirty = true; match h {
             Hit::Esc => { if self.b.on { self.close(true) } }
             Hit::Away => { let t = self.work.of(&self.b.talk); if self.b.on && self.b.field.t.is_empty() && self.b.pasted.is_empty() && t.is_none_or(|t| t.end.is_some()) { self.close(false) } }
-            Hit::Yes => self.answer(true), Hit::No => self.answer(false),
+            Hit::Key(yes, q) => { self.live.send(json!({"type": "overlay.key", "id": q.id, "digest": q.digest, "yes": yes})); } // the server decides
             Hit::Wheel(w, d) if w == self.glass.0 as isize => self.read(d as f32 * -0.5), Hit::Wheel(_, d) => self.scroll_bar(d as f32 * -0.5),
             Hit::Click(id, _, p) => match id {
                 Id::Yes => self.answer(true), Id::No => self.answer(false), Id::Open => self.big(), Id::Stop => { self.ask_server(json!({"type": "stop.all"})); }
@@ -218,19 +219,24 @@ impl Top {
     fn update(&mut self) {
         let now = Instant::now(); let dt = now.duration_since(self.step).as_secs_f32().min(0.1); self.step = now; self.draw_glass(now); self.draw_mark(now); self.draw_edges();
         if self.b.on { let blink = self.b.focus && self.b.since.is_some_and(|t| t.elapsed().as_millis() / 530 != t.elapsed().saturating_sub(Duration::from_secs_f32(dt)).as_millis() / 530); if (self.b.dirty || blink) && self.b.drawn.is_none_or(|t| t.elapsed() > Duration::from_millis(33)) && !self.draw_bar() { side::main_window(1); self.close(false) } }
-        self.listen();
+        self.listen(); self.tell();
         if self.b.on { self.focus() } let still = self.work.calm; let marking = self.m.0.is_some() && self.m.1 < 1.0; let want = if marking || (self.b.on && self.b.dirty) { 16 } else if !(self.b.on || self.g.on || self.m.0.is_some()) { 0 } else if still { 250 } else { 50 };
         if want != self.tick { self.tick = want; unsafe { if want == 0 { let _ = KillTimer(Some(self.main), T_TICK); } else { SetTimer(Some(self.main), T_TICK, want, None); } } }
         if still || want == 0 { return } let look = glow::look(self.work.theme());
         if self.b.on { self.bcore.step(dt); if let Some(p) = self.b.pic.as_mut() { let c = self.b.core; p.core(&mut self.bcore, c[0], c[1], c[2], &look); p.put(self.bar, self.b.at, 255, true) } }
         if self.g.on { self.gcore.step(dt); if let Some(p) = self.g.pic.as_mut() { let c = self.g.core; p.core(&mut self.gcore, c[0], c[1], c[2], &look); p.put(self.glass, self.g.at, 255, true) } }
     }
+    /// The server takes a yes by key only when all of the question was seen here, whichever program saw the key. After the drawing, so that it is true.
+    fn tell(&mut self) {
+        let Some(a) = self.work.asks.first().filter(|_| self.cfg.glass) else { self.g.told = Value::Null; return }; let state = if !self.g.on || self.g.ask != format!("{} {}", a.id, a.digest) { "failed" } else if self.g.read { "read" } else { "unread" };
+        let v = json!({"type": "overlay.ask", "id": a.id, "digest": a.digest, "state": state}); if v != self.g.told && self.live.send(v.clone()) { self.g.told = v }
+    }
     /// The hooks are there only while the bar or a question is on the screen.
     fn listen(&mut self) {
         let ask = self.g.on && !self.work.asks.is_empty(); let on = self.b.on || ask; if on != self.watching && (!on || self.deaf.is_none_or(|t| t.elapsed() > Duration::from_secs(5))) { let ok = real::watch(on, self.main, M_HIT); let was = self.deaf.is_some(); self.deaf = (on && !ok).then(Instant::now); self.watching = on && ok; if was != self.deaf.is_some() { self.g.seen = None } if self.deaf.is_some() { if !was { log("Windows did not let me watch the keys, so the bar cannot be used and questions are answered in the window") } if self.b.on { self.b.error = "Windows does not let me read your keys here. Use the window of Jarvis.".into(); self.b.dirty = true } } } if !self.watching { return }
         let to = |l: &[(Id, [f32; 4])], w: HWND, at: (i32, i32), s: f32| l.iter().map(|(id, r)| Zone { id: *id, win: w.0 as isize, r: RECT { left: at.0 + (r[0] * s) as i32, top: at.1 + (r[1] * s) as i32, right: at.0 + (r[2] * s) as i32, bottom: at.1 + (r[3] * s) as i32 } }).collect::<Vec<_>>();
         let mut z = if ask { to(&self.g.zones, self.glass, self.g.at, self.g.s) } else { vec![] }; if self.b.on { z.extend(to(&self.b.zones, self.bar, self.b.at, self.b.s)) } real::zones(z);
-        real::want(Want { typing: if self.b.on { self.bar.0 as isize } else { 0 }, esc: self.b.on, pass: self.work.using_screen(), answer: ask && self.g.sent.is_none() });
+        real::want(Want { typing: if self.b.on { self.bar.0 as isize } else { 0 }, esc: self.b.on, pass: self.work.using_screen(), answer: self.g.keys.clone().filter(|q| ask && self.g.sent.is_none() && self.g.ask == format!("{} {}", q.id, q.digest)) });
     }
     fn draw_bar(&mut self) -> bool {
         let look = glow::look(self.work.theme()); let w = &self.work; let t = w.of(&self.b.talk); let live = t.filter(|t| t.end.is_none()); let asks = !w.asks.is_empty(); let listening = matches!(w.voice.as_str(), "listening" | "hearing");
