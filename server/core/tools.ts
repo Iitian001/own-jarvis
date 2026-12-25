@@ -3,6 +3,9 @@ import type { Tool, ToolDef, ToolInfo } from '../../shared/index.ts';
 
 type Entry = { tool: Tool; source: string; available: true | string; checked: number; schema: object };
 const NAME = /^[a-zA-Z][a-zA-Z0-9_-]{1,63}$/;
+const MAIL_WORDS = new Set(['mail', 'email', 'emails', 'inbox', 'mailbox']);
+const MAIL_ALIAS: Record<string, string[]> = { mail: ['email', 'inbox', 'mailbox'], email: ['mail', 'inbox', 'mailbox'], emails: ['mail', 'email', 'inbox'], inbox: ['mail', 'email'], mailbox: ['mail', 'email', 'inbox'] };
+const expandWords = (words: string[]): string[] => [...new Set(words.flatMap((w) => [w, ...(MAIL_ALIAS[w] ?? [])]))];
 
 export class ToolRegistry {
   private map = new Map<string, Entry>();
@@ -28,11 +31,21 @@ export class ToolRegistry {
   defs(filter: (t: Tool) => boolean = () => true): ToolDef[] {
     return [...this.map.values()].filter((e) => e.available === true && filter(e.tool)).sort((a, b) => Number(!!b.tool.core) - Number(!!a.tool.core) || (a.tool.name < b.tool.name ? -1 : 1)).map((e) => ({ name: e.tool.name, description: e.tool.description, inputSchema: e.schema }));
   }
-  /** For find_tools: simple word match over name, title and description. */
+  /** For find_tools: word match over name, title and description, with a few everyday synonyms. At most `max` tools. */
   search(q: string, max = 8): ToolDef[] {
     const words = q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-    return [...this.map.values()].filter((e) => e.available === true).map((e) => { const n = `${e.tool.name} ${e.tool.title}`.toLowerCase(), d = e.tool.description.toLowerCase(); return { e, s: words.reduce((s, w) => s + (n.includes(w) ? 3 : 0) + (d.includes(w) ? 1 : 0), 0) }; })
-      .filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, max).map(({ e }) => ({ name: e.tool.name, description: e.tool.description, inputSchema: e.schema }));
+    const keys = expandWords(words);
+    const scored = [...this.map.values()].filter((e) => e.available === true).map((e) => { const n = `${e.tool.name} ${e.tool.title}`.toLowerCase(), d = e.tool.description.toLowerCase(); return { e, s: keys.reduce((s, w) => s + (n.includes(w) ? 3 : 0) + (d.includes(w) ? 1 : 0), 0) }; });
+    // An account that is connected makes mail tools available. If the words mention mail, keep those tools in the short list.
+    const mentionsMail = words.some((w) => MAIL_WORDS.has(w));
+    if (mentionsMail) for (const x of scored) if (x.e.tool.name.startsWith('mail_')) x.s += 20;
+    const hits = scored.filter((x) => x.s > 0).sort((a, b) => b.s - a.s || (a.e.tool.name < b.e.tool.name ? -1 : 1));
+    if (mentionsMail) {
+      const have = new Set(hits.map((x) => x.e.tool.name));
+      for (const e of [...this.map.values()].filter((e) => e.available === true && e.tool.name.startsWith('mail_'))) if (!have.has(e.tool.name)) hits.push({ e, s: 1 });
+      hits.sort((a, b) => b.s - a.s || (a.e.tool.name < b.e.tool.name ? -1 : 1));
+    }
+    return hits.slice(0, max).map(({ e }) => ({ name: e.tool.name, description: e.tool.description, inputSchema: e.schema }));
   }
   info(): ToolInfo[] {
     return [...this.map.values()].map((e) => ({ name: e.tool.name, title: e.tool.title, description: e.tool.description, core: !!e.tool.core, available: e.available, source: e.source, risk: typeof e.tool.risk === 'function' ? 'depends' as const : e.tool.risk, kind: typeof e.tool.kind === 'function' ? 'depends' as const : e.tool.kind }));

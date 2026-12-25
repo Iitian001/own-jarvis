@@ -87,9 +87,10 @@ export class Reader {
         const u = (await b.search(q)).sort((x, y) => y - x); if (!keep) { const l = await this.heads(b, a, f, u, max); if (u.length && !l.length) throw new MailError('The mail server found mails but did not hand them over. Try again in a moment.'); found += u.length; out.push(...l); return; }
         let n = 0; const got: Head[] = []; for (; n < u.length && n < 600 && got.length < max; n += 100) got.push(...(await this.heads(b, a, f, u.slice(n, n + 100), 100)).filter(keep)); if (n < u.length) partly = true; found += got.length; out.push(...got);
       });
-      for (const f of await this.folders(b, where)) await look(f);
-      // The owner's own folders, such as "Invoices": only when the usual places have nothing, because each one takes time.
-      if (where === 'everywhere' && !found && !(await b.special('\\All'))) { const usual = await this.folders(b, where); for (const f of (await b.folders()).filter((x) => !x.use && !usual.includes(x.path)).slice(0, 25)) await look(f.path); }
+      const usual = await this.folders(b, where);
+      for (const f of usual) await look(f);
+      // Owner folders such as "Invoices": in the same pass when the usual places found fewer than `max`, unless Gmail's All Mail already holds everything. One Inbox hit must not hide a mail that lives only in a custom folder. Each folder takes time, so at most 25, and the caller's time cap still applies.
+      if (where === 'everywhere' && out.length < max && !(await b.special('\\All'))) { for (const f of (await b.folders()).filter((x) => !x.use && !usual.includes(x.path)).slice(0, 25)) await look(f.path); }
       return { list: out.sort((x, y) => y.at - x.at).slice(0, max), found, ...(partly ? { partly } : {}) };
     });
   }
