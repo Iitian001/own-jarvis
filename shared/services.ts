@@ -8,7 +8,7 @@ import type { Memory, NewMemory, SaveResult, StoredMessage } from './memory.ts';
 import type { MailService } from './mail.ts';
 import type { Protocol } from './protocols.ts';
 import type { Job, NewJob } from './schedule.ts';
-import type { Mission, Skill, StartMission } from './swarm.ts';
+import type { GuidePlace, Mission, Skill, StartMission } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
 import type { FastResult, ScreenStatus } from './screen.ts';
 
@@ -80,6 +80,16 @@ export interface SkillsService {
   /** Names and one-line descriptions of active skills, for the prompt. */
   summary(): { name: string; description: string }[];
   get(name: string): Skill | undefined; list(): Skill[];
+  /** Ready-made packs with something switched on, one line each, for the prompt. */
+  groups(): { id: string; about: string }[];
+  /** Ready-made guides that fit these words of the owner, for the facts next to the message. Empty when none does. */
+  hint(text: string): string;
+  /** The one fitting guide as text for agents that cannot load one themselves. Empty when none fits. */
+  guide(text: string, place: GuidePlace): string;
+  /** "Which skills do you have", "turn off the security skills", understood without a model. Undefined = something else. */
+  heard(text: string): { ok: boolean; say: string } | undefined;
+  /** The owner named a skill ("use the code review skill on this folder"): the thinking part does that, not the quick screen planner. */
+  near(text: string): boolean;
 }
 /** VOICE: server/voice */
 export interface VoiceService { say(text: string, o?: { turnId?: string; interrupt?: boolean }): void; hush(): void; status(): VoiceStatus; }

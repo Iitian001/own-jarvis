@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type * as z from 'zod';
-import { BACKGROUND_ORIGINS, errorText, type Agent, type Block, type BrainEvent, type Budget, type CompleteResult, type Labels, type Mission, type MissionState, type RunHandle, type RunOrigin, type Spent, type StartMission, type SwarmService, type Tier, type ToolResult, type Usage } from '../../shared/index.ts';
+import { BACKGROUND_ORIGINS, errorText, type Agent, type Block, type BrainEvent, type Budget, type CompleteResult, type GuidePlace, type Labels, type Mission, type MissionState, type RunHandle, type RunOrigin, type Spent, type StartMission, type SwarmService, type Tier, type ToolResult, type Usage } from '../../shared/index.ts';
 import type { ModuleContext } from '../core/module.ts';
 import { kv } from '../core/db.ts';
 import { wrapOutside } from '../core/runs.ts';
@@ -25,6 +25,7 @@ export type Crew = {
   once<T>(key: string, agentId: string, fn: () => Promise<T>): Promise<T>; readers: Swarm['readers'];
   scout(lead: string, t: Task, i: number, share: number, calls: number, keep: number): Promise<ScoutOut>; verify(id: string, claims: Claim[]): Promise<Claim[]>;
   /** What was found so far. When time or tokens run out, this much is still reported. */ found(claims: Claim[], problems: string[]): void;
+  /** a ready-made guide for this goal, or '' */ guide(place: GuidePlace): string;
   report(o: { body?: string; left?: string[] }): void; done(o: { md: string; title: string; source: string; result?: string }): void;
 };
 export type Flow = (c: Crew) => Promise<void>;
@@ -192,7 +193,7 @@ export class Swarm implements SwarmService {
     const id = l.m.id, { root, meter } = l;
     return { id, goal: l.m.goal, data: l.setup.data, conversationId: l.m.conversationId, signal: root.signal, root, most: this.most, msLeft: () => meter.msLeft, tokensLeft: () => meter.left, toolsLeft: () => meter.toolsLeft,
       agent: (slug, name, task, parent) => this.spawn(l, slug, name, task, parent ? 1 : 0, parent), set: (a, x) => this.agent(a, x), running: (title) => { if (title) l.title = cut(title, 100); this.set(id, 'running'); },
-      ask: (a, o) => this.ask(l, a, o), write: async (a, o) => (await this.call(l, a, o)).text, once: (key, a, fn) => this.once(l, key, a, 'none', fn), readers: (r) => this.readers(r), scout: (lead, t, i, share, calls, keep) => this.scout(l, lead, t, i, share, calls, keep), verify: (a, claims) => this.verify(l, a, claims),
+      ask: (a, o) => this.ask(l, a, o), write: async (a, o) => (await this.call(l, a, o)).text, once: (key, a, fn) => this.once(l, key, a, 'none', fn), readers: (r) => this.readers(r), scout: (lead, t, i, share, calls, keep) => this.scout(l, lead, t, i, share, calls, keep), verify: (a, claims) => this.verify(l, a, claims), guide: (place) => this.guide(l.m.goal, place),
       found: (claims, problems) => { l.claims = claims; l.problems = problems; }, report: (o) => this.finish(l, o), done: (o) => { l.title = cut(o.title, 100); this.deliver(l, o); } };
   }
 
@@ -206,7 +207,7 @@ export class Swarm implements SwarmService {
     const plan = await this.once(l, 'plan', lead, 'none', async () => {
       const acts = c.tools.info().filter((t) => t.available === true && t.risk !== 0 && !NOT_FOR_AGENTS.has(t.name)).map((t) => `${t.name}: ${t.title}`).slice(0, 120);
       const ask = `GOAL (from the owner):\n${m.goal}\n\n${m.finishTest ? `FINISH TEST: ${m.finishTest}\n\n` : ''}Number of tasks: ${l.setup.width ? l.setup.width : `as few as the goal needs, between 3 and ${this.most}`}.\nReach that works now: ${[canWeb.length && 'web', canLocal.length && 'laptop'].filter(Boolean).join(', ')}.\nTools for an action:\n${acts.join('\n') || '(none)'}`;
-      const p = await this.ask(l, lead, { system: say.planner(today()), input: ask, schema: Plan, tier: 'smart', max: 2500 });
+      const p = await this.ask(l, lead, { system: say.planner(today()) + this.guide(m.goal, 'missions'), input: ask, schema: Plan, tier: 'smart', max: 2500 });
       const tasks = p.tasks.filter((t) => t.task.trim()).slice(0, Math.max(1, Math.min(this.most, m.budget.agents - 4, l.setup.width || this.most))).map((t) => ({ ...t, name: cut(t.name.trim() || 'Scout', 40), reach: t.reach === 'laptop' ? (canLocal.length ? 'laptop' as const : 'web' as const) : (canWeb.length ? 'web' as const : 'laptop' as const) }));
       if (!tasks.length) throw new Error('I could not make a plan for this goal.');
       // Tools for the action are fixed now, before any outside text is read.
@@ -318,9 +319,11 @@ export class Swarm implements SwarmService {
     } finally { run.finish('done'); l.runs.delete(id); }
   }
 
+  /** A ready-made guide that fits the goal, only text: tools, limits and the gate stay as they are. */
+  private guide(goal: string, place: GuidePlace): string { return this.c.services.tryGet('skills')?.guide(goal, place) ?? ''; }
   private async write(l: Live, id: string, input: string): Promise<string> {
     this.agent(id, { state: 'running', doing: 'writing', started: Date.now() }); let n = 0;
-    const r = await this.call(l, id, { system: say.writer, input, tier: 'smart', max: 4000, onText: (d) => { n += d.length; this.doing(id, `writing, ${Math.round(n / 6)} words`); } });
+    const r = await this.call(l, id, { system: say.writer + this.guide(l.m.goal, 'missions'), input, tier: 'smart', max: 4000, onText: (d) => { n += d.length; this.doing(id, `writing, ${Math.round(n / 6)} words`); } });
     if (!r.text.trim()) throw new Error('The writer gave an empty answer.'); return r.text.trim();
   }
 

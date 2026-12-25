@@ -28,6 +28,23 @@ These packages ship no licence file of their own, so the standard texts at the e
 | `server/voice/phonemize.ts` | `kokoro.js/src/phonemize.js` of [hexgrad/kokoro](https://github.com/hexgrad/kokoro); the table of sounds from [hexgrad/misaki](https://github.com/hexgrad/misaki) `espeak.py`. Changed for Jarvis. | Apache-2.0 |
 | `web/src/voice/smart-turn-features.ts` | Same maths as `_whisper_features.py` of [pipecat-ai/pipecat](https://github.com/pipecat-ai/pipecat), written again in TypeScript | BSD-2-Clause, Copyright (c) 2024-2025, Daily |
 
+## Ready-made skills (`skills/packs`)
+
+Texts, not program code. Each file names its source, the files used, the commit, the licence and what was changed; the Skills page shows it too. No scripts of these sources ship with Jarvis. The whole licence texts are in `skills/packs/licences`.
+
+| Source | Commit | Licence | By |
+|---|---|---|---|
+| [design-craft](https://github.com/Iitian001/design-craft) | `85a3c1b` | MIT | Copyright (c) 2026 Iitian001 |
+| [gstack](https://github.com/garrytan/gstack) | `ab58606` | MIT | see `gstack-MIT.txt` |
+| [Cloudflare skills](https://github.com/cloudflare/skills) | `632f781` | Apache-2.0 | see `cloudflare-Apache-2.0.txt` |
+| [Trail of Bits skills](https://github.com/trailofbits/skills) | `c8b8821` | CC-BY-SA-4.0 | Trail of Bits |
+| [Anthropic skills](https://github.com/anthropics/skills), only the folders listed in `packs.json` | `719bc4d` | Apache-2.0 | see `anthropic-Apache-2.0.txt` |
+| [Vercel agent skills](https://github.com/vercel-labs/agent-skills), only the folders listed in `packs.json` | `18e8440` | MIT, stated by the source without a licence file | Vercel |
+
+Skills whose header says `source: own text` hold, in the parts named there, text written for Jarvis and nothing of these sources.
+
+**CC BY-SA 4.0:** every skill whose header says `licence: CC-BY-SA-4.0` is a changed version of texts by Trail of Bits. Those files, and only those, may be passed on under the same licence. Nobody named here has checked or approved the skills.
+
 ## Projects studied for ideas
 
 The plan allowed small ports from these projects. No file in Jarvis says it holds their code, and the build reports name none; the behaviour was written again. They are thanked here, and the notices stand ready in case a piece turns out to be theirs.

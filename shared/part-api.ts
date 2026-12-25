@@ -12,7 +12,7 @@ import type { Job, JobRun, NewJob } from './schedule.ts';
 import type { Protocol, ProtocolDraft, ProtocolRun, ProtocolTry } from './protocols.ts';
 import type { OverlayStatus } from './overlay.ts';
 import type { ScreenStatus } from './screen.ts';
-import type { Mission, Skill, SkillState } from './swarm.ts';
+import type { Mission, Skill, SkillPack, SkillState } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
 import type { Project, ProjectChange, ProjectDetail } from './workshop.ts';
 
@@ -118,6 +118,12 @@ export type PartApi = {
   'POST /api/missions/:id/resume': { body: { unsure?: 'skip' | 'again' }; reply: Mission };
   /** Per name the newest version, plus the active one when that is older: use name + version as key. */
   'GET /api/skills': { reply: Skill[] };
+  /** Guides that ship with Jarvis, by pack. */
+  'GET /api/skill-packs': { reply: SkillPack[] };
+  /** The whole text of one, with its parts. */
+  'GET /api/skill-packs/:name': { reply: { body: string; parts: { name: string; about: string; text: string }[] } };
+  /** name: a pack or one guide */
+  'PATCH /api/skill-packs/:name': { body: { on: boolean }; reply: { ok: boolean } };
   /** All versions of one skill, newest first. */
   'GET /api/skills/:name': { reply: Skill[] };
   /** Jarvis writes and tests a skill (can take a minute). ok: false = saved as a draft that failed its tests. Not switched on. */

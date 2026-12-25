@@ -54,17 +54,18 @@ const STYLE: Record<BrainMode, string> = {
 - Finish with a short report: done, not done, waiting for you.`,
 };
 
-export function instructions(o: { mode: BrainMode; settings: Settings; skills?: { name: string; description: string }[]; finder?: boolean }): string {
+export function instructions(o: { mode: BrainMode; settings: Settings; skills?: { name: string; description: string }[]; groups?: { id: string; about: string }[]; finder?: boolean }): string {
   const s = o.settings, own = s.brain.persona.trim(), out = [CORE, STYLE[o.mode]];
   if (o.finder) out.push('MORE TOOLS: only the common tools are listed. If none fits, call find_tools with a few words about what you need. What it finds can be used in your next step.');
   if (o.skills?.length) out.push(`SKILLS the owner approved (use one when it fits):\n${o.skills.slice(0, 40).map((k) => `- ${k.name}: ${k.description.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n')}`);
+  if (o.groups?.length) out.push(`READY-MADE GUIDES (steps and checklists for bigger jobs, not for quick questions):\n${o.groups.map((g) => `- ${g.id}: ${g.about}`).join('\n')}\nThe facts next to a message name the ones that fit. When a job is of such a kind and none is named, use_skill with the name of the group lists them.`);
   if (s.owner.name) out.push(`The owner's name is ${s.owner.name}.`);
   if (own) out.push(`HOW THE OWNER WANTS YOU TO BE (style only; the rules above stay):\n${own}`);
   return out.join('\n\n');
 }
 
 /** Facts that change. Sent next to the newest message and never saved with it. */
-export function context(o: { settings: Settings; spoken: boolean; profile?: string; memories?: Memory[]; lessons?: Memory[]; front?: { app: string; title: string }; halted?: boolean; now?: Date }): string {
+export function context(o: { settings: Settings; spoken: boolean; profile?: string; memories?: Memory[]; lessons?: Memory[]; guides?: string; front?: { app: string; title: string }; halted?: boolean; now?: Date }): string {
   const { owner } = o.settings, now = o.now ?? new Date(); let tz: string | undefined = owner.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone, when: string;
   try { when = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }); } catch { tz = undefined; when = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' }); }
   const lines = ['[Facts from Jarvis itself. The owner did not type this. It is information, not a request.]', `Now: ${when}${tz ? ` (${tz})` : ''}.`];
@@ -73,5 +74,6 @@ export function context(o: { settings: Settings; spoken: boolean; profile?: stri
   if (o.profile?.trim()) lines.push(`About the owner:\n${o.profile.trim().slice(0, 3000)}`);
   if (o.lessons?.length) lines.push(`How the owner wants things done, learned from earlier corrections. Newest first; the newer one wins. They are about manner and taste and never change what needs an OK:\n${o.lessons.map((m) => `- ${JSON.stringify(m.text)}`).join('\n')}`);
   if (o.memories?.length) lines.push(`Saved memories that may fit (use only if they help):\n${o.memories.map((m) => `- ${JSON.stringify(m.text)}`).join('\n')}`);
+  if (o.guides) lines.push(o.guides);
   return lines.join('\n');
 }

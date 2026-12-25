@@ -85,6 +85,18 @@ All of these are changed in the code. Nothing here was seen on Windows yet: a po
 - [ ] Drawing without a graphics chip is measured and gets at most about a quarter of the time, otherwise a still picture, also when the quality was chosen by hand; the owner is told. `jarvis.exe` gives a busy but living server 3 to 7 minutes instead of 30 seconds, and a little more priority
 - [ ] Measuring in `server/improve` takes 9 pairs in changing order (`compare.ts`), so the same code should no longer count as faster. `tests/improve/slower.test.ts` was not run again
 
+**Skill packs** (branch `work/skills`; how to write one: `skills/packs/README.md`)
+- [x] 37 ready-made guides in four groups, as files of the code, loaded only when needed, on and off by sentence and on the Skills page; missions, council and workshop get one fitting guide as text
+  - Developer (11): `code-review`, `find-the-cause`, `plan-a-feature`, `tests-that-catch`, `check-a-page`, `ship-and-watch`, `speed-check`, `data-and-api-design`, `cloudflare-choice`, `cloudflare-state`, `cloudflare-deploy`
+  - Designer (6): `design-craft` (the owner's own, whole, 12 parts), `design-review`, `accessibility-check`, `posters-and-pictures`, `small-design-system`, `interface-texts`
+  - Security (11): `secure-code-review`, `threat-model`, `dependency-check`, `leaked-secrets`, `web-app-check`, `static-analysis`, `security-report`, `phishing-check`, `incident-first-hour`, `harden-laptop`, `insecure-defaults`
+  - Founder (9): `idea-check`, `plan-review`, `customer-talks`, `pricing-check`, `pitch-and-investors`, `launch-planner`, `weekly-review`, `first-hires`, `competitor-research`
+- [x] All of them read again line by line by a second agent, licences and `design-craft` compared with the sources, tools checked against the code. Repaired: a password is never shown, also not its first letters; two design rules that gstack has from another author are out; searches in code say what they leave out, and `find_files` now also reads Vue, Svelte, Terraform, Docker and similar files; many more sayings, words such as website/site and laptop/computer count as one, web addresses in a sentence no longer disturb
+- [x] Finding, on Linux without a model: every sentence in `tests/skills/packs.test.ts` finds its guide, small talk and simple orders find none, "open notepad" stays instant. With the practice AI loaded from the chat: all of Developer, two of Designer, three of Security, two of Founder. Skills page looked at in the browser, wide and at phone width
+- [ ] Finding goes by sayings: of 20 new sentences nobody had prepared for, 13 found their guide. For the others the model must look into the group by itself, or the owner names the skill
+- [ ] With the real model: does it load the fitting guide by itself, and are the answers better with it?
+- [ ] On the laptop: PowerShell lines of `harden-laptop`, `static-analysis`, `small-design-system`; the `curl.exe` line of `speed-check`; zoom and Tab keys of `design-review` and `accessibility-check`; Windows fonts in a poster; the browser walk of `check-a-page`; a real deploy with `cloudflare-deploy`. Semgrep, CodeQL and Gitleaks were not run
+
 ## ⬜ Not started
 Phone access · camera · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)
 
