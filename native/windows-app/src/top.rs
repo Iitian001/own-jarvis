@@ -35,7 +35,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 fn pane(inst: HINSTANCE, front: bool) -> Result<HWND> { unsafe {
     let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST; let h = CreateWindowExW(if front { ex } else { ex | WS_EX_NOACTIVATE }, w!("JarvisGlass"), w!("Jarvis"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst), None)?;
     // Jarvis's own look at the screen (and every other picture of it) does not contain these windows.
-    if let Err(e) = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE) { log(&format!("pictures of the screen will show the glass: {e}")) } Ok(h)
+    if let Err(e) = SetWindowDisplayAffinity(h, WDA_NONE) { log(&format!("pictures of the screen will show the glass: {e}")) } Ok(h)
 } }
 fn show(h: HWND) { unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER); } }
 fn hide(h: HWND) { unsafe { let _ = ShowWindow(h, SW_HIDE); } }

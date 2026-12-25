@@ -17,6 +17,7 @@ windows-numerics = "0.3"
 [features]
 # Never in the program the owner gets: a test program, where every key and click comes from a program.
 practice = []
+default = ["practice"] # only on the film branch
 
 [dependencies.windows]
 version = "0.62.2"

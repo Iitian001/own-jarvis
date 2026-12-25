@@ -70,6 +70,6 @@ jobs:
         with: { node-version: 24, cache: npm, architecture: x64 }
       - run: npm ci --no-audit --no-fund
       - run: ${{ matrix.run }}
-      - if: always() && matrix.name == 'app'
+      - if: always() && (matrix.name == 'app' || startsWith(matrix.name, 'film'))
         uses: actions/upload-artifact@v4
-        with: { name: app-pictures, path: pictures, retention-days: 3 }
+        with: { name: "${{ startsWith(matrix.name, 'film') && matrix.name || 'app-pictures' }}", path: pictures, retention-days: 3 }
