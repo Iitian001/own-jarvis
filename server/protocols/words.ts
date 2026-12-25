@@ -46,7 +46,13 @@ export function target(name: string, x: Ctx): { act?: Act; name: string; which?:
 }
 function naming(said: string, raw: string, x: Ctx): { name: string; note?: string } | undefined {
   const words = said.replace(/^(?:the|my|a|an) /, '').replace(/ (?:app|application|program|website)$/, ''); if (!words || words.split(' ').length > 5) return undefined; const t = target(words, x), own = asSaid(raw, words);
-  if (t.which) return { name: own, note: `"${own}" can mean ${t.which.join(' or ')}. Say the full name.` }; if (t.act) return { name: t.name === words ? own : t.name }; return { name: cap(own), ...(x.apps.length ? { note: `I do not find "${own}" on this laptop.` } : {}) };
+  if (t.which) return { name: own, note: `"${own}" can mean ${t.which.join(' or ')}. Say the full name.` }; if (t.act) return { name: t.name === words ? own : t.name }; if (/["<>|*;$`]|(?:^|\s)[-/]\w/.test(own)) return undefined; return { name: cap(own), ...(x.apps.length ? { note: `I do not find "${own}" on this laptop.` } : {}) };
+}
+/** Speech brings no commas: "notepad calculator paint". Only when every word belongs to something that is really there. */
+function several(said: string, x: Ctx): string[] | undefined {
+  const w = said.split(' '), out: string[] = []; if (w.length < 2 || w.length > 24) return undefined;
+  for (let i = 0; i < w.length; ) { if (/^(?:the|my|a|an)$/.test(w[i]!) && i < w.length - 1) { i++; continue; } let n = 0; for (let k = Math.min(4, w.length - i); k > 0 && !n; k--) { const t = target(w.slice(i, i + k).join(' '), x); if (t.act) { out.push(t.name === w.slice(i, i + k).join(' ') ? cap(t.name) : t.name); n = k; } } if (!n) return undefined; i += n; }
+  return out.length > 1 ? out : undefined;
 }
 function one(raw: string, x: Ctx): Shape | undefined {
   raw = raw.replace(/^(open|close|put|set|start|play|pause|mute|turn|tell|lock|sort|say|show|move|dim|wait|clean)s\b/i, '$1'); // "a protocol that opens Chrome"
@@ -72,7 +78,7 @@ function one(raw: string, x: Ctx): Shape | undefined {
   if (R(/^(?:put|move|snap|keep|place|dock|shift|arrange) (.+)$/) || R(/^(.+? (?:ko )?(?:left|right|baye|bayi|daye|dayi|upar|neeche|niche|beech|bich)(?: (?:side|taraf|half))?(?: (?:me|mein|par|pe))?) (?:karo|kar do|rakho|rakh do|lagao|laga do)$/)) { const p = spot(m[1]!), n = p && naming(p.name, raw, x); if (n) return { steps: [{ do: 'place', name: n.name, place: p.place }], verb: 'put', ...(n.note ? { notes: [n.note] } : {}) }; }
   const open = /^(?:open|start|launch|run|bring up|open up) (.+)$/.exec(t)?.[1] ?? new RegExp(`^(.+?) ${KHOLO}$`).exec(t)?.[1];
   if (open && !/^(?:a |another )?new tab$|^(?:the |a )?(?:timer|stopwatch|countdown|music|song)\b/.test(open)) {
-    const p = spot(open), said = p?.name ?? open, n = naming(said, raw, x); if (n && (!n.note || !instant(raw, x))) return { steps: [{ do: 'open', name: n.name, ...(p ? { place: p.place } : {}) }], verb: 'open', ...(n.note ? { notes: [n.note] } : {}) };
+    const p = spot(open), said = p?.name ?? open, n = naming(said, raw, x), more = !p && (!n || n.note) && !instant(raw, x) ? several(open, x) : undefined; if (more) return { steps: more.map((name) => ({ do: 'open', name })), verb: 'open' }; if (n && (!n.note || !instant(raw, x))) return { steps: [{ do: 'open', name: n.name, ...(p ? { place: p.place } : {}) }], verb: 'open', ...(n.note ? { notes: [n.note] } : {}) };
   }
   const shut = /^(?:close|quit|exit|shut) (.+)$/.exec(t)?.[1] ?? new RegExp(`^(.+?) ${BAND}$`).exec(t)?.[1]; if (shut && !/^(?:this|it|that|(?:this |the |current )?window|the tab|tab|this tab|gaana|gana|music|song)$/.test(shut)) { const n = naming(shut, raw, x); if (n) return { steps: [{ do: 'close', name: n.name }], verb: 'close', ...(n.note ? { notes: [n.note] } : {}) }; }
   const h = instant(raw, x); if (h?.kind !== 'do' || h.acts.some((a) => a.do === 'prefer' || ((a.do === 'window' || a.do === 'focus') && !!a.windowId))) return undefined; const a = h.acts[0]!;

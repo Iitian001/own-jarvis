@@ -27,10 +27,10 @@ export function assemble(o: { of?: string; name: string; phrases: string[]; got:
 }
 export const toldStart = (s: ProtocolStart, tz: string): Told<ProtocolStart> => ({ ...s, text: tellStart(s, tz) });
 /** Changed lines, one sentence each, back to steps and starts. */
-export function fromLines(l: Lines, x: Ctx, known: Protocol[], tz: string, thought = false): ProtocolDraft {
-  const got: Understood = { steps: [], unknown: [], notes: [] }, starts: Told<ProtocolStart>[] = [], old = known.find((k) => k.id === l.of);
-  for (const line of l.steps.map((s) => s.trim()).filter(Boolean)) { const kept = old?.steps.find((s) => s.text === line); if (kept) { got.steps.push(kept); continue; } const g = understand(line, x); got.steps.push(...g.steps); got.unknown.push(...g.unknown); got.notes.push(...g.notes); }
-  for (const line of l.starts.map((s) => s.trim()).filter(Boolean)) { const kept = old?.starts.find((s) => s.text === line); if (kept) { starts.push(kept); continue; } const s = start(line, tz, x); if (s) starts.push(toldStart(s, tz)); else got.unknown.push(`${line} (as a moment to start)`); }
+export function fromLines(l: Lines, x: Ctx, known: Protocol[], tz: string, thought = false, /** lines of drafts that are being changed */ lent: Pick<Protocol, 'steps' | 'starts'>[] = []): ProtocolDraft {
+  const got: Understood = { steps: [], unknown: [], notes: [] }, starts: Told<ProtocolStart>[] = [], old = known.find((k) => k.id === l.of), was = [...(old ? [old] : []), ...lent];
+  for (const line of l.steps.map((s) => s.trim()).filter(Boolean)) { const kept = was.flatMap((y) => y.steps).find((s) => s.text === line); if (kept) { got.steps.push(kept); continue; } const g = understand(line, x); got.steps.push(...g.steps); got.unknown.push(...g.unknown); got.notes.push(...g.notes); }
+  for (const line of l.starts.map((s) => s.trim()).filter(Boolean)) { const kept = was.flatMap((y) => y.starts).find((s) => s.text === line); if (kept) { starts.push(kept); continue; } const s = start(line, tz, x); if (s) starts.push(toldStart(s, tz)); else got.unknown.push(`${line} (as a moment to start)`); }
   return assemble({ ...(old ? { of: old.id } : {}), name: l.name, phrases: l.phrases, got, starts, thought }, x, known);
 }
 

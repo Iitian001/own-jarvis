@@ -13,7 +13,7 @@ export function Doing() {
   const [runs, set] = useState<ProtocolRun[]>([]);
   useEffect(() => { const gone = (id: string): void => set((l) => l.filter((r) => r.id !== id)), later = new Set<number>(); const off = onBeat((e) => {
     if (e.type === 'hello') return set((l) => l.filter((r) => r.state !== 'running')); if (e.type !== 'protocol.run') return; const { run } = e; set((l) => (l.some((r) => r.id === run.id) ? l.map((r) => (r.id === run.id ? run : r)) : [...l, run].slice(-3)));
-    if (run.state === 'done' || run.state === 'stopped') later.add(window.setTimeout(() => gone(run.id), run.rows.some((r) => r.callId) ? 12_000 : 5000)); }); return () => { off(); later.forEach((t) => clearTimeout(t)); }; }, []);
+    if (run.state !== 'running') later.add(window.setTimeout(() => gone(run.id), run.state === 'failed' ? 60_000 : run.rows.some((r) => r.callId) ? 12_000 : 5000)); }); return () => { off(); later.forEach((t) => clearTimeout(t)); }; }, []);
   return <>{runs.map((r) => <section key={r.id} className={'doing ' + r.state} aria-label={r.name} role="status"><header><b>{r.name}</b><span>{r.holds ?? (r.state === 'running' ? r.because ?? `${r.rows.filter((y) => y.state === 'done').length} of ${r.rows.length}` : r.state === 'done' ? `Done in ${ms(r.ms ?? 0)}` : r.state === 'stopped' ? 'Stopped' : 'Not everything worked')}</span>
     {r.state === 'running' ? <button onClick={() => { void part('POST /api/protocols/stop').catch(fail); }}>Stop</button> : <button className="icon" aria-label="Close" onClick={() => set((l) => l.filter((y) => y.id !== r.id))}><X size={14} /></button>}</header><Rows run={r} /></section>)}</>;
 }
