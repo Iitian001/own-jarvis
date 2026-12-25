@@ -31,7 +31,7 @@ export class Records {
   /** One sentence the fast lane handled. */
   lane(e: { conversationId: string; text: string; result: FastResult }): void {
     if (!e.result.handled) return; const { lane, ok, ms } = e.result, words = visible(e.text).trim(); if (!this.on || !ok || !lane || words.length > 120 || words.split(/\s+/).length > 14 || this.private(e.conversationId)) return;
-    const kind = lane === 'plan' ? 'planner' : ms > SLOW && lane !== 'protocol' ? 'slow' : undefined; if (!kind) return; const text = clean(words); if (!text || !this.plain(words)) return;
+    const kind = lane === 'plan' ? 'planner' : ms > SLOW && lane !== 'protocol' && !e.result.long ? 'slow' : undefined; if (!kind) return; const text = clean(words); if (!text || !this.plain(words)) return;
     this.db.prepare('insert into improve_notes(key,kind,text,n,ms,first,last) values(?,?,?,1,?,?,?) on conflict(key) do update set n=n+1, ms=ms+excluded.ms, last=excluded.last').run(`${kind}:${text}`, kind, text, ms, this.now(), this.now());
   }
   forget(): void { if (!this.on) this.db.prepare('delete from improve_notes').run(); else this.db.prepare('delete from improve_notes where last<?').run(this.now() - KEEP); this.db.prepare("delete from improve_ideas where created<? and state='open'").run(this.now() - 3 * KEEP); }

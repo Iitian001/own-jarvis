@@ -46,4 +46,4 @@ export type ScreenStatus = {
   lanes: Partial<Record<Lane, 'works' | string>>; task?: string;
 };
 /** Result of trying to answer without a model. */
-export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro' | 'plan' | 'protocol'; say?: string; ok: boolean; ms: number; /** why not ok, for the journal; left out = it was tried and failed */ why?: 'unclear' | 'refused' | 'stopped' | 'no'; /** Set when `say` was made after looking at the screen: the chat it goes into takes these on. */ labels?: Labels };
+export type FastResult = { handled: false } | { handled: true; lane: 'instant' | 'recipe' | 'macro' | 'plan' | 'protocol'; say?: string; ok: boolean; ms: number; /** why not ok, for the journal; left out = it was tried and failed */ why?: 'unclear' | 'refused' | 'stopped' | 'no'; /** it takes minutes by its nature (a download, a poster), so nobody calls it slow */ long?: true; /** Set when `say` was made after looking at the screen: the chat it goes into takes these on. */ labels?: Labels };

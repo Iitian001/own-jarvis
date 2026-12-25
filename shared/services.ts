@@ -129,7 +129,7 @@ export interface WorkshopService {
 /** server/poster: posters painted in the real Microsoft Paint */
 export interface PosterService {
   /** "Make a doomsday poster in Paint", understood without a model, and done before it answers. Undefined = about something else. */
-  heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string } | undefined>;
+  heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string; /** why not, for the journal */ why?: 'refused' | 'stopped' | 'no' } | undefined>;
 }
 /** server/overlay: the command bar and the glass display on top of Windows */
 export interface OverlayService {
@@ -150,7 +150,7 @@ export interface JournalService {
 /** server/media: pictures and videos from the internet */
 export interface MediaService {
   /** "Download 3 pictures of a burning sky", "open them" right after it: done without a model. Undefined = about something else. */
-  heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string } | undefined>;
+  heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string; /** why not, for the journal */ why?: 'refused' | 'stopped' } | undefined>;
 }
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;

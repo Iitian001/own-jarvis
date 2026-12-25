@@ -33,6 +33,9 @@ export function sheet(p: Poster, photo?: Pixels): Buffer {
 }
 
 type Job = Wish & { colours?: string[] };
+type Why = 'refused' | 'stopped' | 'no';
+/** For the journal: stopped, not allowed, or simply not finished. */
+const whyNot = (e: unknown, signal: AbortSignal): { why?: Why } => { const why: Why | undefined = signal.aborted || e instanceof Stopped || e instanceof OwnerMoved ? 'stopped' : e instanceof GateRefused ? (e.code === 'owner' ? 'no' : e.code === 'rule' ? 'refused' : undefined) : undefined; return why ? { why } : {}; };
 export default defineModule({
   id: 'poster',
   register(ctx) {
@@ -44,7 +47,7 @@ export default defineModule({
       if (words.length) all = all.filter((x) => { const n = ` ${plain(path.parse(x.f).name)} `; return words.every((w) => n.includes(` ${w}`)); }); else if (all.some((x) => x.first)) all = all.filter((x) => x.first);
       return all.sort((a, b) => Number(b.first) - Number(a.first) || b.t - a.t)[0]?.f;
     };
-    const paint = async (job: Job, run: RunHandle, by: Who['by'], ownerText: string, stop: AbortSignal, say: (s: string) => void): Promise<{ ok: boolean; say: string }> => {
+    const paint = async (job: Job, run: RunHandle, by: Who['by'], ownerText: string, stop: AbortSignal, say: (s: string) => void): Promise<{ ok: boolean; say: string; why?: Why }> => {
       const c = controlOf(ctx.services); if (!c?.able) return { ok: false, say: `I cannot paint now: ${c?.status().note ?? 'screen control is not running.'}` };
       await (learned ??= places.learn()); const dir = places.expand('Pictures/Jarvis Posters'), work = path.join(ctx.config.dataDir, 'posters'), notes: string[] = [], count = Math.min(job.count, MOST); if (job.count > MOST) notes.push(`I make at most ${MOST} at once.`);
       let photo: Pixels | undefined, from = '';
@@ -62,7 +65,7 @@ export default defineModule({
             say(`Poster ${i + 1} of ${count}`); const t0 = Date.now(); try { const bad = await hand.paint(p, base, file, latin ? 'Impact' : 'Nirmala UI', known, (s) => say(`Poster ${i + 1} of ${count}: ${s}`)); notes.push(...bad.map((b) => `${path.basename(file)}: ${b}.`)); } finally { fs.rmSync(base, { force: true }); }
             trace(`${path.basename(file)} ready in ${Math.round((Date.now() - t0) / 1000)} s`); made.push(path.basename(file));
           }
-        } catch (e) { if (!(e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped || e instanceof GateRefused) && !signal.aborted) throw e; const why = e instanceof Error ? e.message : String(e); return { ok: false, say: [made.length ? `${made.length} of ${count} posters are ready: ${made.join(', ')}.` : 'The poster is not finished.', why, begun && !made.includes(path.basename(begun)) && fs.existsSync(begun) ? `What I had so far is in Pictures, Jarvis Posters: ${path.basename(begun)}.` : '', ...notes].filter(Boolean).join(' ') }; }
+        } catch (e) { if (!(e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped || e instanceof GateRefused) && !signal.aborted) throw e; const why = e instanceof Error ? e.message : String(e); return { ok: false, ...whyNot(e, signal), say: [made.length ? `${made.length} of ${count} posters are ready: ${made.join(', ')}.` : 'The poster is not finished.', why, begun && !made.includes(path.basename(begun)) && fs.existsSync(begun) ? `What I had so far is in Pictures, Jarvis Posters: ${path.basename(begun)}.` : '', ...notes].filter(Boolean).join(' ') }; }
         return { ok: true, say: [`${made.length > 1 ? `${made.length} posters are` : 'Your poster is'} ready, painted in Paint${from ? ` on a copy of ${from}` : ''}: ${made.join(', ')}. ${made.length > 1 ? 'They are' : 'It is'} in Pictures, Jarvis Posters.`, ...notes].join(' ') };
       });
     };
@@ -70,7 +73,7 @@ export default defineModule({
       async heard(o) {
         const w = hear(o.text); if (!w || ctx.safety.state.halted) return undefined; const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 1 });
         try { const r = await paint(w, run, 'owner', o.text, run.signal, () => {}); run.finish(r.ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', r.say); return r; }
-        catch (e) { const known = e instanceof Refused || e instanceof Replan || e instanceof Stopped || e instanceof OwnerMoved || e instanceof GateRefused; if (!known && !run.signal.aborted) ctx.log.error('[poster]', e); const say = known ? (e as Error).message : run.signal.aborted ? 'Stopped.' : 'That did not work.'; run.finish(run.signal.aborted ? 'stopped' : 'failed', say); return { ok: false, say }; }
+        catch (e) { const known = e instanceof Refused || e instanceof Replan || e instanceof Stopped || e instanceof OwnerMoved || e instanceof GateRefused; if (!known && !run.signal.aborted) ctx.log.error('[poster]', e); const say = known ? (e as Error).message : run.signal.aborted ? 'Stopped.' : 'That did not work.'; run.finish(run.signal.aborted ? 'stopped' : 'failed', say); return { ok: false, ...whyNot(e, run.signal), say }; }
       },
     });
     ctx.tools.register(defineTool({

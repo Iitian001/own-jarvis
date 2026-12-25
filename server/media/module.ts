@@ -65,7 +65,7 @@ export const mediaModule = (fake: Fake = {}) => defineModule({
 
     ctx.services.provide('media', {
       async heard(o) {
-        if (ctx.safety.state.halted) return undefined; const h = hear(o.text), l = recent(o.conversationId); if (!h) { if (l) l.fresh = false; return undefined; } if (h.do === 'forbidden') return { ok: false, say: closedSay(h.site) };
+        if (ctx.safety.state.halted) return undefined; const h = hear(o.text), l = recent(o.conversationId); if (!h) { if (l) l.fresh = false; return undefined; } if (h.do === 'forbidden') return { ok: false, why: 'refused', say: closedSay(h.site) };
         if (h.do === 'open' ? !l || (h.what === 'files' && !l.fresh) : h.do === 'more' && !l?.want) return undefined; // about something else
         const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 }); let ok = false;
         const use = async (name: string, input: object): Promise<{ ok: boolean; text: string }> => { const r = await run.exec({ callId: `media-${crypto.randomUUID()}`, name, input }); return { ok: r.ok, text: r.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n').replace(/^It did not work: /, '') }; };
@@ -73,7 +73,7 @@ export const mediaModule = (fake: Fake = {}) => defineModule({
         try {
           if (h.do === 'open') { const s = await open(l!.files, h.what === 'folder'); ok = s.startsWith('Opened'); return { ok, say: s }; }
           let input: object, note = ''; if (h.do === 'url') input = { url: h.url }; else { const w: Want = h.do === 'more' ? { ...l!.want!, ...(l!.want!.pictures || !l!.want!.videos ? { pictures: h.count, videos: 0 } : { pictures: 0, videos: h.count }) } : h; if (w.pictures > MOST.pictures || w.videos > MOST.videos) note = `I take at most ${MOST.pictures} pictures and ${MOST.videos} videos at a time.\n`; input = { about: w.about, pictures: Math.min(w.pictures, MOST.pictures), videos: Math.min(w.videos, MOST.videos), ...(w.shape ? { shape: w.shape } : {}) }; }
-          const r = await use('download_media', input); ok = r.ok; if (run.signal.aborted) { const n = partly.get(run.id)?.length ?? 0; return { ok: false, say: n ? `Stopped. ${n === 1 ? 'One file was' : `${n} files were`} finished before and stay${n === 1 ? 's' : ''} there.` : 'Stopped. Nothing was saved.' }; }
+          const r = await use('download_media', input); ok = r.ok; if (run.signal.aborted) { const n = partly.get(run.id)?.length ?? 0; return { ok: false, why: 'stopped', say: n ? `Stopped. ${n === 1 ? 'One file was' : `${n} files were`} finished before and stay${n === 1 ? 's' : ''} there.` : 'Stopped. Nothing was saved.' }; }
           if (!r.ok) return { ok, say: r.text }; const files = last.get(o.conversationId)?.files ?? []; return { ok, say: `${note}${r.text}${'open' in h && h.open ? `\n${await open(files, false)}` : files.length === 1 ? '\nSay "open it" to see it.' : '\nSay "open them" to see them.'}` };
         } finally { run.finish(run.signal.aborted ? 'stopped' : ok ? 'done' : 'failed'); }
       },

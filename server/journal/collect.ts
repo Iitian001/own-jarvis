@@ -13,7 +13,7 @@ import { dayOf, SLOW, type Book } from './book.ts';
 import { asked, CUT, leftOut, mask, programsIn, reasonOf, whole } from './words.ts';
 
 /** While it is going on: raw words, only in memory. */
-type Open = { id: string; ts: number; t0: number; raw: string; own: boolean; source: JournalSource; conversationId?: string; runId?: string; missionId?: string; way: JournalWay; steps: { what: string; ms: number; ok: boolean; why?: string; on: JournalStep['on'] }[]; apps: Set<string>; waited: number; no?: boolean; acted?: { ok: boolean; why: string }; protocol?: boolean; /** how the protocol ended */ ended?: ProtocolRun['state']; /** the model works on it */ turn?: boolean; speech?: { ms: number; engine: string; text: string }; result?: JournalResult; reason?: string; fault?: JournalRow['fault']; ms?: number; /** made by code, not by the owner: every word is checked */ foreign?: boolean };
+type Open = { id: string; ts: number; t0: number; raw: string; own: boolean; source: JournalSource; conversationId?: string; runId?: string; missionId?: string; way: JournalWay; steps: { what: string; ms: number; ok: boolean; why?: string; on: JournalStep['on'] }[]; apps: Set<string>; waited: number; no?: boolean; acted?: { ok: boolean; why: string }; protocol?: boolean; /** how the protocol ended */ ended?: ProtocolRun['state']; /** the model works on it */ turn?: boolean; /** a download or a poster: minutes are normal */ long?: boolean; speech?: { ms: number; engine: string; text: string }; result?: JournalResult; reason?: string; fault?: JournalRow['fault']; ms?: number; /** made by code, not by the owner: every word is checked */ foreign?: boolean };
 type Before = { id: string; key: string; end: number; result: JournalResult };
 const STEPS = 20, AGAIN = 60_000, AFTER = 250;
 /** Saying these twice is how they are used. */
@@ -72,7 +72,7 @@ export class Collector {
   private of(runId: string, conversationId?: string): Open | undefined { const o = (conversationId ? this.open.get(conversationId) : undefined) ?? this.runs.get(runId); if (o) o.runId ??= runId; return o; }
   private step(o: Open, s: Open['steps'][number]): void { if (!o.protocol && o.steps.length < STEPS) o.steps.push(s); }
   private lane(o: Open, r: Extract<FastResult, { handled: true }>): void {
-    o.way = r.lane === 'macro' ? 'recipe' : r.lane; this.end(o, r.ok ? 'done' : r.why ?? (o.ended === 'stopped' ? 'stopped' : o.no ? 'no' : r.lane === 'protocol' && !o.protocol ? 'unclear' : 'failed'), r.ok ? '' : r.say ?? '', r.ms);
+    o.way = r.lane === 'macro' ? 'recipe' : r.lane; if (r.long) o.long = true; this.end(o, r.ok ? 'done' : r.why ?? (o.ended === 'stopped' ? 'stopped' : o.no ? 'no' : r.lane === 'protocol' && !o.protocol ? 'unclear' : 'failed'), r.ok ? '' : r.say ?? '', r.ms);
   }
   private protocol(run: ProtocolRun): void {
     if (!this.on) return; let o = this.runs.get(run.id);
@@ -104,7 +104,7 @@ export class Collector {
     if (!o.runId && o.conversationId) o.runId = this.ctx.db.prepare('select id from runs where conversation_id=? and started>=? and mission_id is null order by started limit 1').pluck().get(o.conversationId, o.ts) as string | undefined;
     const steps = o.steps.map((s): JournalStep => ({ what: s.on === 'owner' ? s.what : clean(s.what, s.on === 'screen').slice(0, 120), ms: Math.round(s.ms), ok: s.ok, on: s.on, ...(s.why ? { why: clean(s.why) } : {}) }));
     this.book.add({
-      id: o.id, ts: o.ts, day: dayOf(o.ts), source: o.source, own: o.own, text, way: o.way, result: o.result!, reason: o.result === 'done' ? '' : clean(o.reason ?? ''), fault: o.fault ?? '', ms, waited, slow: o.result !== 'stopped' && ms - waited > SLOW[o.way], steps, apps: [...new Set([...programsIn([text, ...steps.map((s) => s.what)].join(' ')), ...o.apps].map((a) => a.toLowerCase()))].slice(0, 8), version: this.version,
+      id: o.id, ts: o.ts, day: dayOf(o.ts), source: o.source, own: o.own, text, way: o.way, result: o.result!, reason: o.result === 'done' ? '' : clean(o.reason ?? ''), fault: o.fault ?? '', ms, waited, slow: o.result !== 'stopped' && !o.long && ms - waited > SLOW[o.way], steps, apps: [...new Set([...programsIn([text, ...steps.map((s) => s.what)].join(' ')), ...o.apps].map((a) => a.toLowerCase()))].slice(0, 8), version: this.version,
       ...(o.speech ? { speech: { ms: Math.round(o.speech.ms), engine: o.speech.engine, ...(command(o.speech.text) !== key && whole(text) ? { heard: asked(o.speech.text, redact) } : {}) } } : {}), ...(o.runId ? { runId: o.runId } : {}), ...(o.conversationId ? { conversationId: o.conversationId } : {}), ...(o.missionId ? { missionId: o.missionId } : {}),
     });
     if (o.own && o.way !== 'mission') {
