@@ -13,19 +13,23 @@ import { nextOf } from '../schedule/when.ts';
 import { UNFINISHED } from './sort.ts';
 
 export type Senses = {
-  now(): number; /** when this laptop was started */ booted(): number;
+  now(): number; /** when this laptop was started */ booted(): Promise<number>;
   /** open windows; undefined = not known right now */ windows(): Promise<{ app: string; title: string }[] | undefined>;
   battery(): Promise<{ has: boolean; percent?: number; plugged?: boolean }>; downloads(): string | undefined; /** names of the networks this laptop is in */ networks(): Promise<string[]>;
 };
 const BEAT = 3000, SLEPT = 60_000, LATE = 30 * 60_000, BOOT = 15 * 60_000, low = (s: string): string => s.trim().toLowerCase();
 
+const powershell = (command: string): Promise<string | undefined> => new Promise((ok) => { execFile(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, timeout: 20_000 }, (e, out) => { ok(e ? undefined : out); }); });
+/** When the laptop was started. With "fast startup" the clock of Windows goes on over a shutdown, so its log of starts is asked first. */
+export async function bootTime(): Promise<number> {
+  const up = Date.now() - os.uptime() * 1000; if (process.platform !== 'win32') return up; const out = await powershell("[DateTimeOffset]::new((Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Microsoft-Windows-Kernel-Boot';Id=27} -MaxEvents 1 -ErrorAction Stop).TimeCreated).ToUnixTimeMilliseconds()"), at = Number(out?.trim()); return at > up && at <= Date.now() ? at : up;
+}
 /** Which networks. Windows is asked only when the network cards changed, because the question takes a second. */
 export function networkNames(): () => Promise<string[]> {
   let card = '', names: string[] = [];
   return async () => {
     const c = JSON.stringify(Object.entries(os.networkInterfaces()).flatMap(([n, l]) => (l ?? []).filter((a) => !a.internal).map((a) => `${n} ${a.family} ${a.address}`)).sort()); if (c === card) return names;
-    if (process.platform !== 'win32') return []; const ask = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const r = await new Promise<string[] | undefined>((ok) => { execFile(ask, ['-NoProfile', '-NonInteractive', '-Command', '(Get-NetConnectionProfile).Name'], { windowsHide: true, timeout: 20_000 }, (e, out) => { ok(e ? undefined : out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)); }); });
+    if (process.platform !== 'win32') return []; const r = (await powershell('(Get-NetConnectionProfile).Name'))?.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (r) { names = r; if (r.length && !r.some((n) => /^identifying/i.test(n))) card = c; } return names;
   };
 }
@@ -34,15 +38,17 @@ export class Starts {
   private list: () => Protocol[]; private fire: Fire; private s: Senses; private db: Db; /** true while a protocol opens and closes programs itself */ private stirring: () => boolean;
   private timer?: NodeJS.Timeout; private last = 0; private busy = false; private beats = 0; private apps?: Set<string>; private bat?: { low: Set<string>; plugged?: boolean }; private nets?: Set<string>; private files?: Map<string, string>; private seen?: Set<string>; private folder = '';
   constructor(db: Db, list: () => Protocol[], fire: Fire, senses: Senses, stirring: () => boolean) { this.db = db; this.list = list; this.fire = fire; this.s = senses; this.stirring = stirring; }
-  start(): void { this.last = this.s.now(); const go = (): void => { void this.beat().catch(() => {}).finally(() => { if (this.timer) this.timer = setTimeout(go, BEAT).unref(); }); }; this.timer = setTimeout(go, 1500).unref(); }
+  /** A little before the last look: what came due while Jarvis was off for a moment still starts, once. */
+  start(): void { const now = this.s.now(), seen = Number(kv.get(this.db, 'protocols.beat') ?? now); this.last = Math.min(now, Math.max(seen, now - LATE)); const go = (): void => { void this.beat().catch(() => {}).finally(() => { if (this.timer) this.timer = setTimeout(go, BEAT).unref(); }); }; this.timer = setTimeout(go, 1500).unref(); }
   close(): void { clearTimeout(this.timer); this.timer = undefined; }
   /** One look at everything that is asked for. */
   async beat(): Promise<void> {
     if (this.busy) return; this.busy = true;
     try {
-      const now = this.s.now(), before = this.last || now, all = this.list().filter((p) => p.on).flatMap((p) => p.starts.map((s) => ({ p, s }))), of = <T extends ProtocolStart['on']>(...on: T[]) => all.filter((y): y is { p: Protocol; s: Extract<Protocol['starts'][number], { on: T }> } => on.includes(y.s.on as T)); this.last = now; const slept = now - before > SLEPT, n = this.beats++;
-      for (const { p, s } of of('time')) { const at = nextOf(s.when, before, p.updated); if (at === null || at > now) continue; if (now - at <= LATE) this.fire(p, s, now - at > 2 * SLEPT); } // several missed ones are one start; much too late is no start
-      if (!n) { const boot = this.s.booted(), known = Number(kv.get(this.db, 'protocols.boot') ?? 0); if (Math.abs(boot - known) > 2 * 60_000) { kv.set(this.db, 'protocols.boot', String(Math.round(boot))); if (now - boot < BOOT) for (const { p, s } of of('boot')) this.fire(p, s, false); } } // Jarvis itself starting again is not the laptop starting
+      const now = this.s.now(), before = this.last || now, all = this.list().filter((p) => p.on).flatMap((p) => p.starts.map((s) => ({ p, s }))), of = <T extends ProtocolStart['on']>(...on: T[]) => all.filter((y): y is { p: Protocol; s: Extract<Protocol['starts'][number], { on: T }> } => on.includes(y.s.on as T)); this.last = now; const n = this.beats++, slept = n > 0 && now - before > SLEPT;
+      const times = of('time'); if (times.length && (n % 20 === 0 || times.some(({ p, s }) => { const at = nextOf(s.when, before, p.updated); return at !== null && at <= now; }))) kv.set(this.db, 'protocols.beat', String(now)); // before it starts: a restart in the middle does not start it twice
+      for (const { p, s } of times) { const at = nextOf(s.when, before, p.updated); if (at === null || at > now) continue; if (now - at <= LATE) this.fire(p, s, now - at > 2 * SLEPT); } // several missed ones are one start; much too late is no start
+      if (!n && of('boot').length) { const boot = await this.s.booted(), known = Number(kv.get(this.db, 'protocols.boot') ?? 0); if (Math.abs(boot - known) > 2 * 60_000) { kv.set(this.db, 'protocols.boot', String(Math.round(boot))); if (now - boot < BOOT) for (const { p, s } of of('boot')) if (p.updated < boot) this.fire(p, s, false); } } // Jarvis itself starting again is not the laptop starting
       if (slept) for (const { p, s } of of('wake')) this.fire(p, s, false);
       await Promise.all([this.programs(of('open', 'close')), n % 5 === 0 || slept ? this.power(of('battery', 'charger')) : undefined, this.download(of('download')), n % 3 === 0 || slept ? this.network(of('network')) : undefined]);
     } finally { this.busy = false; }

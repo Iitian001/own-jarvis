@@ -13,16 +13,16 @@ import { siteNamed } from '../fastlane/sites.ts';
 import { controlOf, type ScreenControl } from '../screen/control.ts';
 import { isOwnPage, type Win } from '../screen/desktop.ts';
 import { offLimits } from '../screen/review.ts';
-import { BROWSERS, Moved, sleep, Stopped, type Program } from '../screen/types.ts';
+import { BROWSERS, Moved, sleep, Stopped, type By, type Program } from '../screen/types.ts';
 import { makeBriefing } from '../tools/briefing.ts';
 import { dayStart, hhmm } from '../tools/calendar.ts';
 import { zone } from '../tools/info.ts';
 import { shareTools } from '../tools/shared.ts';
 import { target } from './words.ts';
 
-export type How = { origin: 'owner' | 'voice' | 'schedule'; /** the reason, when it starts by itself */ because?: string; conversationId?: string; signal?: AbortSignal };
-export type Result = { run: ProtocolRun; labels?: Labels };
-type Step = Protocol['steps'][number];
+export type How = { origin: 'owner' | 'voice' | 'schedule'; /** the reason, when it starts by itself */ because?: string; conversationId?: string; signal?: AbortSignal; /** a model asked for it: what it has seen counts for every step, and the steps are not the owner's own words */ parent?: RunHandle };
+export type Result = { run: ProtocolRun; /** what was asked to be told, without the rest */ said: string; labels?: Labels };
+type Step = Protocol['steps'][number]; type Hand = Job & { by: By };
 /** Nothing else may be used, and none of these can reach a model. */
 const TOOLS = ['volume', 'media', 'set_volume', 'media_control', 'set_brightness', 'lock_laptop', 'weather', 'sort_downloads', 'make_folder', 'move_file'];
 /** What an order may do when nobody asked just now: open, show, look for, play. Never write, press, close, send or change files. */
@@ -52,7 +52,7 @@ export class Runner {
   async go(p: Protocol, how: How): Promise<Result> {
     if (this.live.has(p.id)) throw new Error(`${p.name} is running already.`); const t0 = performance.now(), x = this.x, alone = !!how.because;
     const run: ProtocolRun = { id: randomUUID(), protocolId: p.id, name: p.name, ...(how.because ? { because: how.because } : {}), started: Date.now(), state: 'running', rows: p.steps.map((s) => ({ text: s.text, state: 'waiting' })) };
-    const make = (title: string, signal: AbortSignal | undefined): RunHandle => x.runs.create({ origin: how.origin, noModel: true, title, conversationId: how.conversationId, ownerText: p.steps.map((s) => s.text).join('. '), signal, tools: TOOLS, maxToolCalls: 60 });
+    const make = (title: string, signal: AbortSignal | undefined): RunHandle => x.runs.create({ origin: how.origin, noModel: true, title, conversationId: how.conversationId, ...(how.parent ? { parent: how.parent } : { ownerText: p.steps.map((s) => s.text).join('. ') }), signal, tools: TOOLS, maxToolCalls: 60 });
     const main = make(p.name, how.signal), said: string[] = [], seen: Labels[] = []; this.live.set(p.id, { run, handle: main }); const tell = (): void => x.bus.emit({ type: 'protocol.run', run: structuredClone(run) }); tell();
     const row = async (i: number, f: () => Promise<string | void>): Promise<boolean> => {
       const r = run.rows[i]!, t = performance.now(); if (main.signal.aborted) return false; r.state = 'running'; tell();
@@ -64,7 +64,7 @@ export class Runner {
     try {
       for (let a = 0; a < p.steps.length && !main.signal.aborted; ) {
         let b = a; while (b < p.steps.length && KIND[p.steps[b]!.do] !== 'bar') b++; const part = p.steps.slice(a, b).map((s, k) => ({ s, i: a + k })), of = (k: Kind) => part.filter((y) => KIND[y.s.do] === k), chains = new Map<string, typeof part>();
-        const screens = of('screen'), first = screens[0]?.i ?? Infinity, screen = screens.length ? this.screen(screens, main, run, row, alone, tell) : Promise.resolve();
+        const screens = of('screen'), first = screens[0]?.i ?? Infinity, screen = screens.length ? this.screen(screens, main, run, row, alone, tell, how.parent ? 'model' : 'owner') : Promise.resolve();
         for (const y of of('hand')) { const k = ['volume', 'brightness'].includes(y.s.do) ? y.s.do : y.s.do === 'media' ? (y.s.what !== 'pause' && y.i > first ? 'after' : 'media') : String(y.i); chains.set(k, [...(chains.get(k) ?? []), y]); } // "open Spotify and play" waits for Spotify
         await Promise.all([screen, ...[...chains].map(async ([k, l]) => { if (k === 'after') await screen; for (const y of l) await hand(y.i, y.s); })]);
         for (const y of [...of('late'), ...of('end')]) { if (alone && y.s.do === 'lock' && !(await this.rest(main, run, tell))) { await row(y.i, () => Promise.reject(new Skip('you were using the laptop'))); continue; } await hand(y.i, y.s); }
@@ -77,7 +77,7 @@ export class Runner {
       main.finish(run.state, run.summary); this.live.delete(p.id); x.db.prepare('insert into protocol_runs(id, protocol_id, started, body) values(?,?,?,?)').run(run.id, p.id, run.started, JSON.stringify({ ...run, summary: summary(run, []), rows: run.rows.map((r) => (r.note && seen.some((l) => l.private) && said.includes(r.note) ? { ...r, note: undefined } : r)) })); // what stood in the calendar is not kept
       x.db.prepare('delete from protocol_runs where id not in (select id from protocol_runs order by started desc limit 100)').run(); tell();
     }
-    const l = seen.filter((y) => y.untrusted || y.private); return { run, ...(l.length ? { labels: { untrusted: l.some((y) => y.untrusted), private: l.some((y) => y.private), urls: [...new Set(l.flatMap((y) => y.urls))], sites: [...new Set(l.flatMap((y) => y.sites))] } } : {}) };
+    const l = seen.filter((y) => y.untrusted || y.private); return { run, said: said.filter(Boolean).join(' '), ...(l.length ? { labels: { untrusted: l.some((y) => y.untrusted), private: l.some((y) => y.private), urls: [...new Set(l.flatMap((y) => y.urls))], sites: [...new Set(l.flatMap((y) => y.sites))] } } : {}) };
   }
 
   /* ---------- without the screen ---------- */
@@ -112,13 +112,13 @@ export class Runner {
     try { for (;;) { const s = await c.hands.ask('status'), k = (s.owner ?? 0) + (s.foreign ?? 0); if (k !== n || s.paused || this.x.gate.pending > 0 || s.desktop_ok === false) { n = k; since = Date.now(); } if (Date.now() - since >= ms) return true; if (Date.now() > end) return false; if (!run.holds && Date.now() - since < ms) { run.holds = 'I wait until you are not using the mouse and keyboard.'; tell(); } await sleep(Math.min(200, ms / 4 + 1), main.signal); } }
     finally { if (run.holds) { delete run.holds; tell(); } }
   }
-  private async screen(list: { s: Step; i: number }[], main: RunHandle, run: ProtocolRun, row: (i: number, f: () => Promise<string | void>) => Promise<boolean>, alone: boolean, tell: () => void): Promise<void> {
+  private async screen(list: { s: Step; i: number }[], main: RunHandle, run: ProtocolRun, row: (i: number, f: () => Promise<string | void>) => Promise<boolean>, alone: boolean, tell: () => void, by: By): Promise<void> {
     const c = this.control(); if (!c) { const why = controlOf(this.x.services)?.status().note ?? 'Screen control is not running.'; for (const y of list) await row(y.i, () => Promise.reject(new Error(why))); return; }
     if (alone && !(await this.rest(main, run, tell))) { for (const y of list) await row(y.i, () => Promise.reject(new Skip('you were using the laptop'))); return; }
     if (!c.desktop.knownApps.length) await c.programs(6000);
     try {
       await c.use(main, run.name, main.signal, async (signal) => {
-        const job = lanes.get(this.x.db)!.job(main, list.map((y) => y.s.text).join('. '), signal), had = new Set((await c.desktop.windows()).windows.map((w) => w.hwnd)); let lost = '';
+        const job: Hand = Object.assign(lanes.get(this.x.db)!.job(main, by === 'owner' ? list.map((y) => y.s.text).join('. ') : main.ownerText ?? '', signal), { by }), had = new Set((await c.desktop.windows()).windows.map((w) => w.hwnd)); let lost = '';
         const counts = async (): Promise<number> => { const s = await c.hands.ask('status'); return (s.owner ?? 0) + (s.foreign ?? 0); }; let hands = alone ? await counts() : 0;
         const calm = async (): Promise<void> => { if (!alone) return; const n = await counts(); if (n === hands) return; if (!(await this.rest(main, run, tell))) throw new Skip('you were using the laptop'); hands = await counts(); };
         for (let k = 0; k < list.length && !signal.aborted; k++) {
@@ -129,7 +129,7 @@ export class Runner {
           else if (s.do === 'order') await did(async () => {
             const h = instant(s.words, await this.around()); if (h?.kind === 'which') throw new Error(`I do not know which one: ${h.choices.join(', ')}.`); if (h?.kind !== 'do') throw new Error('I cannot do this now. What it needs is not open or not on this laptop.');
             if (alone && !h.acts.every((a) => ALONE.has(a.do))) throw new Skip('it needs you, so I do not do it by myself'); if (lost && h.acts.some((a) => BLIND.has(a.do)) && !['app', 'front', 'focus', 'path'].includes(h.acts[0]!.do)) throw new Skip(`"${lost}" did not work before it`);
-            for (const a of h.acts) await this.twice(() => job.act(a, 'owner'), c, signal); const what = await c.landed(signal); if (what) throw new Error(`${what} did not come to the front.`); return job.saidBack && !job.fromPage ? job.saidBack : undefined;
+            for (const a of h.acts) await this.twice(() => job.act(a, job.by), c, signal); const what = await c.landed(signal); if (what) throw new Error(`${what} did not come to the front.`); return job.saidBack && !job.fromPage ? job.saidBack : undefined;
           });
         }
         for (const w of (await c.desktop.windows()).windows) if (!had.has(w.hwnd)) this.opened.add(w.hwnd);
@@ -141,9 +141,9 @@ export class Runner {
   private async twice<T>(f: () => Promise<T>, c: ScreenControl, signal: AbortSignal): Promise<T> { try { return await f(); } catch (e) { if (!(e instanceof Moved)) throw e; await c.clear(signal); return f(); } }
   /** Open windows of a program by its name, front first. Never the page of Jarvis itself. */
   private named(name: string, all: Win[]): Win[] { const n = new Set(low([name, ...appNames(name)])); return all.filter((w) => w.title && !w.admin && !isOwnPage(w) && !/^(progman|workerw|shell_traywnd)$/i.test(w.class) && (low(windowNames(w.app, w.title)).some((y) => n.has(y)) || [...n].some((y) => w.title.toLowerCase() === y))); }
-  private async put(job: Job, w: { hwnd: number }, what: ProtocolPlace): Promise<void> { const windowId = String(w.hwnd); if (what !== 'min') await job.act({ do: 'focus', windowId }, 'owner'); await job.act({ do: 'window', what, windowId }, 'owner'); }
+  private async put(job: Hand, w: { hwnd: number }, what: ProtocolPlace): Promise<void> { const windowId = String(w.hwnd); if (what !== 'min') await job.act({ do: 'focus', windowId }, job.by); await job.act({ do: 'window', what, windowId }, job.by); }
   /** All programs are started one right after the other, then each window is taken as it comes. True: every one is there. */
-  private async opens(list: { s: Step & { do: 'open' }; i: number }[], c: ScreenControl, job: Job, signal: AbortSignal, row: (i: number, f: () => Promise<string | void>) => Promise<boolean>, calm: () => Promise<void>): Promise<boolean> {
+  private async opens(list: { s: Step & { do: 'open' }; i: number }[], c: ScreenControl, job: Hand, signal: AbortSignal, row: (i: number, f: () => Promise<string | void>) => Promise<boolean>, calm: () => Promise<void>): Promise<boolean> {
     const x = await this.around(), start = (await c.desktop.windows()).windows, had = new Set(start.map((w) => w.hwnd)), given = new Set<number>(), t0 = Date.now(); let fired!: () => void; const all = new Promise<void>((r) => { fired = r; }), placed: { name: string; place: ProtocolPlace; hwnd: number; rect: number[] }[] = []; let line: Promise<unknown> = Promise.resolve();
     /** The mouse and the front window are one: placing goes in turn, waiting does not. */
     const turn = <T>(f: () => Promise<T>): Promise<T> => { const p = line.then(f); line = p.catch(() => {}); return p; };
@@ -166,7 +166,7 @@ export class Runner {
       });
       return { s, go, done, act: target(s.name, x).act };
     });
-    for (const j of jobs) { if (!j.act) continue; try { signal.throwIfAborted(); await calm(); await this.twice(() => job.act(j.act!, 'owner'), c, signal); if (j.act.do === 'folder' || j.act.do === 'path') { const what = await c.landed(signal); if (what) throw new Error('it did not come to the front'); } j.go(j.act); } catch (e) { j.go(e instanceof Error ? e : new Error(String(e))); } }
+    for (const j of jobs) { if (!j.act) continue; try { signal.throwIfAborted(); await calm(); await this.twice(() => job.act(j.act!, job.by), c, signal); if (j.act.do === 'folder' || j.act.do === 'path') { const what = await c.landed(signal); if (what) throw new Error('it did not come to the front'); } j.go(j.act); } catch (e) { j.go(e instanceof Error ? e : new Error(String(e))); } }
     fired(); const ok = (await Promise.all(jobs.map((j) => j.done))).every(Boolean);
     // Some programs put their window back where it was last time, or replace a first small window. So look once more, and put it right.
     for (let n = 0; n < 2 && placed.length && !signal.aborted; n++) { await sleep(250, signal); const now = (await c.desktop.windows()).windows; for (const p of placed.filter((y) => y.place !== 'min')) { const w = now.find((y) => y.hwnd === p.hwnd) ?? this.named(p.name, now).find((y) => !placed.some((q) => q.hwnd === y.hwnd)); if (!w || (w.hwnd === p.hwnd && String(w.rect) === String(p.rect))) continue; await this.put(job, w, p.place).catch(() => {}); p.hwnd = w.hwnd; p.rect = (await c.desktop.windows()).windows.find((y) => y.hwnd === w.hwnd)?.rect ?? []; } }
@@ -174,15 +174,15 @@ export class Runner {
   }
   private closable(all: Win[]): { can: Win[]; not: Win[] } { const l = all.filter((w) => w.title && !isOwnPage(w) && !/^(progman|workerw|shell_traywnd)$/i.test(w.class) && !/^(textinputhost|shellexperiencehost|searchhost|startmenuexperiencehost|lockapp|jarvis-hands)\.exe$/i.test(w.app)), no = (w: Win): boolean => w.admin || offLimits({ ...w, program: w as Program }); return { can: l.filter((w) => !no(w)), not: l.filter(no) }; }
   /** Asks each window to close, as its X does, and looks which ones are still there. Unsaved work is never thrown away: the program asks the owner. */
-  private async shut(s: Extract<ProtocolStep, { do: 'close' | 'closeAll' }>, c: ScreenControl, job: Job, main: RunHandle, signal: AbortSignal, alone: boolean): Promise<string> {
+  private async shut(s: Extract<ProtocolStep, { do: 'close' | 'closeAll' }>, c: ScreenControl, job: Hand, main: RunHandle, signal: AbortSignal, alone: boolean): Promise<string> {
     const all = (await c.desktop.windows()).windows; let list: Win[], not: Win[] = [];
     if (s.do === 'closeAll') { const l = this.closable(all); list = s.mine ? l.can.filter((w) => this.opened.has(w.hwnd)) : l.can; not = s.mine ? [] : l.not; if (!list.length) return 'Nothing was open.'; }
     else {
       list = this.closable(this.named(s.name, all)).can;
-      if (!list.length) { const h = siteNamed(s.name) ? instant(`close ${s.name}`, await this.around()) : null; if (h?.kind !== 'do' || h.acts[0]?.do !== 'closeSite') return 'It was not open.'; if (alone) throw new Skip('it needs you, so I do not do it by myself'); await job.act(h.acts[0], 'owner'); return /no |not /i.test(job.saidBack ?? '') ? 'It was not open.' : ''; }
+      if (!list.length) { const h = siteNamed(s.name) ? instant(`close ${s.name}`, await this.around()) : null; if (h?.kind !== 'do' || h.acts[0]?.do !== 'closeSite') return 'It was not open.'; if (alone) throw new Skip('it needs you, so I do not do it by myself'); await job.act(h.acts[0], job.by); return /no |not /i.test(job.saidBack ?? '') ? 'It was not open.' : ''; }
     }
     const name = (w: Win): string => windowNames(w.app, w.title)[0] ?? w.app.replace(/\.exe$/i, ''), titles = list.map((w) => w.title.slice(0, 120));
-    if (alone) await this.x.gate.execute({ tool: 'protocol_close', args: { windows: titles }, risk: 2, kind: 'unclear', reversible: false, preview: `Close ${list.length === 1 ? 'this window' : `these ${list.length} windows`}?\n${titles.join('\n')}\nA program with unsaved work asks you first.`, binding: JSON.stringify(list.map((w) => w.hwnd)) }, { runId: main.id, origin: main.origin, labels: main.labels, signal }, () => {}, { title: `Close ${list.length === 1 ? titles[0]! : `${list.length} windows`}?` });
+    if (alone || job.by !== 'owner') await this.x.gate.execute({ tool: 'protocol_close', args: { windows: titles }, risk: 2, kind: 'unclear', reversible: false, preview: `Close ${list.length === 1 ? 'this window' : `these ${list.length} windows`}?\n${titles.join('\n')}\nA program with unsaved work asks you first.`, binding: JSON.stringify(list.map((w) => w.hwnd)) }, { runId: main.id, origin: main.origin, labels: main.labels, signal }, () => {}, { title: `Close ${list.length === 1 ? titles[0]! : `${list.length} windows`}?` });
     const refused: string[] = []; for (const w of list) { try { await c.act({ do: 'window', what: 'close', windowId: String(w.hwnd) }, 'desktop', { run: main, by: 'owner', ownerText: main.ownerText ?? '', signal }); } catch (e) { if (signal.aborted || e instanceof Stopped) throw e; refused.push(name(w)); } }
     let left = list; for (const end = Date.now() + 4000; ; await sleep(60, signal)) { const now = new Set((await c.desktop.windows()).windows.map((w) => w.hwnd)); left = list.filter((w) => now.has(w.hwnd)); if (!left.length || Date.now() > end) break; }
     if (left.length) throw new Error(`still open: ${[...new Set(left.map(name))].join(', ')}. ${left.length === 1 ? 'It' : 'They'} probably ask${left.length === 1 ? 's' : ''} whether to save your work`);

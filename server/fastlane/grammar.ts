@@ -176,7 +176,7 @@ export function instant(raw: string, x: Ctx): Hit {
   // The exact words first ("click buy now"), then without polite endings ("open chrome please").
   const h = single(t, raw.trim(), x) ?? (full !== t ? single(full, raw.trim(), x) : null); if (h) return h;
   // "open notepad and mute": only when every part is a complete instant command by itself.
-  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && raw.includes(',') ? command(raw.replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, parts = chain.split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 4) return null;
+  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && raw.includes(',') ? command(raw.replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, parts = chain.split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 12) return null;
   const hs = parts.map((p) => (/^(click|press|tap|select|type|close)/.test(p) ? null : single(p, p, x))); // parts that depend on the screen need a fresh look first
   if (hs.some((y) => y?.kind !== 'do' || y.acts.some((a) => a.do === 'finish'))) return null; return one(hs.flatMap((y) => (y as { acts: Act[] }).acts), 'chain');
 }
