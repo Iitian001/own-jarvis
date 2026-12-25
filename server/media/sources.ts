@@ -75,7 +75,7 @@ const root = (w: string): string => w.toLowerCase().replace(/(?:ies)$/, 'y').rep
 export const terms = (q: string): string[] => [...new Set((q.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((w) => !LITTLE.has(w)).map(root))];
 /** 0 = leave it out. Higher = fits better. */
 export function fits(it: Item, words: string[], asked: string, o: { shape?: 'wide' | 'tall'; mood?: boolean; must?: RegExp } = {}): number {
-  const all = `${it.title} ${it.text}`, title = it.title.toLowerCase(), text = all.toLowerCase(); if (NEVER.test(all) || (o.mood && (SAD.test(all) || DOOM.test(it.title.toLowerCase())))) return 0;
+  const all = `${it.title} ${it.text}`, title = it.title.toLowerCase(), text = all.toLowerCase(); if (NEVER.test(all) || (o.mood && (SAD.test(it.from === 'NASA' ? it.title : all) || DOOM.test(it.title.toLowerCase())))) return 0;
   if (o.must && !o.must.test(it.title)) return 0;
   for (const [i, r] of NOT.entries()) if (r.test(i < 5 || i > 6 ? all : it.title) && !r.test(asked) && (i !== 2 || r.test(it.title))) { if (i === 3 || i === 4) { if (r.test(it.title)) return 0; continue; } return 0; }
   if (!OLD.test(asked) && (OLD.test(it.title) || /mezzotint|engraving|oil on canvas|wellcome/i.test(all))) return 0;
