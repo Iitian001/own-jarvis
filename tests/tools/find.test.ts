@@ -6,6 +6,7 @@ import { autoAnswer, pairedPage, tempDir, testApp } from '../helpers.ts';
 
 const home = fs.realpathSync(tempDir()); process.env.HOME = home; process.env.USERPROFILE = home; process.env.XDG_DATA_HOME = path.join(home, 'share');
 const { default: tools } = await import('../../server/tools/module.ts');
+const { moveAll, plan } = await import('../../server/tools/tidy.ts'), { plan: sortPlan } = await import('../../server/protocols/sort.ts');
 
 const hands = (app: Awaited<ReturnType<typeof testApp>>, o: { untrusted?: boolean; origin?: 'owner' | 'agent' } = {}) => {
   const run = app.ctx.runs.create({ origin: o.origin ?? 'owner', conversationId: 'c' }); if (o.untrusted) run.mark({ untrusted: true });
@@ -49,4 +50,28 @@ test('Downloads tidy asks first, never deletes, keeps Undo, and outside text can
     const agent = hands(app, { origin: 'agent' }); assert.equal((await agent('tidy_downloads', {})).ok, false); assert.ok(fs.existsSync(pdf));
     yes.off(); app.core.safety.setMode('ask');
   } finally { await app.close(); }
+});
+
+const loose = (names: string[]): string => { const down = path.join(home, 'Downloads'); fs.rmSync(down, { recursive: true, force: true }); fs.mkdirSync(down, { recursive: true }); for (const n of names) fs.writeFileSync(path.join(down, n), n); return down; };
+test('a link named like a type folder is never used: nothing leaves Downloads', async () => {
+  const down = loose(['a.pdf', 'b.jpg']), away = fs.realpathSync(tempDir()); fs.symlinkSync(away, path.join(down, 'Documents'), 'junction');
+  assert.deepEqual(plan(down, () => false, Infinity).map((m) => m.to), [path.join('Pictures', 'b.jpg')]);
+  const did = await moveAll(down, [{ from: 'a.pdf', to: path.join('Documents', 'a.pdf'), kind: 'Documents' }], new AbortController().signal); // the link came after the question
+  assert.equal(did.left, 1); assert.deepEqual(fs.readdirSync(away), []); assert.ok(fs.existsSync(path.join(down, 'a.pdf')));
+  const app = await testApp([tools]); try {
+    const yes = autoAnswer(app, true), r = await hands(app)('tidy_downloads', {}); yes.off(); assert.equal(r.ok, true, r.text); assert.deepEqual(fs.readdirSync(away), []); assert.ok(fs.existsSync(path.join(down, 'a.pdf'))); assert.ok(fs.existsSync(path.join(down, 'Pictures', 'b.jpg')));
+  } finally { await app.close(); }
+});
+test('one file that does not go does not lose Undo, and an Undo stopped halfway can be finished', async () => {
+  const down = loose(['a.pdf', 'b.jpg', 'c.zip']), app = await testApp([tools]), real = fs.promises.rename; try {
+    fs.promises.rename = (async (a: string, b: string) => { if (String(a).endsWith('b.jpg')) throw new Error('EBUSY'); return real(a, b); }) as typeof real;
+    const yes = autoAnswer(app, true), did = await hands(app)('tidy_downloads', {}); yes.off(); fs.promises.rename = real;
+    assert.equal(did.ok, true, did.text); assert.match(did.text, /1 file stayed/); assert.ok(fs.existsSync(path.join(down, 'b.jpg'))); assert.ok(!fs.existsSync(path.join(down, 'Pictures')), 'no empty folder is left');
+    fs.writeFileSync(path.join(down, 'a.pdf'), 'another'); const half = await app.core.runs.undo(did.id); assert.equal(half.ok, false); assert.match(half.why ?? '', /1 file went back.*a\.pdf/s); assert.ok(fs.existsSync(path.join(down, 'c.zip')));
+    fs.rmSync(path.join(down, 'a.pdf')); assert.deepEqual(await app.core.runs.undo(did.id), { ok: true }); assert.equal(fs.readFileSync(path.join(down, 'a.pdf'), 'utf8'), 'a.pdf'); assert.deepEqual(fs.readdirSync(down).sort(), ['a.pdf', 'b.jpg', 'c.zip']);
+  } finally { fs.promises.rename = real; await app.close(); }
+});
+test('both ways to tidy use the same folders, and programs stay', () => {
+  const down = loose(['setup.exe', 'x.msi', 'go.bat', 'app.lnk', 'm.docm', 'a.pdf', 's.xlsx', 'p.pptx', 'z.7z', 'q.xyz']), l = plan(down, () => false, Infinity);
+  assert.deepEqual(l.map((m) => `${m.kind}/${m.from}`).sort(), ['Archives/z.7z', 'Documents/a.pdf', 'Other/q.xyz', 'Presentations/p.pptx', 'Spreadsheets/s.xlsx']); assert.equal(sortPlan, plan);
 });

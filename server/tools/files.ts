@@ -8,7 +8,7 @@ import type { Heavy } from './heavy.ts';
 import { laptop } from './os/os.ts';
 import { canRunCode, inside, startsItself, type Places } from './places.ts';
 import { finderOf } from './find.ts';
-import { planTidy, runTidy, tidyPreview, undoTidy } from './tidy.ts';
+import { count, moveAll, planTidy, tidyPreview, told, undoTidy, type Undo } from './tidy.ts';
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`);
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
@@ -39,14 +39,19 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
   };
   reg.register(defineTool({
     name: 'tidy_downloads', title: 'Tidy Downloads?', risk: 3, kind: 'write', reversible: true, flow: { persists: true }, timeoutMs: 60_000,
-    description: 'Move files in Downloads into type folders (Documents, Pictures, Videos, Music, Spreadsheets, Presentations, Archives). Folders, programs and unknown files stay. Never deletes. Always asks first. Outside text cannot start this.',
+    description: 'Move files in Downloads into type folders (Documents, Pictures, Videos, Music, Spreadsheets, Presentations, Archives, Other). Folders and programs stay. Never deletes. Always asks first. Outside text cannot start this.',
     input: z.object({}), preview: () => tidyPreview(planTidy(places)),
-    bind: () => { const plan = planTidy(places); return plan.moves.map((m) => `${m.from}>${m.to}:${print(m.from)}`).join('|') || plan.folder; },
+    bind: () => { const plan = planTidy(places); return plan.moves.map((m) => `${m.from}>${m.to}:${print(path.join(plan.folder, m.from))}`).join('|') || plan.folder; },
     run: async (_a, c) => {
       tidyOk(c); const plan = planTidy(places); if (!plan.moves.length) return tidyPreview(plan);
-      const did = await runTidy(plan); c.undoable(did); return `Moved ${did.moves.length} ${did.moves.length === 1 ? 'file' : 'files'} in Downloads. Nothing was deleted. Undo puts them back.`;
+      const { undo, left } = await moveAll(plan.folder, plan.moves, c.signal); c.undoable(undo); if (!undo.moves.length) throw new Error('I could not move any file. They may be open in another program.');
+      return `Moved ${count(undo.moves.length)} in Downloads: ${told(plan.moves, undo, left)} Nothing was deleted. Undo puts them back.`;
     },
-    undo: async (d) => { await undoTidy(d as { moves: { from: string; to: string; group: string }[]; made: string[] }); },
+    undo: async (d) => {
+      let u = d as unknown as Undo; const old = d as { moves: { from: string; to: string }[]; made: string[] }; // written by an older version, with whole paths
+      if (!u.root) { const root = path.dirname(old.moves[0]?.from ?? places.allow('Downloads')); u = { root, moves: old.moves.map((m) => [path.relative(root, m.from), path.relative(root, m.to)]), made: old.made.map((k) => path.relative(root, k)) }; }
+      await undoTidy({ ...u, root: places.allow(u.root) });
+    },
   }));
   ctx.http.route('GET /api/files/find', { query: z.object({ name: z.string().max(200).optional(), folder: z.string().max(1000).optional(), max: z.coerce.number().int().min(1).max(100).optional() }) }, async (r) => {
     const a = { name: r.query.name, folder: r.query.folder, max: r.query.max ?? 30 };
@@ -54,7 +59,7 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
     return { files: out.hits.map((h) => ({ path: h.path, size: size(h.size), changed: day(h.changed) })), found: out.found, how: out.how, ms: out.ms, ...(out.cut ? { note: 'I stopped early. A smaller folder gives a complete answer.' } : {}) };
   });
   ctx.http.route('GET /api/files/tidy', {}, () => {
-    try { const plan = planTidy(places); return { folder: plan.folder, moves: plan.moves, left: plan.left, note: 'This is only a look. Jarvis asks before it moves anything, and nothing is deleted. Outside text cannot start a tidy.' }; }
+    try { const plan = planTidy(places); return { folder: plan.folder, moves: plan.moves.map((m) => ({ from: path.join(plan.folder, m.from), to: path.join(plan.folder, m.to), group: m.kind })), left: plan.left, note: 'This is only a look. Jarvis asks before it moves anything, and nothing is deleted. Outside text cannot start a tidy.' }; }
     catch (e) { return { folder: '', moves: [], left: [], note: e instanceof Error ? e.message : String(e) }; }
   });
   finderOf(places);
