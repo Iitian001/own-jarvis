@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { X } from '@phosphor-icons/react';
 import type { HealthStatus, Settings as S, ToolInfo, VoicePart } from '../../../../shared/index.ts';
+import { inApp } from '../../lib/app.ts';
 import { defineView } from '../../lib/define-view.ts';
 import { clock, gb, when } from '../../lib/format.ts';
 import { api, bytes } from '../../lib/link.ts';
@@ -78,7 +79,7 @@ function Safety() {
     <h3>Folders Jarvis may use</h3>{folders.length ? <ul className="facts">{folders.map((f) => <li key={f}><span className="mono">{f}</span><button className="icon" aria-label={`Remove ${f}`} onClick={() => save('files', { folders: folders.filter((x) => x !== f) })}><X size={14} /></button></li>)}</ul> : <p className="muted">None chosen yet, so Jarvis cannot open your files.</p>}
     <form className="edit-line" onSubmit={(e) => { e.preventDefault(); const f = folder.trim().replace(/^"|"$/g, ''); if (f && !folders.includes(f)) { save('files', { folders: [...folders, f] }); setFolder(''); } }}><label>Add a folder<input className="field mono" value={folder} spellCheck={false} onChange={(e) => setFolder(e.target.value)} placeholder={'C:\\Users\\you\\Documents'} /></label><button disabled={!folder.trim()}>Add</button></form>
     <h3>Things you allowed for a while</h3>{grants.data?.length ? <ul className="facts">{grants.data.map((g) => <li key={g.id}><span>{name(g.tool)}, until {when(g.expires)}</span><button onClick={() => { void api('DELETE /api/grants/:id', { id: g.id }).then(grants.again, fail); }}>Take back</button></li>)}</ul> : <p className="muted">Nothing. When Jarvis asks about something harmless you can allow that kind for 30 days.</p>}
-    <h3>When this page is not in front</h3>{note === 'granted' ? <p className="muted">Windows shows a message when Jarvis needs you.</p> : note === 'denied' ? <p className="muted">Messages are blocked for this page. You can allow them from the icon left of the address.</p> : <button onClick={() => void Notification.requestPermission().then(setNote)}>Show a Windows message when Jarvis needs me</button>}</>;
+    <h3>When this page is not in front</h3>{inApp || note === 'granted' ? <p className="muted">Windows shows a message when Jarvis needs you.</p> : note === 'denied' ? <p className="muted">Messages are blocked for this page. You can allow them from the icon left of the address.</p> : <button onClick={() => void Notification.requestPermission().then(setNote)}>Show a Windows message when Jarvis needs me</button>}</>;
 }
 function Background() {
   const s = useStore((x) => x.settings!.background); return <><p className="lead">Off means Jarvis only uses your model when you ask for something. Plain reminders always work.</p><Switch label="Work when I am not asking" hint="Planned jobs and watchers may use your ChatGPT plan or keys. This uses up some of your limit." on={s.enabled} set={(enabled) => save('background', { enabled, ...(enabled ? {} : { proactive: false }) })} />

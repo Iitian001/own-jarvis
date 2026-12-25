@@ -8,6 +8,8 @@ import { AlreadyRunning } from './core/db.ts';
 /** Started by scripts/start.mjs, which picks the version, watches it and can go back. */
 const starter = process.send && Number(process.env.JARVIS_STARTER) || 0;
 const tell = (m: object): Promise<void> => new Promise((r) => { if (starter && process.connected) process.send!(m, () => r()); else r(); });
+/** The Jarvis program shows the page and asks for its own link; what is printed goes to a log file, where a link does not belong. */
+const IN_APP = process.env.JARVIS_APP === '1';
 const config = loadConfig(), runFile = path.join(config.dataDir, 'run.json');
 
 function openBrowser(url: string): void {
@@ -22,7 +24,7 @@ async function reuse(): Promise<boolean> {
     const r = JSON.parse(fs.readFileSync(runFile, 'utf8')) as { port: number; launchKey: string };
     const res = await fetch(`http://127.0.0.1:${r.port}/launch`, { method: 'POST', headers: { 'x-jarvis-launch': r.launchKey }, signal: AbortSignal.timeout(1500) });
     if (!res.ok) return false; const { url } = (await res.json()) as { url: string }; if (!url.startsWith(`http://127.0.0.1:${r.port}/#ticket=`)) return false; // some other program has the port now
-    console.log(`Jarvis is already running. Open: ${url}`); if (config.openBrowser) openBrowser(url); return true;
+    console.log(IN_APP ? 'Jarvis is already running.' : `Jarvis is already running. Open: ${url}`); if (config.openBrowser) openBrowser(url); return true;
   } catch { return false; }
 }
 
@@ -50,7 +52,7 @@ async function start(): Promise<void> {
   process.on('uncaughtException', (e) => { app.ctx.log.error('crash', e); close(1); });
 
   const url = app.link();
-  console.log(`\nJarvis is running.\n\n  ${url}\n\nThe link works once, for one minute. Run "npm start" again to get a new one.\nPress Ctrl+C here to stop Jarvis.\n`);
+  console.log(IN_APP ? 'Jarvis is running.' : `\nJarvis is running.\n\n  ${url}\n\nThe link works once, for one minute. Run "npm start" again to get a new one.\nPress Ctrl+C here to stop Jarvis.\n`);
   // The starter looks at the server first, and opens the page only once: after a restart the open page finds its way back by itself.
   if (starter) process.once('disconnect', () => close(0)); // the starter is gone, so its window is too
   if (starter) process.on('message', (m: { type?: string; open?: boolean }) => { if (m?.type === 'stop') close(0); else if (m?.type === 'go' && m.open && config.openBrowser) openBrowser(app.link()); });

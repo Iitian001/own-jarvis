@@ -63,9 +63,13 @@ LiveKit asks for this text:
 
 > livekit-wakeword. Copyright 2025-2026 LiveKit, Inc. This product includes software and machine learning models developed at LiveKit, Inc. (https://livekit.io/), including the pretrained encoders livekit-wakeword-encoder-standard and livekit-wakeword-encoder-micro and the models built from them. The source code and the model weights (*.onnx, *.tflite, encoders.tar.gz) are licensed under the Apache License, Version 2.0. The models were trained in part on synthetic speech. LiveKit makes no representation about how suitable they are for any particular use; see LICENSE for the warranty disclaimer.
 
-## Rust crates in the Windows screen helper
+## Rust crates in the Windows programs
 
-`native/bin/jarvis-hands.exe` is built from these. `proc-macro2`, `quote`, `syn`, `unicode-ident` and the `*-derive`, `-implement` and `-interface` crates only run while building.
+`native/bin/jarvis-hands.exe` (the screen helper) and `native/bin/jarvis.exe` (the Jarvis program) are built from these. `proc-macro2`, `quote`, `syn`, `unicode-ident` and the `*-derive`, `-macros`, `-implement` and `-interface` crates only run while building.
+
+`native/bin/WebView2Loader.dll` is Microsoft's own file from the WebView2 SDK. It comes with this text:
+
+> Copyright (C) Microsoft Corporation. All rights reserved. Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. The name of Microsoft Corporation, or the names of its contributors may not be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 <!-- list:rust -->
 | Name | Version | Licence | Source |
@@ -81,7 +85,12 @@ LiveKit asks for this text:
 | serde_json | 1.0.157 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/serde_json/1.0.157), serde-rs/json |
 | syn | 2.0.119 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/syn/2.0.119), dtolnay/syn |
 | syn | 3.0.10 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/syn/3.0.10), dtolnay/syn |
+| thiserror | 2.0.24 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/thiserror/2.0.24), dtolnay/thiserror |
+| thiserror-impl | 2.0.24 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/thiserror-impl/2.0.24), dtolnay/thiserror |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | [crates.io](https://crates.io/crates/unicode-ident/1.0.27), dtolnay/unicode-ident |
+| webview2-com | 0.39.1 | MIT | [crates.io](https://crates.io/crates/webview2-com/0.39.1), wravery/webview2-rs |
+| webview2-com-macros | 0.8.1 | MIT | [crates.io](https://crates.io/crates/webview2-com-macros/0.8.1), wravery/webview2-rs |
+| webview2-com-sys | 0.39.1 | MIT | [crates.io](https://crates.io/crates/webview2-com-sys/0.39.1), wravery/webview2-rs |
 | windows | 0.62.2 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/windows/0.62.2), microsoft/windows-rs |
 | windows-collections | 0.3.2 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/windows-collections/0.3.2), microsoft/windows-rs |
 | windows-core | 0.62.2 | MIT OR Apache-2.0 | [crates.io](https://crates.io/crates/windows-core/0.62.2), microsoft/windows-rs |

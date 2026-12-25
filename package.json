@@ -9,6 +9,9 @@
   },
   "scripts": {
     "start": "node scripts/start.mjs",
+    "app": "node scripts/app.mjs",
+    "app:remove": "node scripts/app.mjs remove",
+    "update": "node scripts/app.mjs update",
     "dev": "node scripts/start.mjs --dev",
     "build": "vite build --config web/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json",

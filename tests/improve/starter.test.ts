@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -21,3 +22,8 @@ for (const [mode, why, env] of [['throw', /did not start/, {}], ['hang', /did no
     await up(h.data, 'v1'); const st = readState(h.dir); assert.equal(st.active, 1); assert.match(st.bad['2']!, why); assert.match(st.note!.text, /Version 2 did not work, so I went back to version 1/); assert.equal(st.note!.level, 'warn'); await s.stop();
   });
 test('when every version is broken, the download itself runs', async () => { const h = smallHome(); addVersion(h, 1, 'deaf'); addVersion(h, 2, 'broken'); const s = go(h); await up(h.data, 'original'); assert.deepEqual(Object.keys(readState(h.dir).bad), ['1', '2']); await s.stop(); });
+test('started by the Jarvis program: when the program closes its end or is gone, the server puts everything away and leaves', async () => {
+  const h = smallHome(); addVersion(h, 1, 'ok'); let out = ''; const env: NodeJS.ProcessEnv = { ...process.env, JARVIS_DATA: h.data, JARVIS_NO_BROWSER: '1', JARVIS_APP: '1' }; for (const k of ['JARVIS_WEB_DIST', 'JARVIS_STARTER', 'NODE_OPTIONS', 'NODE_TEST_CONTEXT']) delete env[k];
+  const p = spawn(process.execPath, [path.join(h.home, 'scripts/start.mjs')], { env, stdio: ['pipe', 'pipe', 'pipe'] }), code = new Promise((r) => p.once('exit', r)); p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d));
+  await up(h.data, 'v1'); await wait(() => log(h.data).includes('go true'), 'the starter looked at it'); const back = go(h, ['--previous']); await up(h.data, 'original'); assert.equal(await back.code, 0, 'going back from a terminal works too'); p.stdin.end(); assert.equal(await code, 0, out); assert.equal(await who(h.data), ''); assert.ok(log(h.data).includes('stop original'));
+});

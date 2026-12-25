@@ -4,7 +4,7 @@
  */
 import type { BrainService, Lane, Look, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
-import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step } from '../screen/types.ts';
+import { Moved, OWN_APP, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step } from '../screen/types.ts';
 import { findControl } from '../screen/find.ts';
 import { lookText } from '../screen/module.ts';
 import { appNames, type Act, type Contact } from './grammar.ts';
@@ -68,7 +68,7 @@ export class Job {
   }
   private async start(name: string, by: By): Promise<void> {
     if (by !== 'owner' && (await this.instead(name, by))) return; const apps = await this.d.control.desktop.apps(), w = await this.d.control.desktop.windows(); const { windowNames } = await import('./grammar.ts');
-    const open = pick(name, w.windows.filter((x) => !x.admin).map((x) => ({ names: windowNames(x.app, x.title), x }))); if (open.kind === 'one' || (open.kind === 'many' && open.items.every((i) => i.x.app === open.items[0]!.x.app))) { await this.step({ do: 'focus', windowId: String((open.kind === 'one' ? open.item : open.items[0]!).x.hwnd) }, by); return; }
+    const open = pick(name, w.windows.filter((x) => !x.admin && !OWN_APP.test(x.app)).map((x) => ({ names: windowNames(x.app, x.title), x }))); if (open.kind === 'one' || (open.kind === 'many' && open.items.every((i) => i.x.app === open.items[0]!.x.app))) { await this.step({ do: 'focus', windowId: String((open.kind === 'one' ? open.item : open.items[0]!).x.hwnd) }, by); return; }
     const m = pick(name, apps.map((a) => ({ names: [...new Set([a.name, ...appNames(a.name)])], a }))); if (m.kind !== 'one') { const w = siteNamed(asked(name).name); if (w) return this.site(w.id, undefined, by); throw new Replan(`There is no program called "${name}".`); } await this.step({ do: 'app', name: m.item.a.name }, by);
   }
   /** "app Telegram" on a laptop without Telegram, or one whose owner chose its web version. A program that merely sounds alike is not it. */

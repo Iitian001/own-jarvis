@@ -13,6 +13,7 @@ const JOBS = [
   // GitHub's Windows has no graphics chip, so pages with the moving picture take minutes there. Only by hand; the same tests run on Linux for every change.
   { name: 'drawing', run: 'npm run test:e2e -- ui/joined ui/page ui/views', byHand: true, when: /^$/ },
   { name: 'start', run: 'node tests/windows/start-smoke.mjs', when: /^(server|web)\/|^tests\/windows\/start-smoke/ },
+  { name: 'app', run: 'node --import tsx tests/windows/app-live.ts pictures', when: /^(native|server\/screen)\/|^web\/src\/(App|lib\/(app|link|feel))|^scripts\/(app|start|versions)|^tests\/windows\/app-live/ },
   { name: 'tools', run: 'node tests/windows/tools-smoke.mjs', when: /^server\/(tools|schedule|mcp)\/|^tests\/windows\/tools-smoke/ },
   { name: 'hands', file: 'tests/windows/hands-selftest.ts', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
   { name: 'attack', file: 'tests/windows/hands-attack', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },

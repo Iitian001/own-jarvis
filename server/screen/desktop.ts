@@ -1,7 +1,7 @@
 /** Desktop lane: other programs on the owner's screen, through the native helper. */
 import type { Control, Look } from '../../shared/index.ts';
 import type { HandsApi, Msg } from './hands.ts';
-import { block, BROWSERS, chord, one, OWN_TITLE } from './review.ts';
+import { block, BROWSERS, chord, one, OWN_APP, OWN_TITLE } from './review.ts';
 import { Moved, nothing, OwnerMoved, Refused, Replan, sleep, Stopped, type At, type Driver, type Found, type Step } from './types.ts';
 
 type Item = [id: number, role: string, name: string, value: string, state: string, flags: number, x: number, y: number, w: number, h: number];
@@ -24,7 +24,7 @@ export function trouble(m: Msg): Error {
 }
 
 export type Win = { hwnd: number; title: string; app: string; class: string; pid: number; min: boolean; admin: boolean; rect: number[] };
-export const isOwnPage = (w: { title: string; app: string }): boolean => BROWSERS.test(w.app) && OWN_TITLE.test(w.title);
+export const isOwnPage = (w: { title: string; app: string }): boolean => OWN_APP.test(w.app) || (BROWSERS.test(w.app) && OWN_TITLE.test(w.title));
 /** One tab of one browser window. The number stays the same for as long as the tab lives. */
 export type Tab = { hwnd: number; id: number };
 /** The browser window in front: its own tabs, and the address of the page it shows. */

@@ -49,3 +49,5 @@ export const nothing = (lane: Lane, app = '', title = ''): Found => ({ lane, app
 export const sleep = (ms: number, s?: AbortSignal): Promise<void> => new Promise((ok, no) => { if (s?.aborted) return no(new Stopped()); const t = setTimeout(() => { s?.removeEventListener('abort', ab); ok(); }, ms); const ab = () => { clearTimeout(t); no(new Stopped()); }; s?.addEventListener('abort', ab, { once: true }); });
 /** Program names of browsers. Kept here because this file loads nothing else. */
 export const BROWSERS = /^(chrome|chromium|msedge|firefox|librewolf|waterfox|palemoon|basilisk|seamonkey|floorp|zen|mullvadbrowser|tor|brave|opera(_\w+|gx)?|vivaldi|arc|dia|comet|atlas|chatgpt ?atlas|helium|thorium|supermium|ungoogled-?chromium|cent(browser)?|slimjet|iridium|epic|yandex|whale|naver ?whale|maxthon|sidekick|sigmaos|wavebox|shift|avastbrowser|avgbrowser|ccleanerbrowser|securebrowser|ucbrowser|360(se|chrome)x?|qqbrowser|sogouexplorer|duckduckgo|iexplore|falkon|midori|konqueror|browser)(\.exe)?$/i;
+/** Our own window, the Jarvis program. Whatever its title says, nothing in it is ever pressed or typed. */
+export const OWN_APP = /^jarvis(\.exe)?$/i;

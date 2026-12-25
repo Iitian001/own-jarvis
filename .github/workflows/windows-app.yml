@@ -40,6 +40,7 @@ jobs:
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
+          list=$(node scripts/ci-jobs.mjs all | jq -c 'map(select(.name=="app"))') # TEMPORARY
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
   types:
@@ -69,3 +70,6 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
       - run: ${{ matrix.run }}
+      - if: always() && matrix.name == 'app'
+        uses: actions/upload-artifact@v4
+        with: { name: app-pictures, path: pictures, retention-days: 3 }

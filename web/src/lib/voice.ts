@@ -1,5 +1,6 @@
 /** The page's side of talking: loads the voice part once, keeps its state in the store, and starts it from a real click. */
 import type { VoiceControl, VoiceLink } from '../../../shared/index.ts';
+import { inApp } from './app.ts';
 import { link } from './link.ts';
 import { fail, setStore, store, useStore } from './store.ts';
 import { loadVoice, voiceInstalled } from './voice-slot.ts';
@@ -26,9 +27,10 @@ export async function micButton(): Promise<void> {
 }
 export async function voiceOn(): Promise<void> { try { const v = await ensureVoice(); if (v && (v.status.state === 'off' || v.status.state === 'error')) await v.start(); } catch (e) { fail(explain(e)); } }
 export const voiceOff = (): void => voice?.stop();
-const explain = (e: unknown): Error => { const n = (e as { name?: string })?.name; return n === 'NotAllowedError' ? new Error('The browser blocked the microphone. Click the icon left of the address, allow the microphone, then try again.') : n === 'NotFoundError' ? new Error('No microphone was found on this computer.') : e instanceof Error ? e : new Error(String(e)); };
-/** With "keep listening" on, voice starts at the first click: browsers allow sound only after one. */
+const explain = (e: unknown): Error => { const n = (e as { name?: string })?.name; return n === 'NotAllowedError' ? new Error(inApp ? 'Windows blocked the microphone. Open Windows Settings, Privacy, Microphone, and allow desktop apps. Then try again.' : 'The browser blocked the microphone. Click the icon left of the address, allow the microphone, then try again.') : n === 'NotFoundError' ? new Error('No microphone was found on this computer.') : e instanceof Error ? e : new Error(String(e)); };
+/** With "keep listening" on, voice starts at the first click: browsers allow sound only after one. In the Jarvis program it starts by itself, so "Hey Jarvis" works right after Windows starts. */
 export function autoVoice(): () => void {
   if (!voiceInstalled) { setStore({ voiceHere: false }); return () => {}; } setStore({ voiceHere: true });
+  if (inApp) { let done = false; const look = (s = store()) => { if (done || !s.settings) return; done = true; if (s.settings.voice.enabled && !voice) void voiceOn(); }, end = useStore.subscribe(look); look(); return end; }
   const f = () => { if (store().settings?.voice.enabled && !voice) void voiceOn(); off(); }, off = () => removeEventListener('pointerdown', f); addEventListener('pointerdown', f); return off;
 }
