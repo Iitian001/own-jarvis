@@ -22,8 +22,9 @@ fn fire(v: &[INPUT]) -> Result<(), String> {
     if n != v.len() { return Err("input_blocked".into()); }
     let t = now_ms();
     while OWN_SEEN.load(SeqCst) == before {
-        if now_ms() - t > 250 { crate::hooks::rehook(); return Err("hook_lost".into()); }
-        std::thread::yield_now();
+        // Another program's hook, or a watcher that hangs, may hold our own input up for as long as Windows lets it.
+        if now_ms() - t > 1000 { crate::hooks::rehook(); return Err(if watched() { "hook_lost" } else { "no_watcher" }.into()); }
+        if now_ms() - t < 20 { std::thread::yield_now() } else { std::thread::sleep(std::time::Duration::from_millis(1)) }
     }
     Ok(())
 }

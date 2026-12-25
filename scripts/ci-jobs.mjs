@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = /^(package(-lock)?\.json|\.npmrc|tsconfig\.json|shared\/|server\/(core\/|main\.ts)|scripts\/|tests\/helpers\.ts|\.github\/workflows\/windows-app\.yml)/, ANY = /^(server|shared|web|native|tests|scripts)\/|^(package(-lock)?\.json|\.npmrc|tsconfig\.json|THIRD_PARTY_NOTICES\.md|\.github\/workflows\/windows-app\.yml)$/;
 const JOBS = [
-  { name: 'gaps', file: 'tests/windows/watch-gaps.ts', when: ANY },
+  { name: 'watch', file: 'tests/windows/hands-watch.ts', when: ANY },
+  { name: 'screen', file: 'tests/windows/screen-live.ts', when: ANY },
+  { name: 'hands', file: 'tests/windows/hands-selftest.ts', when: ANY },
+  { name: 'attack', file: 'tests/windows/hands-attack', when: ANY },
+  { name: 'unitscreen', run: 'npm test -- /screen/ /fastlane/', when: ANY },
 ]; const _ALL = [
   { name: 'unit', run: 'npm test -- --not=/improve/ --not=/mail/ --not=/attack/', when: ANY },
   { name: 'unit2', run: 'npm test -- /mail/ /attack/', when: ANY },

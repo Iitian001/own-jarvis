@@ -60,6 +60,23 @@ test('no watcher = no control; switched off = no control; kill switch stops', as
     r.core.settings.ownerPatch({ screen: { enabled: false } }); await assert.rejects(r.act({ do: 'scroll', dy: 1 }), /switched off/); assert.deepEqual(r.d.log, []);
   } finally { await r.app.close(); }
 });
+test('the watcher is unheard for a moment: holds still, goes on by itself, and tells the reason only when it lasts', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail', [r.d.btn('Close', (d) => d.log.push('closed'))]); const id = r.d.front!.ctl[0]!.id; r.d.patience = 5000;
+    await r.c.use(r.run, 'x', r.run.signal, async (sg) => { r.d.watched = false; setTimeout(() => { assert.ok(!r.d.log.length, 'moved while nobody watched'); assert.equal(r.c.status().state, 'owner-has-control'); r.d.watched = true; }, 300); await r.c.act(at(id), 'desktop', { run: r.run, by: 'model', ownerText: '', signal: sg }); assert.equal(r.c.status().state, 'running'); }); assert.ok(r.d.log.includes('closed')); r.d.log.length = 0;
+    // The owner did something in that time: look again first, as always.
+    await r.c.use(r.run, 'x', r.run.signal, async (sg) => { r.d.watched = false; setTimeout(() => { r.d.owner++; r.d.watched = true; }, 100); await assert.rejects(r.c.act(at(id), 'desktop', { run: r.run, by: 'model', ownerText: '', signal: sg }), { name: 'Replan' }); }); assert.deepEqual(r.d.log, []);
+    // Unheard only just before the step reaches the hands.
+    const real = r.d.do.bind(r.d); let n = 0; r.d.do = async (s) => { if (!n++) { r.d.watched = false; setTimeout(() => { r.d.watched = true; }, 100); return { err: 'no_watcher', done: 0 }; } return real(s); }; await r.act({ do: 'scroll', dy: 1 }); assert.deepEqual(r.d.log, ['wheel'], 'once'); r.d.do = real; r.d.log.length = 0;
+    r.d.do = async (s) => { r.d.log.push('half'); return { fail: { err: 'no_watcher', at: 0, typed: 3 }, s }; }; await assert.rejects(r.act({ do: 'scroll', dy: 1 }), { name: 'OwnerMoved' }); assert.deepEqual(r.d.log, ['half'], 'a step that was half done is not repeated'); r.d.do = real; r.d.log.length = 0;
+    r.d.patience = 100; r.d.watched = false; await assert.rejects(r.act({ do: 'scroll', dy: 1 }), /do not touch anything\. The watcher ended: a test did that/); r.d.watched = true; await r.act({ do: 'scroll', dy: 1 }); assert.deepEqual(r.d.log, ['wheel']);
+  } finally { await r.app.close(); }
+});
+test('locked screen: waits, goes on after it, and gives up only when that lasts', async () => {
+  const r = await rig(); try {
+    r.d.win('mail.exe', 'Mail'); r.d.locked = true; setTimeout(() => { assert.deepEqual(r.d.log, []); r.d.locked = false; }, 250); await r.act({ do: 'scroll', dy: 1 }); assert.deepEqual(r.d.log, ['wheel']); r.d.locked = true; r.c.lockWaitMs = 200; await assert.rejects(r.act({ do: 'scroll', dy: 1 }), /screen is locked/); assert.deepEqual(r.d.log, ['wheel']);
+  } finally { await r.app.close(); }
+});
 test('look: passwords have no value, password windows are off limits, and what was seen is marked', async () => {
   const r = await rig(); try {
     r.d.win('mail.exe', 'Mail', [{ id: 7, role: 'edit', name: 'Password', value: 'hunter2', flags: 4 | 64 }]); const l = await r.look(); assert.ok(!JSON.stringify(l).includes('hunter2')); assert.ok(r.run.labels.private && r.run.labels.untrusted);
