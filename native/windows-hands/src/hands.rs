@@ -37,7 +37,7 @@ fn must(u: &Uia, act: &str, i: Option<&Item>, text: &str, h: isize) -> Option<&'
     if i.is_some_and(|i| i.password) && matches!(act, "type" | "set" | "key") { return Some("types into a password field") }
     let k = text.to_lowercase().replace(' ', ""); let has = |x: &str| k.split('+').any(|p| p == x);
     match act { "key" if has("win") || has("meta") || (has("alt") && (has("f4") || has("ctrl"))) || (has("shift") && (has("delete") || has("del"))) => Some("is a shortcut for Windows itself"), "key" if !matches!(k.as_str(), "enter" | "return" | "space") => None,
-        "click" if !text.starts_with("left") => None, "press" | "click" => i.and_then(|i| tickets::grave(i, &eyes::address(u, h, center(i)))), "key" => i.and_then(|i| tickets::grave(i, "")), _ => None }
+        "drag" if ["recycle bin", "papierkorb", "रीसायकल बिन"].iter().any(|x| k.contains(&x.replace(' ', ""))) => Some("deletes something"), "click" if !text.starts_with("left") => None, "press" | "click" => i.and_then(|i| tickets::grave(i, &eyes::address(u, h, center(i)))), "key" => i.and_then(|i| tickets::grave(i, "")), _ => None }
 }
 fn hash(t: &str) -> String { format!("text #{:016x}", t.bytes().fold(0xcbf29ce484222325u64, |a, b| (a ^ b as u64).wrapping_mul(0x100000001b3))) }
 /// The act in words for the approval. Text to type is told only as a number, so that a password is never echoed; the ticket itself keeps all of it.
@@ -46,6 +46,7 @@ fn click_what(s: &Value, x: i32, y: i32) -> String {
     let b = match s["button"].as_str() { Some(b @ ("right" | "middle")) => b, _ => "left" }; let n = s["count"].as_u64().unwrap_or(1).clamp(1, 3);
     if s["x"].is_i64() { format!("{b} {n} at {x},{y}") } else { format!("{b} {n}") }
 }
+fn drag_what(u: &Uia, a: (i32, i32), b: (i32, i32)) -> String { format!("{},{} to {},{} onto \"{}\"", a.0, a.1, b.0, b.1, eyes::at(u, b.0, b.1).map(|j| j.name).unwrap_or_default()) }
 /// Lets a step through, or says what it needs. Returns how long reading the form took, in ms (0 = not read).
 fn gate(u: &Uia, s: &Value, dry: bool, act: &str, i: Option<&Item>, h: isize, text: &str) -> R<f64> {
     let w = win::info(h); if win::off_limits(&w) { return Err(e("off_limits")) }
@@ -138,7 +139,7 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
         "move" | "wheel" => { if dry { return Ok(json!({})) } let (x, y) = if s["x"].is_i64() { (s["x"].as_i64().unwrap_or(0) as i32, s["y"].as_i64().unwrap_or(0) as i32) } else if act == "wheel" && s["id"].is_null() && s["q"].is_null() { input::cursor() } else { center(&target(u, s, true)?) }; can_act(win::at(x, y))?;
             if act == "move" { input::move_to(x, y).map_err(e)? } else { input::wheel(x, y, s["dx"].as_i64().unwrap_or(0) as i32, s["dy"].as_i64().unwrap_or(0) as i32).map_err(e)? } Ok(json!({})) }
         "drag" => { let n = |k: &str, j: usize| s[k][j].as_i64().unwrap_or(0) as i32; let (a, b) = ((n("from", 0), n("from", 1)), (n("to", 0), n("to", 1))); let h = win::at(a.0, a.1); can_act(h)?; can_act(win::at(b.0, b.1))?;
-            let i = eyes::at(u, a.0, a.1); let j = eyes::at(u, b.0, b.1); gate(u, s, dry, "drag", i.as_ref(), h, &format!("{},{} to {},{} onto \"{}\"", a.0, a.1, b.0, b.1, j.map(|j| j.name).unwrap_or_default()))?; if dry { return Ok(json!({})) } input::drag(a, b, s["ms"].as_u64().unwrap_or(120)).map_err(e)?; Ok(json!({})) }
+            let i = eyes::at(u, a.0, a.1); gate(u, s, dry, "drag", i.as_ref(), h, &drag_what(u, a, b))?; if dry { return Ok(json!({})) } input::drag(a, b, s["ms"].as_u64().unwrap_or(120)).map_err(e)?; Ok(json!({})) }
         "front" => { if dry { return Ok(json!({})) } win::front(s["hwnd"].as_i64().unwrap_or(0) as isize).map_err(e)?; Ok(json!({})) }
         "win" => { let h = match s["hwnd"].as_i64() { Some(h) if h != 0 => h as isize, _ => win_front() }; let what = s["what"].as_str().unwrap_or(""); can_act(h)?;
             if what == "close" { need(s, dry, &print("close", None, h, &win::info(h), ""), "", None, None)?; }
@@ -200,21 +201,22 @@ pub fn run(u: &Uia, m: &Value) -> Value {
 /// Everything code needs to judge a step, read from Windows now, plus the ticket to do exactly that. Touches nothing.
 /// `fresh`: a question to the owner is being prepared. Then every field is read from the window itself, and the ticket covers all of them.
 pub fn fact(u: &Uia, m: &Value) -> Value {
-    let s = &m["step"]; let act = s["do"].as_str().unwrap_or(""); let mut text = s["text"].as_str().unwrap_or(s["keys"].as_str().unwrap_or("")).to_string();
+    let s = &m["step"]; let act = s["do"].as_str().unwrap_or(""); let mut text = s["text"].as_str().unwrap_or(s["keys"].as_str().unwrap_or("")).to_string(); let mut one = false; // both ends of a drag in the same window
     let r = (|| -> R<(Option<Item>, isize)> { match act {
         "click" => { let (x, y, i) = point(u, s)?; text = click_what(s, x, y); Ok((i, win::at(x, y))) }
         "press" | "set" => { let i = target(u, s, s["ms"].is_u64())?; let h = root_of(&i); can_act(h)?; Ok((Some(i), h)) }
         "type" | "key" => { let h = unsafe { GetForegroundWindow().0 as isize }; can_act(h)?; Ok((eyes::focused(u), h)) }
+        "drag" => { let n = |k: &str, j: usize| s[k][j].as_i64().unwrap_or(0) as i32; let (a, b) = ((n("from", 0), n("from", 1)), (n("to", 0), n("to", 1))); let h = win::at(a.0, a.1); can_act(h)?; can_act(win::at(b.0, b.1))?; one = win::at(b.0, b.1) == h; text = drag_what(u, a, b); Ok((eyes::at(u, a.0, a.1), h)) }
         "win" => Ok((None, match s["hwnd"].as_i64() { Some(h) if h != 0 => h as isize, _ => unsafe { GetForegroundWindow().0 as isize } })),
         o => Err(e(format!("unknown_step {o}"))) } })();
     let (i, h) = match r { Ok(x) => x, Err(v) => return v }; let text = text.as_str();
     let w = win::info(h); let i2 = if act == "key" && harmless_key(text) { None } else { i.as_ref() }; let at = i.as_ref().map(center); let fresh = m["fresh"] == true;
-    let show = if act == "win" { print("close", None, h, &w, "") } else { print(act, i2, h, &w, &if act == "click" { text.to_string() } else { what(act, text) }) };
+    let show = if act == "win" { print("close", None, h, &w, "") } else { print(act, i2, h, &w, &if act == "click" || act == "drag" { text.to_string() } else { what(act, text) }) };
     let form = fresh.then(|| eyes::form(u, h, at)); let blind = form.as_ref().is_some_and(|f| f.blind); let ms = form.as_ref().map(|f| f.ms);
     let (doc, fields) = match &form { Some(f) => (json!(f.page), f.shown()), None => eyes::around(h, at, i.as_ref().map(|i| i.id)) };
     let (path, pkg) = if i2.is_some() { (show["path"].clone(), show["pkg"].clone()) } else { let p = win::behind(&w, i.as_ref().map(|i| i.pid).unwrap_or(0)); (json!(p.0), json!(p.1)) };
     let free = if act == "win" { s["what"] != "close" } else { harmless(act, i2, text, &w.app) };
-    let mut v = json!({"app":w.app,"path":path,"pkg":pkg,"title":w.title,"class":w.class,"hwnd":h,"item":i.as_ref().map(eyes::rec),"doc":doc,"fields":fields,"blind":blind,"form_ms":ms,"fp":show,"free":free});
+    let mut v = json!({"app":w.app,"path":path,"pkg":pkg,"title":w.title,"class":w.class,"hwnd":h,"item":i.as_ref().map(eyes::rec),"doc":doc,"fields":fields,"blind":blind,"form_ms":ms,"fp":show,"free":free,"same":one});
     if win::off_limits(&w) && act != "win" { v["off_limits"] = json!(true) } else if !free { let p = pass(&show, if act == "win" { "" } else { text }, if act == "win" { None } else { must(u, act, i2, text, h) }, fresh, if act == "win" { None } else { form }); for (k, x) in p.as_object().unwrap() { v[k] = x.clone() } }
     v
 }

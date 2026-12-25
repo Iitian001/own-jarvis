@@ -19,7 +19,7 @@ export function trouble(m: Msg): Error {
   const never: Record<string, string> = { other_computer: 'That is on another computer. I open only files on this one.', bad_target: 'I can open only web pages, Windows settings, programs in the Start menu and files on this computer.', off_limits: 'Password, security and command windows are off limits.' };
   if (never[code]) return new Refused('block', never[code]); if (code === 'must_ask') return new Refused('now', `This ${m.why ?? 'needs your yes'}, so I do it only after you say yes.`);
   if (fixed[code]) return new Refused('now', fixed[code]);
-  const soft: Record<string, string> = { not_found: 'I cannot find that on the screen.', gone: 'That is no longer on the screen.', ambiguous: `Two things match: ${m.line ?? ''}`, covered: `Something covers it: ${m.found ?? ''}`, disabled: 'That is switched off right now.', changed: 'The target changed.', needs_approval: 'The target changed.', form_changed: 'What is filled in changed after you said yes.', form_unreadable_and_something_was_done_since: 'I cannot read every field there, and something was done since you said yes.', ticket_unknown_or_spent: 'That yes was used already.', ticket_expired: 'That took too long, so the permission ran out.', not_in_start_menu: 'That program is not in the Start menu.', window_changed: 'Another window came to the front while I was typing.', focus_failed: 'The field did not take the cursor.', value_differs: 'The field shows something else than I typed.', timeout: 'It took too long.', not_activated: 'Windows kept another window in front.', no_window: 'That window is gone.' };
+  const soft: Record<string, string> = { not_found: 'I cannot find that on the screen.', gone: 'That is no longer on the screen.', ambiguous: `Two things match: ${m.line ?? ''}`, covered: `Something covers it: ${m.found ?? ''}`, disabled: 'That is switched off right now.', changed: 'The target changed.', needs_approval: 'The target changed.', form_changed: 'What is filled in changed after you said yes.', form_unreadable_and_something_was_done_since: 'I cannot read every field there, and something was done since you said yes.', ticket_unknown_or_spent: 'That yes was used already.', ticket_expired: 'That took too long, so the permission ran out.', not_in_start_menu: 'That program is not in the Start menu.', window_changed: 'Another window came to the front while I was typing.', focus_failed: 'The field did not take the cursor.', value_differs: 'The field shows something else than I typed.', timeout: 'It took too long.', not_activated: 'Windows kept another window in front.', one_screen: 'There is only one screen.', no_window: 'That window is gone.' };
   return new Replan(soft[code] ?? `It did not work (${code}${m.msg ? ': ' + m.msg : ''}).`);
 }
 
@@ -121,12 +121,19 @@ export class Desktop implements Driver {
     }
     return r as Msg & { items: Item[] };
   }
+  /** Where the screen stands now, to see later whether anything happened. */
+  async mark(): Promise<{ front: number; gen?: number }> { const [w, l] = await Promise.all([this.windows(), this.h.ask('list', { items: true, max: 0 })]); return { front: w.front, gen: l.gen as number | undefined }; }
+  /** Has another window come to the front, or has anything in this one changed since then? undefined: cannot be told. */
+  async changed(m: { front: number; gen?: number }): Promise<boolean | undefined> { if ((await this.windows()).front !== m.front) return true; if (m.gen === undefined) return undefined; const l = await this.h.ask('list', { since: m.gen, max: 1 }); return !!l.lines?.length || !!l.gone?.length; }
   async look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look> {
-    await this.aside(o.signal); const r = await this.items(o.signal);
+    await this.aside(o.signal); const r = await this.items(o.signal), all = await this.windows();
     const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));
     const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) ? page : undefined;
-    const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls };
-    if (o.picture) { const s = await this.h.ask('shot', { full: true, half: true, q: 60 }); if (s.jpeg) look.jpeg = { data: s.jpeg as string, width: s.w as number, height: s.h as number }; }
+    const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls,
+      windows: all.windows.filter((w) => w.hwnd !== r.hwnd && !isOwnPage(w) && w.class !== 'Progman').slice(0, 15).map((w) => ({ id: String(w.hwnd), title: one(w.title, 80), app: w.app, min: w.min })) };
+    if (o.picture) {
+      const s = await this.h.ask('shot', { full: true, half: true, q: 60 }); if (s.jpeg) look.jpeg = { data: s.jpeg as string, width: s.w as number, height: s.h as number, ...(s.rect ? { x: s.rect[0] as number, y: s.rect[1] as number, scale: 2 } : {}) };
+    }
     return look;
   }
   private at(a: At): Msg { return 'ref' in a ? { id: Number(a.ref.replace(/^d/, '')) } : 'name' in a ? { name: a.name, ...(a.role ? { role: a.role } : {}) } : { x: Math.round(a.x), y: Math.round(a.y) }; }
@@ -135,6 +142,7 @@ export class Desktop implements Driver {
       case 'press': { const t = this.at(s.at); return 'x' in s.at || s.button === 'right' || s.count === 2 ? { do: 'click', ...t, button: s.button ?? 'left', count: s.count ?? 1 } : { do: 'press', ...t }; }
       case 'type': return s.into ? { do: 'set', ...this.at(s.into), text: s.text, ...(s.replace === false ? { add: true } : {}) } : { do: 'type', text: s.text };
       case 'keys': return { do: 'key', keys: chord(s.chord) };
+      case 'drag': { const p = (a: At): number[] => { if (!('x' in a)) throw new Replan('I need the exact place for that.'); return [Math.round(a.x), Math.round(a.y)]; }; return { do: 'drag', from: p(s.from), to: p(s.to), ms: 250 }; }
       case 'window': return { do: 'win', what: s.what, ...(s.windowId ? { hwnd: Number(s.windowId) } : {}) };
       default: return { do: s.do };
     }
@@ -151,13 +159,14 @@ export class Desktop implements Driver {
     }
     if (s.do !== 'focus' && !(s.do === 'window' && (s.windowId || s.what === 'desktop'))) await this.aside(signal);
     if (s.do === 'focus' || s.do === 'scroll') { const w = await this.windows(), x = w.windows.find((x) => String(x.hwnd) === (s.do === 'focus' ? s.windowId : String(w.front))); if (!x && s.do === 'focus') throw new Replan('That window is gone.'); return { ...nothing('desktop', x?.app, x?.title), opaque: false, id: String(x?.hwnd ?? 0), ticket: { windowId: String(x?.hwnd ?? 0) } }; }
-    const step = this.step(s); if (s.do === 'press' || s.do === 'type') await this.items(signal, 1); // the list must belong to the window in front
+    let spot: Step = s; if (s.do === 'drag') { const at = async (a: At): Promise<At> => { if (!('ref' in a)) return a; const i = (await this.items(signal, MANY)).items.find((i) => `d${i[0]}` === a.ref); if (!i) throw new Replan('That is no longer on the screen.'); return { x: i[6] + i[8] / 2, y: i[7] + i[9] / 2 }; }; spot = { ...s, from: await at(s.from), to: await at(s.to) }; }
+    const step = this.step(spot); if (s.do === 'press' || s.do === 'type') await this.items(signal, 1); // the list must belong to the window in front
     const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); return this.read(s, step, r);
   }
   private read(s: Step, step: Msg, r: Msg): Found {
     const app = r.app as string, title = one(r.title as string), i = r.item as Item | null, doc = r.doc as [string, string] | null, web = BROWSERS.test(app) || /^https?:\/\/(127\.|localhost|\[::1\])/i.test(doc?.[1] ?? ''); // our own page counts as a page in whatever shows it
     const content = (r.fields as [string, string][]).filter(([, v]) => v !== doc?.[1]).map(([n, v]) => `  ${one(n) || 'field'}: ${block(v)}`).join('\n');
-    const base: Found = { ...nothing('desktop', app, title), ...(web && doc && /^https?:/.test(doc[1]) ? { url: doc[1] } : {}), ...(content ? { content } : {}), ...(r.path || r.pkg ? { program: { path: r.path as string, pkg: r.pkg as string } } : {}), ...(r.mustAsk ? { mustAsk: r.mustAsk as string } : {}), ...(r.blind ? { blind: true } : {}),
+    const base: Found = { ...nothing('desktop', app, title), ...(web && doc && /^https?:/.test(doc[1]) ? { url: doc[1] } : {}), ...(content ? { content } : {}), ...(r.path || r.pkg ? { program: { path: r.path as string, pkg: r.pkg as string } } : {}), ...(r.mustAsk ? { mustAsk: r.mustAsk as string } : {}), ...(r.blind ? { blind: true } : {}), ...(r.class ? { class: r.class as string } : {}), ...(r.same ? { within: true } : {}),
       ticket: { step, ...(r.ticket ? { pass: r.ticket as string, asked: r.asked as boolean } : {}), windowId: String(r.hwnd) } };
     if (s.do === 'window') return { ...base, opaque: false, id: String(r.hwnd) }; if (!i) return base;
     const [id, role, raw, value, , f, x, y, w, h] = i, name = one(raw), pw = !!(f & F.password);

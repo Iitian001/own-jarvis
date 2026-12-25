@@ -163,9 +163,13 @@ pub fn build(u: &Uia, h: isize) -> Model { unsafe {
         }
     }
     if ok { err.clear() }
+    // A dialog hangs under its window too, so a walk from both finds it twice. Everything in it would then look like two things with one name.
+    let mut seen = std::collections::HashSet::new(); items.retain(|i: &Item| seen.insert(i.id));
     let w = crate::win::info(h);
     Model { hwnd: h, title: w.title, app: w.app, items, built: started, build_us: t.elapsed().as_micros() as u64, err, ..Default::default() }
 } }
+/// Hardly more than the frame: title bar, its menu and the three buttons.
+fn thin(m: &Model) -> bool { m.items.iter().filter(|i| !matches!(i.role, "titlebar" | "menubar" | "window" | "pane")).count() < 7 }
 /// Swaps in a new model, keeping "changed since" numbers so the brain only reads what moved.
 fn publish(mut m: Model) {
     let mut g = MODEL.write().unwrap();
@@ -194,14 +198,16 @@ pub fn start() {
     std::thread::spawn(|| { mta();
         let mut told = false; let u = loop { match new_uia() { Ok(u) => break u, Err(e) => { if !told { told = true; send(json!({"ev":"error","where":"uia","msg":e.to_string()})) } std::thread::sleep(Duration::from_secs(1)) } } };
         let s: IUIAutomationStructureChangedEventHandler = Sink.into(); let p: IUIAutomationPropertyChangedEventHandler = s.cast().unwrap(); let e: IUIAutomationEventHandler = s.cast().unwrap(); let f: IUIAutomationFocusChangedEventHandler = s.cast().unwrap();
-        let (mut sub, mut cur, mut focus_on): (Option<IUIAutomationElement>, isize, bool) = (None, 0, false);
+        let (mut sub, mut cur, mut focus_on): (Option<IUIAutomationElement>, isize, bool) = (None, 0, false); let mut since = Instant::now();
         loop {
-            { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(1000)).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
-            let on = WATCH.load(SeqCst);
+            // Settings, File Explorer and other programs put their content in a moment after the window, and do not always tell. So a window that is new in front, or still almost empty, is read again by itself.
+            let young = cur != 0 && since.elapsed().as_secs() < 12 && (since.elapsed().as_millis() < 1500 || MODEL.read().unwrap().as_ref().is_some_and(|m| m.hwnd == cur && thin(m)));
+            { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(if young { 250 } else { 1000 })).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
+            let on = WATCH.load(SeqCst); if young && on && DIRTY_AT.load(SeqCst) == 0 { dirty(0) }
             let fg = if on { let h = unsafe { GetForegroundWindow().0 as isize }; FG.store(h, SeqCst); h } else { 0 };
             if fg != cur { unsafe {
                 if let Some(o) = sub.take() { let _ = u.0.RemoveStructureChangedEventHandler(&o, &s); let _ = u.0.RemovePropertyChangedEventHandler(&o, &p); let _ = u.0.RemoveAutomationEventHandler(UIA_Window_WindowOpenedEventId, &o, &e); let _ = u.0.RemoveAutomationEventHandler(UIA_Text_TextChangedEventId, &o, &e); }
-                cur = fg;
+                cur = fg; since = Instant::now();
                 if !on && focus_on { let _ = u.0.RemoveFocusChangedEventHandler(&f); focus_on = false }
                 if fg != 0 {
                     { let mut w = WARM.lock().unwrap(); if let Some(i) = w.iter().position(|m| m.hwnd == fg) { let m = w.remove(i); drop(w); publish(m) } } // last known list at once, marked by its age

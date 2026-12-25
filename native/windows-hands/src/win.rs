@@ -88,5 +88,20 @@ pub fn arrange(h: isize, what: &str) -> std::result::Result<(), String> { unsafe
     let w = HWND(h as _); if what != "desktop" && !IsWindow(Some(w)).as_bool() { return Err("no_window".into()) }
     match what { "min" => { let _ = ShowWindowAsync(w, SW_MINIMIZE); } "max" => { let _ = ShowWindowAsync(w, SW_MAXIMIZE); } "restore" => { let _ = ShowWindowAsync(w, SW_RESTORE); }
         "close" => PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|e| e.to_string())?,
-        "desktop" => crate::input::chord("win+d")?, _ => return Err(format!("unknown window action {what}")) } Ok(())
+        "desktop" => crate::input::chord("win+d")?,
+        "left" | "right" | "top" | "bottom" | "topleft" | "topright" | "bottomleft" | "bottomright" | "center" | "next" => place(w, what)?, _ => return Err(format!("unknown window action {what}")) } Ok(())
 } }
+/// Puts a window on a half, a quarter or the middle of its screen, or in the middle of the next screen. By numbers, not with Windows key shortcuts: those depend on settings and open a chooser that takes the keyboard.
+unsafe fn place(w: HWND, what: &str) -> std::result::Result<(), String> {
+    if IsIconic(w).as_bool() || IsZoomed(w).as_bool() { let _ = ShowWindow(w, SW_RESTORE); }
+    let area = |m: HMONITOR| { let mut i = MONITORINFO { cbSize: 40, ..Default::default() }; let _ = GetMonitorInfoW(m, &mut i); i.rcWork };
+    let mut m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+    if what == "next" { unsafe extern "system" fn cb(m: HMONITOR, _d: HDC, _r: *mut RECT, l: LPARAM) -> BOOL { (*(l.0 as *mut Vec<HMONITOR>)).push(m); TRUE }
+        let mut v: Vec<HMONITOR> = vec![]; let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut v as *mut _ as isize)); if v.len() < 2 { return Err("one_screen".into()) } let k = v.iter().position(|x| *x == m).unwrap_or(0); m = v[(k + 1) % v.len()]; }
+    let a = area(m); let (aw, ah) = (a.right - a.left, a.bottom - a.top); let mut r = RECT::default(); GetWindowRect(w, &mut r).map_err(|e| e.message())?; let (ww, wh) = ((r.right - r.left).min(aw), (r.bottom - r.top).min(ah));
+    let (x, y, cx, cy) = if matches!(what, "center" | "next") { (a.left + (aw - ww) / 2, a.top + (ah - wh) / 2, ww, wh) } else {
+        let (l, rt, t, b) = (what.ends_with("left"), what.ends_with("right"), what.starts_with("top"), what.starts_with("bottom")); let cx = if l || rt { aw / 2 } else { aw }; let cy = if t || b { ah / 2 } else { ah }; (if rt { a.right - cx } else { a.left }, if b { a.bottom - cy } else { a.top }, cx, cy) };
+    // Windows adds an invisible border. Without it two halves would leave a gap.
+    let mut v = RECT::default(); let edge = if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut v as *mut _ as _, 16).is_ok() && v.right > v.left { (v.left - r.left, v.top - r.top, r.right - v.right, r.bottom - v.bottom) } else { (0, 0, 0, 0) };
+    SetWindowPos(w, None, x - edge.0, y - edge.1, cx + edge.0 + edge.2, cy + edge.1 + edge.3, SWP_NOZORDER | SWP_NOACTIVATE).map_err(|e| e.message())
+}

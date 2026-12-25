@@ -7,7 +7,7 @@ import { Desktop, isOwnPage, type Strip, type Tab, type Win } from './desktop.ts
 import { extras } from './extras.ts';
 import { findControl } from './find.ts';
 import { programId } from './programs.ts';
-import { block, BROWSERS, describe, gateAction, host, norm, offLimits, one, review, type Policy } from './review.ts';
+import { block, BROWSERS, chord, describe, fileName, inFolder, gateAction, host, norm, offLimits, one, review, type Policy } from './review.ts';
 import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
 
 export type BrowserLane = Driver & { close(): Promise<void>; readonly open: boolean };
@@ -33,7 +33,7 @@ export class ScreenControl {
   /** How long the owner has to answer a question about the screen, and how long a yes for several steps lasts. */ askMs = 2 * 60_000;
   private cover?: Cover;
   /** Something was just opened from this window. Until the new window is in front, nothing may be pressed or typed: it would land in the old one. */
-  private opening?: { what: string; web: boolean; path: boolean; hwnd: number; title: string };
+  private opening?: { what: string; web: boolean; path: boolean; hwnd: number; title: string; /** the windows that were there before */ had: Set<number>; raised?: boolean }; /** when something last came to the front because of us */ private came = 0; /** the run that just opened the name of a file or folder for writing, and did nothing but type since */ private naming?: RunHandle;
   private linger?: NodeJS.Timeout; private watchOff?: NodeJS.Timeout; private frontWin?: { app: string; title: string }; private asked = new Map<string, string>(); private halts = 0; /** letters of the owner's own words a run has typed */ private typed = new WeakMap<RunHandle, number>();
   /** The run that used the hands last, until it ends; and runs whose picture of the screen is out of date because other work came in between. */
   private lately?: RunHandle; private stale = new WeakSet<RunHandle>(); private used = new WeakSet<RunHandle>(); private fronts = 0;
@@ -194,14 +194,33 @@ export class ScreenControl {
     const t0 = Date.now(), o = this.opening, name = o?.what.toLowerCase() ?? '';
     for (const end = t0 + ms; o && this.opening === o; await sleep(25, signal)) {
       const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front && x.title && !(o.web && isOwnPage(x))); // our own page changes its title when it asks something
-      if (f && (o.web ? BROWSERS.test(f.app) && (f.hwnd !== o.hwnd || f.title !== o.title) : f.hwnd !== o.hwnd || (o.path && f.title !== o.title))) { this.opening = undefined; return true; }
+      if (f && (o.web ? BROWSERS.test(f.app) && (f.hwnd !== o.hwnd || f.title !== o.title) : f.hwnd !== o.hwnd || (o.path && f.title !== o.title))) { this.opening = undefined; this.came = Date.now(); return true; }
+      // Windows sometimes keeps the old window in front and opens the new one behind it. Then we fetch it, once.
+      if (!o.raised && Date.now() - t0 > 900) { const fits = (x: Win): boolean => !!x.title && !x.admin && !isOwnPage(x) && x.hwnd !== w.front, back = w.windows.find((x) => fits(x) && !o.had.has(x.hwnd) && (!o.web || BROWSERS.test(x.app))) ?? (o.web || o.path || Date.now() - t0 < 2000 ? undefined : w.windows.find((x) => fits(x) && x.title.toLowerCase().endsWith(name))); if (back) { o.raised = true; await this.desktop.raise(back.hwnd, signal).catch((e: unknown) => { if (!(e instanceof Replan)) throw e; }); continue; } }
       // It was in front already (the same program, or a page with the same title), so nothing changes.
-      if (f && !sure && Date.now() - t0 > (o.web ? 3000 : 700) && (o.web ? BROWSERS.test(f.app) : !o.path && (f.title.toLowerCase().endsWith(name) || f.app.toLowerCase() === name + '.exe'))) { this.opening = undefined; return true; }
+      if (f && !sure && Date.now() - t0 > (o.web ? 3000 : 700) && (o.web ? BROWSERS.test(f.app) : !o.path && (f.title.toLowerCase().endsWith(name) || f.app.toLowerCase() === name + '.exe'))) { this.opening = undefined; this.came = Date.now(); return true; }
       if (Date.now() > end) { this.opening = undefined; return false; }
     }
     return true;
   }
 
+  /** Waits for a program, file or folder that was just started, so nobody is told "done" before its window is there. Pages are not waited for. What did not come, or undefined. */
+  async landed(signal: AbortSignal): Promise<string | undefined> { const o = this.opening; return o && !o.web && !(await this.arrived(signal, this.openWaitMs)) ? o.what : undefined; }
+  /** Right after a window came up, its text field may still be on its way. Waits for the cursor, and puts it into the only big text field when the program did not. */
+  private async cursor(who: Who): Promise<void> {
+    if (Date.now() - this.came > 6000) return; const t0 = Date.now(); let tried = false;
+    for (;; await sleep(50, who.signal)) {
+      const l = await this.desktop.look({ signal: who.signal }).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), at = l?.controls.find((c) => c.focused); if (at && (at.secret || /^(edit|document|combo|spinner)\b/.test(at.role))) return; if (Date.now() - t0 > 4000) return;
+      const big = l?.controls.filter((c) => /^document\b/.test(c.role)) ?? []; if (!tried && Date.now() - t0 > 700 && big.length === 1) { tried = true; await this.act({ do: 'press', at: { ref: big[0]!.ref } }, 'desktop', who); }
+    }
+  }
+  /** The control with this name, waited for while the window is still being drawn. Never a guess between two. */
+  async byName(lane: Lane, at: { name: string; role?: string }, type: boolean, signal: AbortSignal, ms = 4000): Promise<{ ref: string }> {
+    for (const end = Date.now() + ms; ; await sleep(60, signal)) {
+      const { hit, many } = findControl(await this.look(lane, { signal }), at.name, { type, role: at.role }); if (hit) return { ref: hit.ref };
+      if (many) throw new Replan(`More than one "${at.name}" is here${many.length > 1 ? `: ${many.slice(0, 4).join(', ')}` : ''}. Use its ref.`); if (Date.now() > end) throw new Replan(`I cannot find "${at.name}" on the screen.`);
+    }
+  }
   async look(lane: Lane, o: { picture?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
     if (o.picture && lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && offLimits({ ...w, program: w as Program }))) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
     if (lane === 'desktop') await this.arrived(o.signal, Math.min(2500, this.openWaitMs)); // still not there: then the look shows what is
@@ -217,10 +236,10 @@ export class ScreenControl {
     const t0 = performance.now(), d = this.driver(lane), signal = who.signal, run = who.run; s = structuredClone(s);
     // A recipe address made from the owner's words alone needs no second look. Once the run has seen anything private or from outside, the gate judges every address the owner did not dictate.
     if (s.do === 'open' && s.built && who.by !== 'owner' && (run.labels.untrusted || run.labels.private)) delete s.built;
-    if (await this.clear(signal) === 'owner') { this.cover = undefined; if (['press', 'type', 'keys'].includes(s.do)) throw new Moved(); } // the others do not depend on what was seen before
-    if (this.stale.has(run)) { if (['press', 'type', 'keys'].includes(s.do)) throw new Replan('Other work used the screen in between, so I look again first.'); this.stale.delete(run); }
-    if (lane === 'desktop' && ['press', 'type', 'keys', 'scroll', 'window'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
-    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0) };
+    if (await this.clear(signal) === 'owner') { this.cover = undefined; if (['press', 'type', 'keys', 'drag'].includes(s.do)) throw new Moved(); } // the others do not depend on what was seen before
+    if (this.stale.has(run)) { if (['press', 'type', 'keys', 'drag'].includes(s.do)) throw new Replan('Other work used the screen in between, so I look again first.'); this.stale.delete(run); }
+    if (lane === 'desktop' && ['press', 'type', 'keys', 'scroll', 'window', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); }
+    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run };
     const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await d.fact(s, signal, fresh)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
     let f = await fact().catch((e: unknown) => { this.cover = undefined; throw e; }), covered = this.covers(run, s, f); const build = (f: Found, again = false): GateAction => this.judge(s, f, policy, run, covered, again);
     let ok = false, asked = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels).do === 'ask';
@@ -230,12 +249,12 @@ export class ScreenControl {
       if (asked) { f = await fact(true); a = build(f); this.publish(); }
       await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
-        if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(); this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? 'The file' : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '' }; } else if (s.do === 'focus') this.opening = undefined;
+        if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(); this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Set(w.windows.map((x) => x.hwnd)) }; } else if (s.do === 'focus') { this.opening = undefined; this.came = Date.now(); }
         await d.emit(s, f, { approved: asked, signal });
       }, { title: describe(s, f), ttlMs: this.askMs, ...(asked ? { recheck: async () => { await this.back(lane, f, signal); f = await fact(true); return build(f, true); } } : {}) });
-      if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; return f;
+      if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; this.naming = lane !== 'desktop' ? this.naming : s.do === 'keys' && !f.editable && inFolder(f) && /^(ctrl\+shift\+n|f2)$/.test(chord(s.chord)) ? run : s.do === 'type' && !s.into && this.naming === run && fileName(s.text) ? run : undefined; return f;
     } catch (e) { if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.'); throw e; }
-    finally { if (!ok) this.cover = undefined; if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
+    finally { if (!ok) { this.cover = undefined; this.naming = undefined; } if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
   }
   /** After an answer: wait until the owner's hands rest, then bring back the window the question was about. */
   private async back(lane: Lane, f: Found, signal: AbortSignal): Promise<void> { await this.quiet(signal); if (lane === 'desktop' && f.ticket.windowId) await this.desktop.bring({ windowId: f.ticket.windowId, title: new RegExp('^' + pageTitle(f.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }, signal); }
