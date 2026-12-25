@@ -14,6 +14,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "node scripts/test.mjs",
     "test:e2e": "node scripts/test.mjs --e2e",
+    "doctor": "node scripts/doctor.mjs",
     "fake-model": "node --import tsx tests/fake-model/cli.ts"
   },
   "overrides": {
