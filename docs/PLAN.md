@@ -78,6 +78,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [x] Sentences in English and Hinglish, "2 more", "open them", "download this: <address>", and the tool `download_media` for the chat model
 - [x] Saved in Pictures/Jarvis and Videos/Jarvis with `Sources.txt` (title, author, licence, address). Only http(s), nothing from the home network, type checked by the first bytes, limits, never over another file, Stop leaves no half files
 - [x] Pictures proven on Windows 11; the choice for "doomsday" (own scenes such as burning sky, volcano, ruins) was looked at by eye
+- [x] Second look (Linux, the whole app and page, real internet): the owner's own long sentence works without an AI; "do not download https://..." and "... and email it" no longer download; the chat stays at the newest answer when pictures come late; "volcano" no longer brings Mars or leaves
 - [ ] **A video on real Windows**: run the job "media" (`node --import tsx tests/windows/media-live.ts`) once GitHub starts machines again, or say it on the laptop
 - [ ] A library that is busy is left alone for ten minutes; for videos then only NASA is left (space, sun, hurricanes)
 

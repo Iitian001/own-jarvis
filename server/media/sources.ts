@@ -71,6 +71,10 @@ const NOT = ['logos?', 'films?|movies?|cinema|trailers?|actors?|actress|premiere
 const OLD = /(?<![\p{L}\p{N}])(?:mezzotint|etching|engraving|lithograph|woodcut|oil on canvas|gouache|watercolou?r|wellcome|1[4-8]\d\d|19[0-6]\d)(?![\p{L}\p{N}])/iu;
 /** Coloured measurements instead of a photograph. */
 const MEASURED = /(?<!\p{L})(?:smap|airs|misr|modis|gpm|trmm|cloudsat|quikscat|rapidscat|aquarius|winds?|infrared|microwave|rainfall|temperatures?|observations?|measur\p{L}+|data|multi-level|simulation|support|recovery|damages?)(?!\p{L})/iu;
+/** "A picture of a volcano" is not a grey strip of Mars. */
+const ELSEWHERE = /(?<!\p{L})(?:mars|martian|venus|themis|hirise|magellan)(?!\p{L})/iu, SPACE = /(?<!\p{L})(?:mars|martian|venus|planets?|space|craters?|rovers?|solar system)(?!\p{L})/iu;
+/** In a drawer without other words: what looks like the end of the world, and what looks like a nice evening. */
+const GRIM = /(?<!\p{L})(?:red|fire|fiery|burning|blood|inferno|apocalyptic|dramatic|dark|smoke|ash)(?!\p{L})/iu, SWEET = /(?<!\p{L})(?:pink|purple|rainbow|cotton|candy|spring|blue sky)(?!\p{L})/iu;
 const NEVER = /(?<![\p{L}])(?:nud(?:e|es|ity|ism)|naked|sex\p{L}*|erotic\p{L}*|porn\p{L}*|genital\p{L}*|topless|corpses?|dead bod(?:y|ies)|victims?|casualt(?:y|ies)|executions?|massacres?|holocaust|beheading)(?![\p{L}])/iu;
 const SAD = /(?<![\p{L}])(?:wars?|warfare|killed|deaths?|refugees?|bomb(?:ed|ing|s)?|air ?strikes?|shelling|gaza|ukrain\p{L}*|mariupol|syria\p{L}*|hiroshima|nagasaki|september 11|terror\p{L}*|soldiers?|army|crash|funeral|memorials?|museum|protests?|people|men|women|child(?:ren)?|firefighters?|crew|astronauts?)(?![\p{L}])/iu;
 const root = (w: string): string => w.toLowerCase().replace(/(?:ies)$/, 'y').replace(/(?:ing|ed|es|s)$/, ''), LITTLE = new Set(['the', 'and', 'over', 'with', 'from', 'near', 'into', 'under', 'for', 'filetype', 'very']);
@@ -82,9 +86,10 @@ export function fits(it: Item, words: string[], asked: string, o: { shape?: 'wid
   for (const [i, r] of NOT.entries()) if (r.test(i < 5 || i > 6 ? all : it.title) && !r.test(asked) && (i !== 2 || r.test(it.title))) { if (i === 3 || i === 4) { if (r.test(it.title)) return 0; continue; } return 0; }
   if (!OLD.test(asked) && (OLD.test(it.title) || /mezzotint|engraving|oil on canvas|wellcome/i.test(all))) return 0;
   if (it.from === 'NASA' && it.kind === 'picture' && MEASURED.test(it.title) && !MEASURED.test(asked)) return 0;
+  if (it.from === 'NASA' && it.kind === 'picture' && ELSEWHERE.test(all) && !SPACE.test(asked)) return 0;
   const has = (t: string, w: string): boolean => new RegExp(`(?<![\\p{L}])${w}`, 'u').test(t), inTitle = words.filter((w) => has(title, w)).length, inText = words.filter((w) => has(text, w)).length; if (words.length && inText < Math.ceil(words.length * 0.6)) return 0;
   if (it.from === 'NASA' && words.length && inTitle < Math.ceil(words.length / 2)) return 0; // their long texts name many things that are not to be seen
-  let s = 2 + (inTitle * 3 + inText * 2) / Math.max(1, words.length) + it.plus * 0.6 - (it.from === 'Wikimedia Commons' ? 0 : 1);
+  let s = 2 + (inTitle * 3 + inText * 2) / Math.max(1, words.length) + it.plus * 0.6 - (it.from === 'Wikimedia Commons' ? 0 : 1); if (o.mood && it.kind === 'picture') s += (GRIM.test(it.title) ? 1 : 0) - (SWEET.test(all) ? 1 : 0);
   if (it.width && it.height) { const r = it.width / it.height, small = Math.min(it.width, it.height); if (it.kind === 'picture') { if (small < (it.from === 'Wikimedia Commons' ? 700 : 600) || r > 2.6 || r < 0.4) return 0; if (o.shape === 'tall' ? r > 0.85 : o.shape === 'wide' || o.mood ? r < 1.2 : false) return 0; if (Math.max(it.width, it.height) >= 1900) s += 1; } else { if (small < 360) return 0; if (small >= 700) s += 1; if (r < 1) s -= 1; } } else if (o.shape === 'tall') s -= 2;
   if (it.kind === 'video' && it.seconds) { if (it.seconds < 3 || it.seconds > 900) return 0; if (it.seconds >= 8 && it.seconds <= 90) s += 1; } return s;
 }
@@ -94,7 +99,7 @@ export function fits(it: Item, words: string[], asked: string, o: { shape?: 'wid
  */
 export type Scene = { name: string; said: RegExp; /** what the title of a video must name: drawers hold strange things too */ must: RegExp; pictures: string[]; videos: string[] };
 export const SCENES: Scene[] = [
-  { name: 'burning sky', said: /^(?:(?:burning|fiery|red|blood red|bloody|flaming|orange) sk(?:y|ies)|sk(?:y|ies) on fire|fire in the sky)$/, must: /./, pictures: ['Category:Red clouds', 'Openverse:fiery sunset', 'Openverse:red sky'], videos: [] },
+  { name: 'burning sky', said: /^(?:(?:burning|fiery|red|blood red|bloody|flaming|orange) sk(?:y|ies)|sk(?:y|ies) on fire|fire in the sky)$/, must: /./, pictures: ['Category:Burning sky', 'Category:Red clouds', 'Openverse:fiery sunset', 'Openverse:red sky'], videos: [] },
   { name: 'lightning storm', said: /^(?:lightnings?|lightning (?:storms?|strikes?|bolts?)|thunder(?:storms?)?|thunder and lightning)$/, must: /lightning|thunder|orage|foudre|\u00e9clair|gewitter|blitz/i, pictures: ['Category:Quality images of lightning', 'Openverse:lightning storm', 'Category:Featured pictures of lightning'], videos: ['Category:Videos of lightning', 'Category:Videos of thunderstorms'] },
   { name: 'volcano', said: /^(?:volcano(?:es)?|volcan(?:o|ic) eruptions?|erupting volcano(?:es)?|lava)$/, must: /volcan|erupt|lava|fissure|spatter|k\u012blauea|kilauea|etna/i, pictures: ['Category:Volcanic eruptions at night', 'Openverse:lava volcano'], videos: ['Category:Videos of volcanic eruptions'] },
   { name: 'ruins', said: /^(?:(?:ruined|destroyed|abandoned|broken|dead|empty) (?:city|cities|buildings?|towns?|factory|factories|houses?)|ruins|city (?:in|of) ruins)$/, must: /./, pictures: ['Openverse:abandoned building', 'Category:Quality images of abandoned buildings', 'Category:Abandoned factories'], videos: [] },
@@ -105,7 +110,7 @@ export const SCENES: Scene[] = [
   { name: 'hurricane from space', said: /^(?:hurricanes?|cyclones?|typhoons?|toofan|(?:hurricane|cyclone)s? from space)$/, must: /hurricane|cyclone|typhoon/i, pictures: ['Category:Hurricanes from space', 'NASA:hurricane space station'], videos: ['NASA:views hurricane space station', 'NASA:hurricane flyover'] },
 ];
 /** What the drawers for these words are probably called: "burning sky" -> "Burning sky", "Burning skies". */
-export const drawers = (q: string, kind: Kind): string[] => { const c = q.charAt(0).toUpperCase() + q.slice(1), many = /s$/i.test(c) ? c.slice(0, -1) : /[^aeiou]y$/.test(c) ? `${c.slice(0, -1)}ies` : `${c}s`; return kind === 'video' ? [`Category:Videos of ${many.toLowerCase()}`, `Category:Videos of ${q}`] : [`Category:Quality images of ${q}`, `Category:${c}`, `Category:${many}`]; };
+export const drawers = (q: string, kind: Kind): string[] => { const name = q.replace(/(?<!\p{L})\p{L}/gu, (x) => x.toUpperCase()) /* "Taj Mahal" */, c = q.charAt(0).toUpperCase() + q.slice(1), many = /s$/i.test(c) ? c.slice(0, -1) : /[^aeiou]y$/.test(c) ? `${c.slice(0, -1)}ies` : `${c}s`; return kind === 'video' ? [`Category:Videos of ${many.toLowerCase()}`, `Category:Videos of ${q}`] : [...new Set([`Category:Quality images of ${q}`, `Category:${c}`, `Category:${many}`, `Category:${name}`, `Category:Exterior of the ${name}`])]; };
 /** All sources together. One that does not answer is left out; only when none answers is it an error. */
 export async function look(q: string, kind: Kind, o: Ask & { note?(name: string, why: string): void }): Promise<Item[]> {
   const one = /^(Category|Openverse|NASA):/.exec(q)?.[1]; if (one) return one === 'Category' ? commons(q, kind, o) : (one === 'NASA' ? nasa : openverse)(q.slice(one.length + 1), kind, o);

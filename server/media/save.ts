@@ -17,7 +17,7 @@ export function sniff(b: Buffer): { kind: Kind; ext: string } | undefined {
   if (at(0, '\x1aE\xdf\xa3')) return s.slice(0, 80).includes('webm') ? { kind: 'video', ext: 'webm' } : s.slice(0, 80).includes('matroska') ? { kind: 'video', ext: 'mkv' } : undefined; return undefined;
 }
 /** A name that Windows takes, from words of any kind. */
-export const fileName = (s: string): string => { const n = s.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} ()_-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim(); return !n || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n) ? 'Download' : n.charAt(0).toUpperCase() + n.slice(1); };
+export const fileName = (s: string): string => { const n = s.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} ()_-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[\ud800-\udbff]$/, '').trim(); return !n || /^(con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])$/i.test(n) ? 'Download' : n.charAt(0).toUpperCase() + n.slice(1); };
 const PART = /^\.jarvis-[0-9a-f]{8}\.part$/;
 /** After a power cut a half file can be left. Nobody else uses these names. */
 export async function sweep(dir: string): Promise<void> { for (const f of await fs.promises.readdir(dir).catch(() => [])) if (PART.test(f)) { const p = path.join(dir, f); const s = await fs.promises.stat(p).catch(() => null); if (s && Date.now() - s.mtimeMs > 3_600_000) await fs.promises.rm(p, { force: true }).catch(() => {}); } }
