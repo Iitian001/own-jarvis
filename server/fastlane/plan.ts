@@ -122,8 +122,7 @@ export class Job {
   /** A name typed right into the list of the folder in front. */
   private async naming(a: { do: 'newFolder' | 'rename'; name: string }, by: By): Promise<void> {
     await this.step({ do: 'keys', chord: a.do === 'rename' ? 'f2' : 'ctrl+shift+n' }, by); const open = (l: Look): boolean => l.controls.some((c) => c.focused && /^edit\b/.test(c.role) && !/address|search/i.test(c.name));
-    if (!(await this.when(open, 4000))) throw new Replan(a.do === 'rename' ? 'Nothing is selected in this folder.' : 'I cannot make a folder here.'); // Explorer builds the field twice in the first moment. A step that was refused because of that did nothing, so it can be tried again.
-    const steady = async (s: Step): Promise<void> => { for (let n = 0; ; n++) try { await this.step(s, by); return; } catch (e) { if (!(e instanceof Replan) || n > 5 || !/target changed/.test(e.message)) throw e; await sleep(120, this.signal); } };
+    if (!(await this.when(open, 4000))) throw new Replan(a.do === 'rename' ? 'Nothing is selected in this folder.' : 'I cannot make a folder here.'); const steady = (s: Step): Promise<unknown> => this.d.control.steady(s, this.lane, this.who(by));
     await steady({ do: 'type', text: a.name }); await steady({ do: 'keys', chord: 'enter' }); await this.when((l) => !open(l), 2000);
   }
   private async use(name: string, args: Args, by: By): Promise<void> {
