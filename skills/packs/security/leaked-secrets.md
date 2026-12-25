@@ -3,7 +3,7 @@ name: leaked-secrets
 title: Leaked secrets
 description: Look for real passwords, API keys and tokens in the owner's project and its git history, and help him when one got out. Also before a project is made public. Never shows a key.
 gives: A list of places with a secret (kind, file, line, never the value), and for each the steps in the right order until the old one no longer works.
-words: leaked secrets, leaked key, leaked my api key, leaked my password, secrets in code, api key in code, keys in my code, api key on github, pushed my key, pushed my env file, committed my password, key in git, make my repo public, scan for secrets, api key leak ho gayi, key github par chali gayi
+words: leaked secrets, leaked key, leaked my api key, leaked my password, secrets in code, api key in code, keys in my code, api key on github, pushed my key, pushed my env file, committed my password, key in git, make my repo public, scan for secrets, api key leak ho gayi, key github par chali gayi, passwords in my repo, passwords in my project, keys in my repo, api keys in my project
 example: Check Documents/my-shop for leaked secrets before I make the repo public
 tools: list_folder, find_files, read_file, run_command, look_at_project, change_project, show_card, save_note, remind
 source: Trail of Bits skills | plugins/open-sourcing/skills/open-sourcing/SKILL.md, plugins/static-analysis/skills/semgrep/references/rulesets.md
@@ -17,7 +17,7 @@ A secret that was public for a minute counts as known: programs watch new code o
 
 ## Three rules
 
-1. **Never show a value**, not spoken, not on a card, not in a note. Say kind, file and line, and at most the first four characters.
+1. **Never show a value**, not spoken, not on a card, not in a note. Say kind, file and line. Of a long key only the known beginning of its service may stand there (`AKIA...`), of a password not a single letter.
 2. **Never try whether a key works.** That is the owner's decision at the service, and using somebody else's key is forbidden.
 3. Only projects of the owner, or ones he may check.
 
@@ -35,7 +35,7 @@ Where else does the same key stand: hosting, the build at GitHub, the laptop of 
 
 ## Look for them
 
-**The files now.** `find_files` with the folder and `containing`, one text at a time: api_key, apikey, secret, token, password, passwd, "BEGIN PRIVATE KEY", "BEGIN RSA", and addresses with a name and password in them. Beginnings that services use: `AKIA` (Amazon), `ghp_` and `github_pat_` (GitHub), `sk_live_` (Stripe), `sk-` (AI services), `xoxb-` (Slack), `AIza` (Google). This list gets old, so it is only a start. Then read the lines around each hit with `read_file`.
+**The files now.** `find_files` with the folder, max 100 and `containing`, one text at a time (it leaves out folders that begin with a dot and files over 2 MB, so say that): api_key, apikey, secret, token, password, passwd, "BEGIN PRIVATE KEY", "BEGIN RSA", and addresses with a name and password in them. Beginnings that services use: `AKIA` (Amazon), `ghp_` and `github_pat_` (GitHub), `sk_live_` (Stripe), `sk-` (AI services), `xoxb-` (Slack), `AIza` (Google). This list gets old, so it is only a start. Then read the lines around each hit with `read_file`.
 
 `.env`, key files and similar stay closed to you on purpose. That is right: a secret belongs there. What matters is whether git knows the file:
 

@@ -3,7 +3,7 @@ name: speed-check
 title: Speed check
 description: Find out why a website, a program or a database query is slow, and make it faster with proof. Measures first, names the one part that costs the time, changes one thing and measures again. Not for a slow laptop.
 gives: Numbers from before and after with the spread, the one part that cost the time, and the few changes that are worth it, biggest first.
-words: website is slow, my website slow, my site slow, page is slow, page loads slowly, app is slow, my app slow, api is slow, query is slow, slow query, slow code, speed up my website, speed up my site, speed up my app, speed up my code, make my website faster, make my code faster, page speed, core web vitals, lighthouse, website slow hai, website fast karo, code fast karo
+words: website is slow, my website slow, my site slow, page is slow, page loads slowly, app is slow, my app slow, api is slow, query is slow, slow query, slow code, speed up my website, speed up my site, speed up my app, speed up my code, make my website faster, make my code faster, page speed, core web vitals, lighthouse, website slow hai, website fast karo, code fast karo, website takes ages, site takes ages, page takes ages, website takes forever, website takes too long, page so slow, site so slow, website so slow, app so slow, api takes, app takes too long, app takes ages
 example: My website is slow, find out why: https://my-shop.example
 agents: change
 tools: run_command, read_page, web_search, screen_look, screen_do, list_folder, find_files, read_file, look_at_project, change_project, calculate, show_card, save_note, use_skill
@@ -36,7 +36,7 @@ Always the way real people have it: the finished build and not the developer's v
 
 Every answer must be 200. Any other answer is a failure, not a time: find out why first.
 
-**What a visitor feels, for a public address.** Open `https://pagespeed.web.dev/` with his address in Jarvis's browser (`screen_do`, then `screen_look`). This gives Google the address, nothing else. Read both blocks: real visitors, if there are enough, and the test run. Usual limits, look them up at web.dev/articles/vitals because they can change:
+**What a visitor feels, for a public address.** Tell him first that this gives Google the address, and leave it out for a page nobody should know yet. Open `https://pagespeed.web.dev/` with his address in Jarvis's browser (`screen_do`, then `screen_look`). Read both blocks: real visitors, if there are enough, and the test run. Usual limits, look them up at web.dev/articles/vitals because they can change:
 
 | Number | What it is | Good | Poor |
 |---|---|---|---|

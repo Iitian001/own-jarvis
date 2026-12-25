@@ -3,7 +3,7 @@ name: launch-planner
 title: Launch planner
 description: Plans the start of a product, shop or service in small steps: first a few named people, then more, then everybody, with a number to reach before each step. Use when something is nearly ready or has waited too long to go out.
 gives: A plan by days with who does what, a list of what must work before the first stranger comes, the sums from visitors to buyers, texts for the first posts, and a rule for when to stop.
-words: launch plan, plan the launch, plan my launch, my product launch, launch my product, launch my startup, launch my shop, launch my service, launch checklist, go to market plan, go to market strategy, get my first users, get my first customers, first hundred customers, first 100 customers, first 100 users, when should I launch, ready to launch, launch kaise karu, product launch karna, pehle customers kaise
+words: launch plan, plan the launch, plan my launch, my product launch, launch my product, launch my startup, launch my shop, launch my service, launch checklist, go to market plan, go to market strategy, get my first users, get my first customers, first hundred customers, first 100 customers, first 100 users, when should I launch, ready to launch, launch kaise karu, product launch karna, pehle customers kaise, how do I launch my
 example: Make a launch plan for my tiffin app
 agents: missions
 tools: calculate, web_search, read_page, build_project, create_event, remind, watch, save_note, show_card, mail_draft, use_skill

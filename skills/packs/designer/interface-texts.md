@@ -3,7 +3,7 @@ name: interface-texts
 title: Interface texts
 description: Write or repair the small texts in an app, page or form: buttons, labels, errors, empty screens, questions before deleting, messages and mails that a program sends. For existing screens or a list of texts, not for articles or adverts.
 gives: A table with old text, new text and reason, one list of fixed names, and the change in the project if wanted.
-words: interface text, ui text, ux writing, ux writer, microcopy, button text, text on button, name for button, label for button, texts in my app, texts of my app, texts on my page, text in my form, wording in my app, wording of my app, improve wording, rewrite error message, write error message, better error message, error messages in my app, empty state text, empty screen text, confirmation text, text for popup, button par kya likhu, button ka text, error message likho, app ke text
+words: interface text, ui text, ux writing, ux writer, microcopy, button text, text on button, name for button, label for button, texts in my app, texts of my app, texts on my page, text in my form, wording in my app, wording of my app, improve wording, rewrite error message, write error message, better error message, error messages in my app, empty state text, empty screen text, confirmation text, text for popup, button par kya likhu, button ka text, error message likho, app ke text, what should the button say
 example: Rewrite the button text and the error messages in my booking app
 agents: change
 tools: use_skill, project_status, list_folder, read_file, open_project, look_at_project, change_project, screen_look, show_card, save_note

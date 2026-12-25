@@ -3,7 +3,7 @@ name: weekly-review
 title: Weekly review
 description: A 15-minute look at the week of a small company or project: the few numbers that matter, what was promised and what was done, cash, and at most three tasks for next week. Use at the end of a week or to set up such a habit.
 gives: A dated note with the numbers against last week, promised against done, what was learned, how long the cash lasts, and one to three tasks for next week.
-words: weekly review, review my week, my week in numbers, weekly numbers, weekly report for my company, how was my week, look back at the week, look back at my week, numbers for my business, which numbers should I track, monthly review of my business, my runway, cash runway, how long does my money last, my burn rate, hafte ka hisaab, mera hafta kaisa, business week ka review
+words: weekly review, review my week, my week in numbers, weekly numbers, weekly report for my company, look back at the week, look back at my week, numbers for my business, which numbers should I track, monthly review of my business, my runway, cash runway, how long does my money last, my burn rate, hafte ka hisaab, mera hafta kaisa, business week ka review, how was the week for my business, how was my week
 example: Do the weekly review with me
 tools: find_notes, save_note, read_file, calculate, show_card, remind, list_schedules, use_skill
 source: gstack | retro/SKILL.md, retro/sections/report-format.md

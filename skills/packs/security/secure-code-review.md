@@ -67,7 +67,7 @@ Proof is the path in the code and, at most, a harmless example value in words. N
 
 ## 4. Look for its brothers
 
-A proven hole is rarely alone. Name the cause ("the order is loaded without its owner"), not the place. Search the **whole** project with `find_files` and `containing`: first the exact call, then the same kind of call under other names. More than half of the hits are noise: you searched too widely, go one step back.
+A proven hole is rarely alone. Name the cause ("the order is loaded without its owner"), not the place. Search the **whole** project with `find_files`, `containing` and max 100 (it shows only 20 places otherwise, and leaves out folders that begin with a dot and files over 2 MB): first the exact call, then the same kind of call under other names. More than half of the hits are noise: you searched too widely, go one step back.
 
 ## 5. How bad
 

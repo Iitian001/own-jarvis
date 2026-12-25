@@ -3,7 +3,7 @@ name: pricing-check
 title: Pricing check
 description: Finds a price for a product or service and works out if the business earns money on each sale: what is left per customer, how many are needed, how long until a new customer pays back. Use for pricing, margins, break-even.
 gives: A price to try, a small table with what is left per sale and how many sales cover the costs, what happens when things go worse, and a fair way to test the price.
-words: pricing for my, pricing of my, my pricing, pricing strategy, set my price, set the price of my, what price should I, price should I ask, how much should I charge customers, charge for my, unit economics, break even, profit margin, profit per customer, raise my prices, increase my prices, am I too cheap, customer acquisition cost, customer lifetime value, subscription price for my, kitna charge karu, price kitna rakhu, kitna daam rakhu, munafa kitna
+words: pricing for my, pricing of my, my pricing, pricing strategy, set my price, set the price of my, what price should I, price should I ask, how much should I charge customers, charge for my, unit economics, break even, profit margin, profit per customer, raise my prices, increase my prices, am I too cheap, customer acquisition cost, customer lifetime value, subscription price for my, kitna charge karu, price kitna rakhu, kitna daam rakhu, munafa kitna, what should I charge, price badha du, how much can I charge
 example: Help me with the pricing of my online course
 agents: council, missions
 tools: calculate, web_search, read_page, convert_currency, read_file, show_card, save_note, write_file, remind, use_skill

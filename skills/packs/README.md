@@ -57,7 +57,7 @@ No model looks for the guide, so these sayings decide. Upper and lower case, and
 
 - Write what the owner would say, in English and Hinglish: `website banao`, `idea kaisa hai`.
 - Avoid single everyday words. `price`, `test`, `plan` or `design` alone would push the guide into quick questions.
-- Two guides should not share a saying.
+- Two guides should not share a saying. A few pairs count as one word (website/site, computer/laptop, email/mail, karo/kar, banao/bana): the list `SAME` in `packs.ts`.
 
 ## Tools
 

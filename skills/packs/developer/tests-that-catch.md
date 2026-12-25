@@ -3,7 +3,7 @@ name: tests-that-catch
 title: Tests that catch
 description: Write tests that fail when something real breaks, or judge the tests a project has. Use when tests are missing, after a repair, before a big change, or when tests are green and faults still get through.
 gives: A short list of what must be protected, the tests for it with proof that each one can fail, and an honest list of what stays unprotected.
-words: write tests, write tests for, write tests for the, write tests for my, write a test, add tests, unit test, test coverage, tests for my code, tests for my project, missing tests, are my tests good, check my tests, test cases, tests likho, test case banao, code ke tests
+words: write tests, write tests for, write tests for the, write tests for my, write a test, add tests, unit test, test coverage, tests for my code, tests for my project, missing tests, are my tests good, check my tests, test cases, tests likho, test case banao, code ke tests, has no tests, have no tests, there are no tests
 example: Write tests for the price part of Documents/my-shop
 agents: change
 tools: list_folder, find_files, read_file, run_command, look_at_project, change_project, show_card

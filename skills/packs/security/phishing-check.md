@@ -3,7 +3,7 @@ name: phishing-check
 title: Phishing check
 description: Judge whether a mail, message, link, call or invoice the owner received is a trick to get his password, money or access. Looks at the real sender and the real address without ever opening the link.
 gives: A clear verdict (trick, probably a trick, cannot tell, looks real) with the two or three reasons that decide it, and what to do now.
-words: phishing, phishing check, is this mail real, is this email real, is this email legit, is this mail genuine, is this mail a scam, is this a scam, is this message a scam, is this link safe, is it safe to click, suspicious mail, suspicious email, suspicious link, suspicious message, fake mail, fake email, fake invoice, yeh mail asli hai kya, yeh link safe hai kya, yeh message fraud hai kya, link par click karu kya
+words: phishing check, is this mail real, is this email real, is this email legit, is this mail genuine, is this mail a scam, is this a scam, is this message a scam, is this link safe, is it safe to click, suspicious mail, suspicious email, suspicious link, suspicious message, fake mail, fake email, fake invoice, yeh mail asli hai kya, yeh link safe hai kya, yeh message fraud hai kya, link par click karu kya, is this phishing, phishing mail, phishing email, phishing message, mail is it real, email is it real, message is it real, weird mail, weird email, mail fraud hai kya, is it a scam, is it fake, is it fraud, link pe click karu
 example: Is this mail from my bank real?
 tools: mail_list, mail_search, mail_read, mail_attachments, mail_trash, web_search, read_page, screen_look, show_card, remind
 source: Cloudflare skills | skills/cloudflare-email-service/references/deliverability.md, skills/cloudflare-email-service/references/routing.md

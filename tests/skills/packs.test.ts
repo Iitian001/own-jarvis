@@ -6,7 +6,14 @@ import { after, before, test } from 'node:test';
 import type { SkillPack } from '../../shared/index.ts';
 import { openDb } from '../../server/core/db.ts';
 import { PACKS_DIR, Packs, readPacks, skillWish } from '../../server/skills/packs.ts';
+import fastlane from '../../server/fastlane/module.ts';
+import { controlOf } from '../../server/screen/control.ts';
+import { screenModule } from '../../server/screen/module.ts';
+import skillsPart from '../../server/skills/module.ts';
 import type { Skills } from '../../server/skills/store.ts';
+import { defineModule } from '../../server/core/module.ts';
+import type { ModuleContext } from '../../server/core/module.ts';
+import { FakeDesk } from '../screen/fake-desk.ts';
 import { pairedPage, tempDir, testApp } from '../helpers.ts';
 
 let app: Awaited<ReturnType<typeof testApp>>, tools: Set<string>; before(async () => { app = await testApp(); tools = new Set(app.ctx.tools.names()); }); after(() => app.close());
@@ -29,6 +36,51 @@ test('a bad file is refused, with the reason, and the others stay', () => {
   fs.writeFileSync(file, good + 'Never send it without asking.\n```\nmy_variable `x_y`\n```\n'); assert.deepEqual(readPacks(dir, tools).problems, []); fs.writeFileSync(file, good.replaceAll('\n', '\r\n')); assert.deepEqual(readPacks(dir, tools).problems, [], 'Windows line ends');
   fs.writeFileSync(path.join(dir, 'founder', 'code-review.md'), good); assert.match(readPacks(dir, tools).problems.join('\n'), /used twice/); fs.unlinkSync(path.join(dir, 'founder', 'code-review.md')); fs.writeFileSync(path.join(dir, 'security', 'x.js'), '1'); assert.match(readPacks(dir, tools).problems.join('\n'), /only \.md/); fs.unlinkSync(path.join(dir, 'security', 'x.js'));
   fs.writeFileSync(path.join(dir, 'designer', 'design-craft', 'concepts.md'), '---\nabout: x\nlicence: MIT\n---\n' + 'x '.repeat(300)); assert.match(readPacks(dir, tools).problems.join('\n'), /part concepts: its header/); fs.unlinkSync(path.join(dir, 'licences', 'gstack-MIT.txt')); assert.match(readPacks(dir, tools).problems.join('\n'), /licence text of gstack/);
+});
+
+test('all groups together: natural sentences in English and Hinglish find the right guide first, small talk and simple orders find none', () => {
+  const p = packs(), wrong: string[] = [], want: Record<string, string[]> = {
+    'code-review': ['Please review the code in my shop folder', 'yaar mera code check kar do', 'can you look over my python project for bugs', 'please check this function for mistakes, find bugs in it', 'is the code in this folder any good'],
+    'find-the-cause': ['my app keeps crashing when I press save', 'why does my python script give an error', 'mera code error de raha hai', 'my login page is broken, find out why', 'app baar baar crash ho rahi hai', 'my build fails since yesterday', 'mera app kaam nahi kar raha', 'python me ye error kyu aa raha hai'],
+    'plan-a-feature': ['I want to add a wishlist feature to my shop, plan it first', 'I need a plan for a new chat feature in my app', 'think through a loyalty points feature for my shop with me, make a feature plan'],
+    'plan-review': ['review my plan', 'check my business plan', 'mera business plan dekh lo', 'is my startup plan good'],
+    'tests-that-catch': ['my checkout has no tests, write some', 'write unit tests for my cart', 'code ke liye test likho'],
+    'check-a-page': ['go through my website and see if everything works', 'does everything on my site work', 'check all the links on my site', 'test my online shop'],
+    'ship-and-watch': ['put my site live', 'meri website live kar do', 'I want to deploy my app tonight', 'put my homepage online'],
+    'speed-check': ['my website takes ages to load', 'meri website bahut slow hai', 'why is my page so slow', 'my api takes 5 seconds to answer', 'my shop page is slow on the phone, why'],
+    'data-and-api-design': ['design a database for bookings', 'which database should I use'],
+    'cloudflare-choice': ['should I use Cloudflare or Vercel for my app', 'is Cloudflare good for a small shop'],
+    'cloudflare-state': ['build a chat room with durable objects'],
+    'cloudflare-deploy': ['deploy this worker to Cloudflare', 'my worker throws a wrangler error'],
+    'design-craft': ['make me a beautiful portfolio website', 'mere liye website bana do', 'my homepage looks ugly, make it nicer', 'create a landing page for my gym', 'redesign my homepage', 'mujhe apni dukaan ki website chahiye', 'ek acchi si site bana do meri dukaan ke liye'],
+    'design-review': ['how good does my landing page look, give it a score', 'meri website kaisi lag rahi hai', 'give me honest feedback on my design', 'does my homepage look good'],
+    'accessibility-check': ['can blind people use my website', 'is the contrast of my text good enough', 'is my website easy to use for disabled people'],
+    'posters-and-pictures': ['Diwali sale ka poster bana do', 'design a flyer for my yoga class', 'make an Instagram post for our Diwali offer', 'birthday invitation banao', 'poster for the school fair'],
+    'small-design-system': ['my pages all look different, make them consistent', 'I have too many fonts in my app'],
+    'interface-texts': ['what should the button say', 'write a better error message for the login'],
+    'secure-code-review': ['is my code secure', 'is there any security hole in my code'],
+    'threat-model': ['can someone hack my app'],
+    'dependency-check': ['are my npm packages safe', 'check my packages for known holes', 'check the packages of my node project'],
+    'leaked-secrets': ['I accidentally pushed my api key to github', 'are there any passwords in my repo', 'api keys in my project?'],
+    'web-app-check': ['check my website for the OWASP top ten', 'can my website get hacked', 'is my shop safe from hackers'],
+    'static-analysis': ['run semgrep on my project', 'scan my project for vulnerabilities'],
+    'security-report': ['write a security report for my client'],
+    'phishing-check': ['I got a weird mail from my bank, is it real', 'bhai ye mail fraud hai kya', 'this SMS says my parcel is stuck, is it a scam', 'ek ajeeb SMS aaya hai, link pe click karu?', 'got an email from Paypal, is it real'],
+    'incident-first-hour': ['mera account hack ho gaya', 'I clicked on a phishing link', 'I sent money to a scammer', 'someone hacked my instagram', 'my computer has a virus'],
+    'harden-laptop': ['make my laptop more secure', 'mera laptop safe hai kya', 'check if my computer is safe', 'how safe is my laptop', 'is my pc safe'],
+    'insecure-defaults': ['is my project safe to put online'],
+    'idea-check': ['I have an idea for a startup', 'will people pay for this', 'is my startup idea any good'],
+    'customer-talks': ['what questions should I ask my customers', 'help me talk to my customers', 'interview questions for my customers'],
+    'pricing-check': ['how much should I charge for my course', 'apne course ka price kitna rakhu', 'what should I charge for a logo', 'kya main apna price badha du', 'how much can I charge for a haircut'],
+    'pitch-and-investors': ['write a mail to an investor', 'prepare a pitch for my startup', 'investor ke liye pitch bana do'],
+    'launch-planner': ['how do I launch my app', 'plan the launch of my bakery', 'get my first 100 customers', 'app launch karne ka plan banao'],
+    'weekly-review': ['let\'s do my weekly review', 'let\'s look back at the week'],
+    'first-hires': ['should I hire a developer', 'mujhe ek employee chahiye', 'write a job post for a shop assistant', 'kya mujhe kisi ko hire karna chahiye'],
+    'competitor-research': ['who are my competitors', 'find out what my competitors charge', 'compare my shop with the competition', 'who else sells tiffin in Pune', 'market research for a cafe in Jaipur'],
+  };
+  for (const [name, l] of Object.entries(want)) for (const s of l) { const m = p.named(s)?.guide?.name ?? p.match(s)[0]?.name; if (m !== name) wrong.push(`${s}: ${m ?? 'nothing'} and not ${name}`); }
+  for (const s of ['design a logo for my shop', 'open notepad', 'hi jarvis', 'good morning, how are you', 'what\'s the weather in Pune', 'volume up', 'close chrome', 'remind me to buy milk at 6', 'send the invoice to Asha', 'play some music', 'kya haal hai', 'what is the price of gold today', 'what time is it', 'open my website folder', 'show me my mails', 'thanks, that was great', 'read the code Ravi sent me', 'plan my trip to Goa', 'test the microphone', 'what does this error mean', 'check my mail', 'book a table for friday', 'design ka meaning kya hai', 'laptop band karo', 'take a screenshot', 'find my report about security', 'set the price in the excel sheet', 'type hello in notepad', 'search for poster frames on amazon', 'close the design file', 'who hired you', 'is it safe to update windows', 'turn off bluetooth', 'add milk to my shopping list', 'launch spotify', 'launch my browser', 'ship it to my home address', 'deploy', 'my laptop is slow', 'scan this document', 'what is phishing', 'update my calendar', 'write to my customers that we are closed', 'call my first customer', 'open vs code', 'type a message to Mom', 'what is my battery level', 'set an alarm for 7', 'gaana chalao', 'youtube kholo', 'who won the match', 'read my last mail', 'reply to Ravi that I am late', 'how are you today', 'tell me a joke', 'make the text bigger', 'switch to dark mode', 'open the test folder', 'move the poster to the desktop', 'what\'s on my calendar tomorrow', 'is it going to rain', 'convert 100 dollars to rupees', 'close all windows', 'pay the electricity bill', 'check the price of an iphone', 'what is a database', 'open my design folder', 'review the restaurant on google maps', 'screen ki brightness kam karo', 'download my invoice', 'call the bank', 'find a hotel in Goa', 'next song', 'plan my week', 'open settings', 'is it a good movie', 'talk to my mom', 'message my customers happy new year', 'is the shop open now', 'my computer needs charging', 'compare iphone and samsung', 'what should I eat today', 'is my bus on time', 'open the site of the railway', 'translate this page', 'call customer care', 'open my computer settings', 'email bhejo Ravi ko', 'shut down the pc', 'computer band karo', 'site map kholo', 'chai kaise banao', 'homepage of BBC kholo', 'page 5 of the pdf', 'what is a good poster', 'my week is full']) { if (p.hint(s)) wrong.push(`${s}: ${p.match(s)[0]?.name ?? 'named'} and not nothing`); if (skillWish(s)) wrong.push(`${s}: taken for an order about skills`); }
+  assert.deepEqual(wrong, []); assert.equal(p.match('My website https://shop.example/de/cart?step=2&lang=en is slow')[0]?.name, 'speed-check', 'an address in the middle'); assert.equal(Object.keys(want).length, p.count, 'every guide has a sentence here');
 });
 
 test('the right one is found, and nothing for quick questions', () => {
@@ -78,4 +130,19 @@ test('a page for the workshop is planned with the design guide, a plain change i
     const plan = async (words: string): Promise<string> => { await page.api('POST', '/api/workshop', { words }); const at = (): string | undefined => seen.find((x) => x.includes('You plan small') && x.includes(words)); await until(() => !!at()); return at()!; };
     const plain = await plan('Build me a page that counts'), shop = await plan('Build a website for my shop'); assert.ok(!plain.includes('One world')); assert.match(shop, /One world, not a stack/); assert.ok(shop.length - plain.length < 16_000, String(shop.length - plain.length));
   } finally { await a.close(); await fake.stop(); }
+});
+
+test('simple orders stay instant with all skills in place: no model, no guide', async () => {
+  const d = new FakeDesk(); let c0!: ModuleContext, asked = 0; const brain = { warm() {}, async *stream() { asked++; yield { type: 'end', reason: 'done' }; } };
+  const a = await testApp([screenModule({ hands: (c) => { c0 = c; return d; } }), defineModule({ id: 'fakes', register(c) { c.services.provide('brain', brain as never); c.services.provide('memory', { recall: () => [] } as never); } }), skillsPart, fastlane]);
+  try {
+    const c = controlOf(c0.services)!; await c.start(); await c.desktop.apps(); const fast = c0.services.get('fastlane'), say = (text: string) => fast.tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); c0.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run();
+    for (const t of ['open notepad', 'open calculator', 'set volume to 30 percent', 'scroll down']) { const r = await say(t); assert.ok(r.handled && r.ok && r.lane === 'instant', t); } assert.equal(asked, 0); assert.equal(d.volume, 30); assert.ok(d.opened.length >= 2);
+    const s = c0.services.get('skills') as Skills, t = performance.now(); for (let i = 0; i < 100; i++) { s.heard('open notepad'); s.near('open notepad'); s.hint('open notepad'); } assert.ok((performance.now() - t) / 100 < 5, 'the look for a guide takes under 5 ms');
+  } finally { await a.close(); }
+});
+
+test('words inside files are also found in Vue, Svelte, Terraform and Docker files, or a check would silently miss them', async () => {
+  const dir = path.join(tempDir(), 'shop'); fs.mkdirSync(dir); for (const f of ['Login.vue', 'Cart.svelte', 'main.tf', 'Dockerfile']) fs.writeFileSync(path.join(dir, f), 'x v-html y'); fs.writeFileSync(path.join(dir, 'pic.bin'), 'v-html');
+  app.core.settings.ownerPatch({ files: { folders: [dir] } }); const run = app.ctx.runs.create({ origin: 'owner' }); const r = await run.exec({ callId: 'f1', name: 'find_files', input: { folder: dir, containing: 'v-html' } }), t = JSON.stringify(r.content); for (const f of ['Login.vue', 'Cart.svelte', 'main.tf', 'Dockerfile']) assert.ok(t.includes(f), `${f}: ${t}`); assert.ok(!t.includes('pic.bin'));
 });

@@ -28,7 +28,7 @@ Many break-ins need no clever attack: the program simply runs with a password fr
 
 ## 2. Search, one kind at a time
 
-`find_files` with `containing` looks for one text inside files, so make several short searches, then read the lines around every hit with `read_file`. The words below are only a start: add those of this language and framework. Collect first, judge later.
+`find_files` with `containing` looks for one text inside files. Give it the folder and max 100: it shows only 20 places otherwise, leaves out folders that begin with a dot and files over 2 MB, and does not read every kind of file. What it cannot search goes under "Not looked at". Make several short searches, then read the lines around every hit with `read_file`. The words below are only a start: add those of this language and framework. Collect first, judge later.
 
 | Kind | Look for | Report when | Leave out when |
 |---|---|---|---|
@@ -67,7 +67,7 @@ You cannot follow it to a line in step 4: it is not a finding. Put it under "Not
 
 ## 5. Tell the owner
 
-Never read out or repeat a real password or key. Say where it stands and what kind it is, and show at most its first four characters.
+Never read out or repeat a real password or key. Say where it stands and what kind it is, and nothing of the value itself. Only for a long key of a service the known beginning may stand there (`AKIA...`); of a password never a single letter.
 
 Start with the worst one in a sentence anybody understands: "Anyone who has seen the code can sign in as administrator." Then, with `show_card` when there are several:
 

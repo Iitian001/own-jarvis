@@ -3,7 +3,7 @@ name: plan-a-feature
 title: Plan a feature
 description: Turn a wish for a new feature or a bigger change into a plan that can be built. Settles scope, reads the existing code, draws the flow, chooses the structure and goes through edge cases, failures, tests and the way back.
 gives: A one-page plan with what is in and out, the flow, the pieces with their files, a table of what can go wrong, the tests, and the order of work.
-words: plan a feature, plan this feature, plan the feature, new feature for my, add a feature to my, technical plan, implementation plan, architecture for my, architecture of my, software architecture, review my technical plan, think of edge cases, feature plan karo, feature banana hai, app ka architecture
+words: plan a feature, plan this feature, plan the feature, new feature for my, add a feature to my, technical plan, implementation plan, architecture for my, architecture of my, software architecture, review my technical plan, think of edge cases, feature plan karo, feature banana hai, app ka architecture, make a feature plan
 example: Plan a feature for Documents/my-shop: customers can save a wish list
 agents: change
 tools: list_folder, find_files, read_file, look_at_project, web_search, read_page, show_card, save_note, ask_council, build_project, change_project, use_skill

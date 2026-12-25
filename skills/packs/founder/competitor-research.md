@@ -3,7 +3,7 @@ name: competitor-research
 title: Competitor research
 description: Finds out what customers can use instead of the owner's product: rivals, prices, complaints and what changed lately, each fact with its source and date. Use before pricing, positioning, a pitch or a big decision.
 gives: A table of up to six alternatives with price, strengths and complaints, sources with dates, three findings that matter for the decision, and a list of what could not be found.
-words: competitor research, competitor analysis, competition analysis, market research, who are my competitors, compare my competitors, compare competitors, find competitors, who else does this, who else sells, alternatives to my product, what do my rivals, research my rivals, watch my competitors, prices of my competitors, competitors ke price, competitor kaun hai, mere competitors, market me kaun kaun
+words: competitor research, competitor analysis, competition analysis, market research, who are my competitors, compare my competitors, compare competitors, find competitors, who else does this, who else sells, alternatives to my product, what do my rivals, research my rivals, watch my competitors, prices of my competitors, competitors ke price, competitor kaun hai, mere competitors, market me kaun kaun, compare my shop with, compare my product with, my competition
 example: Do competitor research for a tiffin delivery service in Pune
 agents: missions, council
 tools: web_search, read_page, news, start_mission, mission_report, convert_currency, show_card, save_note, watch, ask_council, use_skill

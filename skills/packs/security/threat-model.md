@@ -3,7 +3,7 @@ name: threat-model
 title: Threat model
 description: Think through who could attack an app, site or plan of the owner, what they would want, how they would get in and which few protections matter most. Best before building or before a big change; needs no code.
 gives: One page with a small map, the five to eight most important dangers in order, a protection and a check for each, and the dangers he accepts on purpose.
-words: threat model, threat modeling, threat modelling, who could attack my app, how could someone attack my app, how could someone hack my app, what could go wrong with security, attack surface, design it securely, security plan for my app, security of my idea, kaun hack kar sakta hai, app hack ho sakti hai kya, app hack ho sakta hai kya
+words: threat model, threat modeling, threat modelling, who could attack my app, how could someone attack my app, how could someone hack my app, what could go wrong with security, attack surface, design it securely, security plan for my app, security of my idea, kaun hack kar sakta hai, app hack ho sakti hai kya, app hack ho sakta hai kya, can someone hack my app, could someone hack my app
 example: Make a threat model for my booking app
 tools: list_folder, find_files, read_file, look_at_project, show_card, save_note, use_skill
 source: Trail of Bits skills | plugins/audit-context-building/skills/audit-context-building/SKILL.md, plugins/sharp-edges/skills/sharp-edges/SKILL.md, plugins/differential-review/skills/differential-review/adversarial.md, plugins/vulnerability-triage-brocards/skills/vulnerability-triage-brocards/SKILL.md, plugins/vulnerability-triage-brocards/skills/vulnerability-triage-brocards/references/brocards-detail.md

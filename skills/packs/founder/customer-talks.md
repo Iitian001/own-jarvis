@@ -3,7 +3,7 @@ name: customer-talks
 title: Customer talks
 description: Prepares, practises and sorts talks with customers so that they show what people really do, not what is polite. Use before the first talks, when writing questions, or when there are notes from talks to understand.
 gives: A list of people to ask, a short invitation, a page of questions for the talk, and afterwards a table of what was really said, by how many people, with the next step.
-words: customer talks, prepare talk customers, how to talk to customers, talk to my customers about, customer interview, user interview, interview questions for customers, interview my users, customer discovery, what should I ask customers, questions for my customers, sort my interview notes, customer interview notes, what did my customers say, customer se baat, customer se kya puchu, grahak se kya puchu, grahak se baat
+words: customer talks, prepare talk customers, how to talk to customers, talk to my customers about, customer interview, user interview, interview questions for customers, interview my users, customer discovery, what should I ask customers, questions for my customers, sort my interview notes, customer interview notes, what did my customers say, customer se baat, customer se kya puchu, grahak se kya puchu, grahak se baat, talk to my customers
 example: Help me prepare for talking to customers about my tiffin service
 tools: find_notes, save_note, read_file, mail_draft, create_event, remind, show_card, calculate, use_skill
 source: gstack | office-hours/sections/phase-2a-startup-diagnostic.md, office-hours/sections/phase-2c-pivot-discovery.md

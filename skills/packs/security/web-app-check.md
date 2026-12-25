@@ -3,7 +3,7 @@ name: web-app-check
 title: Web app check
 description: Go through a website or web app of the owner with the ten risk groups of the OWASP Top 10, mostly in its code. Looks at the live site only when it is his or he has written permission, and then only reads.
 gives: A table with all ten groups, each marked found, looks right or not checked, with proof, the worst repairs first and small tests he can do himself.
-words: web app check, owasp, owasp top 10, check my web app, web app security, website security, security of my website, is my website secure, is my site secure, can my website be hacked, pentest my website, penetration test, test my login page for security, security headers, website safe hai kya, website secure hai kya, website hack ho sakti hai kya
+words: web app check, owasp, owasp top 10, check my web app, web app security, website security, security of my website, is my website secure, is my site secure, can my website be hacked, pentest my website, penetration test, test my login page for security, security headers, website safe hai kya, website secure hai kya, website hack ho sakti hai kya, owasp top ten, can my website get hacked, can my site be hacked, safe from hackers
 example: Check my web app in Documents/my-shop against the OWASP list
 tools: list_folder, find_files, read_file, read_page, run_command, look_at_project, change_project, show_card, save_note, use_skill
 source: Trail of Bits skills | plugins/sharp-edges/skills/sharp-edges/references/auth-patterns.md, plugins/sharp-edges/skills/sharp-edges/references/config-patterns.md, plugins/sharp-edges/skills/sharp-edges/references/lang-javascript.md, plugins/fp-check/skills/fp-check/references/bug-class-verification.md

@@ -3,7 +3,7 @@ name: find-the-cause
 title: Find the cause
 description: Find out why something is broken before anything is changed. Use for an error message, a crash, a wrong result, a failing test or build, or a fault that comes and goes. Evidence first, then one small repair, then proof.
 gives: The proven cause in one sentence with file and line, the smallest repair, proof that the fault is gone, and what is still unsure.
-words: find the cause, find this bug, find out why my app, find out why my code, root cause, debug this, debug my, fix this bug, fix this error, error in my code, my code does not work, code is not working, my app crashes, stack trace, test fails, build fails, worked yesterday, bug theek karo, code me error, code nahi chal raha, app crash ho raha
+words: find the cause, find this bug, find out why my app, find out why my code, root cause, debug this, debug my, fix this bug, fix this error, error in my code, my code does not work, code is not working, my app crashes, stack trace, test fails, build fails, worked yesterday, bug theek karo, code me error, code nahi chal raha, app crash ho raha, my script give an error, my code give an error, my app give an error, code error de raha, is broken find out why, page is broken, app is broken, site is broken, crash ho raha, crash ho rahi, crash ho jata, app kaam nahi kar, code kaam nahi kar, python me error, code me ye error
 example: Find the cause of this error in Documents/my-shop
 agents: change
 tools: list_folder, find_files, read_file, run_command, screen_look, look_at_project, change_project, start_project, web_search, save_note

@@ -3,7 +3,7 @@ name: idea-check
 title: Idea check
 description: Test a business or product idea before time and money go into it. Asks a few hard questions one at a time, separates real demand from kind words, finds the smallest thing somebody would pay for and ends with one next step.
 gives: A page with what is proven, what is only hoped, the first customer, the smallest version worth paying for, and one task for this week.
-words: startup idea, business idea, idea for a business, idea for an app, app idea, product idea, is this a good idea, test my idea, check my idea, validate idea, should I build this, worth building, will people pay, who would buy, first customer, mera idea, business ka idea, startup karna hai, idea kaisa hai
+words: startup idea, business idea, idea for a business, idea for an app, app idea, product idea, is this a good idea, test my idea, check my idea, validate idea, should I build this, worth building, will people pay, who would buy, mera idea, business ka idea, startup karna hai, idea kaisa hai, idea for a startup, who is my first customer
 example: I have a startup idea, test it before I build it
 agents: council, missions
 tools: web_search, read_page, start_mission, ask_council, build_project, save_note, remind

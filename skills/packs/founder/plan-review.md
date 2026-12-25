@@ -3,7 +3,7 @@ name: plan-review
 title: Plan review
 description: Reviews a business, product or project plan the way a strict chief executive would: is it the right problem, what is missing, what sinks it, what to cut. Use when a plan exists and is about to start.
 gives: A verdict (go, go after changes, no), at most three things to repair first, the weak places with their line in the plan, and a list of what is left out on purpose.
-words: check my plan, my business plan, review my business plan, business plan for my, plan for my shop, plan for my company, plan for my startup, look at my plan, poke holes in my plan, find holes in my plan, is my plan good, what is wrong with my plan, challenge my plan, how a CEO would, strategy review, rethink this plan, mera plan check karo, mera plan dekh lo, mera plan kaisa hai, plan me kya kami
+words: check my plan, my business plan, review my business plan, business plan for my, plan for my shop, plan for my company, plan for my startup, look at my plan, poke holes in my plan, find holes in my plan, is my plan good, what is wrong with my plan, challenge my plan, how a CEO would, strategy review, rethink this plan, mera plan check karo, mera plan dekh lo, mera plan kaisa hai, plan me kya kami, review my plan
 example: Check my plan for the new shop like a strict boss
 agents: council
 tools: read_file, find_notes, web_search, read_page, calculate, ask_council, save_note, edit_file, remind, use_skill

@@ -3,7 +3,7 @@ name: harden-laptop
 title: Harden laptop
 description: Check how well the owner's own Windows 11 laptop is protected and close the gaps one by one. Reads updates, virus protection, firewall, encryption, accounts, remote access and backup first; changes only what he agrees to.
 gives: A list of about ten points marked good, open or not checked, the three most useful steps first, and for every change how to take it back.
-words: harden laptop, harden my laptop, harden my computer, harden windows, make my laptop secure, make my computer safer, is my laptop secure, is my laptop safe, is my computer protected, secure my laptop, protect my laptop, laptop security check, check bitlocker, windows security check, laptop secure karo, laptop safe hai kya
+words: harden laptop, harden my laptop, harden my computer, harden windows, make my laptop secure, make my computer safer, is my laptop secure, is my laptop safe, is my computer protected, secure my laptop, protect my laptop, laptop security check, check bitlocker, windows security check, laptop secure karo, laptop safe hai kya, is my computer safe, my computer is safe, my laptop is safe, safe is my laptop
 example: Harden my laptop
 tools: run_command, laptop_settings, open_app, system_status, web_search, read_page, show_card, save_note, remind
 source: Cloudflare skills | skills/cloudflare-one/SKILL.md

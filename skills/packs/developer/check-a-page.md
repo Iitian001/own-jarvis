@@ -3,7 +3,7 @@ name: check-a-page
 title: Check a page
 description: Try out a website or web app in the browser like a real visitor and report what is broken. Goes through the main paths, forms, wrong input, empty states, keyboard and phone width. Finds faults first, repairs only afterwards.
 gives: A list of faults seen in the browser, worst first, each with the steps, what happened and what should happen, and a list of what was not tried.
-words: test my website, test my site, test my app, test my page, test this page, test this website, check my website, check my site, check this page, try out my website, website works, broken links, does the form work, click through my, website check karo, website test karo, site check karo
+words: test my website, test my site, test my app, test my page, test this page, test this website, check my website, check my site, check this page, try out my website, website works, broken links, does the form work, click through my, website check karo, website test karo, site check karo, go through my website, go through my site, website everything works, everything on my site work, everything on my website work, site works, links on my site, test my online shop
 example: Test my website https://my-shop.example like a customer would
 tools: screen_look, screen_do, screen_task, open_url, read_page, find_files, read_file, project_status, open_project, change_project, show_card, save_note, use_skill
 source: gstack | ship/sections/test-coverage.md, canary/SKILL.md

@@ -3,7 +3,7 @@ name: dependency-check
 title: Dependency check
 description: Check the packages a project of the owner uses, also the ones hidden below them. Known holes in the exact versions, abandoned or wrong packages, programs that run while installing, and risky build steps.
 gives: A short order of updates, each with package, version, the known hole, the version that repairs it and how hard the step is, and a list of what could not be checked.
-words: dependency check, dependency audit, check my dependencies, check the dependencies, update my dependencies, check my packages, supply chain, npm audit, pip audit, is this package safe, is this library safe, outdated packages, vulnerable packages, vulnerable dependencies, packages safe hai kya, package check karo
+words: dependency check, dependency audit, check my dependencies, check the dependencies, update my dependencies, check my packages, supply chain, npm audit, pip audit, is this package safe, is this library safe, outdated packages, vulnerable packages, vulnerable dependencies, packages safe hai kya, package check karo, my npm packages safe, are my packages safe, check the packages
 example: Check the dependencies of Documents/my-shop
 tools: list_folder, find_files, read_file, read_page, web_search, run_command, look_at_project, change_project, show_card, save_note
 source: Trail of Bits skills | plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor/SKILL.md, plugins/supply-chain-risk-auditor/README.md, plugins/open-sourcing/skills/open-sourcing/SKILL.md, plugins/agentic-actions-auditor/skills/agentic-actions-auditor/SKILL.md

@@ -72,7 +72,7 @@ export function readPacks(dir = PACKS_DIR, tools?: ReadonlySet<string>): { index
         if (partTexts.length > LIMITS.parts) say(`it has ${partTexts.length} parts, at most ${LIMITS.parts}`);
         for (const t of new Set([...uses, ...toolsIn([h.body, ...partTexts.map((y) => y.text)].join('\n\n'))])) { if (tools && !tools.has(t)) say(`there is no tool "${t}"`); else if (!uses.includes(t)) say(`the text names the tool "${t}", but "tools" in the header does not`); }
         if (bad.length) { problems.push(...[...new Set(bad)].map((b) => `${file}: ${b}`)); continue; }
-        guides.push({ name, title, pack: p.id, description, gives, example, tools: uses, parts: partTexts.map((y) => ({ name: y.name, about: y.about, size: y.text.length })), sources: from, licence: o.licence!, changed, size: h.body.length, body: h.body, partTexts, agents, phrases: [...phrases, title].map(stems), names: [...new Set([title.toLowerCase(), name.replaceAll('-', ' '), name])], sha: createHash('sha256').update(JSON.stringify([o, h.sources, h.body, partTexts])).digest('hex') });
+        guides.push({ name, title, pack: p.id, description, gives, example, tools: uses, parts: partTexts.map((y) => ({ name: y.name, about: y.about, size: y.text.length })), sources: from, licence: o.licence!, changed, size: h.body.length, body: h.body, partTexts, agents, phrases: [...new Map([...phrases, title].map((p) => stems(p)).map((p) => [p.join(' '), p])).values()], names: [...new Set([title.toLowerCase(), name.replaceAll('-', ' '), name])], sha: createHash('sha256').update(JSON.stringify([o, h.sources, h.body, partTexts])).digest('hex') });
       } catch (e) { problems.push(`${file}: cannot be read: ${String(e)}`); }
     }
   }
@@ -81,7 +81,9 @@ export function readPacks(dir = PACKS_DIR, tools?: ReadonlySet<string>): { index
 
 /* ---------- finding the right one: only words, no model ---------- */
 /** Rough word stems, so "reviewing codes" is "review code". Both sides go through it, so odd stems do no harm. */
-const stems = (s: string): string[] => (s.toLowerCase().normalize('NFKC').replace(/['’]/g, '').match(/[\p{L}\p{M}\p{N}+#]+/gu) ?? []).map((w) => (/^[a-z]+$/.test(w) ? w.replace(/(?<=\w{3})(?:ing|ed)$/, '').replace(/(?<=\w{2}[^s])s$/, '').replace(/(?<=\w{2})e$/, '') : w));
+/** Said in two ways, meant as one. */
+const SAME: Record<string, string> = { websit: 'sit', homepag: 'pag', webpag: 'pag', email: 'mail', computer: 'laptop', pc: 'laptop', karo: 'kar', kardo: 'kar', banao: 'bana', banado: 'bana', yeh: 'ye', hain: 'hai', meri: 'mera', mere: 'mera', mer: 'mera' };
+const stems = (s: string): string[] => (s.toLowerCase().normalize('NFKC').replace(/['’]/g, '').match(/[\p{L}\p{M}\p{N}+#]+/gu) ?? []).map((w) => (/^[a-z]+$/.test(w) ? w.replace(/(?<=\w{3})(?:ing|ed)$/, '').replace(/(?<=\w{2}[^s])s$/, '').replace(/(?<=\w{2})e$/, '') : w)).map((w) => SAME[w] ?? w);
 /** The words of a saying stand in the text in this order, with at most three others between two of them. */
 export function says(text: string[], phrase: string[]): boolean {
   const from = (i: number, k: number): boolean => { if (k === phrase.length) return true; for (let n = i; n < Math.min(text.length, i + (k ? 4 : text.length)); n++) if (text[n] === phrase[k] && from(n + 1, k + 1)) return true; return false; }; return phrase.length > 0 && from(0, 0);
@@ -126,7 +128,7 @@ export class Packs {
   }
   /** The guides whose sayings are in the text, best first. */
   match(text: string, place?: GuidePlace, max = 3): Guide[] {
-    const t = stems(text.slice(0, 2000)); return this.usable().filter((g) => !place || g.agents.includes(place)).map((g) => { const hits = g.phrases.filter((p) => says(t, p)).map((p) => p.length * 2 + 1); return { g, s: hits.length ? Math.max(...hits) + (hits.length - 1) : 0 }; }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, max).map((x) => x.g);
+    const t = stems(text.slice(0, 2000).replace(/\b(?:https?:\/\/|www\.)\S+/gi, ' ')); /* an address is not words */ return this.usable().filter((g) => !place || g.agents.includes(place)).map((g) => { const hits = g.phrases.filter((p) => says(t, p)).map((p) => p.length * 2 + 1); return { g, s: hits.length ? Math.max(...hits) + (hits.length - 1) : 0 }; }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, max).map((x) => x.g);
   }
   /** "Use the code review skill on this folder": which one, or which pack. */
   named(text: string): { guide?: Guide; pack?: Index['packs'][number] } | undefined {

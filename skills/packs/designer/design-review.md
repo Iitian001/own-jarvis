@@ -44,8 +44,8 @@ Before the details, write three lines from the first picture alone: what is this
 | Area | A 10 looks like this | Look for |
 |---|---|---|
 | 1 Purpose and order | The one thing is clear on the first screen, and one action stands out | Two buttons of the same weight, a headline that would fit any company, the offer far down |
-| 2 Type | At most two families, clear steps in size, easy to read | Text under 16 px, lines over 80 characters, sizes 1 or 2 px apart, headings further from their own text than from the text above |
-| 3 Colour | Few colours, each with a job, text easy to read | Grey text on a coloured ground, accent colour on things that cannot be pressed, contrast under 4.5 to 1 |
+| 2 Type | At most two families, clear steps in size, easy to read | Text under 16 px, lines over 80 characters, sizes 1 or 2 px apart, a heading that could belong to two texts |
+| 3 Colour | Few colours, each with a job, text easy to read | Text that has to be guessed, accent colour on things that cannot be pressed, contrast under 4.5 to 1 |
 | 4 Space and lines | Groups are visible without boxes, edges line up | A different gap each time, everything in a card, edges a few pixels off, one large hole |
 | 5 States | Waiting, empty, wrong, done: each says what comes next | A blank area, "No data", a button that gives no answer |
 | 6 Small screens | Rearranged for a thumb, nothing cut off | Sideways scrolling, tiny links side by side, a table squeezed flat |

@@ -3,7 +3,7 @@ name: ship-and-watch
 title: Ship and watch
 description: Bring a finished change online with care. Checks tests, open faults, secrets and the way back before it goes out, asks for the final yes, then looks at the live site and compares it with before. For deploys and releases.
 gives: A go or no-go with reasons, the exact command he allowed, what the live site shows afterwards compared with before, and the way back.
-words: ready to ship, ship it, ship this, ship my, deploy my, deploy this, deploy the site, put it online, put my website online, go live, release my, release a new version, publish my website, push to production, roll back, after the deploy, live kar do, website live karo, online karna hai
+words: ready to ship, deploy my, deploy this, deploy the site, put it online, put my website online, go live, release my, release a new version, publish my website, push to production, roll back, after the deploy, live kar do, website live karo, online karna hai, ship this change, ship this version, ship my change, ship my app, ship my site, ship my code, put my site live, put my website live, put my app live, put my page online, put my app online, put my shop online
 example: Ship my change in Documents/my-shop and watch the site afterwards
 tools: list_folder, read_file, find_files, run_command, read_page, screen_look, screen_do, show_card, save_note, watch, remind, use_skill
 source: gstack | land-and-deploy/sections/readiness-gate.md, land-and-deploy/sections/canary.md, canary/SKILL.md, ship/sections/change-check.md, ship/sections/tests.md
@@ -67,7 +67,7 @@ At once, then again after about five minutes:
 
 If a page fails in `read_page` but works in the browser, that is often a protection against robots, not a fault.
 
-For the next hours offer a `watch` on the public address, for example every 5 minutes with "not contains" and a sentence that always stands on the page. It runs only while the laptop and Jarvis are on. Or a `remind` to look again tomorrow. After a day, offer to end it.
+For the next hours offer a `watch` on the public address, for example every 5 minutes with "not contains" and a sentence that always stands on the page. It runs only while the laptop and Jarvis are on, and it is no alarm: a site that does not answer at all is not reported at once. Or a `remind` to look again tomorrow. After a day, offer to end it.
 
 ## 6. Trouble
 
