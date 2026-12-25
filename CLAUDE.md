@@ -1,5 +1,7 @@
 # Jarvis (own-jarvis)
-Personal AI assistant for ONE owner on a WINDOWS laptop. Read `docs/HANDOFF.md` first: it says what exists, what is proven, and what comes next.
+Personal AI assistant for ONE owner on a WINDOWS laptop. **Read `docs/PLAN.md` first**: what is done, half done and open, and how laptop and cloud take turns. Then `docs/HANDOFF.md`: how it fits together.
+
+**Always:** tick off or add points in `docs/PLAN.md` in the same commit as the work, and commit and push before you stop, also in the middle (half-finished work on its own branch, never on `main`).
 
 ## Owner's rules
 - Windows first. Speed of screen control ("our own Skydive") is the top priority. It must really work: no mock-ups, no stubs.

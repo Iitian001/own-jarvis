@@ -1,4 +1,4 @@
-# What is really tested, and what is not (24 Dec 2026)
+# What is really tested, and what is not (25 Dec 2026)
 
 - ✅ **Really tested**: the real thing did the real work.
 - 🟡 **Practice only**: the real code ran, but against a practice AI, practice page or practice server.
@@ -31,7 +31,9 @@
 | Page, themes, all views, phone size | 🟡 | Linux browser with a practice AI |
 | Several agents at once | 🟡 | Practice AI |
 | Web versions: find, open, switch and close the right tab; YouTube; signed out | 🟡 | Windows, in a normal Edge, on practice pages. On a real site only YouTube, see below |
-| "open youtube and play (a song)" on the real YouTube, signed out | ✅ twice | Windows, 25 Dec, in Edge: the right video page opened. Not heard, that machine has no sound. By hand, not part of the tests |
+| "open youtube and play (a song)" on the real YouTube, signed out | 🟡 the right video page opens, but no song was ever seen playing | Windows, 25 Dec, in Edge, on film: YouTube asks that machine to sign in, and Jarvis says so |
+| Notepad, File Explorer, Settings, Paint, Control Panel, windows side by side, copy between programs | ✅ Windows Server, 🟡 Windows 11 | Windows (`programs-live.ts`). On Windows 11 some checks still fail, see `docs/PLAN.md`. Never on the laptop |
+| "email (name) subject ... saying ..." in the browser: asks once, Yes sends, No does not | 🟡 | Windows, on film, on a practice mail page |
 | Sending a WhatsApp or Telegram message | 🟡 | Windows, in a normal Edge, on practice pages: one question, sent once. Never on the real sites |
 | Email | 🟡 | Practice mail server |
 | Jarvis improves its own code, restarts, goes back | 🟡 | Windows and Linux, practice AI |

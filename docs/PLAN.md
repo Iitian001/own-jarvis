@@ -1,0 +1,82 @@
+# Plan: the one list for laptop and cloud
+
+Read this first, wherever you work. Change it in the same commit as the work, so the other side always knows the truth.
+`docs/HANDOFF.md` says how things fit together, `docs/TESTED.md` says what was really tested.
+
+✅ done · 🟡 half done · ⬜ not started. "Done" means built and tested on GitHub's Windows. What only the laptop can prove stands under "Laptop".
+
+## Switching between laptop and cloud
+1. **Only one side works on a branch at a time.**
+2. **Before you start:** `git switch <branch>`, `git pull`, `npm install`, read this file.
+3. **Before you stop, also in the middle:** update this file, then commit and push. Half-finished work is fine on its own branch, never on `main`. The cloud computer is thrown away: what is not pushed is lost.
+4. `main` must always start. Join a branch into `main` only when `npm run typecheck`, `npm test` and the Windows checks on GitHub are green.
+5. Before joining, bring the branch up to date: `git merge origin/main`.
+6. If `native/` changed on both sides, do not merge the `.exe` files by hand: `node native/build.mjs` makes them and `SHA256SUMS` again.
+
+To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
+
+## ✅ Done, on `main`
+| Part | Where |
+|---|---|
+| Chat on the ChatGPT plan, other providers by address and key | `server/brain`, `server/providers`, `server/auth` |
+| Memory, reminders, watching things, voice, many agents at once, email, tool servers | `server/memory`, `schedule`, `voice`, `swarm`, `mail`, `mcp` |
+| Jarvis improves its own code, with a way back | `server/improve` |
+| Web versions: YouTube, WhatsApp, Telegram | `server/fastlane/web.ts` |
+| **New:** "I cannot watch for your mouse and keyboard" is fixed; `npm run doctor` | `native/windows-hands`, `server/screen/hands.ts` |
+| **New:** Jarvis is a Windows program with its own window, icon next to the clock, Ctrl+Alt+J, starts with Windows, comes back after a crash | `native/windows-app`, `scripts/app.mjs` |
+| **New:** works in Notepad, File Explorer, Settings, Paint, Calculator, Control Panel, and across them | `server/fastlane/programs.ts` |
+| **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
+
+## 🟡 Half done, each on its own branch
+All three hold the newest `main` and pass the type check. None of them can be used yet.
+
+### 1. Protocols: one sentence starts many things. Branch `work/protocols`
+"When I say work mode, open Chrome, VS Code and Spotify ..."
+- [x] Shapes and rules (`shared/protocols.ts`), saving (`store.ts`), reading the owner's sentence (`words.ts`), running side by side (`run.ts`), starting by itself (`starts.ts`), clean desk with Undo (`sort.ts`), ready-made ones (`ready.ts`)
+- [ ] `server/protocols/module.ts` and its line in `server/main.ts`: nothing calls the files above yet
+- [ ] The page: list, make, change, try without effect, run, delete
+- [ ] Tests (there are none yet), then one sentence that opens and places several programs on real Windows
+- [ ] Try to break it: a start by itself never sends, pays, deletes or takes the mouse from the owner
+
+### 2. Workshop and council. Branch `work/workshop`
+"Build me a website for my shop." "Ask the council whether I should ..."
+- [x] Safe files and versions of a project (`server/workshop/files.ts`)
+- [x] A box for programs that Jarvis wrote (`native/windows-box`, `server/workshop/box.ts`), with tests
+- [x] Council: first version in `server/swarm`, with tests on a practice AI
+- [ ] `server/workshop/module.ts`: plan, several agents write, run, check, repair, show, "make it blue", undo
+- [ ] The page for projects; council in the agents view
+- [ ] Reached plan limit and Stop in the middle; one whole project on real Windows
+
+### 3. Command bar and glass display in Rust. Branch `work/overlay`
+Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvis does.
+- [x] Written in `native/windows-app/src`: drawing (`draw.rs`, `pic.rs`, `glow.rs`), connection to the server (`live.rs`), only real clicks and keys of the owner count (`real.rs`), what Jarvis does now (`work.rs`)
+- [ ] **These six files were never compiled:** `main.rs` does not name them with `mod` yet. Expect errors first.
+- [ ] The windows themselves, the shortcut, focus back to the program that was in front
+- [ ] Screen control must not see it, press it, or count it as something in the way
+- [ ] Pictures and times on real Windows
+
+## ⬜ Faults that are known
+- [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
+- [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
+- [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four"
+- [ ] "Save it as my house in pictures" is not understood without the AI
+- [ ] A page that does not load is still answered with "Done"
+- [ ] Own names for own sites ("open my music app"), and "open <address> and play a song" there
+- [ ] A small black spot in the middle of the core of light on computers without a graphics chip
+- [ ] `tests/improve/slower.test.ts` fails now and then: the same code can measure more than 10% faster. The measurement needs more rounds
+
+## ⬜ Not started
+Phone access · camera · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)
+
+## Laptop: only the owner's laptop can prove these
+- [ ] `npm run app`: own window, icon next to the clock, still there after a restart of Windows
+- [ ] `npm run doctor`: everything fine, and it sees the real mouse
+- [ ] "open youtube and play jadugarni song": a song really plays (GitHub's machine is asked to sign in)
+- [ ] "open notepad and type hello", "open calculator and work out 12 plus 30"
+- [ ] Move the mouse while Jarvis works: it pauses. Esc twice: it stops
+- [ ] Sleep and wake; a whole day without a stop
+- [ ] Voice with the real microphone
+- The rest of the list is in `docs/TESTED.md`
+
+## Tools on the laptop
+Node 24 and Git are enough for everything except `native/`. For Rust parts also: Rust (https://rustup.rs) and "Desktop development with C++" from the Visual Studio Build Tools. Without them, push the branch: the cloud can build `native/`.
