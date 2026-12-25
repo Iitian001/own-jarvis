@@ -3,7 +3,7 @@ name: insecure-defaults
 title: Insecure defaults
 description: Check the owner's own project for settings that are unsafe when nobody sets them, such as built-in passwords and keys, sign-in that is off by default, debug pages, open access and weak encryption. Each finding is traced to real harm.
 gives: A list of unsafe defaults that really run, each with file, line, what somebody could do with it and the safe version, and what was ruled out.
-words: insecure default, security check of my project, security review, security audit, check my project for security, is my app safe, is my website secure, is my code secure, hardcoded password, password in code, api key in code, default password, secrets in code, debug mode on, before I go live, security check karo, code safe hai kya, app secure hai kya
+words: insecure default, unsafe default, unsafe settings, is my app safe, is my project safe, hardcoded password, password in code, default password, debug mode on, before I go live, safe to put online, before I put it online, app secure hai kya, app safe hai kya
 example: Check Documents/my-shop for insecure defaults before I put it online
 agents: change
 tools: list_folder, find_files, read_file, look_at_project, change_project, show_card, save_note, remind

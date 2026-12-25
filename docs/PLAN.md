@@ -95,6 +95,8 @@ All of these are changed in the code. Nothing here was seen on Windows yet: a po
 - [ ] Founder group on the laptop with the real model: one whole talk with each
 - [x] Developer group: `find-the-cause`, `plan-a-feature`, `tests-that-catch`, `check-a-page`, `ship-and-watch`, `speed-check`, `data-and-api-design`, `cloudflare-choice`, `cloudflare-state`, `cloudflare-deploy` next to `code-review`. Finding and loading each of them from the chat tested with the practice AI only (`tests/skills/developer.test.ts`)
 - [ ] Developer group on the laptop: the `curl.exe` line of `speed-check`, the browser walk of `check-a-page`, a real deploy with `cloudflare-deploy`
+- [x] Security group: `secure-code-review`, `threat-model`, `dependency-check`, `leaked-secrets`, `web-app-check`, `static-analysis`, `security-report`, `phishing-check`, `incident-first-hour`, `harden-laptop` next to `insecure-defaults`. Finding all of them, and loading three from the chat, tested with the practice AI (`tests/skills/security.test.ts`)
+- [ ] Security group on the laptop: the PowerShell lines of `harden-laptop` and `static-analysis` never ran on Windows; Semgrep, CodeQL and Gitleaks were not run
 - [ ] A long web address in the middle of a sentence ("my website https://... is slow") can hide a saying, because its pieces count as words
 - [ ] With the real model: does it load the fitting guide by itself, and are the answers better with it?
 
