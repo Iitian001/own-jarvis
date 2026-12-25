@@ -85,7 +85,8 @@ pub fn type_text(s: &str, front: isize, arrived: &mut dyn FnMut(&str)) -> Result
     fn last(s: &str) -> &str { s.char_indices().rev().nth(23).map(|(k, _)| &s[k..]).unwrap_or(s) }
     let sc = |k: u16| unsafe { MapVirtualKeyW(k as u32, MAPVK_VK_TO_VSC) as u16 };
     for c in s.chars() {
-        let key = real(c, front); let slow = store && key.is_none() && !matches!(c, '\r' | '\n' | '\t');
+        let key = real(c, front).filter(|(_, shift)| !(store && *shift)); // they read Shift late as well: "@ Rs 250!" became "2 rs 2501"
+        let slow = store && key.is_none() && !matches!(c, '\r' | '\n' | '\t');
         if slow && pending > 0 { if let Some(b) = bad() { return Err((done, b.into())); } fire(&v).map_err(|e| (done, e))?; done += pending; pending = 0; v.clear() }
         if slow { arrived(last(&sent)) }
         match c {
