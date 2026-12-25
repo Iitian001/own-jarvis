@@ -12,6 +12,7 @@ import { ChatGpt, Privacy, Providers } from '../../parts/accounts.tsx';
 import { VoiceMore } from '../../voice/more.tsx';
 import { WebVersions } from './web-versions.tsx';
 import { Mail } from './mail.tsx';
+import { OnTop } from './overlay.tsx';
 import { Empty, Fold, Loading, Page, Pick, Sure, Switch, Text, Trouble, useLoad } from '../../parts/ui.tsx';
 
 const zones = (): string[] => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } };
@@ -137,7 +138,7 @@ function Status() {
   return <><ul className="list">{h.map((x) => <li key={x.part}><div><b>{x.label}</b><p>{x.detail}{x.fix ? <> <span className="fix">{x.fix}</span></> : null}</p></div><span className={'tag ' + HEALTH[x.status][1]}>{HEALTH[x.status][0]}</span></li>)}</ul>
     <h3>This copy</h3><ul className="facts"><li><span>Version</span><b>{v}</b></li>{dir ? <li><span>Your data is in</span><b className="mono">{dir}</b></li> : null}{sec ? <li><span>Keys are kept in</span><b>{sec.backend}. {sec.note}</b></li> : null}{t ? <li><span>Memory Jarvis uses</span><b>{t.jarvisMemMb} MB</b></li> : null}{t?.diskFree != null ? <li><span>Free disk</span><b>{gb(t.diskFree)}</b></li> : null}</ul></>;
 }
-const SECTIONS: [string, string, () => ReactNode][] = [['accounts', 'Models', Accounts], ['you', 'You', You], ['voice', 'Voice', Voice], ['screen', 'Screen', Screen], ['safety', 'Safety', Safety], ['background', 'Background', Background], ['limits', 'Limits', Limits], ['look', 'Look', Look], ['mail', 'Mail', Mail], ['connections', 'Connections', Connections], ['skills', 'Skills', Skills], ['tools', 'Tools', Tools], ['status', 'Status', Status]];
+const SECTIONS: [string, string, () => ReactNode][] = [['accounts', 'Models', Accounts], ['you', 'You', You], ['voice', 'Voice', Voice], ['screen', 'Screen', Screen], ['overlay', 'On top', OnTop], ['safety', 'Safety', Safety], ['background', 'Background', Background], ['limits', 'Limits', Limits], ['look', 'Look', Look], ['mail', 'Mail', Mail], ['connections', 'Connections', Connections], ['skills', 'Skills', Skills], ['tools', 'Tools', Tools], ['status', 'Status', Status]];
 function Settings() {
   const now = useStore((s) => s.section) || 'accounts', ready = useStore((s) => !!s.settings), [, , Body] = SECTIONS.find((x) => x[0] === now) ?? SECTIONS[0]!, bar = useRef<HTMLDivElement>(null);
   useEffect(() => { bar.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); bar.current?.closest('.scroll')?.scrollTo({ top: 0 }); }, [now]);

@@ -1,6 +1,7 @@
 /** Everything the page knows, fed only by real events from Jarvis. No sample data lives here. */
 import { create } from 'zustand';
 import type { Agent, Approval, AuthStatus, BrainError, BrainMode, Card, Conversation, Health, Mission, PartApi, ProviderInfo, SafetyState, ScreenStatus, ServerEvent, Settings, StoredMessage, Telemetry, TurnStatus, Usage, VoiceStatus } from '../../../shared/index.ts';
+import { inApp } from './app.ts';
 import { api, call, link, type LinkState } from './link.ts';
 
 export type ToolRow = { callId: string; runId: string; name: string; title: string; preview: string; note?: string; started: number; done?: { ok: boolean; ms: number; summary: string; undoable: boolean; refused?: string; undone?: boolean } };
@@ -204,7 +205,7 @@ export function handle(e: ServerEvent): void {
     case 'settings': set({ settings: e.settings }); break;
     case 'health': set((s) => ({ health: s.health.some((h) => h.part === e.health.part) ? s.health.map((h) => (h.part === e.health.part ? e.health : h)) : [...s.health, e.health] })); break;
     case 'telemetry': set((s) => ({ tele: [...s.tele.slice(-59), e.t] })); break;
-    case 'ui': if (e.do === 'open-view' && e.value) { const [v, sec] = e.value.split('/'); go(v!, sec); } else if (e.do === 'theme' && e.value) { const t = e.value as Settings['look']['theme']; if (['halcyon', 'vigil', 'crimson', 'daylight'].includes(t)) void saveSettings({ look: { theme: t } }); } else if (e.do === 'focus-composer') focusComposer(); break;
+    case 'ui': if (e.do === 'open-view' && e.value) { const [v, sec] = e.value.split('/'); go(v!, sec); } else if (e.do === 'theme' && e.value) { const t = e.value as Settings['look']['theme']; if (['halcyon', 'vigil', 'crimson', 'daylight'].includes(t)) void saveSettings({ look: { theme: t } }); } else if (e.do === 'focus-composer') focusComposer(); else if (inApp && e.value && e.do === 'open-conversation') openConversation(e.value); break;
     default: break;
   }
   for (const b of beats) b(e);
