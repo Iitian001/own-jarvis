@@ -25,6 +25,7 @@ Close the running Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`
 - A browser that a test tool controls also reports the pages of hidden tabs; a normal Edge or Chrome does not. So the Windows check of web versions starts the browser like any program. When two pages stand at the same place, `strip()` gives no address and nothing is closed.
 - A mission can pause for a limit that a late answer has already cleared. Then it is woken at once, once in ten minutes.
 - A button without a real press command gets a checked mouse click. "Default action" can say "done" and do nothing (seen on real Windows).
+- Chrome, Edge and Electron keep the page tree asleep until an assistive tool asks. Before a read, the helper sends `WM_GETOBJECT` to each `Chrome_RenderWidgetHostHWND`, waits until a Document exists, then reads (`wake.rs`). It never sets the global screen-reader flag, and never starts Chrome with a debug port.
 - With a mail account connected, mail goes through `server/mail`; without one, the Gmail page is used.
 - Every file that is not in `scripts/changeable.mjs` is protected from Jarvis's own updates. `tests/improve/tricks.test.ts` looks for exact pieces of some files; if it says "the file changed, so this trick needs a new place", move the trick, do not remove it.
 

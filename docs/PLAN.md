@@ -17,6 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud:** `work/uia-wake` wakes Chrome, Edge and Electron so the helper can read their controls.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -33,7 +34,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 | **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
 
 ## 🟡 Half done, each on its own branch
-All three hold the newest `main` and pass the type check. None of them can be used yet.
+All four hold the newest `main` and pass the type check. None of them can be used yet.
 
 ### 1. Protocols: one sentence starts many things. Branch `work/protocols`
 "When I say work mode, open Chrome, VS Code and Spotify ..."
@@ -59,6 +60,12 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] The windows themselves, the shortcut, focus back to the program that was in front
 - [ ] Screen control must not see it, press it, or count it as something in the way
 - [ ] Pictures and times on real Windows
+
+### 4. Wake Chrome, Edge and Electron. Branch `work/uia-wake`
+Those apps can show only a title bar, so a click by name fails. The helper now sends `WM_GETOBJECT` to the render widget, waits until a Document exists, then reads. No global screen-reader flag. Chrome is not started with a debug port.
+- [x] The wake, the wait, and the read (`native/windows-hands/src/wake.rs`, `eyes.rs`)
+- [x] Tests that run on Linux (`tests/screen/uia-wake.test.ts`): the order of wake, wait and read; Notepad is left alone; no screen-reader flag; no debug port
+- [ ] Real Windows: stock Chrome, Edge and VS Code, no launch flags. Count controls before and after. Name-click a real button. The live check is `tests/windows/uia-wake-live.ts`
 
 ## ⬜ Faults that are known
 - [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it

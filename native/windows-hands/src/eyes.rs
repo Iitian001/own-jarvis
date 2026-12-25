@@ -156,6 +156,7 @@ fn roots(h: isize, usable: bool) -> Vec<isize> { // the window plus its open men
     v.0
 }
 pub fn build(u: &Uia, h: isize) -> Model { unsafe {
+    crate::wake::ready(u, h); // Chrome, Edge and Electron hide the page until WM_GETOBJECT; wait for a Document, then read
     let t = Instant::now(); let started = now_ms(); let mut items = vec![]; let mut err = String::new();
     let mut ok = false;
     for r in roots(h, true) {
@@ -245,6 +246,7 @@ impl Form {
     pub fn shown(&self) -> Value { let mut v: Vec<Value> = self.rows.iter().take(60).map(|r| json!([r.0, r.1])).collect(); if self.rows.len() > 60 { v.push(json!(["not shown", format!("{} more fields", self.rows.len() - 60)])) } json!(v) }
 }
 pub fn form(u: &Uia, h: isize, at: Option<(i32, i32)>) -> Form { unsafe {
+    crate::wake::ready(u, h);
     let t = Instant::now(); let mut f = Form::default(); let mut area = 0i64; let every = u.0.CreateTrueCondition().ok();
     for r in roots(h, false) {
         let all = u.0.ElementFromHandle(HWND(r as _)).and_then(|e| match (&u.4, &every) { (Some(c), _) => e.FindAllBuildCache(TreeScope_Descendants, c, &u.3).or_else(|x| if x.code().is_ok() { Err(x) } else if let Some(a) = &every { e.FindAllBuildCache(TreeScope_Descendants, a, &u.3) } else { Err(x) }), (None, Some(a)) => e.FindAllBuildCache(TreeScope_Descendants, a, &u.3), _ => Err(Error::from(E_FAIL)) });
@@ -313,6 +315,7 @@ pub fn current() -> (isize, String, String) { MODEL.read().unwrap().as_ref().map
 
 /// What is really under this point right now, asked of Windows, never of our list.
 pub fn at(u: &Uia, x: i32, y: i32) -> Option<Item> { unsafe {
+    crate::wake::ready(u, GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT).0 as isize);
     let e = u.0.ElementFromPointBuildCache(POINT { x, y }, &u.1).or_else(|_| { // second way: the innermost window under the point
         let mut h = WindowFromPoint(POINT { x, y }); loop { let mut p = POINT { x, y }; let _ = windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut p); let c = RealChildWindowFromPoint(h, p); if c.0.is_null() || c == h { break } h = c }
         u.0.ElementFromHandle(h).and_then(|e| e.BuildUpdatedCache(&u.1)) }).ok()?;
@@ -326,6 +329,7 @@ pub fn at(u: &Uia, x: i32, y: i32) -> Option<Item> { unsafe {
     Some(first)
 } }
 pub fn focused(u: &Uia) -> Option<Item> { unsafe {
+    crate::wake::ready(u, GetForegroundWindow().0 as isize);
     let i = u.0.GetFocusedElementBuildCache(&u.1).ok().map(|e| item(e));
     if i.as_ref().is_some_and(|i| !matches!(i.role, "pane" | "window" | "other")) { return i }
     // Nothing useful: ask for the window that has the keyboard inside the front thread.
