@@ -40,7 +40,6 @@ jobs:
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
-          list='[{"name":"programs","run":"node --import tsx tests/windows/programs-live.ts"},{"name":"programs11","run":"node --import tsx tests/windows/programs-live.ts","os":"windows-11-arm"}]' # TEMPORARY
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
   types:

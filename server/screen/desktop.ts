@@ -51,13 +51,15 @@ export class Desktop implements Driver {
   private async run(steps: Msg[], signal: AbortSignal): Promise<Msg> {
     for (let n = 0; ; n++) {
       const task = this.bind(signal), r = await this.h.do(steps, task === undefined ? {} : { task }); if (r.ok) return r;
-      const blind = r.err === 'no_watcher' || r.fail?.err === 'no_watcher'; if (blind && n < 3) { // nobody was watching the owner's hands for a moment
-        const first = steps[0]!, bare = !first.ticket && ['press', 'click', 'set', 'type', 'key'].includes(first.do); await this.h.steady(signal).catch((e: Error) => { signal.throwIfAborted(); throw new Refused('now', e.message); });
-        if (!r.fail && !bare) continue; if (!r.fail || (r.fail.clean && !r.fail.at)) throw new Moved(LOST); throw new OwnerMoved(HALF);
+      // Nobody was watching the owner's hands for a moment. "blind": the helper holds still only because the watcher was lost.
+      const first = steps[0]!, bare = !first.ticket && ['press', 'click', 'set', 'type', 'key'].includes(first.do), lost = r.err === 'paused' && !!this.h.blind;
+      if (n < 3 && (lost || r.err === 'no_watcher' || r.fail?.err === 'no_watcher')) {
+        await this.h.steady(signal).catch((e: Error) => { signal.throwIfAborted(); throw new Refused('now', e.message); }); const clean = !r.fail || (r.fail.clean && !r.fail.at);
+        if (!clean) throw new OwnerMoved(HALF); if (bare || (r.fail && first.ticket)) throw new Moved(LOST); if (!this.h.blind) continue; // a used ticket is gone
+      } else {
+        if (r.err !== 'paused' || r.why === 'asked' || n === 3) throw trouble(r.fail ?? r); if (bare) throw new Moved(); // no ticket that checks the place again
       }
-      if (r.err !== 'paused' || r.why === 'asked' || n === 3) throw trouble(r.fail ?? r);
-      const s = steps[0]!; if (!s.ticket && ['press', 'click', 'set', 'type', 'key'].includes(s.do)) throw new Moved(); // no ticket that checks the place again
-      for (let seen = -1, still = Date.now(); Date.now() - still < REST; await sleep(60, signal)) { const t = await this.h.ask('status'); if (t.stopped) throw trouble({ err: 'stopped' }); if (t.asked || t.err) throw new OwnerMoved(); if (t.owner + t.foreign !== seen) { seen = t.owner + t.foreign; still = Date.now(); } }
+      for (let seen = -1, still = Date.now(); Date.now() - still < REST; await sleep(60, signal)) { const t = await this.h.ask('status'); if (t.stopped) throw trouble({ err: 'stopped' }); if ((t.asked && !this.h.blind) || t.err) throw new OwnerMoved(); if (t.owner + t.foreign !== seen) { seen = t.owner + t.foreign; still = Date.now(); } }
       await this.h.ask('resume');
     }
   }

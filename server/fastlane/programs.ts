@@ -23,7 +23,7 @@ const place = (s: string): WindowDo | undefined => {
 
 export function programs(t: string, raw: string, x: Ctx, opening: (what: string, x: Ctx) => Hit): Out {
   let m!: RegExpExecArray; const R = (re: string | RegExp): boolean => { const k = (typeof re === 'string' ? new RegExp(`^(?:${re})$`) : re).exec(t); if (k) m = k; return !!k; };
-  const front = x.open[0], folderInFront = front?.app.toLowerCase() === 'explorer.exe', paper = !!front && PAPER.test(front.app);
+  const others = x.open.filter((w) => !w.mine), front = others[0], folderInFront = front?.app.toLowerCase() === 'explorer.exe', paper = !!front && PAPER.test(front.app);
   /** The window of this name. Several of one program: the one used last. */
   const window = (name: string): Ctx['open'][number] | undefined => { const p = pick(name.replace(/^the /, '').replace(/ (window|app)$/, ''), x.open); return p.kind === 'one' ? p.item : p.kind === 'many' && p.items.every((i) => i.app === p.items[0]!.app) ? p.items[0] : undefined; };
   /** Steps that bring a program to the front, started if it is not there. Nothing else counts: not a web page, not a file. */
@@ -81,7 +81,7 @@ export function programs(t: string, raw: string, x: Ctx, opening: (what: string,
   if (R(`(?:make|show) (.+?) (?:full ?screen|bigger|fill the screen|as big as possible)`)) { const h = arrange(m[1]!, 'max'); if (h) return h; }
   if (R(`(?:put |open |show |place |arrange |keep )?(.+?) (?:and|aur) (.+?) (?:next to each other|side by side|ek saath side by side)(?: (?:${DO}|kholo|rakho|dikhao))?`)) { const a = bring(m[1]!), b = bring(m[2]!); return a && b ? act([...a, { do: 'window', what: 'left' }, ...b, { do: 'window', what: 'right' }], 'window') : null; }
   if (R(`(?:snap|move|put|dock|shift|place|send) (.+?) (?:(?:to|on|in|into|at) )?((?:the )?(?:left|right|top|bottom|upper|lower|middle|center|centre|other|second|next)\\b.*)`) || R(`(.+?) (?:ko )?((?:left|right|baye|bayi|daye|dayi|upar|neeche|niche|beech|bich|center|dusri screen|doosri screen|top left|top right|bottom left|bottom right)(?: (?:side|taraf|half))?)(?: ${IN})? (?:${DO}|rakho|rakh do|le jao|laga do|lagao|bhejo)`)) { const w = place(m[2]!); if (w) { const h = arrange(m[1]!, w); if (h) return h; } }
-  if (R(`(?:switch|change)(?: the)? windows?|(?:go|switch)(?: back)? to (?:the )?(?:last|previous|other|next) window|(?:the )?(?:previous|last|other|next) window|window badlo|dusri window(?: ${KHOLO})?`)) return x.open[1] ? act([{ do: 'focus', windowId: x.open[1].hwnd }], 'switch') : null;
+  if (R(`(?:switch|change)(?: the)? windows?|(?:go|switch)(?: back)? to (?:the )?(?:last|previous|other|next) window|(?:the )?(?:previous|last|other|next) window|window badlo|dusri window(?: ${KHOLO})?`)) return others[1] ? act([{ do: 'focus', windowId: others[1].hwnd }], 'switch') : null;
 
   /* ---------- the laptop ---------- */
   if (R(`(?:set |turn |put |change )?(?:the |my )?(?:screen )?brightness (?:ko )?(?:to |at )?(.+?)(?: ?percent| ?%)?(?: (?:par|pe) (?:karo|kar do|set karo)| karo| kar do)?`)) { const n = figure(m[1]!) ?? { full: '100', max: '100', maximum: '100', half: '50' }[m[1]!]; if (n !== undefined && /^\d+$/.test(n) && +n <= 100) return act([{ do: 'tool', name: 'set_brightness', input: { level: +n } }], 'brightness'); }

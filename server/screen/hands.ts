@@ -17,7 +17,7 @@ export interface HandsApi {
   /** Number of the newest task. The helper refuses steps that carry an older one. */
   readonly task?: number;
   /** True only while the separate watcher process is alive. */
-  readonly watching: boolean; readonly pid?: number | undefined; readonly watcherPid?: number | undefined;
+  readonly watching: boolean; /** It holds still only because the watcher was lost, not because the owner said so. Whoever goes on must first see that the owner's hands rest. */ readonly blind?: boolean; readonly pid?: number | undefined; readonly watcherPid?: number | undefined;
   /** Holds still until the watcher is alive and heard, and starts it again when it is not. Throws a plain sentence with the reason only when that keeps failing. */
   steady(signal: AbortSignal): Promise<void>;
   close(): void;
@@ -47,7 +47,7 @@ class Lasting extends Error {}
 
 export class Hands extends EventEmitter implements HandsApi {
   private o: HandsOptions; private p?: ChildProcess; private w?: ChildProcess; private n = 0; private open = new Map<number, (m: Msg) => void>();
-  private closed = false; private starting?: Promise<void>; private ends: number[] = []; private next = 0; private started = false; private said = new Map<ChildProcess, string>(); private live = false; private reborn = false; private config: Msg = {}; task = 0; watching = false; hello: Msg = {}; /** the last thing that went wrong, in words */ why = '';
+  private closed = false; private starting?: Promise<void>; private ends: number[] = []; private next = 0; private started = false; private said = new Map<ChildProcess, string>(); private live = false; private reborn = false; private config: Msg = {}; task = 0; watching = false; blind = false; private asked = false; hello: Msg = {}; /** the last thing that went wrong, in words */ why = '';
   constructor(o: HandsOptions) { super(); this.o = o; }
   private get exe(): string { return path.join(this.o.bin, 'jarvis-hands.exe'); }
 
@@ -68,9 +68,15 @@ export class Hands extends EventEmitter implements HandsApi {
   private ended(who: Who, p: ChildProcess, born: number, code: number | null, signal: NodeJS.Signals | null): void {
     const own = this.closed || (this.o.allowed && !this.o.allowed()), why = own ? 'Jarvis was told to stop' : whyEnded(code, signal, this.said.get(p)); this.said.delete(p); const now = Date.now();
     this.o.log?.(`${who} ended after ${Math.round((now - born) / 1000)} s: ${why}${code ? ` [code ${code}]` : ''}`); if (own) return;
-    this.why = `${who === 'helper' ? 'The screen helper' : WAY} ended: ${why}.`; this.ends = [...this.ends.filter((t) => now - t < 60_000), now]; this.later();
+    this.why = `${who === 'helper' ? 'The screen helper' : WAY} ended: ${why}.`; this.ends = [...this.ends.filter((t) => now - t < 600_000), now]; this.later();
   }
-  private later(): void { const wait = Math.min(5000, 80 * 2 ** Math.max(0, this.ends.length - 1)); this.next = Date.now() + wait; const t = setTimeout(() => { if (!this.closed && (!this.o.allowed || this.o.allowed())) this.ensure().catch(() => {}); }, wait); t.unref(); }
+  private later(): void { const n = this.ends.length; this.next = Date.now() + this.soon(n); clearTimeout(this.again); this.again = setTimeout(() => { if (this.closed || (this.o.allowed && !this.o.allowed())) return; const old = this.starting; this.ensure().catch(() => { if (old) this.later(); /* that was the start that had just failed, not a new one */ }); }, this.idle(n)); this.again.unref(); }
+  private again?: NodeJS.Timeout;
+  /** Wait before the next start, ms, after n ends in ten minutes: with nobody waiting, so that a laptop whose antivirus ends it every time is left in peace; and while work waits. */
+  private idle(n: number): number { return Math.min(60_000, 80 * 2 ** Math.max(0, n - 1)); }
+  private soon(n: number): number { return Math.min(5000, this.idle(n)); }
+  /** Ours, not the owner's: a Pause of the owner stays a Pause. */
+  private hold(): Promise<Msg> { this.blind = !this.asked; return this.send('pause'); }
   /** Ends one of ours that does not answer. Its end starts the next one. */
   private end(p: ChildProcess, why: string): void { this.said.set(p, why); try { if (this.o.wrap) process.kill(-p.pid!, 'SIGKILL'); else p.kill('SIGKILL'); } catch { p.kill('SIGKILL'); } }
 
@@ -89,6 +95,7 @@ export class Hands extends EventEmitter implements HandsApi {
         p.once('exit', (c, sig) => { clearTimeout(t); if (this.p !== p) this.ended('helper', p, born, c, sig); no(new Error(`The screen helper closed at once: ${whyEnded(c, sig, this.said.get(p))}.`)); });
         this.lines(p, (m) => { if (m.ev === 'stopped') this.live = false; if (m.ev === 'ready') { clearTimeout(t); ok(m); } else if (m.ev) { if (m.ev === 'error') this.said.set(p, `it had an error of its own at ${/^[\w.]+:\d+$/.test(String(m.at)) ? m.at : 'an unknown place'}`); this.emit('event', m); if (m.ev !== 'error') this.emit(m.ev as string, m); } else { const f = this.open.get(m.id as number); this.open.delete(m.id as number); f?.(m); } });
       });
+      if (this.closed) { p.stdin!.end(); throw new Lasting('Screen control is closed.'); }
       this.p = p;
       p.once('exit', (c, sig) => { if (this.p === p) this.p = undefined; this.reborn = this.live; const old = this.w; this.w = undefined; this.watching = false; if (old) setTimeout(() => { if (old.exitCode === null && !old.signalCode) this.end(old, ''); }, 1000).unref(); /* it leaves by itself, after letting go of a held button */ for (const f of this.open.values()) f({ err: 'helper_gone' }); this.open.clear(); this.ended('helper', p, born, c, sig); this.emit('gone', {}); });
     }
@@ -102,21 +109,21 @@ export class Hands extends EventEmitter implements HandsApi {
           // The hands hung while the owner pressed Esc twice, so they were ended. That is a stop, not a crash to carry on from.
           if (m.ev === 'killed' && m.stop) { this.live = false; this.reborn = false; this.emit('stopped', { why: 'esc esc' }); } else if (m.ev) this.emit(m.ev as string, m); });
         w.once('error', (e) => { clearTimeout(t); if (w.pid === undefined) gone(); this.o.log?.(`watcher did not start: ${(e as NodeJS.ErrnoException).code ?? 'unknown reason'}`); no(new Error(/UNKNOWN|EACCES|EPERM/.test(String(e)) ? 'Windows blocked the watcher for your mouse and keyboard. Check Windows Security, "Smart App Control" and your antivirus history.' : `${WAY} did not start: ${e.message}`)); });
-        w.once('exit', (c, sig) => { clearTimeout(t); if (this.w === w) { gone(); void this.ask('pause'); this.ended('watcher', w, born, c, sig); } else this.said.delete(w); no(new Error(this.why || `${WAY} closed.`)); this.emit('watcher_gone', {}); });
+        w.once('exit', (c, sig) => { clearTimeout(t); if (this.w === w) { gone(); void this.hold(); this.ended('watcher', w, born, c, sig); } else this.said.delete(w); no(new Error(this.why || `${WAY} closed.`)); this.emit('watcher_gone', {}); });
       });
       for (let i = 0; ; i++) { const s = await this.ask('status', {}, 3000); if (s.watched) break; if (s.err === 'timeout') i += QUIET / 2; if (this.w !== w) throw new Error(this.why || `${WAY} closed.`); if (i >= QUIET) { this.end(w, 'it started, but gave no sign of life'); throw new Error(`${WAY} started, but gives no sign of life.`); } await nap(TRY); }
-      if (this.w !== w) throw new Error(this.why || `${WAY} closed.`); this.watching = true;
+      if (this.w !== w) throw new Error(this.why || `${WAY} closed.`);
       // The helper died in the middle of a task: the new one gets the same task, holding still until control.ts has looked.
-      if (this.live && this.reborn) { await this.ask('task', { on: true }); await this.ask('pause'); } this.emit('watching', {});
+      if (this.live && this.reborn) { void this.ask('task', { on: true }); await this.hold(); /* sent together, so nothing gets in between */ if (this.w !== w) throw new Error(this.why || `${WAY} closed.`); } this.watching = true; this.emit('watching', {});
     }
   }
   async steady(signal: AbortSignal): Promise<void> {
     // Counted in looks, not in time on the clock: after sleep the clock has jumped, and nothing is wrong.
-    let quiet = 0, deaf = 0;
+    let quiet = 0, deaf = 0, last = this.w;
     for (let n = 0; n * TRY < (this.o.patience ?? 15_000); n++) {
       signal.throwIfAborted(); if (this.closed || (this.o.allowed && !this.o.allowed())) throw new Error('Everything is stopped.');
       if (this.watching && this.p) {
-        const p = this.p, w = this.w, s = await this.ask('status', {}, 3000); if (s.watched) return; n += s.err === 'timeout' ? 3000 / TRY : 0;
+        const p = this.p, w = this.w; if (w !== last) { last = w; quiet = 0; } const s = await this.ask('status', {}, 3000); if (s.watched) return; n += s.err === 'timeout' ? 3000 / TRY : 0;
         if (s.err === 'timeout') { if (++deaf === 2) { deaf = 0; this.end(p, 'it did not answer any more'); } } else if (!s.err && ++quiet >= QUIET && w) { quiet = 0; this.why = `${WAY} gave no sign of life.`; this.end(w, 'it gave no sign of life for 3 seconds, so I start it again'); }
       } else { quiet = 0; if (!this.starting && Date.now() >= this.next) await this.ensure().catch((e: unknown) => { if (e instanceof Lasting) throw e; }); }
       await nap(TRY);
@@ -130,7 +137,10 @@ export class Hands extends EventEmitter implements HandsApi {
     this.live = true; this.reborn = false; return { task: this.task, ...m };
   }
   ask(op: string, m: Msg = {}, ms = 30_000): Promise<Msg> {
-    if (op === 'stop') this.live = false; else if (op === 'config') { this.config = { ...this.config, ...m }; this.w?.stdin?.write(JSON.stringify(m) + '\n'); }
+    if (op === 'stop') this.live = false; else if (op === 'pause') { this.asked = true; this.blind = false; } else if (op === 'resume' || (op === 'task' && !(m.on && this.live && this.reborn))) this.asked = this.blind = false; else if (op === 'config') { this.config = { ...this.config, ...m }; this.w?.stdin?.write(JSON.stringify(m) + '\n'); }
+    return this.send(op, m, ms);
+  }
+  private send(op: string, m: Msg = {}, ms = 30_000): Promise<Msg> {
     const p = this.p; if (!p?.stdin?.writable) return Promise.resolve({ err: 'helper_gone' }); const id = ++this.n; if (op === 'task') m = this.number(m);
     return new Promise((ok) => { const t = setTimeout(() => { this.open.delete(id); ok({ err: 'timeout' }); }, ms); this.open.set(id, (r) => { clearTimeout(t); ok(r); }); p.stdin!.write(JSON.stringify({ ...m, id, op }) + '\n'); });
   }

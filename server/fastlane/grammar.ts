@@ -18,7 +18,7 @@ export type Service = 'whatsapp' | 'telegram';
 export type Contact = Named & { phone?: string; email?: string };
 export type Ctx = {
   /** Start menu names */ apps: string[];
-  /** open windows, front first */ open: { hwnd: string; app: string; names: string[] }[];
+  /** open windows, front first; the browser that shows Jarvis itself last */ open: { hwnd: string; app: string; names: string[]; mine?: boolean }[];
   /** what the owner saved about a person; asked only when a sentence needs it */ people(name: string): Contact[];
   files: (Named & { path: string })[];
   /** what the owner chose in Settings for a service, if anything */ prefer?(id: string): Choice | undefined;
