@@ -1,5 +1,5 @@
 //! The page of Jarvis inside our own window (WebView2, a part of Windows 11). Only the address of our own server ever opens here:
-//! links to other places go to the owner's normal browser, and only that page may use the microphone.
+//! links to other places go to the owner's normal browser, and only that page may use the microphone or the camera.
 use crate::{conf::{conf, log}, net};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 use webview2_com::{take_pwstr, CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler, DocumentTitleChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, WebMessageReceivedEventHandler, Microsoft::Web::WebView2::Win32::*};
@@ -55,7 +55,7 @@ impl Web {
         let port = self.port.clone();
         v.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; a.SetHandled(true)?; let u = text(|p| a.Uri(p)); if yes(|b| a.IsUserInitiated(b)) { outside(&u, port.get()) } else { log("a link opened itself: refused") } Ok(()) })), &mut tok)?;
         let port = self.port.clone();
-        v.add_PermissionRequested(&PermissionRequestedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let mut k = COREWEBVIEW2_PERMISSION_KIND::default(); a.PermissionKind(&mut k)?; let ok = own(&text(|p| a.Uri(p)), port.get()) && k == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE; log(&format!("permission {}: {}", k.0, if ok { "yes, for our own page" } else { "no" }));
+        v.add_PermissionRequested(&PermissionRequestedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; let mut k = COREWEBVIEW2_PERMISSION_KIND::default(); a.PermissionKind(&mut k)?; let ok = own(&text(|p| a.Uri(p)), port.get()) && (k == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE || k == COREWEBVIEW2_PERMISSION_KIND_CAMERA); log(&format!("permission {}: {}", k.0, if ok { "yes, for our own page" } else { "no" }));
             if let Ok(a) = a.cast::<ICoreWebView2PermissionRequestedEventArgs3>() { let _ = a.SetSavesInProfile(false); } a.SetState(if ok { COREWEBVIEW2_PERMISSION_STATE_ALLOW } else { COREWEBVIEW2_PERMISSION_STATE_DENY }) })), &mut tok)?;
         let (port, t) = (self.port.clone(), tell.clone());
         v.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move |_, a| { let Some(a) = a else { return Ok(()) }; if !own(&text(|p| a.Source(p)), port.get()) { return Ok(()) } let m = text(|p| a.TryGetWebMessageAsString(p));

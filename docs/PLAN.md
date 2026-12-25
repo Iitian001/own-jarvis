@@ -17,7 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake` and `work/notepad-typing`. More branches will join it later. `main` is unchanged.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join` and `work/camera-still`. More branches will join it later. `main` is unchanged.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
@@ -26,6 +26,8 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/mail-tools` — mail search in the owner's own folders, and `find_tools` for mail / email / inbox.
 - **Cloud:** `work/uia-wake` wakes Chrome, Edge and Electron so the helper can read their controls.
 - **Cloud:** `work/notepad-typing` is the Windows 11 Notepad typing fix.
+- **Cloud:** `work/workshop-join` joins the workshop and council.
+- **Cloud:** `work/camera-still` takes one photo after a click; the camera turns off after.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -92,7 +94,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Owner's Windows laptop: real programs and real sites in the list below
 
 ### 6. Integration. Branch `grok-research`
-- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake` and `work/notepad-typing` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Every feature from those branches is kept. Not joined into `main`.
+- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join` and `work/camera-still` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Every feature from those branches is kept. Not joined into `main`.
 - [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
@@ -104,6 +106,12 @@ Those apps can show only a title bar, so a click by name fails. The helper now s
 - [x] The wake, the wait, and the read (`native/windows-hands/src/wake.rs`, `eyes.rs`)
 - [x] Tests that run on Linux (`tests/screen/uia-wake.test.ts`): the order of wake, wait and read; Notepad is left alone; no screen-reader flag; no debug port
 - [ ] Real Windows: stock Chrome, Edge and VS Code, no launch flags. Count controls before and after. Name-click a real button. The live check is `tests/windows/uia-wake-live.ts`
+
+### 9. Camera still. Branch `work/camera-still`
+The owner clicks, one photo is taken, the camera turns off. The picture is treated like a pasted picture. No live camera, no background camera.
+- [x] Page: camera button, one still, tracks stopped, picture goes into the composer like a paste (`web/src/lib/camera.ts`, `web/src/parts/composer.tsx`)
+- [x] Windows window: camera allowed only for the Jarvis page (`native/windows-app/src/web.rs`)
+- [ ] Tried in `jarvis.exe` on real Windows, with the laptop camera
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
@@ -118,7 +126,7 @@ Those apps can show only a title bar, so a click by name fails. The helper now s
 - [ ] `tests/improve/slower.test.ts` fails now and then: the same code can measure more than 10% faster. The measurement needs more rounds
 
 ## ⬜ Not started
-Phone access · camera · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)
+Phone access · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)
 
 ## Laptop: only the owner's laptop can prove these
 - [ ] `npm run app`: own window, icon next to the clock, still there after a restart of Windows
@@ -128,6 +136,7 @@ Phone access · camera · Outlook sign-in · world map · a race against Skydive
 - [ ] Move the mouse while Jarvis works: it pauses. Esc twice: it stops
 - [ ] Sleep and wake; a whole day without a stop
 - [ ] Voice with the real microphone
+- [ ] Camera still in the Jarvis window: click, one photo, camera light off, picture in the chat
 - The rest of the list is in `docs/TESTED.md`
 
 ### Apps that still need the owner's Windows laptop
