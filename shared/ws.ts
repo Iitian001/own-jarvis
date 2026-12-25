@@ -8,6 +8,7 @@ import type { SpeechItem, Transcript, VoiceStatus, VoiceTurn } from './voice.ts'
 import type { FastResult, ScreenStatus } from './screen.ts';
 import type { Settings } from './settings.ts';
 import type { Health, Telemetry } from './telemetry.ts';
+import type { ProtocolRun } from './protocols.ts';
 
 /* ---------- browser -> server. Checked with zod before any handler sees it. ---------- */
 const id = z.string().min(1).max(100);
@@ -91,6 +92,10 @@ export type ServerEvent =
   | { type: 'skill.changed'; name: string }
   /** Ideas, updates or versions of Jarvis's own code changed: read GET /api/improve again. */
   | { type: 'improve.changed' }
+  /** The list or a draft changed: read GET /api/protocols again. */
+  | { type: 'protocols.changed' }
+  /** One protocol at work: sent again with every step that starts or ends. */
+  | { type: 'protocol.run'; run: ProtocolRun }
   | { type: 'voice.status'; status: VoiceStatus }
   | { type: 'voice.transcript'; transcript: Transcript }
   | { type: 'voice.speech'; item: SpeechItem }
