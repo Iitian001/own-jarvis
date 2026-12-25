@@ -10,6 +10,7 @@ import { voiceInstalled } from '../../lib/voice-slot.ts';
 import { voiceOff, voiceOn } from '../../lib/voice.ts';
 import { ChatGpt, Privacy, Providers } from '../../parts/accounts.tsx';
 import { VoiceMore } from '../../voice/more.tsx';
+import { OwnNames } from './own-names.tsx';
 import { WebVersions } from './web-versions.tsx';
 import { Mail } from './mail.tsx';
 import { Empty, Fold, Loading, Page, Pick, Sure, Switch, Text, Trouble, useLoad } from '../../parts/ui.tsx';
@@ -56,7 +57,7 @@ function Screen() {
   return <><p className="lead">Jarvis can click and type for you. Move the mouse to take over at any moment; press Esc twice to stop it.</p>{!st ? <Trouble what="Screen control is not available in this copy of Jarvis." /> : <><Switch label="Let Jarvis use the screen" on={s.enabled} set={(enabled) => save('screen', { enabled })} />
     <Pick label="Browser it works in" value={s.browser} set={(browser) => save('screen', { browser })} options={[['auto', 'Whichever is installed'], ['msedge', 'Microsoft Edge'], ['chrome', 'Google Chrome']]} />
     <ul className="facts"><li><span>State</span><b className={st.state === 'unavailable' ? 'bad' : ''}>{SCREEN[st.state] ?? st.state}{st.note ? `. ${st.note}` : ''}</b></li><li><span>Watching for your mouse and Esc</span><b className={st.watchingOwner ? 'ok' : 'bad'}>{st.watchingOwner ? 'Yes' : 'No, so it will not start'}</b></li>{(['browser', 'desktop'] as const).map((l) => (st.lanes?.[l] ? <li key={l}><span>{l === 'browser' ? 'Web pages' : 'Windows programs'}</span><b className={st.lanes?.[l] === 'works' ? 'ok' : ''}>{st.lanes?.[l] === 'works' ? 'Works' : st.lanes?.[l]}</b></li> : null))}</ul></>}
-    <WebVersions /><Controls /><p className="muted">Passwords, payments, sending and deleting always ask first. <button className="link" onClick={() => go('settings', 'safety')}>See the rules</button></p></>;
+    <WebVersions /><OwnNames /><Controls /><p className="muted">Passwords, payments, sending and deleting always ask first. <button className="link" onClick={() => go('settings', 'safety')}>See the rules</button></p></>;
 }
 function Controls() {
   const { data, again } = useLoad(() => part('GET /api/screen/controls'), []), mac = useLoad(() => part('GET /api/macros'), []); if (!data) return null;

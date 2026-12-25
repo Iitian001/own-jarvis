@@ -2,7 +2,7 @@
 import type { Program } from './types.ts';
 
 export type Harmless = { name: string; /** package family: the last part is Microsoft's publisher number, which no other maker can use */ pkg?: string; /** file in the Windows system folder, where only an administrator can put one */ file?: string; /** single keys that work like its buttons */ keys?: RegExp };
-const CALC_KEYS = /^(\w|[.,=*/%^!()-]|plus|minus|enter|backspace|delete|f9)$/;
+const CALC_KEYS = /^(\w|[.,=*/%^!()-]|plus|minus|num(\d|plus|minus|multiply|divide|point|enter)|enter|backspace|delete|f9)$/;
 /**
  * Looked at and left out, because they can do more than show something:
  * Notepad, Paint, Word (overwrite files, print), Photos, Snipping Tool (delete, share), Clock (deletes alarms, signs in, links accounts), Sticky Notes and To Do (delete, sync to other

@@ -142,6 +142,9 @@ export type PartApi = {
   'POST /api/screen/distrust': { body: { key: string }; reply: { ok: boolean } };
   /** Services with a web version, and whether the owner wants the program or the web version. auto: the program when it is installed. */
   'GET /api/web-versions': { reply: { sites: { id: string; name: string; how: 'auto' | 'app' | 'web'; installed: boolean }[] } };
+  'GET /api/own-names': { reply: { names: { key: string; name: string; what: string }[] } };
+  'PUT /api/own-names': { body: { name: string; what: string }; reply: { ok: boolean; why?: string } };
+  'DELETE /api/own-names/:key': { reply: { ok: boolean } };
   'PUT /api/web-versions': { body: { id: string; how: 'auto' | 'app' | 'web' }; reply: { ok: boolean } };
   /** Shortcuts learned from finished screen jobs. */
   'GET /api/macros': { reply: { macros: { name: string; phrase: string; lines: string[]; uses: number; paused: boolean }[] } };

@@ -10,8 +10,9 @@ import { ownerWords } from '../screen/module.ts';
 import { OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
 import { closeLaptop } from '../tools/os/os.ts';
 import { Places } from '../tools/places.ts';
-import { instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Contact, type Ctx, type Hit } from './grammar.ts';
+import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Act, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
+import { nameProblem, Names, target } from './names.ts';
 import { Job, planLines, Unsure } from './plan.ts';
 import { isApp, siteById, SITES, type Choice } from './sites.ts';
 import { command } from './text.ts';
@@ -52,7 +53,7 @@ type Spec = { key: string; lines: AsyncIterable<string>; ctl: AbortController };
 
 export default defineModule({
   id: 'fastlane',
-  migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }],
+  migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }, { id: 'fastlane-names-1', sql: 'create table own_names(key text primary key, name text not null, url text, target text, check((url is null) <> (target is null))) without rowid;' }],
   register(ctx) {
     ctx.onStop(closeLaptop); // asking Windows where the folders are starts its helper
     const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
@@ -64,10 +65,14 @@ export default defineModule({
       const n = siteById(id)!.name, say = how === 'auto' ? `Okay. For ${n} I use the program when it is installed, and otherwise its web version.` : `Okay. From now on I open ${how === 'web' ? 'the web version' : 'the program'} of ${n}.`;
       await ctx.gate.execute({ tool: 'web_choice', args: { id, how }, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: say }, { runId: run.id, origin: run.origin, labels: run.labels, signal: run.signal }, () => setChoice(id, how)); return say;
     };
+    /** The owner's own names for pages and programs. Two doors only: their own sentence, and their own page in Settings. */
+    const names = new Names(ctx.db), own = { find: (n: string) => names.find(n), site: (id: string) => names.site(id), change: async (a: Extract<Act, { do: 'name' | 'unname' }>, run: RunHandle): Promise<string> => {
+      const old = a.do === 'unname' ? names.all().find((o) => o.key === a.key) : names.find(a.name), what = a.do === 'name' ? a.url ?? a.target! : ''; if (a.do === 'unname' && !old) return 'I do not have that name.'; const say = a.do === 'unname' ? `Okay. "${old!.name}" is forgotten.` : `Okay. "${a.name}" is ${what} from now on${old ? `, no longer ${old.url ?? old.target}` : ''}. Say "open ${a.name}".`;
+      await ctx.gate.execute({ tool: 'own_name', args: a, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: say }, { runId: run.id, origin: run.origin, labels: run.labels, signal: run.signal }, () => (a.do === 'unname' ? names.remove(a.key) : names.add({ name: a.name, ...(a.url ? { url: a.url } : { target: a.target! }) }))); return say; } };
     let wins: Ctx['open'] = [], winsAt = 0;
     const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
-    const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer });
-    const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}`;
+    const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
+    const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
     ctx.onStop(() => { clearTimeout(timer); drop(); });
 
@@ -97,14 +102,14 @@ export default defineModule({
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
       let ok = false, say: string | undefined, pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
-        const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose }, { run, text: o.text, signal });
+        const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text: o.text, signal });
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } say = job.saidBack ?? hit.say; saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder'].includes(hit.tag)) throw e; await plan(); } return; }
+        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = job.saidBack ? undefined : await job.seen(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag)) throw e; await plan(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
       try {
-        const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media' || a.do === 'prefer' || a.do === 'tool' || a.do === 'brightness'); // these need no hands
+        const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media' || a.do === 'prefer' || a.do === 'tool' || a.do === 'brightness' || a.do === 'name' || a.do === 'unname' || a.do === 'tell'); // these need no hands
         if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
       } catch (e) {
         if (e instanceof Unsure || e instanceof Replan) saw = run.labels.untrusted;
@@ -139,11 +144,14 @@ export default defineModule({
       available: () => (process.platform === 'win32' || (control()?.hands.watching ?? false) ? true : 'Screen control works on Windows only.'), preview: (a) => a.goal,
       run: async (a, t) => {
         const c = control(), run = ctx.runs.get(t.runId); if (!c || !run) throw new Error('Screen control is not running.');
-        return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), prefer }, { run, text: a.goal, ownerText: ownerWords(ctx, run), signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); return r.status === 'pass' ? 'This is not a screen job. Use another tool.' : `Done. Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return `Not finished: ${e.message}`; throw e; } });
+        return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), prefer, own }, { run, text: a.goal, ownerText: ownerWords(ctx, run), signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); return r.status === 'pass' ? 'This is not a screen job. Use another tool.' : `Done. Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return `Not finished: ${e.message}`; throw e; } });
       },
     }));
     ctx.http.route('GET /api/web-versions', {}, () => { const apps = control()?.desktop.knownApps ?? []; return { sites: SITES.map((s) => ({ id: s.id, name: s.name, how: chosen.get(s.id) ?? 'auto', installed: apps.some((a) => isApp(s, a.name)) })) }; });
     ctx.http.route('PUT /api/web-versions', { body: z.object({ id: z.string().max(40).refine((i) => !!siteById(i), 'I do not know that service.'), how: z.enum(['auto', 'app', 'web']) }) }, (r) => { setChoice(r.body.id, r.body.how); ctx.audit.add('owner', 'web.choice', r.body); return { ok: true }; });
+    ctx.http.route('GET /api/own-names', {}, () => ({ names: names.all().map((o) => ({ key: o.key, name: o.name, what: o.url ?? o.target! })) }));
+    ctx.http.route('PUT /api/own-names', { body: z.object({ name: z.string().max(60), what: z.string().max(500) }) }, async (r) => { const x = { apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), names: appNames }, name = r.body.name.trim(), to = target(r.body.what, x), no = typeof to === 'string' ? to : !to ? 'I know no page, service or program like that. Write an address such as music.example.in, or a program as it is called in the Start menu.' : nameProblem(name, x); if (no) return { ok: false, why: no }; names.add({ name, ...(to as { url?: string; target?: string }) }); ctx.audit.add('owner', 'own.name', { name }); return { ok: true }; });
+    ctx.http.route('DELETE /api/own-names/:key', {}, (r) => { const ok = names.remove(decodeURIComponent(r.params.key!)); ctx.audit.add('owner', 'own.name.removed', { ok }); return { ok }; });
     ctx.http.route('GET /api/macros', {}, () => ({ macros: macros.all() }));
     ctx.http.route('DELETE /api/macros/:name', {}, (r) => ({ ok: macros.forget(r.params.name!) }));
   },

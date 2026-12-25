@@ -13,6 +13,10 @@ const PAPER = /^(notepad|wordpad|winword|excel|powerpnt|mspaint|testapp)(\.exe)?
 const FOLDER = '(desktop|documents?|downloads?|pictures?|music|videos?)', full = (f: string): string => ({ document: 'Documents', download: 'Downloads', picture: 'Pictures', video: 'Videos' })[f] ?? f[0]!.toUpperCase() + f.slice(1);
 /** A name Windows takes for a file or a folder, and that cannot reach another place. */
 const okName = (s: string): boolean => /^[^\\/:*?"<>|\p{Cc}]{1,100}$/u.test(s) && !/^[. ]|[. ]$/.test(s);
+/** "save it as a pdf", "as my template": a kind of file, not a name. */
+const KIND = /^(?:(?:new|word|pdf|text|excel|image|picture|separate|plain) )*(?:pdf|word|docx?|txt|text|template|image|picture|photo|jpe?g|png|draft|file|document|copy|backup|version|format|note|default|own|one)s?(?: (?:file|document|copy|version|format))?$/i;
+/** "as the same name", "as the original": that points at a file that is there already. */
+const SAME = /^(same|other|new|first|last|previous|original|usual|current|old|different|final|latest|next)\b/i;
 const THIS = /^(this|it|that|the window|this window|the current window|window|isko|ise|ye|yeh|is window)$/;
 /** "left", "the right half of the screen", "top left corner", "beech". */
 const place = (s: string): WindowDo | undefined => {
@@ -54,7 +58,7 @@ export function programs(t: string, raw: string, x: Ctx, opening: (what: string,
   if (paper && R(`save(?: ${DOC})?|(?:(?:${DOC}|is file ko) )?save ${DO}`)) return act([{ do: 'save' }], 'save');
   if (paper) {
     let name = '', dir: string | undefined; if (R(`save(?: ${DOC})? (?:in|to|on|into) (?:the |my )?${FOLDER}(?: folder)? (?:as|with the name) (.+)`) || R(`(?:${IT} |file )?${FOLDER} (?:folder )?${IN} (.+?) (?:naam|name) (?:se|ke saath) save ${DO}`)) { dir = m[1]; name = m[2]!; } else if (R(`save(?: ${DOC})? (?:as|with the name) (.+?)(?: (?:in|to|on|into) (?:the |my )?${FOLDER}(?: folder)?)?`) || R(`(?:(?:${IT}|file|is file ko) )?(.+?) (?:naam|name) (?:se|ke saath) save ${DO}`)) { name = m[1]!; dir = m[2]; }
-    if (name) { name = asSaid(raw, name).replace(/^["“'](.+)["”']$/, '$1'); if (MORE.test(name) || !okName(name) || /^(an?|my|the) |^(pdf|word|docx?|template|image|picture|jpe?g|png|draft)$/i.test(name)) return null; return act([{ do: 'saveAs', name, ...(dir ? { folder: full(dir) } : {}) }], 'save'); }
+    if (name) { name = asSaid(raw, name).replace(/^["“'](.+)["”']$/, '$1'); if (MORE.test(name) || !okName(name) || KIND.test(name)) return null; const word = /^(an?|my|the) (.+)$/i.exec(name); if (word && (KIND.test(word[2]!) || (!/^my$/i.test(word[1]!) && (!dir || SAME.test(word[2]!))))) return null; return act([{ do: 'saveAs', name, ...(dir ? { folder: full(dir) } : {}) }], 'save'); }
   }
 
   /* ---------- folders ---------- */
