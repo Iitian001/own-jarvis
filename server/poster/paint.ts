@@ -70,7 +70,7 @@ export class Painter {
   private async file(title: RegExp, name: string): Promise<void> {
     for (let n = 0; ; n++) { // the window takes a moment, and tells its fields a little later
       await this.front(); const l = await this.look(), f = title.test(l.title) ? l.controls.find((c) => /^edit\b/.test(c.role) && /^file name:?$/i.test(c.name)) : undefined; if (!f?.box) { if (n > 60) throw new Refused('now', 'The window for choosing a file did not open in Paint.'); await this.nap(100); continue; }
-      const [x, y, w, h] = f.box; await this.click(x + Math.min(w / 2, 200), y + h / 2); await this.keys('ctrl+a'); await this.do({ do: 'type', text: name }); await this.nap(150);
+      await this.front(); /* now it is known as ours */ const [x, y, w, h] = f.box; await this.click(x + Math.min(w / 2, 200), y + h / 2); await this.keys('ctrl+a'); await this.do({ do: 'type', text: name }); await this.nap(150);
       const now = await this.look(), value = now.controls.find((c) => /^edit\b/.test(c.role) && /^file name:?$/i.test(c.name))?.value ?? ''; if (value.toLowerCase() !== name.slice(0, value.length).toLowerCase() || !value) { if (n > 4) throw new Refused('now', 'Paint did not take the file name.'); continue; }
       const b = now.controls.filter((c) => /^(button|splitbutton)\b/.test(c.role) && title.test(c.name === 'Save' ? 'Save as' : c.name) && c.box && c.box[2] > 60).sort((a, z) => z.box![1] - a.box![1])[0]; if (!b) throw new Refused('now', 'I cannot find the button in the window for files.');
       const [a, t, p, q] = b.box!; await this.click(a + p / 2, t + q / 2); return;
@@ -109,7 +109,7 @@ export class Painter {
   /** Shapes without a line around them, filled with one colour. */
   private async style(): Promise<void> {
     if (this.styled) return; await this.take('Rectangle'); await this.nap(200);
-    for (const [menu, item] of [[/^(Shape )?outline$/i, /^no outline$/i], [/^(Shape )?fill$/i, /^solid (fill|color)$/i]] as const) for (let n = 0; ; n++) try { const [x, y, w, h] = (await this.see(menu, /^(split)?button\b/)).box!; await this.click(x + w / 2, y + h / 2); await this.nap(250); const i = (await this.see(item, /^menuitem\b/, 2000)).box!; await this.click(i[0] + i[2] / 2, i[1] + i[3] / 2); await this.nap(250); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await this.front(); }
+    for (const [menu, item] of [[this.old ? /^outline$/i : /^shape outline$/i, /^no outline$/i], [this.old ? /^fill$/i : /^shape fill$/i, /^solid (fill|color)$/i]] as const) for (let n = 0; ; n++) try { const [x, y, w, h] = (await this.see(menu, /^(split)?button\b/)).box!; await this.click(x + w / 2, y + h / 2); await this.nap(250); const i = (await this.see(item, /^menuitem\b/, 2000)).box!; await this.click(i[0] + i[2] / 2, i[1] + i[3] / 2); await this.nap(250); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await this.front(); }
     this.styled = true;
   }
   private async stroke(s: Shape): Promise<void> {
