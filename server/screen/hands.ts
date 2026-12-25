@@ -9,7 +9,7 @@ import path from 'node:path';
 export type Msg = Record<string, any>;
 /** What the rest of the screen part needs from the native side. Tests put a pretend desk behind it. */
 export interface HandsApi {
-  on(ev: 'paused' | 'stopped' | 'front' | 'gone' | 'watching' | 'watcher_gone', fn: (m: Msg) => void): unknown;
+  on(ev: 'paused' | 'stopped' | 'front' | 'gone' | 'watching' | 'watcher_gone' | 'answer', fn: (m: Msg) => void): unknown;
   /** Starts it if needed. Throws a plain sentence when it cannot run here. */
   ensure(): Promise<void>;
   ask(op: string, m?: Msg, ms?: number): Promise<Msg>;
@@ -137,7 +137,7 @@ export class Hands extends EventEmitter implements HandsApi {
     this.live = true; this.reborn = false; return { task: this.task, ...m };
   }
   ask(op: string, m: Msg = {}, ms = 30_000): Promise<Msg> {
-    if (op === 'stop') this.live = false; else if (op === 'pause') { this.asked = true; this.blind = false; } else if (op === 'resume' || (op === 'task' && !(m.on && this.live && this.reborn))) this.asked = this.blind = false; else if (op === 'config') { this.config = { ...this.config, ...m }; this.w?.stdin?.write(JSON.stringify(m) + '\n'); }
+    if (op === 'stop') this.live = false; else if (op === 'pause') { this.asked = true; this.blind = false; } else if (op === 'resume' || (op === 'task' && !(m.on && this.live && this.reborn))) this.asked = this.blind = false; else if (op === 'config') { this.config = { ...this.config, ...m }; this.w?.stdin?.write(JSON.stringify(m) + '\n'); } else if (op === 'arm') { this.w?.stdin?.write(JSON.stringify({ arm: m.on === true }) + '\n'); }
     return this.send(op, m, ms);
   }
   private send(op: string, m: Msg = {}, ms = 30_000): Promise<Msg> {

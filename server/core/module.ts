@@ -36,6 +36,8 @@ export type ModuleContext = {
   http: HttpApiServer; ws: WsApi; health: HealthBoard; services: ServiceMap;
   /** Runs on shutdown, newest first. */
   onStop(fn: () => void | Promise<void>): void;
+  /** Screen helper: real approval keys. Core answers; this part only reports what the helper saw. */
+  bindApprovalKeys?(h: { arm(on: boolean): void; listen(fn: (yes: boolean) => void): void }): void;
 };
 
 export type JarvisModule = {

@@ -149,11 +149,11 @@ export class Gate {
     return { id, status };
   }
 
-  /** ONLY for the owner's own answer in the paired page (core/routes.ts). Never expose this to a tool or a model. */
-  answer(id: string, dig: string, yes: boolean, via: 'click' | 'voice', voiceAllowed: boolean): { ok: boolean; why?: string } {
+  /** ONLY for the owner's own answer: the paired page (core/routes.ts), or a real approval key the Windows helper saw. Never expose this to a tool or a model. */
+  answer(id: string, dig: string, yes: boolean, via: 'click' | 'voice' | 'key', voiceAllowed: boolean): { ok: boolean; why?: string } {
     this.sweep(); const r = this.db.prepare('select risk, kind, status from approvals where id=?').get(id) as { risk: number; kind: ActionKind; status: string } | undefined;
     if (!r) return { ok: false, why: 'There is no such question.' };
-    if (yes && via === 'voice' && (!voiceAllowed || r.risk >= 3 || ALWAYS_ASK.has(r.kind))) return { ok: false, why: 'This one needs a click.' };
+    if (yes && via === 'voice' && (!voiceAllowed || r.risk >= 3 || ALWAYS_ASK.has(r.kind))) return { ok: false, why: 'This one needs Allow or the approval key.' };
     const now = Date.now(), n = this.db.prepare("update approvals set status=?, decided=?, via=? where id=? and digest=? and status='pending' and expires>?").run(yes ? 'approved' : 'denied', now, via, id, dig, now).changes;
     if (n !== 1) return { ok: false, why: r.status === 'expired' ? 'This question ran out of time, so nothing was done. Ask Jarvis again.' : 'This question is no longer open.' };
     this.audit.add('owner', yes ? 'approved' : 'denied', { id, via }); this.waiting.get(id)?.done(yes ? 'approved' : 'denied'); return { ok: true };

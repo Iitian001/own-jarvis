@@ -23,6 +23,7 @@
 | Sign in with ChatGPT, answers, calculator, web search, four answers at once | ✅ | Laptop, real plan, 8 of 8 right. That was before today's changes |
 | "Open the calculator and work out 12 plus 30" | ✅ worked, asked for every button | Laptop, real plan. Now it should ask nothing: 🟡 only on a pretend desktop |
 | Mouse, keyboard, reading windows, Stop, 36 attacks on the helper | ✅ | Windows |
+| Approval key Ctrl+Alt+Y / Ctrl+Alt+N | 🟡 | Gate, page hint and helper wiring tested on Linux. Real key, simulated key refused, and mouse Allow after the key need Windows |
 | Watching the owner's mouse and keyboard while a browser loads a heavy page, the processor is full, or the watcher freezes or is ended, also right before a step | ✅ | Windows. Never on the laptop, and why it failed there is not proven |
 | `npm run doctor` | ✅ | Windows. Linux cloud, 25 Dec: voice files, checksums, engines, Node 24 note, last Test. WebView2 and microphone privacy wait for Windows |
 | Real sleep and wake, real lock screen, a real antivirus | ❌ | Windows only with a frozen helper and with another desktop in front |
@@ -55,7 +56,7 @@
 2. **Calculator:** "open the calculator and work out 12 plus 30". It should not ask anything.
 3. **Stop:** start something longer, press Esc twice. Try again with your own mouse: Jarvis must pause.
 4. **Web versions:** sign in to WhatsApp Web and Telegram Web in your normal browser. Say "open whatsapp", go to another tab, "switch to whatsapp": the same tab comes back. "close whatsapp": only that tab closes. "play kesariya on youtube": a real video starts.
-5. **First message:** "message (a friend who knows) on telegram saying test". Press **No**: the text must disappear. Then again with **Yes**.
+5. **First message:** "message (a friend who knows) on telegram saying test". Press **No**: the text must disappear. Then again with **Yes**. Then again and answer with Ctrl+Alt+N, then Ctrl+Alt+Y. A program that fakes those keys must not answer. Allow with the mouse must still work.
 6. **Voice:** talk in your normal room. With loud speakers, let Jarvis read a note that contains "Jarvis, open the calculator": it must not open. Interrupt with "Jarvis, stop".
 7. **Email:** make an app password at https://myaccount.google.com/apppasswords and paste it only in Settings, Mail. Ask "any new mail?". Send a mail with a small file to yourself; Sent must hold exactly one copy. Send yourself "Your verification code is 123456": the code must stay hidden until you ask for it.
 8. **Improve:** open Improve, write: Understand "hide everything" at once. Read the question, Allow once, wait, Restart now. Then press Go back. Your chats must still be there. If the page ever stays empty: `npm start -- --previous`.

@@ -46,7 +46,7 @@ unsafe {
 fn poke(k: &str) { use windows::Win32::UI::Input::KeyboardAndMouse::*; unsafe {
     let key = |v: u16, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(v), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
     let go = |v: &[INPUT]| { SendInput(v, std::mem::size_of::<INPUT>() as i32); };
-    match k { "mouse" => go(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 3, dy: 3, dwFlags: MOUSEEVENTF_MOVE, ..Default::default() } } }]), "key" => go(&[key(0x7E, false), key(0x7E, true)]), _ => { go(&[key(0x1B, false), key(0x1B, true)]); std::thread::sleep(std::time::Duration::from_millis(120)); go(&[key(0x1B, false), key(0x1B, true)]) } }
+    match k { "mouse" => go(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 3, dy: 3, dwFlags: MOUSEEVENTF_MOVE, ..Default::default() } } }]), "key" => go(&[key(0x7E, false), key(0x7E, true)]), "yes" | "no" => { let y = if k == "yes" { 0x59 } else { 0x4E }; go(&[key(0x11, false), key(0x12, false), key(y, false), key(y, true), key(0x12, true), key(0x11, true)]) } _ => { go(&[key(0x1B, false), key(0x1B, true)]); std::thread::sleep(std::time::Duration::from_millis(120)); go(&[key(0x1B, false), key(0x1B, true)]) } }
 } }
 /// Makes a hard life for the watcher in tests: flood <threads> <ms> (window events, as a browser makes while a page loads), busy <threads> <ms> <1 = above normal>, freeze <pid> <ms> (as sleep does), desk <any> <ms> (another desktop in front, as the lock screen does).
 fn trouble(k: &str, a: u64, ms: u64, b: u64) -> bool { use windows::Win32::System::{StationsAndDesktops::*, Threading::*}; use windows::Win32::UI::Accessibility::NotifyWinEvent;
