@@ -38,6 +38,9 @@ static IDS: Mutex<Option<HashMap<Vec<i32>, u32>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static WARM: Mutex<Vec<Model>> = Mutex::new(Vec::new()); // last few windows, shown at once when the owner comes back
 
+/// When we last did something ourselves. A program answers a moment later, and not every one tells.
+static ACTED: AtomicU64 = AtomicU64::new(0);
+pub fn acted() { ACTED.store(now_us(), SeqCst); dirty(0); kick() }
 pub fn kick() { *WAKE.0.lock().unwrap() = true; WAKE.1.notify_all(); }
 pub fn foreground(h: isize) { FG.store(h, SeqCst); event(json!({"ev":"front","hwnd":h,"t":now_ms()})); if WATCH.load(Relaxed) { kick() } }
 pub fn dirty(h: isize) {
@@ -202,8 +205,8 @@ pub fn start() {
         let (mut sub, mut cur, mut focus_on): (Option<IUIAutomationElement>, isize, bool) = (None, 0, false); let mut since = Instant::now();
         loop {
             // Settings, File Explorer and other programs put their content in a moment after the window, and do not always tell. So a window that is new in front, or still almost empty, is read again by itself.
-            let empty = MODEL.read().unwrap().as_ref().is_some_and(|m| m.hwnd == cur && thin(m)); let young = cur != 0 && (since.elapsed().as_millis() < 1500 || empty);
-            { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(if young && since.elapsed().as_secs() < 12 { 250 } else { 1000 })).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
+            let empty = MODEL.read().unwrap().as_ref().is_some_and(|m| m.hwnd == cur && thin(m)); let own = now_us() < ACTED.load(SeqCst) + 4_000_000; let young = cur != 0 && (since.elapsed().as_millis() < 1500 || empty || own);
+            { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(if young && (own || since.elapsed().as_secs() < 12) { 250 } else { 1000 })).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
             let on = WATCH.load(SeqCst); if young && on && DIRTY_AT.load(SeqCst) == 0 { dirty(0) }
             let fg = if on { let h = unsafe { GetForegroundWindow().0 as isize }; FG.store(h, SeqCst); h } else { 0 };
             if fg != cur { unsafe {
