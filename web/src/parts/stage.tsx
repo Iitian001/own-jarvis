@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Channel } from '../../../shared/index.ts';
 import type { CoreState, JarvisCore } from '../core/core.ts';
@@ -24,7 +24,7 @@ export function CoreCanvas() {
       const zero = new Float32Array(32); let live = false;
       const ears = () => { const v = theVoice(), st = v?.status.state, hear = st === 'listening' || st === 'hearing' || st === 'speaking'; if (hear) { live = true; c.setAudio(v!.bands(), v!.level()); } else if (live) { live = false; c.setAudio(zero, 0); } };
       let c: JarvisCore; try { c = core = new Core(cv.current!, { reducedMotion: reducedOS.matches, before: ears, after: () => follow.forEach((f) => f()), onQuality: () => root.toggleAttribute('data-still', c.quality === 'still') }); } catch { root.dataset.nogl = ''; return; } // no WebGL: words carry everything
-      let was = '', tied: Element | null = null, soon = 0; (window as unknown as { jarvisCore: JarvisCore }).jarvisCore = c; root.toggleAttribute('data-still', c.quality === 'still');
+      let was = '', tied: Element | null = null, soon = 0; (window as unknown as { jarvisCore: JarvisCore }).jarvisCore = c; c.setState(LOOK[mood(useStore.getState())]); root.toggleAttribute('data-still', c.quality === 'still');
       const place = () => { const el = document.querySelector('.stage'); if (!el) return; const r = el.getBoundingClientRect(), box = `${innerWidth}x${innerHeight}`, fresh = box !== was; if (fresh) { was = box; c.resize(innerWidth, innerHeight); }
         const small = innerWidth < 760, foot = small ? 0 : Number(el.getAttribute('data-foot') ?? 0), h = r.height - foot; c.place(r.left + r.width / 2, r.top + h * (small ? .5 : .48), Math.max(34, Math.min(r.width * .42, h * (small ? .42 : .4)))); c.touch(); if (fresh && c.paused && !document.hidden) { c.step(0); c.render(); } };
       const seen = new ResizeObserver(place), tie = () => { soon = 0; const s = document.querySelector('.stage'); if (s !== tied) { tied = s; seen.disconnect(); seen.observe(root); if (s) seen.observe(s); } place(); };
@@ -37,20 +37,31 @@ export function CoreCanvas() {
     return () => { gone = true; clearTimeout(t); reducedOS.removeEventListener('change', f); end(); };
   }, []); // eslint-disable-line
   useEffect(() => { const c = core; if (!c || !look) return; c.reduced = os || look.reducedMotion; c.setTheme(theme); c.choose(look.quality); }, [on, theme, look?.quality, look?.reducedMotion, os]); // eslint-disable-line
-  useEffect(() => { core?.setState(LOOK[m]); }, [on, m]);
+  useLayoutEffect(() => { core?.setState(LOOK[m]); }, [on, m]);
   useEffect(() => { if (core) { core.auto = auto; core.touch(); } }, [on, auto]);
   useEffect(() => { core?.pause('screen', hands); }, [on, hands]); // the screen belongs to the work now: nothing of ours may move or cost time
   const agents = useStore(useShallow(liveAgents)); useEffect(() => { core?.setAgents(agents.map((a) => ({ id: a.id, activity: a.state === 'waiting' ? .2 : a.doing ? .9 : .5 }))); }, [on, agents]);
   return <canvas ref={cv} className="core" aria-hidden />;
 }
 
-/** Names next to the agents' lobes. Each has its own plate, because the threads behind are bright, and they move apart when two would touch. */
+/** Names next to the agents' lobes. Each has its own plate, because the threads behind are bright, and they move apart on both axes when two would touch. Overflow names hide rather than overlap. */
 function Labels() {
   const agents = useStore(useShallow(liveAgents)), box = useRef<HTMLDivElement>(null), on = useStore((s) => mood(s) === 'agents');
-  useEffect(() => { if (!on) return; const f = () => { const el = box.current, r = el?.parentElement?.getBoundingClientRect(); if (!el || !r || !core) return; const put: { x: number; y: number; w: number; h: number }[] = [];
-      for (const n of el.children as Iterable<HTMLElement>) { const p = core.agentScreen(n.dataset.id!); if (!p) { n.style.opacity = '0'; continue; } const w = n.offsetWidth, h = n.offsetHeight, x = Math.min(r.width - w - 8, Math.max(8, p.x - r.left - w / 2)); let y = p.y - r.top + (p.above ? -h : 6); y = Math.min(r.height - h - 8, Math.max(8, y));
-        for (let k = 0; k < 8; k++) { const o = put.find((q) => x < q.x + q.w + 6 && q.x < x + w + 6 && y < q.y + q.h + 6 && q.y < y + h + 6); if (!o) break; y = p.above && o.y - h - 6 > 8 ? o.y - h - 6 : o.y + o.h + 6; }
-        put.push({ x, y, w, h }); n.style.opacity = '1'; n.style.transform = `translate(${x}px,${y}px)`; } }; f(); follow.add(f); return () => { follow.delete(f); }; }, [on, agents]);
+  useEffect(() => { if (!on) return; const f = () => { const el = box.current, r = el?.parentElement?.getBoundingClientRect(); if (!el || !r || !core) return;
+      const GAP = 6, PAD = 8, put: { x: number; y: number; w: number; h: number }[] = [];
+      const hit = (x: number, y: number, w: number, h: number) => put.some((q) => x < q.x + q.w + GAP && q.x < x + w + GAP && y < q.y + q.h + GAP && q.y < y + h + GAP);
+      const clamp = (x: number, y: number, w: number, h: number) => ({ x: Math.min(Math.max(PAD, r.width - w - PAD), Math.max(PAD, x)), y: Math.min(Math.max(PAD, r.height - h - PAD), Math.max(PAD, y)) });
+      for (const n of el.children as Iterable<HTMLElement>) { const p = core.agentScreen(n.dataset.id!); if (!p) { n.style.opacity = '0'; n.style.visibility = 'hidden'; continue; }
+        const w = n.offsetWidth, h = n.offsetHeight, want = clamp(p.x - r.left - w / 2, p.y - r.top + (p.above ? -h : 6), w, h);
+        let best: { x: number; y: number } | null = hit(want.x, want.y, w, h) ? null : want;
+        if (!best) { const tries: { x: number; y: number }[] = [];
+          for (const o of put) { tries.push({ x: want.x, y: o.y - h - GAP }, { x: want.x, y: o.y + o.h + GAP }, { x: o.x - w - GAP, y: want.y }, { x: o.x + o.w + GAP, y: want.y }, { x: o.x - w - GAP, y: o.y - h - GAP }, { x: o.x + o.w + GAP, y: o.y - h - GAP }, { x: o.x - w - GAP, y: o.y + o.h + GAP }, { x: o.x + o.w + GAP, y: o.y + o.h + GAP }); }
+          for (let s = 8; s <= 200; s += 8) tries.push({ x: want.x, y: want.y + s }, { x: want.x, y: want.y - s }, { x: want.x + s, y: want.y }, { x: want.x - s, y: want.y }, { x: want.x + s, y: want.y + s }, { x: want.x - s, y: want.y + s }, { x: want.x + s, y: want.y - s }, { x: want.x - s, y: want.y - s });
+          let dist = Infinity; for (const t of tries) { const c = clamp(t.x, t.y, w, h); if (hit(c.x, c.y, w, h)) continue; const d = (c.x - want.x) ** 2 + (c.y - want.y) ** 2; if (d < dist) { dist = d; best = c; } } }
+        if (!best) { const maxX = Math.max(PAD, r.width - w - PAD), maxY = Math.max(PAD, r.height - h - PAD); let dist = Infinity;
+          for (let y = PAD; y <= maxY; y += 8) for (let x = PAD; x <= maxX; x += 8) { if (hit(x, y, w, h)) continue; const d = (x - want.x) ** 2 + (y - want.y) ** 2; if (d < dist) { dist = d; best = { x, y }; } } }
+        if (!best) { n.style.opacity = '0'; n.style.visibility = 'hidden'; n.style.transform = 'translate(-9999px,-9999px)'; continue; }
+        n.style.visibility = 'visible'; n.style.opacity = '1'; n.style.transform = `translate(${best.x}px,${best.y}px)`; put.push({ ...best, w, h }); } }; f(); follow.add(f); return () => { follow.delete(f); }; }, [on, agents]);
   return on ? <div ref={box}>{agents.slice(0, 8).map((a) => <div key={a.id} data-id={a.id} className="alabel"><b>{a.name}</b><span>{cap(a.doing ?? '') || (a.state === 'waiting' ? 'Waiting' : 'Working')}</span></div>)}</div> : null;
 }
 function Telemetry() {
