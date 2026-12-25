@@ -44,7 +44,7 @@ test('recipes: values are encoded, and dates come from the day', () => {
 });
 
 test('a cell is an Excel job only when Excel is in front or named', () => {
-  const excel: Ctx = { ...x, open: [{ hwnd: '3', app: 'excel.exe', names: windowNames('excel.exe', 'Book1 - Excel') }, ...x.open] }, act = (s: string, c: Ctx): unknown => { const h = instant(s, c); return h?.kind === 'act' || (h && 'acts' in h) ? (h as { acts: unknown[] }).acts[0] : null; };
+  const excel: Ctx = { ...x, open: [{ hwnd: '3', app: 'excel.exe', names: windowNames('excel.exe', 'Book1 - Excel') }, ...x.open] }, act = (s: string, c: Ctx): unknown => { const h = instant(s, c); return h && 'acts' in h ? h.acts[0] : null; };
   const cell = (cell: string, text: string) => ({ do: 'office', app: 'excel', act: 'cell', cell, text });
   assert.notEqual((act('put milk in a4', x) as { do?: string } | null)?.do, 'office'); assert.notEqual((act('write excel is slow in b2', x) as { do?: string } | null)?.do, 'office', 'the word in the text does not name the program');
   assert.deepEqual(act('put milk in a4', excel), cell('A4', 'milk')); assert.deepEqual(act('type 500 into cell B2', excel), cell('B2', '500')); assert.deepEqual(act('put milk in a4 in excel', x), cell('A4', 'milk')); assert.deepEqual(act('in excel put milk in a4', x), cell('A4', 'milk'));
