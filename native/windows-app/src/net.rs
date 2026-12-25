@@ -40,6 +40,8 @@ fn ticket(r: &Run) -> Option<String> {
 }
 /// `n` makes every address different, so the page really loads again and uses its new ticket.
 pub fn link(r: &Run, n: u32) -> Option<String> { Some(format!("http://127.0.0.1:{}/?window={n}#ticket={}", r.port, ticket(r)?)) }
+/// A sign-in of our own, for the bar and the glass display (live.rs). It stays in memory.
+pub fn pair(r: &Run) -> Option<String> { let t = ticket(r)?; if !ours(r) { return None } let (code, b) = ask(r.port, "POST", "/pair", &[("origin", &format!("http://127.0.0.1:{}", r.port))], &format!("{{\"ticket\":\"{t}\"}}"), SOON)?; if code != 200 { return None } serde_json::from_str::<Value>(&b).ok()?["key"].as_str().map(String::from) }
 /// The same Stop as in the page: ends every running task. Signs in once and keeps that sign-in in memory only.
 pub fn stop_all(r: &Run, session: &mut String) -> bool {
     let me = format!("http://127.0.0.1:{}", r.port);
