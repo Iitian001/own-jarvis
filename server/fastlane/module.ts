@@ -54,7 +54,7 @@ export default defineModule({
   migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }],
   register(ctx) {
     const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
-    const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c && c.hands.watching && c.status().state !== 'off' ? c : undefined; };
+    const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c?.able ? c : undefined; };
     /** The owner's choice per service: its program or its web version. Nothing saved means automatic. */
     const chosen = new Map((ctx.db.prepare('select id, how from web_choice').all() as { id: string; how: Choice }[]).map((r) => [r.id, r.how])), prefer = (id: string): Choice | undefined => chosen.get(id);
     const setChoice = (id: string, how: Choice | 'auto'): void => { if (!siteById(id)) throw new Error('I do not know that service.'); if (how === 'auto') { ctx.db.prepare('delete from web_choice where id=?').run(id); chosen.delete(id); } else { ctx.db.prepare('insert or replace into web_choice(id,how) values(?,?)').run(id, how); chosen.set(id, how); } };

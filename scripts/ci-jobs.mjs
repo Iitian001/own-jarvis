@@ -15,6 +15,8 @@ const JOBS = [
   { name: 'start', run: 'node tests/windows/start-smoke.mjs', when: /^(server|web)\/|^tests\/windows\/start-smoke/ },
   { name: 'tools', run: 'node tests/windows/tools-smoke.mjs', when: /^server\/(tools|schedule|mcp)\/|^tests\/windows\/tools-smoke/ },
   { name: 'hands', file: 'tests/windows/hands-selftest.ts', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
+  { name: 'watch', file: 'tests/windows/hands-watch.ts', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
+  { name: 'gaps', file: 'tests/windows/watch-gaps.ts', byHand: true, when: /^$/ }, // only measures
   { name: 'attack', file: 'tests/windows/hands-attack', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
   { name: 'screen', file: 'tests/windows/screen-live.ts', when: /^(native|server\/(screen|fastlane|brain|tools))\/|^tests\/windows\/screen-live/ },
 ];

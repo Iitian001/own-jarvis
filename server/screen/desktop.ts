@@ -7,15 +7,15 @@ import { Moved, nothing, OwnerMoved, Refused, Replan, sleep, Stopped, type At, t
 type Item = [id: number, role: string, name: string, value: string, state: string, flags: number, x: number, y: number, w: number, h: number];
 const F = { focus: 1, disabled: 2, password: 4, opens: 8, press: 16, readonly: 32, text: 64 };
 /** How long the owner's hands must rest before a step they interrupted is tried again. */
-const REST = 1200;
+const REST = 1200, LOST = 'I lost sight of your mouse and keyboard for a moment, so I look again first.', HALF = 'I lost sight of your mouse and keyboard in the middle of a step, so I stopped there.';
 /** More than any browser window shows at once: the tabs must not be cut off by a long page. */
 const MANY = 3000;
 const EDITORS = /^(notepad|wordpad|winword|onenote|testapp)\.exe$/i;
 /** Plain words for the helper's short codes. Codes that mean "look again" become Replan. */
 export function trouble(m: Msg): Error {
   const code = String(m.err ?? 'failed');
-  if (code === 'paused' || code === 'owner_busy') return new OwnerMoved(); if (code === 'stopped') return new Stopped('You pressed Esc twice, so I stopped.'); if (code === 'old_task') return new Stopped('That task is over. Ask again to start a new one.');
-  const fixed: Record<string, string> = { no_watcher: 'I cannot watch for your mouse and keyboard, so I do not touch anything.', locked_or_admin_prompt: 'The screen is locked, or Windows is asking for permission.', admin_window: 'That window runs as administrator, so Windows does not let me use it.', helper_gone: 'The screen helper stopped. I am starting it again.', input_blocked: 'Windows refused the mouse or keyboard input.', hook_lost: 'I lost sight of your mouse and keyboard for a moment, so I stopped.' };
+  if (code === 'paused' || code === 'owner_busy') return new OwnerMoved(); if (code === 'hook_lost') return new OwnerMoved(HALF); if (code === 'stopped') return new Stopped('You pressed Esc twice, so I stopped.'); if (code === 'old_task') return new Stopped('That task is over. Ask again to start a new one.');
+  const fixed: Record<string, string> = { no_watcher: 'I cannot watch for your mouse and keyboard, so I do not touch anything.', locked_or_admin_prompt: 'The screen is locked, or Windows is asking for permission.', admin_window: 'That window runs as administrator, so Windows does not let me use it.', helper_gone: 'The screen helper stopped. I am starting it again.', input_blocked: 'Windows refused the mouse or keyboard input.' };
   const never: Record<string, string> = { other_computer: 'That is on another computer. I open only files on this one.', bad_target: 'I can open only web pages, Windows settings, programs in the Start menu and files on this computer.', off_limits: 'Password, security and command windows are off limits.' };
   if (never[code]) return new Refused('block', never[code]); if (code === 'must_ask') return new Refused('now', `This ${m.why ?? 'needs your yes'}, so I do it only after you say yes.`);
   if (fixed[code]) return new Refused('now', fixed[code]);
@@ -51,6 +51,10 @@ export class Desktop implements Driver {
   private async run(steps: Msg[], signal: AbortSignal): Promise<Msg> {
     for (let n = 0; ; n++) {
       const task = this.bind(signal), r = await this.h.do(steps, task === undefined ? {} : { task }); if (r.ok) return r;
+      const blind = r.err === 'no_watcher' || r.fail?.err === 'no_watcher'; if (blind && n < 3) { // nobody was watching the owner's hands for a moment
+        const first = steps[0]!, bare = !first.ticket && ['press', 'click', 'set', 'type', 'key'].includes(first.do); await this.h.steady(signal).catch((e: Error) => { signal.throwIfAborted(); throw new Refused('now', e.message); });
+        if (!r.fail && !bare) continue; if (!r.fail || (r.fail.clean && !r.fail.at)) throw new Moved(LOST); throw new OwnerMoved(HALF);
+      }
       if (r.err !== 'paused' || r.why === 'asked' || n === 3) throw trouble(r.fail ?? r);
       const s = steps[0]!; if (!s.ticket && ['press', 'click', 'set', 'type', 'key'].includes(s.do)) throw new Moved(); // no ticket that checks the place again
       for (let seen = -1, still = Date.now(); Date.now() - still < REST; await sleep(60, signal)) { const t = await this.h.ask('status'); if (t.stopped) throw trouble({ err: 'stopped' }); if (t.asked || t.err) throw new OwnerMoved(); if (t.owner + t.foreign !== seen) { seen = t.owner + t.foreign; still = Date.now(); } }

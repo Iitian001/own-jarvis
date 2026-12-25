@@ -79,6 +79,8 @@ fn target(u: &Uia, s: &Value, wait: bool) -> R<Item> {
 }
 fn center(i: &Item) -> (i32, i32) { ((i.rect.left + i.rect.right) / 2, (i.rect.top + i.rect.bottom) / 2) }
 fn root_of(i: &Item) -> isize { let (x, y) = center(i); let h = win::at(x, y); if h != 0 { h } else { eyes::current().0 } }
+/// Finding the control took a moment. The last look before something without a mouse or key happens.
+fn seen() -> R<()> { if halted() { return Err(e(halt_reason())) } if watched() { Ok(()) } else { Err(json!({"err":"no_watcher","clean":true})) } }
 fn can_act(h: isize) -> R<()> {
     if !win::normal_desktop() { return Err(e("locked_or_admin_prompt")) }
     if h != 0 && win::above_us(h) { return Err(e("admin_window")) } Ok(())
@@ -115,10 +117,10 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
             // Without a real press command, "default action" may answer "done" and do nothing. A click on this very control is sure.
             if i.pats & (P_TOGGLE | P_INVOKE | P_EXPAND) == 0 && !(i.pats & P_SELECT != 0 && matches!(i.role, "tab" | "radio" | "item")) {
                 if let Ok((x, y, g)) = point(u, s) { if win::at(x, y) == h && g.as_ref().is_some_and(|g| g.name == i.name && g.role == i.role && (g.id == i.id || i.native)) { input::click(x, y, "left", 1).map_err(e)?; return Ok(json!({"how":"mouse","form_ms":ms})) } } }
-            match invoke(&i) { Ok(how) => Ok(json!({"how":how,"form_ms":ms})),
+            seen()?; match invoke(&i) { Ok(how) => Ok(json!({"how":how,"form_ms":ms})),
                 // The ticket is used up, so this must be the very same control.
                 Err(_) => { let (x, y, g) = point(u, s)?; if win::at(x, y) != h || !g.as_ref().is_some_and(|g| g.name == i.name && g.role == i.role && (g.id == i.id || i.native)) { return Err(json!({"err":"covered","found":g.as_ref().map(line)})) } input::click(x, y, "left", 1).map_err(e)?; Ok(json!({"how":"mouse","form_ms":ms})) } } }
-        "set" => { let i = target(u, s, !dry)?; let h = root_of(&i); can_act(h)?; let add = s["add"] == true; gate(u, s, dry, "set", Some(&i), h, text)?; if dry { return Ok(json!({})) }
+        "set" => { let i = target(u, s, !dry)?; let h = root_of(&i); can_act(h)?; let add = s["add"] == true; gate(u, s, dry, "set", Some(&i), h, text)?; if dry { return Ok(json!({})) } seen()?;
             let r = if add { Err(Error::empty()) } else { unsafe { i.el.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.SetValue(&BSTR::from(text)).and_then(|_| p.CurrentValue())) } };
             if r.is_ok_and(|v| v == text) { return Ok(json!({"how":"value"})) }
             let (x, y, _) = point(u, s)?; input::click(x, y, "left", 1).map_err(e)?; wait_focus(u, &i)?; if add { // to the end of what is there
@@ -140,13 +142,13 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
             if act == "move" { input::move_to(x, y).map_err(e)? } else { input::wheel(x, y, s["dx"].as_i64().unwrap_or(0) as i32, s["dy"].as_i64().unwrap_or(0) as i32).map_err(e)? } Ok(json!({})) }
         "drag" => { let n = |k: &str, j: usize| s[k][j].as_i64().unwrap_or(0) as i32; let (a, b) = ((n("from", 0), n("from", 1)), (n("to", 0), n("to", 1))); let h = win::at(a.0, a.1); can_act(h)?; can_act(win::at(b.0, b.1))?;
             let i = eyes::at(u, a.0, a.1); gate(u, s, dry, "drag", i.as_ref(), h, &drag_what(u, a, b))?; if dry { return Ok(json!({})) } input::drag(a, b, s["ms"].as_u64().unwrap_or(120)).map_err(e)?; Ok(json!({})) }
-        "front" => { if dry { return Ok(json!({})) } win::front(s["hwnd"].as_i64().unwrap_or(0) as isize).map_err(e)?; Ok(json!({})) }
+        "front" => { if dry { return Ok(json!({})) } seen()?; win::front(s["hwnd"].as_i64().unwrap_or(0) as isize).map_err(e)?; Ok(json!({})) }
         "win" => { let h = match s["hwnd"].as_i64() { Some(h) if h != 0 => h as isize, _ => win_front() }; let what = s["what"].as_str().unwrap_or(""); can_act(h)?;
             if what == "close" { need(s, dry, &print("close", None, h, &win::info(h), ""), "", None, None)?; }
-            if dry { return Ok(json!({})) } win::arrange(h, what).map_err(e)?; Ok(json!({})) }
+            if dry { return Ok(json!({})) } seen()?; win::arrange(h, what).map_err(e)?; Ok(json!({})) }
         "wait" => { if dry { return Ok(json!({})) } wait_for(s) }
         "open" => { let t = s["target"].as_str().unwrap_or(""); if let Some(m) = crate::routes::judge(t, s["from"].as_str()).map_err(e)? { need(s, dry, &open_print(t), "", m, None)?; }
-            if dry { return Ok(json!({})) } crate::routes::open(t).map_err(e)?; Ok(json!({})) }
+            if dry { return Ok(json!({})) } seen()?; crate::routes::open(t).map_err(e)?; Ok(json!({})) }
         "nap" => { if !dry && !nap(s["ms"].as_u64().unwrap_or(0).min(5000)) { return Err(e(halt_reason())) } Ok(json!({})) }
         o => Err(e(format!("unknown_step {o}"))),
     }
@@ -186,7 +188,7 @@ pub fn run(u: &Uia, m: &Value) -> Value {
     RUNNING.store(no, SeqCst); crate::guard::acting(true);
     let mut out = vec![]; let mut fail = Value::Null;
     for (k, s) in steps.iter().enumerate() {
-        if halted() { fail = json!({"err":halt_reason(),"at":k}); break } if !watched() { fail = json!({"err":"no_watcher","at":k}); break }
+        if halted() { fail = json!({"err":halt_reason(),"at":k}); break } if !watched() { fail = json!({"err":"no_watcher","at":k,"clean":true}); break }
         let t = now_us(); let r = step(u, s, false); let ms = (now_us() - t) as f64 / 1000.0; eyes::dirty(0); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
         match r { Ok(mut v) => { v["ms"] = json!(ms); out.push(v) } Err(mut v) => { v["at"] = json!(k); v["ms"] = json!(ms); fail = v; break } }
     }

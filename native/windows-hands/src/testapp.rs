@@ -29,6 +29,7 @@ unsafe extern "system" fn wp(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
 unsafe fn mk(p: HWND, c: PCWSTR, t: PCWSTR, id: i32, x: i32, y: i32, w: i32, h: i32, st: u32) -> HWND { CreateWindowExW(WINDOW_EX_STYLE(0), c, t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(st), x, y, w, h, Some(p), Some(HMENU(id as _)), None, None).inspect(|h| if UIA.load(std::sync::atomic::Ordering::Relaxed) { let o = SetWindowLongPtrW(*h, GWLP_WNDPROC, kid as *const () as isize); SetWindowLongPtrW(*h, GWLP_USERDATA, o); }).unwrap_or_default() }
 unsafe extern "system" fn kid(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { if m == WM_GETOBJECT { if let Some(r) = prov::answer(h, w, l) { return r } } CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(GetWindowLongPtrW(h, GWLP_USERDATA)), h, m, w, l) }
 fn main() { let a: Vec<String> = std::env::args().collect(); if a.len() > 2 && a[1] == "poke" { say("poke"); let mut l = String::new(); while std::io::stdin().read_line(&mut l).unwrap_or(0) > 0 { poke(l.trim()); say("done"); l.clear() } return }
+if a.len() > 3 { let n = |i: usize| a.get(i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0); if trouble(&a[1], n(2), n(3), n(4)) { say("over"); return } }
 if a.iter().any(|x| x == "--uia" || x == "--web") { UIA.store(true, std::sync::atomic::Ordering::Relaxed); prov::sta() }
 unsafe {
     let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -47,3 +48,17 @@ fn poke(k: &str) { use windows::Win32::UI::Input::KeyboardAndMouse::*; unsafe {
     let go = |v: &[INPUT]| { SendInput(v, std::mem::size_of::<INPUT>() as i32); };
     match k { "mouse" => go(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 3, dy: 3, dwFlags: MOUSEEVENTF_MOVE, ..Default::default() } } }]), "key" => go(&[key(0x7E, false), key(0x7E, true)]), _ => { go(&[key(0x1B, false), key(0x1B, true)]); std::thread::sleep(std::time::Duration::from_millis(120)); go(&[key(0x1B, false), key(0x1B, true)]) } }
 } }
+/// Makes a hard life for the watcher in tests: flood <threads> <ms> (window events, as a browser makes while a page loads), busy <threads> <ms> <1 = above normal>, freeze <pid> <ms> (as sleep does), desk <any> <ms> (another desktop in front, as the lock screen does).
+fn trouble(k: &str, a: u64, ms: u64, b: u64) -> bool { use windows::Win32::System::{StationsAndDesktops::*, Threading::*}; use windows::Win32::UI::Accessibility::NotifyWinEvent;
+    #[link(name = "ntdll", kind = "raw-dylib")] extern "system" { fn NtSuspendProcess(h: isize) -> i32; fn NtResumeProcess(h: isize) -> i32; }
+    let nap = |ms| std::thread::sleep(std::time::Duration::from_millis(ms)); let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    match k {
+        "flood" => unsafe { let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("flood"), WS_OVERLAPPED, 0, 0, 10, 10, None, None, None, None).unwrap_or_default().0 as isize; say("on");
+            let t: Vec<_> = (0..a).map(|_| std::thread::spawn(move || { let mut n = 0i32; while std::time::Instant::now() < end { for _ in 0..50 { n += 1; NotifyWinEvent(if n % 3 == 0 { EVENT_OBJECT_CREATE } else if n % 3 == 1 { EVENT_OBJECT_NAMECHANGE } else { EVENT_OBJECT_VALUECHANGE }, HWND(h as _), OBJID_CLIENT.0, n) } if n % 5000 == 0 { std::thread::yield_now() } } n as i64 })).collect();
+            let n: i64 = t.into_iter().map(|x| x.join().unwrap_or(0)).sum(); say(&format!("events {n}")); true },
+        "busy" => { if b == 1 { unsafe { let _ = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); } } say("on"); let t: Vec<_> = (0..a).map(|_| std::thread::spawn(move || while std::time::Instant::now() < end { std::hint::spin_loop() })).collect(); for x in t { let _ = x.join(); } true }
+        "freeze" => unsafe { let Ok(p) = OpenProcess(PROCESS_SUSPEND_RESUME, false, a as u32) else { say("no process"); return true }; NtSuspendProcess(p.0 as isize); say("on"); nap(ms); NtResumeProcess(p.0 as isize); true },
+        "desk" => unsafe { let Ok(old) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_ACCESS_FLAGS(0x0100)) else { say("no desktop"); return true };
+            match CreateDesktopW(w!("JarvisPractice"), None, None, DESKTOP_CONTROL_FLAGS(0), 0x01FF, None) { Ok(d) => { say(if SwitchDesktop(d).is_ok() { "on" } else { "refused" }); nap(ms); let _ = SwitchDesktop(old); let _ = CloseDesktop(d); } Err(e) => say(&format!("refused {e}")) } true },
+        _ => false }
+}

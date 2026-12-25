@@ -22,12 +22,13 @@ fn wrap(r: Result<Value, String>) -> Value { match r { Ok(v) if v.is_object() =>
 fn main() {
     now_us(); let a: Vec<String> = std::env::args().collect();
     if let Some(k) = a.iter().position(|x| x == "--watch") { let n = |i: usize| a.get(k + i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0); unsafe { let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } guard::run(n(1) as u32, n(2) as u32, n(3) as usize) }
-    start_writer(); guard::open_flag();
-    std::panic::set_hook(Box::new(|i| { input::release_all(); event(json!({"ev":"error","where":"panic","msg":i.to_string()})) }));
+    start_writer(); guard::open_flag(); guard::stay_awake(false);
+    std::panic::set_hook(Box::new(|i| { input::release_all(); event(json!({"ev":"error","where":"panic","msg":i.to_string(),"at":i.location().map(|l| format!("{}:{}", l.file().rsplit(['/', '\\']).next().unwrap_or(""), l.line()))}));
+        std::thread::sleep(Duration::from_millis(30)); std::process::exit(101) })); // a dead thread would leave its questions unanswered for ever; the server starts us again
     let v2 = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).is_ok() };
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) ^ std::process::id().rotate_left(16);
     TAG.store((seed | 1) as usize & 0x7FFF_FFFF, SeqCst);
-    hooks::start(); overlay::start(); eyes::start(); { let t = now_ms(); while hooks::HOOK_TID.load(SeqCst) == 0 && now_ms() - t < 2000 { std::thread::sleep(Duration::from_millis(1)) } }
+    hooks::start(); hooks::events(); guard::listen(); overlay::start(); eyes::start(); { let t = now_ms(); while (hooks::HOOK_TID.load(SeqCst) == 0 || guard::EAR.load(SeqCst) == 0) && now_ms() - t < 2000 { std::thread::sleep(Duration::from_millis(1)) } }
     std::thread::spawn(|| loop { wait_halt(); std::thread::sleep(Duration::from_millis(25)); if input::holding() { input::release_all() } wait_unhalt() });
     let u = || eyes::new_uia();
     let hands = lane(move || { let u = u(); Box::new(move |m| match (&u, m["op"].as_str()) { (_, Some("idle")) => Value::Null, (Ok(u), _) => hands::run(u, m), (Err(e), _) => json!({"err":e.to_string()}) }) });
@@ -45,7 +46,7 @@ fn main() {
         "com" => { let p = m["path"].as_array().cloned().unwrap_or_default(); let show = json!({"act":"com","progid":m["progid"],"path":p,"running":m["running"] == true}); if m["dry"] != true { if !TASK.load(SeqCst) || m["task"].as_u64() != Some(TASK_NO.load(SeqCst)) { return json!({"err":"old_task"}) } if halted() { return json!({"err":halt_reason()}) } if !watched() { return json!({"err":"no_watcher"}) } }
             if let Err(x) = hands::need(m, m["dry"] == true, &show, "", Some("controls a program directly"), None) { return x } tickets::ACTS.fetch_add(1, SeqCst); wrap(routes::com(m["progid"].as_str().unwrap_or(""), m["running"] == true, &p)) }
         _ => Value::Null }) });
-    send(json!({"ev":"ready","version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"hook":HOOK_OK.load(SeqCst),"tid":hooks::HOOK_TID.load(SeqCst),"tag":TAG.load(SeqCst),"dpi_v2":v2,"admin":win::integrity(None).unwrap_or(0) >= 0x3000,"monitors":win::monitors(),"start_ms":now_us() as f64/1000.0}));
+    send(json!({"ev":"ready","version":env!("CARGO_PKG_VERSION"),"pid":std::process::id(),"hook":hook_ok(),"tid":guard::EAR.load(SeqCst),"tag":TAG.load(SeqCst),"dpi_v2":v2,"admin":win::integrity(None).unwrap_or(0) >= 0x3000,"monitors":win::monitors(),"start_ms":now_us() as f64/1000.0}));
     if std::env::args().any(|a| a == "--recover") { input::recover(); }
 
     let mut l = String::new(); let mut i = std::io::stdin().lock();
@@ -68,7 +69,7 @@ fn main() {
             "windows" => answer(&m, t, win::list()),
             "monitors" => answer(&m, t, json!({"monitors":win::monitors()})),
             "config" => { guard::config(&m); if let Some(x) = m["ticket_ms"].as_u64() { tickets::LIFE.fetch_min(x, SeqCst); } if let Some(x) = m["overlay"].as_bool() { overlay::ON.store(x, SeqCst) } answer(&m, t, json!({"ok":true})) }
-            "status" => answer(&m, t, json!({"paused":PAUSED.load(SeqCst),"stopped":STOPPED.load(SeqCst),"asked":PAUSE_ASKED.load(SeqCst),"task":TASK_NO.load(SeqCst),"acting":ACTING.load(SeqCst),"hook":HOOK_OK.load(SeqCst),"watched":watched(),"own":OWN_SEEN.load(SeqCst),"owner":OWNER_SEEN.load(SeqCst),"foreign":FOREIGN_SEEN.load(SeqCst),"uia_events":eyes::UIA_EVENTS.load(SeqCst),"desktop_ok":win::normal_desktop(),"cursor":input::cursor(),"overlay":[overlay::HW[0].load(SeqCst),overlay::HW[1].load(SeqCst)]})),
+            "status" => { let (age, gap) = beats(m["fresh"] == true); answer(&m, t, json!({"beat":age,"gap":gap,"paused":PAUSED.load(SeqCst),"stopped":STOPPED.load(SeqCst),"asked":PAUSE_ASKED.load(SeqCst),"task":TASK_NO.load(SeqCst),"acting":ACTING.load(SeqCst),"hook":hook_ok(),"watched":watched(),"own":OWN_SEEN.load(SeqCst),"owner":OWNER_SEEN.load(SeqCst),"foreign":FOREIGN_SEEN.load(SeqCst),"uia_events":eyes::UIA_EVENTS.load(SeqCst),"desktop_ok":win::normal_desktop(),"cursor":input::cursor(),"overlay":[overlay::HW[0].load(SeqCst),overlay::HW[1].load(SeqCst)]})) }
             "box" => { let n = |k: usize| m["rect"][k].as_i64().unwrap_or(0) as i32; overlay::cmd(if m["rect"].is_array() { overlay::Cmd::Box(windows::Win32::Foundation::RECT { left: n(0), top: n(1), right: n(0) + n(2), bottom: n(1) + n(3) }) } else { overlay::Cmd::Hide }); answer(&m, t, json!({"ok":true})) }
             "do" => { let _ = hands.send((m, t)); }
             "at" | "text" | "read" | "fact" | "ticket" => { let _ = look.send((m, t)); }

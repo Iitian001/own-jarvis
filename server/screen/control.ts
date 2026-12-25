@@ -31,6 +31,7 @@ export class ScreenControl {
   private task?: Task; private queue: Promise<unknown> = Promise.resolve(); private state: ScreenState = 'off'; private note?: string; private broken?: string; private held = false; private stoppedRuns = new WeakSet<RunHandle>();
   /** How long a prepared page may take to show the message and its Send button. */ pageWaitMs = 15_000;
   /** How long a program may take to come to the front after it was opened. */ openWaitMs = 10_000;
+  /** How long the screen may stay locked, or a permission window of Windows open, before the work ends. */ lockWaitMs = 30_000;
   /** How long the owner has to answer a question about the screen, and how long a yes for several steps lasts. */ askMs = 2 * 60_000;
   private cover?: Cover;
   /** Something was just opened from this window. Until the new window is in front, nothing may be pressed or typed: it would land in the old one. */
@@ -43,7 +44,7 @@ export class ScreenControl {
     this.x = x; this.hands = hands; this.browser = browser; this.desktop = new Desktop(hands);
     hands.on('stopped', (m) => { if (m.why === 'esc esc') this.stop('You pressed Esc twice.'); });
     hands.on('front', () => void this.readFront());
-    hands.on('gone', () => this.publish()); hands.on('watching', () => { this.broken = undefined; this.publish(); }); hands.on('watcher_gone', () => this.publish());
+    hands.on('gone', () => this.publish()); hands.on('watching', () => { this.broken = undefined; this.seen = true; if (this.state === 'unavailable') this.set('ready'); else this.publish(); }); hands.on('watcher_gone', () => this.publish());
   }
 
   /* ---------- state ---------- */
@@ -82,6 +83,9 @@ export class ScreenControl {
     }
   }
   front(): { app: string; title: string } | undefined { return this.frontWin; }
+  private seen = false;
+  /** It works, or it worked and is being started again right now: work then waits for it. */
+  get able(): boolean { return this.state !== 'off' && (this.hands.watching || (this.seen && !this.broken)); }
   get busy(): boolean { return !!this.task; }
   get heldByOwner(): boolean { return this.held; }
   /** Owner's Stop, Esc twice, kill switch. Ends the running work, also the chat turn that asked for it. */
@@ -108,7 +112,7 @@ export class ScreenControl {
       await Promise.race([before, new Promise((_, no) => { const f = () => no(new Stopped()); if (signal.aborted) f(); else signal.addEventListener('abort', f, { once: true }); })]);
       if (this.stoppedRuns.has(run)) throw new Stopped('You stopped this. Ask again to start over.');
       if (!this.x.settings.get().screen.enabled) throw new Refused('now', 'Screen control is switched off in Settings.');
-      if (!this.hands.watching && !(await this.start())) throw new Refused('now', this.broken ?? 'Screen control is not available.');
+      if (!this.hands.watching && !(await this.start())) { await this.sight(signal); this.broken = undefined; this.set('ready'); }
       clearTimeout(this.linger); const ctl = new AbortController(); this.task = { run, label, ctl }; this.held = false; if (this.lately !== run) this.opening = this.cover = undefined;
       if (this.lately && this.lately !== run) this.stale.add(this.lately); if (!this.used.has(run)) { this.used.add(run); run.signal.addEventListener('abort', () => { if (this.lately === run) this.lately = undefined; }, { once: true }); } this.lately = run;
       await this.hands.ask('task', { on: true }); const now = await this.hands.ask('status'); this.inputs = (now.owner ?? 0) + (now.foreign ?? 0); this.warm(); this.set('running');
@@ -123,14 +127,19 @@ export class ScreenControl {
   }
   private driver(lane: Lane): Driver { return lane === 'browser' ? this.browser : this.desktop; }
 
+  /** The watcher is not heard. Holds still until it is, and says why only when that lasts. True: the helper or the watcher is a new one, so the owner may have done something unseen. After a short gap the helper's own count of the owner's input still tells. */
+  private async sight(signal: AbortSignal): Promise<boolean> {
+    const pair = () => `${this.hands.pid} ${this.hands.watcherPid}`, was = pair(); if (this.task && this.state === 'running') this.set('owner-has-control', 'I cannot see your mouse and keyboard for a moment, so I hold still.');
+    try { await this.hands.steady(signal); } catch (e) { signal.throwIfAborted(); throw new Refused('now', e instanceof Error ? e.message : String(e)); } return pair() !== was;
+  }
   /** Holds still while the owner uses the mouse or keyboard, or while a question is open. Says what it waited for. */
   async clear(signal: AbortSignal): Promise<'owner' | 'question' | false> {
-    let waited: 'owner' | 'question' | false = false;
+    let waited: 'owner' | 'question' | false = false, locked = 0;
     for (;;) {
-      signal.throwIfAborted(); const s: Msg = await this.hands.ask('status');
-      if (s.err) { await this.hands.ensure().catch((e: unknown) => { throw new Refused('now', e instanceof Error ? e.message : String(e)); }); await this.hands.ask('task', { on: true }); waited = 'owner'; continue; }
+      signal.throwIfAborted(); const s: Msg = await this.hands.ask('status', {}, 5000);
       if (s.stopped) throw new Stopped('Stopped.');
-      if (!s.watched) throw new Refused('now', 'I cannot watch for your mouse and keyboard, so I do not touch anything.');
+      if (s.err || !s.watched) { if (await this.sight(signal)) waited = 'owner'; continue; }
+      if (s.desktop_ok === false) { if (++locked * 100 > this.lockWaitMs) throw new Refused('now', 'The screen is locked, or Windows is asking for permission.'); waited = 'owner'; if (this.state !== 'owner-has-control') this.set('owner-has-control', 'The screen is locked, or Windows is asking for permission. I go on after that.'); await sleep(100, signal); continue; }
       if (this.x.gate.pending > 0) { waited ||= 'question'; this.publish(); await sleep(40, signal); continue; }
       if (this.held) { waited = 'owner'; await sleep(80, signal); continue; }
       if (!s.paused && s.owner + s.foreign === this.inputs) { if (this.state === 'owner-has-control' && this.task) this.set('running'); return waited; }
