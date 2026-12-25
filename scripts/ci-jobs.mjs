@@ -6,9 +6,6 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = /^(package(-lock)?\.json|\.npmrc|tsconfig\.json|shared\/|server\/(core\/|main\.ts)|scripts\/|tests\/helpers\.ts|\.github\/workflows\/windows-app\.yml)/, ANY = /^(server|shared|web|native|tests|scripts)\/|^(package(-lock)?\.json|\.npmrc|tsconfig\.json|THIRD_PARTY_NOTICES\.md|\.github\/workflows\/windows-app\.yml)$/;
 const JOBS = [
-  { name: 'youtube', file: 'tests/windows/tmp-youtube.ts', when: ANY },
-  { name: 'setup', run: 'npm run test:e2e -- ui/setup', when: ANY },
-]; const _ALL = [
   { name: 'unit', run: 'npm test -- --not=/improve/ --not=/mail/ --not=/attack/', when: ANY },
   { name: 'unit2', run: 'npm test -- /mail/ /attack/', when: ANY },
   { name: 'unit3', run: 'npm test -- /improve/', when: ANY }, // many real copies and restarts: slow, so on its own
