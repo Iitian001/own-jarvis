@@ -27,6 +27,7 @@ export class Collector {
   private open = new Map<string, Open>(); private calls = new Map<string, { o: Open; what: string; kind: string; name: string }>(); private asks = new Map<string, { o: Open; at: number }>(); private runs = new Map<string, Open>();
   private done: Open[] = []; private timer?: NodeJS.Timeout; private last?: Before; private heard?: { ms: number; engine: string; text: string; at: number };
   constructor(ctx: ModuleContext, book: Book, version: string, wrote: (n: number) => void) { this.ctx = ctx; this.book = book; this.version = version; this.wrote = wrote; }
+  private redact = (s: string): string => this.ctx.secrets.redact(s);
   get on(): boolean { return this.ctx.settings.get().improve.learn; }
 
   listen(): void {
@@ -90,7 +91,7 @@ export class Collector {
   /** A private chat has no row among the conversations, and one that was deleted has none any more. */
   private kept(conversationId: string): boolean { return !!this.ctx.db.prepare('select 1 from conversations where id=? and incognito=0').get(conversationId); }
   private write(o: Open): boolean {
-    if (o.conversationId && !this.kept(o.conversationId)) return false; const { redact } = this.ctx.secrets, said = asked(o.raw, redact), text = o.foreign ? mask(said) : said, clean = (s: string): string => reasonOf(redact(s), text), ms = Math.max(0, Math.round(o.ms ?? 0)), waited = Math.min(ms, Math.round(o.waited)), key = command(o.raw);
+    if (o.conversationId && !this.kept(o.conversationId)) return false; const redact = this.redact, said = asked(o.raw, redact), text = o.foreign ? mask(said) : said, clean = (s: string): string => reasonOf(redact(s), text), ms = Math.max(0, Math.round(o.ms ?? 0)), waited = Math.min(ms, Math.round(o.waited)), key = command(o.raw);
     if (!o.runId && o.conversationId) o.runId = this.ctx.db.prepare('select id from runs where conversation_id=? and started>=? and mission_id is null order by started limit 1').pluck().get(o.conversationId, o.ts) as string | undefined;
     const steps = o.steps.map((s): JournalStep => ({ what: s.on === 'owner' ? s.what : clean(s.what).slice(0, 120), ms: Math.round(s.ms), ok: s.ok, on: s.on, ...(s.why ? { why: clean(s.why) } : {}) }));
     this.book.add({
@@ -108,7 +109,7 @@ export class Collector {
   crashed(now = Date.now()): number {
     if (!this.on) return 0; let n = 0;
     for (const r of this.ctx.db.prepare("select r.id, r.title, r.started, r.ended, r.conversation_id c, r.origin from runs r join conversations k on k.id=r.conversation_id and k.incognito=0 where r.status='interrupted' and r.ended>? and r.title is not null and r.origin in ('owner','voice') and r.parent_id is null and r.mission_id is null order by r.started desc limit 20").all(now - 5 * 60_000) as { id: string; title: string; started: number; ended: number; c: string; origin: string }[]) {
-      const last = this.ctx.db.prepare('select max(ts) from messages where conversation_id=?').pluck().get(r.c) as number | null; if (this.book.has(r.id)) continue; const text = asked(r.title, this.ctx.secrets.redact);
+      const last = this.ctx.db.prepare('select max(ts) from messages where conversation_id=?').pluck().get(r.c) as number | null; if (this.book.has(r.id)) continue; const text = asked(r.title, this.redact);
       this.book.add({ id: r.id, ts: r.started, day: dayOf(r.started), source: r.origin === 'voice' ? 'spoken' : 'typed', own: r.title.length < 80, text, way: 'chat', result: 'failed', reason: 'I was closed or crashed in the middle of this.', fault: 'crash', ms: Math.max(0, Math.min((last ?? r.started) - r.started, 3_600_000)), waited: 0, slow: false, steps: [], apps: programsIn(text), version: this.version, runId: r.id, conversationId: r.c }); n++;
     }
     return n;

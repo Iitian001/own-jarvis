@@ -116,7 +116,7 @@ export default defineModule({
         if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
       } catch (e) {
         if (e instanceof Unsure || e instanceof Replan) saw = run.labels.untrusted;
-        why = e instanceof Stopped || e instanceof OwnerMoved || run.signal.aborted ? 'stopped' : e instanceof GateRefused ? (e.code === 'owner' ? 'no' : e.code === 'rule' ? 'refused' : undefined) : e instanceof Refused && e.level !== 'now' ? 'refused' : e instanceof Unsure && /\?|do not know/.test(e.message) ? 'unclear' : undefined;
+        why = e instanceof Stopped || e instanceof OwnerMoved || run.signal.aborted ? 'stopped' : e instanceof GateRefused ? (e.code === 'owner' ? 'no' : e.code === 'rule' ? 'refused' : undefined) : e instanceof Refused && e.level !== 'now' ? 'refused' : e instanceof Unsure && (lane === 'plan' ? /\?|do not know|did not understand/ : /\?|do not know/).test(e.message) ? 'unclear' : undefined;
         if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
         else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }
       }
