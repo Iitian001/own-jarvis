@@ -47,7 +47,7 @@ fn mouse(what: u32, m: &MSLLHOOKSTRUCT) -> bool {
     if !down_or_wheel(what) { let bit = match what { WM_LBUTTONUP => 1, WM_RBUTTONUP => 2, WM_MBUTTONUP => 4, WM_XBUTTONUP => 8, _ => 0 }; let ours = n.held & bit != 0; n.held &= !bit; return ours }
     let zone = n.zones.iter().find(|z| m.pt.x >= z.r.left && m.pt.x < z.r.right && m.pt.y >= z.r.top && m.pt.y < z.r.bottom).copied().filter(|z| !covered(z.win, m.pt));
     if what == WM_MOUSEWHEEL { let Some(z) = zone else { return false }; n.hit(Hit::Wheel(z.win, (m.mouseData >> 16) as i16 as i32)); return true }
-    let bit = match what { WM_LBUTTONDOWN => 1, WM_RBUTTONDOWN => 2, WM_MBUTTONDOWN => 4, _ => 8 }; let Some(z) = zone else { n.hit(Hit::Away); return false }; n.held |= bit; if bit == 1 && n.hand.is_some_and(|p| (p.x - m.pt.x).abs() < 4 && (p.y - m.pt.y).abs() < 4) { n.hit(Hit::Click(z.id, z.win, m.pt)) } true
+    let bit = match what { WM_LBUTTONDOWN => 1, WM_RBUTTONDOWN => 2, WM_MBUTTONDOWN => 4, _ => 8 }; let Some(z) = zone else { n.held &= !bit; n.hit(Hit::Away); return false }; n.held |= bit; if bit == 1 && n.hand.is_some_and(|p| (p.x - m.pt.x).abs() < 4 && (p.y - m.pt.y).abs() < 4) { n.hit(Hit::Click(z.id, z.win, m.pt)) } true
 }
 fn down_or_wheel(what: u32) -> bool { matches!(what, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL) }
 fn key(k: &KBDLLHOOKSTRUCT) -> bool {
@@ -58,7 +58,9 @@ fn key(k: &KBDLLHOOKSTRUCT) -> bool {
     if up { return n.eaten.iter().position(|x| *x == k.vkCode).map(|i| n.eaten.remove(i)).is_some() }
     let eat = |n: &mut Now, h: Hit| { if !n.eaten.contains(&k.vkCode) { n.eaten.push(k.vkCode); n.hit(h) } true };
     // The left Alt key and Ctrl, never AltGr: on many keyboards AltGr with Y or N writes a letter.
-    if t.answer && n.mods & (LALT | RALT) == LALT && n.mods & (LCTRL | RCTRL) != 0 { if k.vkCode == 'Y' as u32 { return eat(&mut n, Hit::Yes) } if k.vkCode == 'N' as u32 { return eat(&mut n, Hit::No) } }
+    // Both must be seen: `mods` knows what a real hand pressed, and Windows knows what is still held. After Ctrl+Alt+Del or a locked screen we never saw the keys go up.
+    let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
+    if t.answer && n.mods & (LALT | RALT) == LALT && n.mods & (LCTRL | RCTRL) != 0 && held(VK_LMENU) && !held(VK_RMENU) && held(VK_CONTROL) { if k.vkCode == 'Y' as u32 { return eat(&mut n, Hit::Yes) } if k.vkCode == 'N' as u32 { return eat(&mut n, Hit::No) } }
     if t.esc && !typing && k.vkCode == VK_ESCAPE.0 as u32 { if t.pass { n.hit(Hit::Esc) } else { return eat(&mut n, Hit::Esc) } }
     if typing { if n.keys.len() > 63 { n.keys.remove(0); } n.keys.push(k.scanCode & 0xff | if k.flags.contains(LLKHF_EXTENDED) { 256 } else { 0 }) } false
 }

@@ -34,6 +34,8 @@ export default defineModule({
       if (!here.has(c)) return; if (!ctx.ws.pages) throw new Error('The Jarvis window is still loading. Try the microphone again in a moment.');
       ctx.bus.emit({ type: 'ui', do: 'talk', value: `${m.conversationId} ${Date.now()}` }); // the microphone belongs to the page in the Jarvis window
     });
+    // The page says why the microphone of the bar did not start: its own message would stand in a window nobody looks at.
+    ctx.ws.onCustom('overlay.trouble', z.object({ type: z.literal('overlay.trouble'), text: z.string().min(1).max(500) }), (m) => ctx.ws.toAsides({ type: 'error', message: m.text }));
     ctx.ws.onClose((c) => { if (here.delete(c)) { if (!here.size) last = { keys: '', why: '' }; health(); } });
     ctx.http.route('GET /api/overlay', {}, (): OverlayStatus => ({ here: here.size > 0, ...last }));
     ctx.http.route('POST /api/overlay/show', {}, show);

@@ -57,7 +57,9 @@ export class WsHub {
   broadcastBinary(channel: number, tag: number, data: Uint8Array): void { for (const c of this.conns.keys()) if (!this.asides.has(c)) c.sendBinary(channel, tag, data); }
   /** This one is no page: it draws the command bar. It gets the events, but no sound and no pictures, and nobody counts it as a page that is open. */
   aside(c: Conn): void { if (this.conns.has(c)) this.asides.add(c); }
+  /** Only to the command bar. */
+  toAsides(e: ServerEvent): void { for (const c of this.asides) c.send(e); }
   get pages(): number { return this.conns.size - this.asides.size; }
   close(): void { clearInterval(this.beat); for (const ws of this.wss.clients) ws.terminate(); this.wss.close(); }
 }
-export type WsApi = Pick<WsHub, 'on' | 'onCustom' | 'onBinary' | 'onClose' | 'aside' | 'broadcastBinary' | 'pages'>;
+export type WsApi = Pick<WsHub, 'on' | 'onCustom' | 'onBinary' | 'onClose' | 'aside' | 'toAsides' | 'broadcastBinary' | 'pages'>;
