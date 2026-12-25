@@ -13,7 +13,8 @@
 | The window lets no other page in; links open in the normal browser; microphone only for our page | ✅ | Windows, with a page that tries to get out and a pretend microphone |
 | The program after a real sleep, a real restart of Windows, for days | ❌ | Only the Windows message "awake again" was sent |
 | "WebView2 is missing" message | 🟡 | Linux (Wine) |
-| `npm run update` | ❌ | Never run |
+| `npm run update` while Jarvis runs | ✅ | Windows, from a copy next to it; packages did not change in that update |
+| The icon next to the clock and its menu, clicked by hand | 🟡 | Windows: every entry works, but the test sends the choice, nobody clicked it |
 | All tests that need no browser | ✅ | Windows and Linux |
 | Sign in with ChatGPT, answers, calculator, web search, four answers at once | ✅ | Laptop, real plan, 8 of 8 right. That was before today's changes |
 | "Open the calculator and work out 12 plus 30" | ✅ worked, asked for every button | Laptop, real plan. Now it should ask nothing: 🟡 only on a pretend desktop |
