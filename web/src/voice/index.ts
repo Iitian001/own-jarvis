@@ -6,6 +6,7 @@ import { Channel, type Approval, type Settings, type SpeechItem, type VoiceContr
 import type { MicVAD } from '@ricky0123/vad-web';
 import { Player } from './player.ts';
 import type { SpeechAnswer, SpeechJob } from './speech.worker.ts';
+import { inApp } from '../lib/app.ts';
 import { bytes as getBytes, call } from '../lib/link.ts';
 import { ORT } from './ort-files.ts';
 declare const __VAD_FILES__: string;
@@ -27,7 +28,7 @@ class ModelWorker {
 }
 const micProblem = (e: unknown): string => {
   const n = (e as DOMException).name;
-  if (n === 'NotAllowedError') return 'The browser blocked the microphone. Click the icon next to the address and allow it. On Windows also check Settings > Privacy > Microphone.';
+  if (n === 'NotAllowedError') return inApp ? 'Windows blocked the microphone. Open Windows Settings, Privacy, Microphone, and allow desktop apps.' : 'The browser blocked the microphone. Click the icon next to the address and allow it. On Windows also check Settings > Privacy > Microphone.';
   if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No microphone was found. Plug one in and try again.';
   if (n === 'NotReadableError') return 'Another program is using the microphone. Close it and try again.';
   return e instanceof Error ? e.message : String(e);

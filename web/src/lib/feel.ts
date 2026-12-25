@@ -1,5 +1,6 @@
 /** Sounds and the light pulses of the core. Every one answers a real event. */
 import type { JarvisCore } from '../core/core.ts';
+import { inApp, notice } from './app.ts';
 import { onBeat, store, themeNow, useStore } from './store.ts';
 import { Sound, type Cue } from './sound.ts';
 
@@ -33,8 +34,8 @@ export function feel(core: () => JarvisCore | null): () => void {
   });
   return () => { offBeat(); offStore(); };
 }
-/** A Windows notification when something needs the owner and this page is not in front. Only if the owner allowed it. */
+/** A Windows notification when something needs the owner and this page is not in front. Only if the owner allowed it; the Jarvis program always shows it. */
 export function notices(): () => void {
-  const show = (title: string, body: string) => { if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { const n = new Notification(title, { body, tag: title }); n.onclick = () => { window.focus(); n.close(); }; } };
+  const show = (title: string, body: string) => { if (inApp) { if (document.hidden || !document.hasFocus()) notice(title, body); } else if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { const n = new Notification(title, { body, tag: title }); n.onclick = () => { window.focus(); n.close(); }; } };
   return onBeat((e) => { if (e.type === 'approval.request') show('Jarvis needs your OK', e.approval.title); else if (e.type === 'reminder') show(e.title, e.text); else if (e.type === 'mission' && e.mission.state === 'done') show('A mission is finished', e.mission.goal); });
 }

@@ -14,7 +14,12 @@ export type Step =
   | { do: 'app'; name: string }
   | { do: 'path'; path: string }
   | { do: 'focus'; windowId: string }
-  | { do: 'window'; what: 'min' | 'max' | 'restore' | 'close' | 'desktop'; windowId?: string };
+  | { do: 'window'; what: WindowDo; windowId?: string }
+  /** Press at one place, move, let go at another: drawing, moving a slider, marking text. */
+  | { do: 'drag'; from: At; to: At };
+export const WINDOW_DO = ['min', 'max', 'restore', 'close', 'desktop', 'left', 'right', 'top', 'bottom', 'topleft', 'topright', 'bottomleft', 'bottomright', 'center', 'next'] as const;
+/** min to desktop as in Windows; left to bottomright = that half or quarter of the screen; next = the other screen. */
+export type WindowDo = (typeof WINDOW_DO)[number];
 /** Who wrote the step. Decided by code: grammar rules = owner, plan lines = model, saved lines = macro. */
 export type By = 'owner' | 'model' | 'macro';
 export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSignal; /** The steps that are planned after this one, so one question can cover all of them. */ ahead?: () => Promise<Step[]> };
@@ -27,7 +32,7 @@ export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSign
  */
 export type Program = { path?: string; pkg?: string };
 /** A fact plus what the driver needs to act on exactly that thing. */
-export type Found = Fact & { program?: Program; /** The helper itself insists on a yes for this ("deletes something"). Without a yes just now, emit() refuses. */ mustAsk?: string; /** Some field in the window cannot be read, so the question cannot show it. `content` says which. */ blind?: boolean; ticket: { /** the helper's one-use ticket for exactly this; `asked`: made while preparing a question, so it covers everything filled in */ pass?: string; asked?: boolean; step?: Msg; x?: number; y?: number; box?: [number, number, number, number]; windowId?: string; target?: string } };
+export type Found = Fact & { program?: Program; /** Windows' own name for the kind of window: #32770 is a dialog, CabinetWClass a folder in File Explorer */ class?: string; /** a drag that ends in the window it began in */ within?: boolean; /** what stands in "File name" of a window for saving */ saveAs?: string; /** The helper itself insists on a yes for this ("deletes something"). Without a yes just now, emit() refuses. */ mustAsk?: string; /** Some field in the window cannot be read, so the question cannot show it. `content` says which. */ blind?: boolean; ticket: { /** the helper's one-use ticket for exactly this; `asked`: made while preparing a question, so it covers everything filled in */ pass?: string; asked?: boolean; step?: Msg; x?: number; y?: number; box?: [number, number, number, number]; windowId?: string; target?: string } };
 export interface Driver {
   readonly lane: Lane;
   look(o: { picture?: boolean; signal: AbortSignal }): Promise<Look>;
@@ -41,11 +46,13 @@ export class Refused extends Error { readonly level: 'block' | 'handoff' | 'now'
 /** The screen is not as expected. Look again and plan again. */
 export class Replan extends Error { constructor(why: string) { super(why); this.name = 'Replan'; } }
 /** The owner used the mouse or keyboard before this step began. Nothing was touched, so looking again and repeating the step is safe. */
-export class Moved extends Replan { constructor() { super('You used the mouse or keyboard, so I look again first.'); } }
+export class Moved extends Replan { constructor(why = 'You used the mouse or keyboard, so I look again first.') { super(why); } }
 /** The owner took the mouse or keyboard in the middle of a step. */
-export class OwnerMoved extends Error { constructor() { super('You took over, so I paused.'); this.name = 'OwnerMoved'; } }
+export class OwnerMoved extends Error { constructor(why = 'You took over, so I paused.') { super(why); this.name = 'OwnerMoved'; } }
 export class Stopped extends Error { constructor(why = 'Stopped.') { super(why); this.name = 'Stopped'; } }
 export const nothing = (lane: Lane, app = '', title = ''): Found => ({ lane, app, title, role: 'none', name: '', labels: [], editable: false, multiline: false, secret: false, disabled: false, opaque: true, id: '', ticket: {} });
 export const sleep = (ms: number, s?: AbortSignal): Promise<void> => new Promise((ok, no) => { if (s?.aborted) return no(new Stopped()); const t = setTimeout(() => { s?.removeEventListener('abort', ab); ok(); }, ms); const ab = () => { clearTimeout(t); no(new Stopped()); }; s?.addEventListener('abort', ab, { once: true }); });
 /** Program names of browsers. Kept here because this file loads nothing else. */
 export const BROWSERS = /^(chrome|chromium|msedge|firefox|librewolf|waterfox|palemoon|basilisk|seamonkey|floorp|zen|mullvadbrowser|tor|brave|opera(_\w+|gx)?|vivaldi|arc|dia|comet|atlas|chatgpt ?atlas|helium|thorium|supermium|ungoogled-?chromium|cent(browser)?|slimjet|iridium|epic|yandex|whale|naver ?whale|maxthon|sidekick|sigmaos|wavebox|shift|avastbrowser|avgbrowser|ccleanerbrowser|securebrowser|ucbrowser|360(se|chrome)x?|qqbrowser|sogouexplorer|duckduckgo|iexplore|falkon|midori|konqueror|browser)(\.exe)?$/i;
+/** Our own window, the Jarvis program. Whatever its title says, nothing in it is ever pressed or typed. */
+export const OWN_APP = /^jarvis(\.exe)?$/i;

@@ -38,6 +38,9 @@ static IDS: Mutex<Option<HashMap<Vec<i32>, u32>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static WARM: Mutex<Vec<Model>> = Mutex::new(Vec::new()); // last few windows, shown at once when the owner comes back
 
+/// When we last did something ourselves. A program answers a moment later, and not every one tells.
+static ACTED: AtomicU64 = AtomicU64::new(0);
+pub fn acted() { ACTED.store(now_us(), SeqCst); dirty(0); kick() }
 pub fn kick() { *WAKE.0.lock().unwrap() = true; WAKE.1.notify_all(); }
 pub fn foreground(h: isize) { FG.store(h, SeqCst); event(json!({"ev":"front","hwnd":h,"t":now_ms()})); if WATCH.load(Relaxed) { kick() } }
 pub fn dirty(h: isize) {
@@ -137,11 +140,12 @@ pub fn line(i: &Item) -> String {
     if !i.value.is_empty() && i.value != i.name { s += &format!(" ={:?}", i.value) } if !i.state.is_empty() { s += " "; s += i.state } if !i.enabled { s += " disabled" } if i.focus { s += " focus" } if i.pats & P_READONLY != 0 && i.role == "edit" { s += " readonly" }
     s + &format!(" @{},{}", (i.rect.left + i.rect.right) / 2, (i.rect.top + i.rect.bottom) / 2)
 }
-fn roots(h: isize) -> Vec<isize> { // the window plus its open menus, drop-downs and dialogs
-    let mut v: (Vec<isize>, isize, u32) = (vec![h], h, 0);
+/// `usable`: without windows that wait for a dialog. Nothing in them can be pressed, and their "Save" is not the "Save" of the dialog.
+fn roots(h: isize, usable: bool) -> Vec<isize> { // the window plus its open menus, drop-downs and dialogs
+    let mut v: (Vec<isize>, isize, u32, bool) = (vec![h], h, 0, usable);
     unsafe extern "system" fn cb(w: HWND, l: LPARAM) -> BOOL {
-        let v = &mut *(l.0 as *mut (Vec<isize>, isize, u32));
-        if w.0 as isize != v.1 && IsWindowVisible(w).as_bool() && v.0.len() < 4 {
+        let v = &mut *(l.0 as *mut (Vec<isize>, isize, u32, bool));
+        if w.0 as isize != v.1 && IsWindowVisible(w).as_bool() && v.0.len() < 4 && (!v.3 || windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(w).as_bool()) {
             let mut c = [0u16; 32]; let n = GetClassNameW(w, &mut c) as usize; let c = String::from_utf16_lossy(&c[..n]);
             let mut pid = 0; GetWindowThreadProcessId(w, Some(&mut pid));
             if pid == v.2 && (c == "#32768" || c == "ComboLBox" || GetAncestor(w, GA_ROOTOWNER) == GetAncestor(HWND(v.1 as _), GA_ROOTOWNER)) { v.0.push(w.0 as isize) }
@@ -154,7 +158,7 @@ fn roots(h: isize) -> Vec<isize> { // the window plus its open menus, drop-downs
 pub fn build(u: &Uia, h: isize) -> Model { unsafe {
     let t = Instant::now(); let started = now_ms(); let mut items = vec![]; let mut err = String::new();
     let mut ok = false;
-    for r in roots(h) {
+    for r in roots(h, true) {
         match u.0.ElementFromHandle(HWND(r as _)).and_then(|e| e.FindAllBuildCache(TreeScope_Descendants, &u.2, &u.1)) {
             Ok(a) => { ok = true; for k in 0..a.Length().unwrap_or(0).min(3000) { if let Ok(e) = a.GetElement(k) { let i = item(e); if useful(&i) { items.push(i) } } } }
             // An empty result comes back as a null pointer, which the bindings report as an error with code 0.
@@ -163,9 +167,13 @@ pub fn build(u: &Uia, h: isize) -> Model { unsafe {
         }
     }
     if ok { err.clear() }
+    // A dialog hangs under its window too, so a walk from both finds it twice. Everything in it would then look like two things with one name.
+    let mut seen = std::collections::HashSet::new(); items.retain(|i: &Item| seen.insert(i.id));
     let w = crate::win::info(h);
     Model { hwnd: h, title: w.title, app: w.app, items, built: started, build_us: t.elapsed().as_micros() as u64, err, ..Default::default() }
 } }
+/// Hardly more than the frame: title bar, its menu and the three buttons.
+fn thin(m: &Model) -> bool { m.items.iter().filter(|i| !matches!(i.role, "titlebar" | "menubar" | "window" | "pane")).count() < 7 }
 /// Swaps in a new model, keeping "changed since" numbers so the brain only reads what moved.
 fn publish(mut m: Model) {
     let mut g = MODEL.write().unwrap();
@@ -194,14 +202,16 @@ pub fn start() {
     std::thread::spawn(|| { mta();
         let mut told = false; let u = loop { match new_uia() { Ok(u) => break u, Err(e) => { if !told { told = true; send(json!({"ev":"error","where":"uia","msg":e.to_string()})) } std::thread::sleep(Duration::from_secs(1)) } } };
         let s: IUIAutomationStructureChangedEventHandler = Sink.into(); let p: IUIAutomationPropertyChangedEventHandler = s.cast().unwrap(); let e: IUIAutomationEventHandler = s.cast().unwrap(); let f: IUIAutomationFocusChangedEventHandler = s.cast().unwrap();
-        let (mut sub, mut cur, mut focus_on): (Option<IUIAutomationElement>, isize, bool) = (None, 0, false);
+        let (mut sub, mut cur, mut focus_on): (Option<IUIAutomationElement>, isize, bool) = (None, 0, false); let mut since = Instant::now();
         loop {
-            { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(1000)).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
-            let on = WATCH.load(SeqCst);
+            // Settings, File Explorer and other programs put their content in a moment after the window, and do not always tell. So a window that is new in front, or still almost empty, is read again by itself.
+            let empty = MODEL.read().unwrap().as_ref().is_some_and(|m| m.hwnd == cur && thin(m)); let own = now_us() < ACTED.load(SeqCst) + 4_000_000; let young = cur != 0 && (since.elapsed().as_millis() < 1500 || empty || own);
+            { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(if young && (own || since.elapsed().as_secs() < 12) { 250 } else { 1000 })).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
+            let on = WATCH.load(SeqCst); if young && on && DIRTY_AT.load(SeqCst) == 0 { dirty(0) }
             let fg = if on { let h = unsafe { GetForegroundWindow().0 as isize }; FG.store(h, SeqCst); h } else { 0 };
             if fg != cur { unsafe {
                 if let Some(o) = sub.take() { let _ = u.0.RemoveStructureChangedEventHandler(&o, &s); let _ = u.0.RemovePropertyChangedEventHandler(&o, &p); let _ = u.0.RemoveAutomationEventHandler(UIA_Window_WindowOpenedEventId, &o, &e); let _ = u.0.RemoveAutomationEventHandler(UIA_Text_TextChangedEventId, &o, &e); }
-                cur = fg;
+                cur = fg; since = Instant::now();
                 if !on && focus_on { let _ = u.0.RemoveFocusChangedEventHandler(&f); focus_on = false }
                 if fg != 0 {
                     { let mut w = WARM.lock().unwrap(); if let Some(i) = w.iter().position(|m| m.hwnd == fg) { let m = w.remove(i); drop(w); publish(m) } } // last known list at once, marked by its age
@@ -236,7 +246,7 @@ impl Form {
 }
 pub fn form(u: &Uia, h: isize, at: Option<(i32, i32)>) -> Form { unsafe {
     let t = Instant::now(); let mut f = Form::default(); let mut area = 0i64; let every = u.0.CreateTrueCondition().ok();
-    for r in roots(h) {
+    for r in roots(h, false) {
         let all = u.0.ElementFromHandle(HWND(r as _)).and_then(|e| match (&u.4, &every) { (Some(c), _) => e.FindAllBuildCache(TreeScope_Descendants, c, &u.3).or_else(|x| if x.code().is_ok() { Err(x) } else if let Some(a) = &every { e.FindAllBuildCache(TreeScope_Descendants, a, &u.3) } else { Err(x) }), (None, Some(a)) => e.FindAllBuildCache(TreeScope_Descendants, a, &u.3), _ => Err(Error::from(E_FAIL)) });
         let a = match all { Ok(a) => a, Err(x) if x.code().is_ok() => continue, Err(_) => { f.rows.push(("part of this window".into(), UNREAD.into())); f.blind = true; continue } };
         let len = a.Length().unwrap_or(0); if len > 5000 { f.rows.push(("this window".into(), "has too many fields to read".into())); f.blind = true }
@@ -307,6 +317,8 @@ pub fn at(u: &Uia, x: i32, y: i32) -> Option<Item> { unsafe {
         let mut h = WindowFromPoint(POINT { x, y }); loop { let mut p = POINT { x, y }; let _ = windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut p); let c = RealChildWindowFromPoint(h, p); if c.0.is_null() || c == h { break } h = c }
         u.0.ElementFromHandle(h).and_then(|e| e.BuildUpdatedCache(&u.1)) }).ok()?;
     let first = item(e.clone());
+    // File Explorer builds a line of its list from fields that are only for reading. A press there is a press on the line.
+    if first.role == "edit" && first.pats & P_READONLY != 0 && !first.focus { if let Some(i) = u.0.ControlViewWalker().ok().and_then(|w| w.GetParentElementBuildCache(&e, &u.1).ok()).map(|e| item(e)) { if matches!(i.role, "item" | "row") && i.pats & P_SELECT != 0 { return Some(i) } } }
     if matches!(first.role, "text" | "image" | "group" | "pane" | "custom") && first.pats & (P_INVOKE | P_TOGGLE | P_SELECT | P_EXPAND) == 0 { // a label inside a button is the button
         let w = u.0.ControlViewWalker().ok()?; let mut c = e;
         for _ in 0..4 { let Ok(p) = w.GetParentElementBuildCache(&c, &u.1) else { break }; let i = item(p.clone()); if i.role == "window" { break } if i.pats & (P_INVOKE | P_TOGGLE | P_SELECT | P_EXPAND) != 0 || matches!(i.role, "button" | "link" | "menuitem") { return Some(i) } c = p }

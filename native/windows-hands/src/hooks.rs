@@ -1,4 +1,5 @@
-//! Owner's input versus ours, and window events. One thread, one message loop, no allocation in the hot path.
+//! Owner's input versus ours, and window events. The input hooks have a thread of their own: a browser that loads a page makes thousands of window events a second,
+//! and behind those the owner's input would wait. Windows also drops a hook that answers late. The watcher's messages have their own thread too (guard::listen).
 use crate::state::*;
 use serde_json::json;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering::*};
@@ -78,29 +79,26 @@ pub fn start() {
         let mut hm = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), None, 0);
         let mut hk = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key), None, 0);
         HOOK_OK.store(hm.is_ok() && hk.is_ok(), SeqCst);
-        let f = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-        if !WATCHER.load(SeqCst) {
-        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(win_event), 0, 0, f);
-        SetWinEventHook(EVENT_SYSTEM_MENUPOPUPSTART, EVENT_SYSTEM_MENUPOPUPEND, None, Some(win_event), 0, 0, f);
-        SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, None, Some(win_event), 0, 0, f);
-        SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_VALUECHANGE, None, Some(win_event), 0, 0, f);
-        }
         HOOK_TID.store(GetCurrentThreadId(), SeqCst);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
-            if m.message == WM_APP { // Windows silently drops a slow hook; put it back
-                if let Ok(h) = hm { let _ = UnhookWindowsHookEx(h); } if let Ok(h) = hk { let _ = UnhookWindowsHookEx(h); }
-                hm = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), None, 0);
-                hk = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key), None, 0);
-                HOOK_OK.store(hm.is_ok() && hk.is_ok(), SeqCst);
+            if m.message == WM_APP { // Windows silently drops a slow hook; put it back. The new one comes first, so there is no moment without.
+                let (a, b) = (SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), None, 0), SetWindowsHookExW(WH_KEYBOARD_LL, Some(key), None, 0));
+                HOOK_OK.store(a.is_ok() && b.is_ok(), SeqCst);
+                if a.is_ok() { if let Ok(h) = std::mem::replace(&mut hm, a) { let _ = UnhookWindowsHookEx(h); } } if b.is_ok() { if let Ok(h) = std::mem::replace(&mut hk, b) { let _ = UnhookWindowsHookEx(h); } }
+                HOOK_ASKED.store(0, SeqCst);
             }
-            // from the watcher process
-            if m.message == crate::guard::M_PAUSE { OWNER_LAST.store(now_ms(), Relaxed); if ACTING.load(SeqCst) || TASK.load(SeqCst) { pause("owner") } }
-            if m.message == crate::guard::M_STOP && (TASK.load(SeqCst) || ACTING.load(SeqCst)) { stop("esc esc") }
-            if m.message == crate::guard::M_BEAT { BEAT.store(now_ms().max(1), SeqCst) }
             let _ = TranslateMessage(&m); DispatchMessageW(&m);
         }
     });
 }
 pub static HOOK_TID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub fn rehook() { HOOK_OK.store(false, SeqCst); unsafe { let _ = PostThreadMessageW(HOOK_TID.load(SeqCst), WM_APP, WPARAM(0), LPARAM(0)); } }
+pub fn rehook() { let _ = HOOK_ASKED.compare_exchange(0, now_ms().max(1), SeqCst, SeqCst); unsafe { let _ = PostThreadMessageW(HOOK_TID.load(SeqCst), WM_APP, WPARAM(0), LPARAM(0)); } }
+/// Which window is in front, menus and the lock screen on one thread; the flood of changes inside windows on another, so it delays only itself.
+pub fn events() {
+    for few in [true, false] { std::thread::spawn(move || unsafe {
+        let f = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS; let on = |a: u32, b: u32| { SetWinEventHook(a, b, None, Some(win_event), 0, 0, f); };
+        if few { on(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND); on(EVENT_SYSTEM_MENUPOPUPSTART, EVENT_SYSTEM_MENUPOPUPEND); on(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH); } else { on(EVENT_OBJECT_CREATE, EVENT_OBJECT_VALUECHANGE); }
+        let mut m = MSG::default(); while GetMessageW(&mut m, None, 0, 0).as_bool() { DispatchMessageW(&m); }
+    }); }
+}

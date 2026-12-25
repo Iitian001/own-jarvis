@@ -1,6 +1,8 @@
 # Same bytes on Windows and Linux. The helper programs are checked against SHA256SUMS before every start.
 * text=auto eol=lf
 *.exe binary
+*.dll binary
+*.ico binary
 *.wav binary
 *.png binary
 *.jpg binary

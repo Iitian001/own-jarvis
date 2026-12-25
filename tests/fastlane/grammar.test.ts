@@ -30,6 +30,9 @@ test('the words of a message are kept exactly, also when they repeat or have an 
   const text = (s: string): string => { const h = instant(s, x); assert.ok(h?.kind === 'do' && h.acts[0]!.do === 'use', s); return h.acts[0].args.text!; };
   assert.equal(text('message Priya saying come home soon, come home soon'), 'come home soon, come home soon'); assert.equal(text("text Priya saying I'm at Ravi's place"), "I'm at Ravi's place"); assert.equal(text('Jarvis, message Priya saying Priya called me'), 'Priya called me'); assert.equal(text('message Priya saying come now'), 'come now');
 });
+test('an email keeps capitals, commas and question marks, in the subject and in the text', () => {
+  const h = instant('email boss subject Dinner on Friday saying Hi Sir, can we meet at 7 pm? I will book the table.', x); assert.ok(h?.kind === 'do' && h.acts[0]!.do === 'use'); assert.equal(h.acts[0].args.subject, 'Dinner on Friday'); assert.equal(h.acts[0].args.body, 'Hi Sir, can we meet at 7 pm? I will book the table.');
+});
 test('two people with one name: asks, never guesses', () => { expect('asks', 'message Rahul saying hello'); assert.equal(pick('abc', [{ names: ['abd'] }, { names: ['abe'] }]).kind, 'none'); });
 test('anything unusual, negative, conditional or harmful goes on to the model', () => {
   expect('model', 'delete the last email', 'pay the electricity bill', 'summarise this page', 'what is on my calendar today', 'send it', 'restart the laptop', 'uninstall teams', 'how do I open chrome', "don't open chrome", 'do not send it', 'never close word', 'open chrome if it is raining', 'turn wifi off', 'buy the first one', 'message Priya', 'tell Amma I have reached', 'click save and then send it', 'message Priya saying hi and then delete the chat', 'type hello and send it', 'close all windows and shut down', 'open', '');

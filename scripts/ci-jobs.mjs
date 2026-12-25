@@ -13,14 +13,18 @@ const JOBS = [
   // GitHub's Windows has no graphics chip, so pages with the moving picture take minutes there. Only by hand; the same tests run on Linux for every change.
   { name: 'drawing', run: 'npm run test:e2e -- ui/joined ui/page ui/views', byHand: true, when: /^$/ },
   { name: 'start', run: 'node tests/windows/start-smoke.mjs', when: /^(server|web)\/|^tests\/windows\/start-smoke/ },
+  { name: 'app', run: 'node --import tsx tests/windows/app-live.ts pictures', when: /^(native|server\/screen)\/|^web\/src\/(App|lib\/(app|link|feel))|^scripts\/(app|start|versions)|^tests\/windows\/app-live/ },
   { name: 'tools', run: 'node tests/windows/tools-smoke.mjs', when: /^server\/(tools|schedule|mcp)\/|^tests\/windows\/tools-smoke/ },
   { name: 'hands', file: 'tests/windows/hands-selftest.ts', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
+  { name: 'watch', file: 'tests/windows/hands-watch.ts', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
+  { name: 'gaps', file: 'tests/windows/watch-gaps.ts', byHand: true, when: /^$/ }, // only measures
   { name: 'attack', file: 'tests/windows/hands-attack', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
   { name: 'screen', file: 'tests/windows/screen-live.ts', when: /^(native|server\/(screen|fastlane|brain|tools))\/|^tests\/windows\/screen-live/ },
+  { name: 'programs', file: 'tests/windows/programs-live.ts', when: /^(native|server\/(screen|fastlane|tools))\/|^tests\/windows\/programs-live/ },
+  { name: 'programs11', file: 'tests/windows/programs-live.ts', os: 'windows-11-arm', when: /^(native|server\/(screen|fastlane|tools))\/|^tests\/windows\/programs-live/ }, // the real Windows 11 with its new Notepad, Paint and Calculator; the others are Windows Server
 ];
 /** A job whose script does not exist yet is left out. */
 const command = (j, exists) => { if (j.run) return j.run; const f = [j.file, `${j.file}.ts`, `${j.file}.mjs`].find((x) => /\.(ts|mjs)$/.test(x) && exists(x)); return f ? `node --import tsx ${f}` : ''; };
-const ONLY = [{ name: 'workshop', run: 'npm test -- workshop/box' }]; // while this branch is worked on
-export function jobs(changed, exists = (f) => fs.existsSync(path.join(root, f)), full = false) { return JOBS.filter((j) => (full || !j.byHand) && (!changed || changed.some((f) => j.when.test(f) || (BASE.test(f) && !/^tests\/windows\//.test(f))))).map((j) => ({ name: j.name, run: command(j, exists) })).filter((j) => j.run); }
+export function jobs(changed, exists = (f) => fs.existsSync(path.join(root, f)), full = false) { return JOBS.filter((j) => (full || !j.byHand) && (!changed || changed.some((f) => j.when.test(f) || (BASE.test(f) && !/^tests\/windows\//.test(f))))).map((j) => ({ name: j.name, run: command(j, exists), ...(j.os ? { os: j.os } : {}) })).filter((j) => j.run); }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) console.log(JSON.stringify(ONLY ?? jobs(['all', 'full'].includes(process.argv[2]) ? null : fs.readFileSync(0, 'utf8').split(/\r?\n/).filter(Boolean), undefined, process.argv[2] === 'full')));

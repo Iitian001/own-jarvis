@@ -11,20 +11,29 @@ A personal AI assistant for one person's Windows laptop: chat, voice, memory, re
    git clone https://github.com/Iitian001/own-jarvis
    cd own-jarvis
    npm install
-   npm start
+   npm run app
    ```
    Git opens your browser once to sign in to GitHub, because this repository is private.
-3. Your browser opens Jarvis. Follow the setup, then choose **Sign in with ChatGPT**. You type your password only on OpenAI's page.
+3. Jarvis opens in its own window. Follow the setup, then choose **Sign in with ChatGPT**. You type your password only on OpenAI's page.
 
-Stop it with `Ctrl+C`. Your data is in `%LOCALAPPDATA%\Jarvis`, not in this folder. Voice downloads about 125 MB the first time you switch it on.
+Your data is in `%LOCALAPPDATA%\Jarvis`, not in this folder. Voice downloads about 125 MB the first time you switch it on.
+
+## The Jarvis program
+- It runs in its own window, not in the browser. Closing the window keeps it running: its icon is next to the clock, maybe behind the small arrow. **Ctrl+Alt+J** opens it from anywhere.
+- It starts by itself when you sign in to Windows, and starts its server again after a crash or a hang. Right-click the icon to turn "Start with Windows" off, stop everything, restart or quit.
+- **While the laptop sleeps, nothing runs.** "Keep awake while plugged in" in the same menu stops it from falling asleep by itself (off at first). Closing the lid still puts it to sleep.
+- `npm run app:remove` takes the program, its Start menu entry and "start with Windows" away again. Your chats stay.
+- Links to other websites, and the ChatGPT sign-in, open in your normal browser.
+- What went wrong is in `%LOCALAPPDATA%\Jarvis\logs\app.log`. `npm start -- --browser` still runs Jarvis the old way, in a terminal and the browser.
 
 ## Good to know
 - Sending, paying, deleting, passwords and commands always ask you first. Start with small things until you trust it.
 - Move the mouse to pause Jarvis. Press Esc twice to stop it.
-- **Update:** `git pull`, `npm install`, `npm start`.
+- **Update:** `npm run update`. It closes Jarvis first, because Windows cannot replace files in use, then gets the new version and opens it again. By hand: Quit, `git pull`, `npm install`, `npm run app`.
 - **Jarvis can improve its own code** (page Improve). It asks once, tests the change and restarts. Go back on that page, or with `npm start -- --previous` or `npm start -- --original` if the page does not open.
 - **Email** works with an app password for Gmail, Yahoo, iCloud and some Zoho accounts. Paste it only in Settings, Mail. Outlook does not work yet.
-- Windows may block `native/bin/jarvis-hands.exe`, because it is not signed. Screen control of other apps is then unavailable.
+- Windows may block `jarvis.exe` or `native/bin/jarvis-hands.exe`, because they are not signed. Without the first there is no window (`npm start -- --browser` still works), without the second no control of other apps.
+- Something does not work? `npm run doctor` says in plain words what works on this laptop and what does not. It prints nothing private.
 
 ## Continue the work with Claude Code
 In this folder run `claude`, then say: **Read docs/HANDOFF.md and continue.**
@@ -37,10 +46,12 @@ In this folder run `claude`, then say: **Read docs/HANDOFF.md and continue.**
 | `npm run test:e2e` | Tests with a browser |
 | `node tests/windows/start-smoke.mjs` | Start, key storage, clean stop |
 | `node --import tsx tests/windows/hands-selftest.ts` | The Windows helper. Hands off the mouse for about a minute |
+| `node --import tsx tests/windows/hands-watch.ts` | The watcher for the mouse and keyboard under heavy load, frozen and ended. Hands off the mouse for about a minute |
 | `node --import tsx tests/windows/hands-attack.ts` | Attacks the Windows helper. Hands off the mouse for about a minute |
 | `node --import tsx tests/windows/screen-live.ts` | The whole of screen control |
+| `node --import tsx tests/windows/app-live.ts` | The Jarvis program: window, crash, hang, quit, start with Windows. Only where it is not set up |
 | `node tests/windows/tools-smoke.mjs` | Volume, clipboard, apps and other laptop tools |
 | `node tests/windows/voice-smoke.mjs` | Voice (downloads about 125 MB) |
 
 ## Where things are
-`server/` the program, `web/` the page, `shared/` what both agree on, `native/` the Windows helper and its source, `tests/`, `docs/`. `prototypes/` holds old experiments; the app does not use them.
+`server/` the program, `web/` the page, `shared/` what both agree on, `native/` the Windows programs and their source, `tests/`, `docs/`. `prototypes/` holds old experiments; the app does not use them.

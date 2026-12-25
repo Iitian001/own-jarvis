@@ -2,9 +2,9 @@
 import type { ActionKind, Fact, GateAction, Verdict } from '../../shared/index.ts';
 import { appNames } from '../fastlane/grammar.ts';
 import { harmlessProgram, programId } from './programs.ts';
-import { BROWSERS, type By, type Program, type Step } from './types.ts';
+import { BROWSERS, OWN_APP, type By, type Program, type Step } from './types.ts';
 
-export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number };
+export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean };
 /** Programs Jarvis never operates: password stores, permission prompts, security tools, other computers, shells. */
 export const BLOCKED = /^(windowsterminal|wt|conhost|openconsole|cmd|powershell|pwsh|bash|wsl|mintty|putty|kitty|alacritty|wezterm(-gui)?|ghostty|hyper|tabby|warp|powershell_ise|conemu\w*|cmder|mobaxterm\w*|securecrt|xshell|termius|git-(bash|cmd)|mstsc|msrdc|anydesk|teamviewer|1password|bitwarden|keepass(xc)?|lastpass|dashlane|nordpass|protonpass|credentialuibroker|consent|securityhealth\w*|sechealthui|regedit|mmc|taskmgr|gpedit|secpol|diskpart|lockapp|logonui)(\.exe)?$/i;
 /** Off limits, also when Windows shows the program inside its frame for Store apps. */
@@ -27,7 +27,19 @@ const PLAIN_APPS = /^(calculator|character map|notepad|paint|google chrome|micro
 const ENDING = /( (workplace|desktop|app|client|player|reader|launcher|browser|x64|64-bit|v?\d[\d.]*|\([^)]*\)))+$/i;
 /** Programs that keep what is typed on this computer. */
 const LOCAL = /^(notepad|wordpad|winword|excel|powerpnt|mspaint|testapp)$/i;
-export { BROWSERS };
+/** A folder window or the desktop, not the Run box, the address bar or the search box. */
+export const inFolder = (f: Fact & { class?: string }): boolean => /^explorer(\.exe)?$/i.test(f.app) && /^(cabinetwclass|progman|workerw)$/i.test(f.class ?? '') && !/address|search/i.test(f.name);
+/** A new name that does not turn a paper into something Windows would start. */
+export const fileName = (s: string): boolean => /^[^\\/:*?"<>|\r\n\t]{1,200}$/.test(s) && !/\.(exe|com|scr|bat|cmd|lnk|url|pif|js|jse|vbs|vbe|wsf|wsh|hta|ps1|msi|msc|reg|cpl|jar|dll|appref-ms|settingcontent-ms|library-ms|scf|inf|chm)[. ]*$/i.test(s);
+/** The owner asked for it in their own words of this turn, and did not say "don't". */
+const wants = (re: RegExp, words: string): boolean => re.test(words) && !/\b(don'?t|dont|do not|never|without|not|mat|nahi|na)\b|n[’']t\b/i.test(words);
+const SAVE = /\b(save|saved|bachao|bacha lo|bacha do)\b|सेव/i, PASTE = /\b(paste|copy|chipka\w*)\b|पेस्ट|कॉपी/i;
+/** A new document under an ordinary name in an ordinary place. Never something Windows could start, and never the places where programs keep theirs. Replacing a file is another window, and that asks. */
+const plainSave = (as = ''): boolean => {
+  const n = as.trim().replace(/^"(.*)"$/, '$1'); if (!n || n.includes('…')) return false;
+  return /^([a-z]:\\([^\\/:*?"<>|.][^\\/:*?"<>|]*\\)*)?[^\\/:*?"<>|.]+(\.(txt|md|csv|rtf|docx|xlsx|pptx|png|jpe?g|bmp|gif|pdf))?$/i.test(n) && !/\\(startup|appdata|programdata|windows|program files[^\\]*|xlstart|templates)(\\|$)/i.test(n);
+};
+export { BROWSERS, OWN_APP };
 /** Window title of our own page in the usual browsers. The address decides when it is known; this covers the rest. */
 export const OWN_TITLE = /^Jarvis( and \d+ more pages?)?( [-–—|] .*)?$/i;
 type Red = 'buy' | 'delete' | 'send' | 'system';
@@ -74,7 +86,7 @@ const KEYS = /^(tab|shift\+tab|esc|f5|f11|(shift\+)?(up|down|left|right|home|end
 const ALIAS: Record<string, string> = { control: 'ctrl', cmd: 'win', command: 'win', meta: 'win', super: 'win', option: 'alt', return: 'enter', escape: 'esc', ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 export const chord = (s: string): string => { const k = s.trim().toLowerCase().replace(/(^|\+)\+$/, '$1plus').split('+').map((x) => x.trim() || 'plus').map((x) => ALIAS[x] ?? x); const mods = ['ctrl', 'alt', 'shift', 'win']; return [...mods.filter((m) => k.includes(m)), ...k.filter((x) => !mods.includes(x))].join('+'); };
 
-type Seen = Fact & { program?: Program };
+type Seen = Fact & { program?: Program; class?: string; within?: boolean; saveAs?: string };
 /** A line that only shows something, whatever words a stranger put into its name: a video in YouTube's results, a chat in the list of WhatsApp Web or Telegram Web. Page and link are judged by their real addresses. */
 const shows = (f: Seen): boolean => {
   if (f.lane !== 'desktop' || !/^https:/.test(f.url ?? '')) return false; const h = host(f.url);
@@ -114,7 +126,7 @@ export function pressing(f: Seen): Verdict {
 export function review(a: Step, f: Seen, p: Policy): Verdict {
   const desk = f.lane === 'desktop', app = f.app.replace(/\.exe$/i, ''), calm = desk ? harmlessProgram(f.program) : undefined;
   const own = (u?: string) => { try { const h = new URL(u!); return /^((.+\.)?localhost$|127\.|\[::1\]|\[::\]|\[::ffff:7f|0\.0\.0\.0)/.test(h.hostname) && h.port === String(p.ownPort); } catch { return false; } };
-  if (own(f.url) || (a.do === 'open' && own(a.url)) || (desk && BROWSERS.test(app) && !f.url && OWN_TITLE.test(f.title))) return { level: 'block', why: 'Jarvis never operates its own page.' };
+  if (own(f.url) || (a.do === 'open' && own(a.url)) || (desk && a.do !== 'app' && OWN_APP.test(app)) || (desk && BROWSERS.test(app) && !f.url && OWN_TITLE.test(f.title))) return { level: 'block', why: 'Jarvis never operates its own page.' };
   if (a.do === 'open') {
     if (/^ms-settings:[\w-]*$/.test(a.url)) return GO; let u: URL; try { u = new URL(a.url); } catch { return { level: 'block', why: 'That is not an address.' }; }
     if (!/^https?:$/.test(u.protocol) || (desk && u.protocol !== 'https:') || u.username || u.password) return { level: 'block', why: 'Only normal web addresses can be opened.' };
@@ -130,6 +142,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   }
   if (a.do === 'focus') return GO;
   // Only a plain file on this computer: not one on another computer (\\\\host), not a relative or hidden name.
+  if (a.do === 'path' && (a.path === 'shell:RecycleBinFolder' || /^[a-z]:[\\/]([^:*?"<>|{]*[\\/])?$/i.test(a.path))) return GO; // "\\" at the end: a folder, only shown. The helper checks that it is one
   if (a.do === 'path') return /^[a-z]:[\\/][^:*?"<>|]*$/i.test(a.path) && /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|gif|webp|mp4|mp3|wav|mkv|odt|ods|epub)$/i.test(a.path) ? GO : ask('unclear', `opens ${a.path}`);
   if (a.do === 'window') return a.what !== 'close' ? GO : p.by === 'owner' || calm ? GO : ask('unclear', `closes "${f.title}"`);
   if (desk && offLimits(f)) return { level: 'block', why: `${f.app} is off limits for screen control.` };
@@ -141,7 +154,13 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (/[\n\t\r]/.test(a.text) && !f.multiline) return { level: 'block', why: 'Enter and Tab must be separate steps here.' };
     const who = a.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|https?:\/\/[^\s"')]+|\+?\d[\d ()-]{7,}\d/g)?.find((v) => !said(p.ownerText, v)); return who ? ask('send', `"${who}" did not come from you`) : GO;
   }
+  if (a.do === 'drag') {
+    if (!desk || !f.within) return ask('unclear', 'it drags something from one place to another'); if (/^mspaint$/i.test(app) || calm || (LOCAL.test(app) && f.editable)) return GO; // drawing, marking text
+    return ask('unclear', `it drags ${f.name ? `"${f.name}"` : 'what is at this spot'}`);
+  }
   if (a.do === 'press') {
+    if (desk && !a.button && a.count !== 2 && LOCAL.test(app) && f.class === '#32770' && /^save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'Save' && wants(SAVE, p.ownerText) && plainSave(f.saveAs)) return GO;
+    if (desk && !a.button && a.count !== 2 && f.class === '#32770' && /^confirm save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'No') return GO; // keeps the old file
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
     if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
     return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);
@@ -150,6 +169,11 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (desk && CODE.test(app) && !CODE_KEYS.test(k)) return k === 'space' && f.editable ? GO : ask('shell', `${k} here may run something`);
   if (calm?.keys?.test(k) && (k === 'enter' || k === 'space' || k === 'delete' ? f.role === 'none' : true)) return GO;
   if (KEYS.test(k)) return GO;
+  if (desk && !f.url && !BROWSERS.test(app)) { // the owner said "save", "copy" or "paste", and this is what those words mean
+    const own = p.by === 'owner'; if ((k === 'ctrl+s' && (own || LOCAL.test(app)) && wants(SAVE, p.ownerText)) || (/^(ctrl\+shift\+s|f12)$/.test(k) && LOCAL.test(app) && wants(SAVE, p.ownerText))) return GO;
+    if (f.editable && ((k === 'ctrl+v' && (own || LOCAL.test(app)) && wants(PASTE, p.ownerText)) || (own && /^ctrl\+[xy]$/.test(k)))) return GO;
+    if (inFolder(f) && (/^(ctrl\+shift\+n|f2)$/.test(k) || (k === 'enter' && f.editable && p.naming))) return GO; // a new folder, and the name just written
+  }
   if (k === 'backspace' || k === 'delete') return f.editable ? GO : ask('delete', `${k} outside a text field`);
   if (k === 'enter' || k === 'space') {
     if (desk && (LAUNCH.test(app) || (/^explorer$/i.test(app) && (/^run$/i.test(f.title) || /address/i.test(f.name))))) return ask('shell', 'Enter here starts whatever is typed');
@@ -163,7 +187,8 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
 const RISK: Partial<Record<ActionKind, 2 | 3>> = { buy: 3, delete: 3, shell: 3, secret: 3 };
 const title = (a: Step, f: Fact): string => { const on = `"${one(f.name) || 'something without a name'}"`, there = one(f.title); switch (a.do) {
   case 'press': return `${a.button === 'right' ? 'Right-click' : a.count === 2 ? 'Double-click' : 'Press'} ${on}`; case 'type': return `Type into ${on}`; case 'keys': return `Press ${chord(a.chord)}`; case 'scroll': return 'Scroll';
-  case 'open': return `Open ${a.url.replace(/\s+/g, ' ')}`; case 'app': return `Open ${one(a.name)}`; case 'path': return `Open ${a.path.replace(/\s+/g, ' ')}`; case 'focus': return `Switch to ${there}`; case 'window': return `${{ min: 'Minimise', max: 'Maximise', restore: 'Restore', close: 'Close', desktop: 'Show desktop' }[a.what]} ${a.what === 'desktop' ? '' : there}`.trim(); } };
+  case 'open': return `Open ${a.url.replace(/\s+/g, ' ')}`; case 'app': return `Open ${one(a.name)}`; case 'path': return `Open ${a.path.replace(/\s+/g, ' ')}`; case 'focus': return `Switch to ${there}`; case 'drag': return `Drag ${on}${'x' in a.from && 'x' in a.to ? ` from ${Math.round(a.from.x)},${Math.round(a.from.y)} to ${Math.round(a.to.x)},${Math.round(a.to.y)}` : ''}`; case 'window': return a.what === 'desktop' ? 'Show desktop' : a.what in PLACE ? `Move ${there} ${PLACE[a.what]}` : `${{ min: 'Minimise', max: 'Maximise', restore: 'Restore', close: 'Close' }[a.what as 'min']} ${there}`; } };
+const PLACE: Record<string, string> = { left: 'to the left half', right: 'to the right half', top: 'to the top half', bottom: 'to the bottom half', topleft: 'to the top left corner', topright: 'to the top right corner', bottomleft: 'to the bottom left corner', bottomright: 'to the bottom right corner', center: 'to the middle', next: 'to the other screen' };
 export const describe = title;
 /** The gate's view of one step. Everything here comes from code and from what is really on screen. */
 const named = (words: string, f: Fact): boolean => { const app = f.app.replace(/\.exe$/i, ''), tail = f.title.split(/ [-–—|] /).pop()!.trim(); return [app, tail, ...appNames(tail)].some((n) => n.length > 2 && said(words, n)) || /\b(this|that|the) (app|window|form|page|field|box|document|note|chat)\b/i.test(words); };
@@ -182,6 +207,6 @@ export function gateAction(a: Step, f: Seen, v: Extract<Verdict, { level: 'go' |
   else if (a.do === 'press' && f.href && /^https?:/.test(f.href) && host(f.href) !== web) { g.flow = { egress: true }; g.target = { url: f.href }; g.kind = v.level === 'ask' ? kind : 'external'; }
   else if (a.do === 'type' && !mine && (f.lane === 'browser' || f.url || BROWSERS.test(f.app.replace(/\.exe$/i, '')))) { g.flow = { egress: true }; if (web) g.target = { site: web }; }
   // A program can send what is typed into it. When the words are not the owner's, and the owner did not name this program, the gate asks once private data is in use.
-  else if (a.do === 'type' && !mine && f.lane === 'desktop' && !LOCAL.test(f.app.replace(/\.exe$/i, '')) && !harmlessProgram(f.program) && !named(p.ownerText, f)) g.flow = { egress: true };
+  else if (a.do === 'type' && !mine && f.lane === 'desktop' && !LOCAL.test(f.app.replace(/\.exe$/i, '')) && !harmlessProgram(f.program) && !(p.naming && inFolder(f)) && !named(p.ownerText, f)) g.flow = { egress: true };
   return g;
 }
