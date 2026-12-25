@@ -48,6 +48,11 @@ export class Job {
   constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; this.web = new Web({ control: d.control, site: (id) => d.own?.site(id), who: (by) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }) }); }
   private who(by: By): Who { return { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }; }
   private async step(s: Step, by: By): Promise<unknown> { this.page = undefined; const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && this.lane === 'desktop' && /^https?:/i.test(s.url)) this.page = s.url; return f; }
+  /** Loose typing and keys right after a program opened. The owner's last key press (Enter in the command bar) can arrive a moment later and count as "you have control". Nothing was typed then, so it is tried again, but only while the same window is still in front. */
+  private async calm(s: Step, by: By): Promise<void> {
+    const front = async (): Promise<number | undefined> => (this.lane === 'desktop' && (s.do === 'type' || s.do === 'keys') ? (await this.d.control.desktop.windows()).front : undefined), was = await front();
+    for (let n = 0; ; n++) try { await this.step(s, by); return; } catch (e) { if (!(e instanceof Moved) || n > 3 || was === undefined || (await front()) !== was) throw e; }
+  }
   /** When the last thing was opening a page: waits until it is really there. Throws when it did not open. A text: it cannot be seen. */
   async seen(): Promise<string | undefined> { const u = this.page; this.page = undefined; return u ? loaded(this.d.control, u, this.signal) : undefined; }
 
@@ -77,7 +82,7 @@ export class Job {
       case 'saveAs': return this.saveAs(a, by);
       case 'newFolder': case 'rename': return this.naming(a, by);
       case 'window': if (a.what === 'close') return this.shut(a, by); await this.step(a, by); return;
-      default: await this.step(a, by);
+      default: await this.calm(a, by);
     }
   }
   private async site(id: string, q: string | undefined, by: By): Promise<void> {
@@ -97,7 +102,7 @@ export class Job {
   }
   /** Finds a control by name and waits for it when the page is still loading. Exact name, one clear near name, or nothing: never a guess between two. */
   private async named(a: Extract<Step, { do: 'press' | 'type' }>, by: By, waitMs = by === 'owner' ? 1200 : 6000): Promise<void> {
-    const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at)) { await this.step(a, by); return; }
+    const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at)) { await this.calm(a, by); return; }
     let seen = '', still = Date.now(), moved = 0;
     for (const end = Date.now() + waitMs; ; ) {
       const l = await this.d.control.look(this.lane, { signal: this.signal }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
