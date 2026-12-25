@@ -61,6 +61,16 @@ export async function safeGet(url: string, o: { signal: AbortSignal; max?: numbe
   for (let i = 0; i < 6; i++) { const r = await once(u, o.signal, o.max ?? 5_000_000, o.headers ?? {}, o.lookup && { lookup: o.lookup }); if (!r.next) return r; u = safe(checkUrl(r.next, u)); }
   throw new Error('That site keeps sending me to another address.');
 }
+/** The start of an answer from one public address; the rest comes as a stream. For downloads: the same checks as safeGet, also after each redirect, and `see` may refuse an address too. */
+export async function safeStream(url: string, o: { signal: AbortSignal; headers?: Record<string, string>; see?(u: URL): void; /** tests only */ lookup?: net.LookupFunction }): Promise<{ url: string; status: number; type: string; length?: number; body: http.IncomingMessage }> {
+  let u = checkUrl(url);
+  for (let i = 0; i < 6; i++) {
+    o.see?.(u); const r = await new Promise<http.IncomingMessage>((ok, no) => { const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: o.lookup ?? lookup, signal: o.signal, agent: false, headers: { 'user-agent': UA, accept: '*/*', 'accept-encoding': 'identity', ...o.headers } }, ok); q.setTimeout(20_000, () => q.destroy(new Error('That site did not answer in time.'))); q.on('error', no); });
+    const status = r.statusCode ?? 0, to = r.headers.location; if (![301, 302, 303, 307, 308].includes(status) || !to) { const n = Number(r.headers['content-length']); return { url: u.href, status, type: r.headers['content-type'] ?? '', ...(r.headers['content-length'] && Number.isSafeInteger(n) ? { length: n } : {}), body: r }; }
+    r.on('error', () => {}); r.destroy(); const next = checkUrl(to, u); if (u.protocol === 'https:' && next.protocol !== 'https:') throw new Error('That server sent me to an address without encryption, so I stopped.'); u = next;
+  }
+  throw new Error('That site keeps sending me to another address.');
+}
 /** Text of a page in its own character set. */
 export function pageText(p: Page): string {
   const head = p.body.subarray(0, 2048).toString('latin1'), cs = /charset=["']?([\w-]+)/i.exec(p.type)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1] ?? /^<\?xml[^>]+encoding=["']([\w-]+)/i.exec(head)?.[1] ?? 'utf-8';

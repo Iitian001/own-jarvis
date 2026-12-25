@@ -1,0 +1,1 @@
+[{"name":"media-look","run":"node --import tsx tests/windows/tmp-look.ts","os":"ubuntu-latest"}]

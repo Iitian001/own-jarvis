@@ -1,0 +1,11 @@
+// Only on this branch: what do the free sources give for each scene? Titles, scores and small pictures, to look at them.
+import fs from 'node:fs'; import path from 'node:path';
+import { fits, look, SCENES, terms, type Kind } from '../../server/media/sources.ts';
+const out = path.resolve('pictures'); fs.mkdirSync(out, { recursive: true }); const signal = AbortSignal.timeout(400_000), log = (s: string) => { console.log(s); fs.appendFileSync(path.join(out, 'look.txt'), s + '\n'); };
+const ask: [string, string, Kind, boolean][] = [...SCENES.flatMap((s) => [...s.pictures.map((q) => [s.name, q, 'picture', true] as [string, string, Kind, boolean]), ...s.videos.map((q) => [s.name, q, 'video', true] as [string, string, Kind, boolean])]), ...['burning sky', 'ruined city', 'taj mahal at night'].map((q) => ['', q, 'picture', false] as [string, string, Kind, boolean]), ['', 'meteor shower', 'video', false], ['', 'rain', 'video', false]];
+for (const [name, q, kind, mood] of ask) {
+  log(`\n## ${kind} ${name}: ${q}`); try { const all = await look(q, kind, { signal, note: (n, w) => log(`   !! ${n}: ${w}`) }), good = all.map((it) => ({ it, s: fits(it, terms(q), mood ? 'doomsday' : q, { mood }) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s); log(`   ${all.length} found, ${good.length} fit; ${['Wikimedia Commons', 'NASA', 'Openverse'].map((f) => `${f} ${good.filter((x) => x.it.from.startsWith(f)).length}/${all.filter((x) => x.from.startsWith(f)).length}`).join(', ')}`);
+    let i = 0; for (const { it, s } of good.slice(0, 6)) { log(`   ${s.toFixed(1)} ${it.from.slice(0, 12)} | ${it.title.slice(0, 90)} | ${it.width}x${it.height} ${it.seconds ?? ''}s ${((it.bytes ?? 0) / 1e6).toFixed(1)}MB | ${it.licence.slice(0, 20)} | ${it.urls[0] ?? '-'}`); if (it.thumb) try { const r = await fetch(it.thumb, { signal, headers: { 'user-agent': 'JarvisPersonal/0.1 (personal assistant, one user)' } }); if (r.ok) fs.writeFileSync(path.join(out, `${kind[0]}-${q.replace(/\W+/g, '_')}-${++i}.jpg`), Buffer.from(await r.arrayBuffer())); else log(`      thumb ${r.status} ${it.thumb}`); } catch (e) { log(`      thumb ${String(e)}`); } } } catch (e) { log(`   FAILED ${String(e)}`); }
+  await new Promise((r) => setTimeout(r, 1500));
+}
+process.exit(0);
