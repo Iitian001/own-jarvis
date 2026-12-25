@@ -9,9 +9,12 @@ import { fail, go, kill, part, release, saveSettings, setMode, setTalkMode, toas
 import { voiceInstalled } from '../../lib/voice-slot.ts';
 import { voiceOff, voiceOn } from '../../lib/voice.ts';
 import { ChatGpt, Privacy, Providers } from '../../parts/accounts.tsx';
+import { theCore } from '../../parts/stage.tsx';
 import { VoiceMore } from '../../voice/more.tsx';
+import { OwnNames } from './own-names.tsx';
 import { WebVersions } from './web-versions.tsx';
 import { Mail } from './mail.tsx';
+import { OnTop } from './overlay.tsx';
 import { Empty, Fold, Loading, Page, Pick, Sure, Switch, Text, Trouble, useLoad } from '../../parts/ui.tsx';
 
 const zones = (): string[] => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } };
@@ -56,7 +59,7 @@ function Screen() {
   return <><p className="lead">Jarvis can click and type for you. Move the mouse to take over at any moment; press Esc twice to stop it.</p>{!st ? <Trouble what="Screen control is not available in this copy of Jarvis." /> : <><Switch label="Let Jarvis use the screen" on={s.enabled} set={(enabled) => save('screen', { enabled })} />
     <Pick label="Browser it works in" value={s.browser} set={(browser) => save('screen', { browser })} options={[['auto', 'Whichever is installed'], ['msedge', 'Microsoft Edge'], ['chrome', 'Google Chrome']]} />
     <ul className="facts"><li><span>State</span><b className={st.state === 'unavailable' ? 'bad' : ''}>{SCREEN[st.state] ?? st.state}{st.note ? `. ${st.note}` : ''}</b></li><li><span>Watching for your mouse and Esc</span><b className={st.watchingOwner ? 'ok' : 'bad'}>{st.watchingOwner ? 'Yes' : 'No, so it will not start'}</b></li>{(['browser', 'desktop'] as const).map((l) => (st.lanes?.[l] ? <li key={l}><span>{l === 'browser' ? 'Web pages' : 'Windows programs'}</span><b className={st.lanes?.[l] === 'works' ? 'ok' : ''}>{st.lanes?.[l] === 'works' ? 'Works' : st.lanes?.[l]}</b></li> : null))}</ul></>}
-    <WebVersions /><Controls /><p className="muted">Passwords, payments, sending and deleting always ask first. <button className="link" onClick={() => go('settings', 'safety')}>See the rules</button></p></>;
+    <WebVersions /><OwnNames /><Controls /><p className="muted">Passwords, payments, sending and deleting always ask first. <button className="link" onClick={() => go('settings', 'safety')}>See the rules</button></p></>;
 }
 function Controls() {
   const { data, again } = useLoad(() => part('GET /api/screen/controls'), []), mac = useLoad(() => part('GET /api/macros'), []); if (!data) return null;
@@ -94,7 +97,7 @@ function Limits() {
 const THEME: [S['look']['theme'], string, string][] = [['halcyon', 'Halcyon', 'Gold and sea green. Calm.'], ['vigil', 'Vigil', 'Steel and mint. Focused.'], ['crimson', 'Crimson', 'Red blocks. Also shown while auto mode is on.'], ['daylight', 'Daylight', 'Ink on paper, for bright rooms.']];
 function Look() {
   const l = useStore((x) => x.settings!.look); return <><div className="choices themes" role="radiogroup" aria-label="Theme">{THEME.map(([id, t, d]) => <button key={id} role="radio" aria-checked={l.theme === id} data-theme={id} onClick={() => save('look', { theme: id })}><i aria-hidden><u /><u /><u /></i><b>{t}</b><span>{d}</span></button>)}</div>
-    <Switch label="Sounds" on={l.sounds} set={(sounds) => save('look', { sounds })} /><Switch label="Less motion" hint="Slows everything down. The Windows setting for this is followed too." on={l.reducedMotion} set={(reducedMotion) => save('look', { reducedMotion })} /><Pick label="Picture quality" hint="Automatic goes down by itself on a slow computer. Lower it if the fan gets loud." value={l.quality} set={(quality) => save('look', { quality })} options={[['auto', 'Automatic'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['still', 'Still picture']]} /></>;
+    <Switch label="Sounds" on={l.sounds} set={(sounds) => save('look', { sounds })} /><Switch label="Less motion" hint="Slows everything down. The Windows setting for this is followed too." on={l.reducedMotion} set={(reducedMotion) => save('look', { reducedMotion })} /><Pick label="Picture quality" hint={theCore()?.relief === 'still' ? 'Right now you see a still picture: this quality took too much of this computer.' : theCore()?.relief ? 'Right now the picture moves more slowly: this quality takes a lot of this computer.' : 'Automatic goes down by itself on a slow computer. Lower it if the fan gets loud.'} value={l.quality} set={(quality) => save('look', { quality })} options={[['auto', 'Automatic'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['still', 'Still picture']]} /></>;
 }
 const RISK: [string, string][] = [['0', 'Only reads: runs at once'], ['1', 'Small change: runs at once'], ['2', 'Real change: asks first'], ['3', 'Always asks']];
 /** One line per tool of a tool server. A new or changed tool asks until the owner says otherwise. */
@@ -137,7 +140,7 @@ function Status() {
   return <><ul className="list">{h.map((x) => <li key={x.part}><div><b>{x.label}</b><p>{x.detail}{x.fix ? <> <span className="fix">{x.fix}</span></> : null}</p></div><span className={'tag ' + HEALTH[x.status][1]}>{HEALTH[x.status][0]}</span></li>)}</ul>
     <h3>This copy</h3><ul className="facts"><li><span>Version</span><b>{v}</b></li>{dir ? <li><span>Your data is in</span><b className="mono">{dir}</b></li> : null}{sec ? <li><span>Keys are kept in</span><b>{sec.backend}. {sec.note}</b></li> : null}{t ? <li><span>Memory Jarvis uses</span><b>{t.jarvisMemMb} MB</b></li> : null}{t?.diskFree != null ? <li><span>Free disk</span><b>{gb(t.diskFree)}</b></li> : null}</ul></>;
 }
-const SECTIONS: [string, string, () => ReactNode][] = [['accounts', 'Models', Accounts], ['you', 'You', You], ['voice', 'Voice', Voice], ['screen', 'Screen', Screen], ['safety', 'Safety', Safety], ['background', 'Background', Background], ['limits', 'Limits', Limits], ['look', 'Look', Look], ['mail', 'Mail', Mail], ['connections', 'Connections', Connections], ['skills', 'Skills', Skills], ['tools', 'Tools', Tools], ['status', 'Status', Status]];
+const SECTIONS: [string, string, () => ReactNode][] = [['accounts', 'Models', Accounts], ['you', 'You', You], ['voice', 'Voice', Voice], ['screen', 'Screen', Screen], ['overlay', 'On top', OnTop], ['safety', 'Safety', Safety], ['background', 'Background', Background], ['limits', 'Limits', Limits], ['look', 'Look', Look], ['mail', 'Mail', Mail], ['connections', 'Connections', Connections], ['skills', 'Skills', Skills], ['tools', 'Tools', Tools], ['status', 'Status', Status]];
 function Settings() {
   const now = useStore((s) => s.section) || 'accounts', ready = useStore((s) => !!s.settings), [, , Body] = SECTIONS.find((x) => x[0] === now) ?? SECTIONS[0]!, bar = useRef<HTMLDivElement>(null);
   useEffect(() => { bar.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); bar.current?.closest('.scroll')?.scrollTo({ top: 0 }); }, [now]);

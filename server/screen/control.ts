@@ -142,6 +142,7 @@ export class ScreenControl {
       if (s.desktop_ok === false) { if (++locked * 100 > this.lockWaitMs) throw new Refused('now', 'The screen is locked, or Windows is asking for permission.'); waited = 'owner'; if (this.state !== 'owner-has-control') this.set('owner-has-control', 'The screen is locked, or Windows is asking for permission. I go on after that.'); await sleep(100, signal); continue; }
       if (this.x.gate.pending > 0) { waited ||= 'question'; this.publish(); await sleep(40, signal); continue; }
       if (this.held) { waited = 'owner'; await sleep(80, signal); continue; }
+      if (this.x.services.tryGet('overlay')?.typing) { waited = 'owner'; if (this.state !== 'owner-has-control') this.set('owner-has-control', 'You are typing to me. I go on after that.'); await sleep(80, signal); continue; } // our keys would land in the command bar
       if (!s.paused && s.owner + s.foreign === this.inputs) { if (this.state === 'owner-has-control' && this.task) this.set('running'); return waited; }
       waited = 'owner'; if (this.state !== 'owner-has-control') this.set('owner-has-control', 'You have control. I go on when you stop moving.');
       for (let n = s.owner + s.foreign, still = Date.now(); Date.now() - still < REST; ) { await sleep(60, signal); const t = await this.hands.ask('status'); if (t.stopped) throw new Stopped('Stopped.'); if (t.err) break; if (t.owner + t.foreign !== n) { n = t.owner + t.foreign; still = Date.now(); } this.inputs = n; }
@@ -265,6 +266,7 @@ export class ScreenControl {
       let a = build(f); asked = asks(a);
       if (asked && !covered && who.ahead && (await this.askTogether(s, f, lane, who, policy))) { f = await fact(true); covered = this.covers(run, s, f); a = build(f); asked = asks(a); }
       if (asked) { f = await fact(true); a = build(f); this.publish(); }
+      if (lane === 'desktop' && f.ticket.box && ['press', 'type', 'keys', 'drag'].includes(s.do)) this.x.bus.emit({ type: 'screen.target', rect: f.ticket.box as [number, number, number, number], what: describe(s, f) });
       await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
         if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(); this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Set(w.windows.map((x) => x.hwnd)), tries: 0, next: Date.now() + 900 }; } else if (s.do === 'focus') { this.opening = undefined; this.came = Date.now(); }

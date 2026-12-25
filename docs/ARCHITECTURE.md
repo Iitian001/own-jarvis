@@ -27,8 +27,10 @@ The page knows it is in the program by `web/src/lib/app.ts` and can say two thin
 | BRAIN | `server/brain`, `server/auth`, `server/providers` | `chat.send`, `chat.stop` | conversations, messages, msg_fts, native_items, summaries, providers; writes usage | `brain`, `auth`, `providers` |
 | TOOLS | `server/tools`, `server/memory`, `server/schedule`, `server/mcp` | | memories, mem_fts, memory_tombstones, jobs, fires, nudges, mcp_servers, mcp_tools | `memory`, `schedule` |
 | SWARM | `server/swarm`, `server/skills` | `mission.start`, `mission.stop` | missions, agents, steps, skills | `swarm`, `skills` |
+| WORKSHOP | `server/workshop`, `native/windows-box` | | projects | `workshop` |
 | VOICE | `web/src/voice`, `server/voice` | `voice.control`, binary `mic` | speech_log | `voice` |
 | SCREEN | `server/screen`, `server/fastlane`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
+| PROTOCOLS | `server/protocols`, `web/src/views/protocols`, `web/src/parts/doing.tsx` | | protocols, protocol_runs | `protocols` |
 | MAIL | `server/mail`, `web/src/views/settings/mail.tsx` | | mail_accounts, mail_out | `mail` |
 | IMPROVE | `server/improve`, `web/src/views/improve`, `scripts/start.mjs`, `scripts/changeable.mjs` | | none, it keeps files in `<data>/versions` | `improve` |
 | UI | everything else in `web/` | | | |

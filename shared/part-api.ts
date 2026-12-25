@@ -9,9 +9,12 @@ import type { ImproveQuestion, ImproveStatus } from './improve.ts';
 import type { MailAccountInfo, NewMailAccount } from './mail.ts';
 import type { Conversation, Memory, MemoryArea, StoredMessage } from './memory.ts';
 import type { Job, JobRun, NewJob } from './schedule.ts';
+import type { Protocol, ProtocolDraft, ProtocolRun, ProtocolTry } from './protocols.ts';
+import type { OverlayStatus } from './overlay.ts';
 import type { ScreenStatus } from './screen.ts';
 import type { Mission, Skill, SkillState } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
+import type { Project, ProjectChange, ProjectDetail } from './workshop.ts';
 
 export type AuthStatus = { signedIn: boolean; account?: string; plan?: string; note?: string; /** a sign-in window is open and we wait for it */ pending?: boolean };
 /** `key` only ever goes from the page to the server. */
@@ -55,6 +58,16 @@ export type PartApi = {
   'POST /api/jobs/when': { body: { text: string }; reply: { ok: boolean; when?: Job['when']; nextAt?: number; why?: string } };
   'PATCH /api/jobs/:id': { body: Partial<Pick<Job, 'title' | 'text' | 'when' | 'enabled'>>; reply: { ok: boolean } };
   'DELETE /api/jobs/:id': { reply: { ok: boolean } };
+  'GET /api/protocols': { reply: { protocols: Protocol[]; drafts: ProtocolDraft[]; /** newest first */ runs: ProtocolRun[] } };
+  /** A whole sentence ("when I say work mode, open Chrome and Spotify"), or `of` and the changed lines of one. Makes a draft. Nothing is saved. */
+  'POST /api/protocols/draft': { body: { words: string } | { of?: string; name: string; phrases: string[]; steps: string[]; starts: string[] }; reply: { draft?: ProtocolDraft; why?: string } };
+  'POST /api/protocols/draft/:id': { body: { save: boolean }; reply: { ok: boolean; id?: string } };
+  'PATCH /api/protocols/:id': { body: { on: boolean }; reply: { ok: boolean; notes: string[] } };
+  'DELETE /api/protocols/:id': { reply: { ok: boolean } };
+  'POST /api/protocols/:id/run': { reply: { ok: boolean; why?: string } };
+  /** Looks what would happen. Does nothing. */
+  'POST /api/protocols/:id/try': { reply: ProtocolTry };
+  'POST /api/protocols/stop': { reply: { ok: boolean } };
   'GET /api/mcp': { reply: McpServerInfo[] };
   /** One server, or the usual {"mcpServers": {...}} text in `json`. Nothing starts yet. */
   'POST /api/mcp': { body: { json: string } | { name: string; command?: string; args?: string[]; cwd?: string; env?: Record<string, string>; url?: string; headers?: Record<string, string> }; reply: { ids: string[] } };
@@ -135,6 +148,10 @@ export type PartApi = {
   /** Fetches the voice files. Progress comes as voice.status events. */
   'POST /api/voice/download': { reply: { ok: boolean; why?: string } };
   // SCREEN
+  /** The command bar and the glass display on top of Windows. */
+  'GET /api/overlay': { reply: OverlayStatus };
+  /** Shows the command bar now. */
+  'POST /api/overlay/show': { reply: { ok: boolean; why?: string } };
   'GET /api/screen': { reply: ScreenStatus };
   /** Buttons the owner chose to trust, buttons Jarvis asked about lately (only those can be trusted), and real step times of the last 7 days. */
   'GET /api/screen/controls': { reply: { trusted: { key: string; label: string; created: number; last_used: number | null }[]; trustable: { key: string; label: string }[]; timings: { command: string; lane: string; n: number; p50: number; p95: number }[] } };
@@ -142,8 +159,27 @@ export type PartApi = {
   'POST /api/screen/distrust': { body: { key: string }; reply: { ok: boolean } };
   /** Services with a web version, and whether the owner wants the program or the web version. auto: the program when it is installed. */
   'GET /api/web-versions': { reply: { sites: { id: string; name: string; how: 'auto' | 'app' | 'web'; installed: boolean }[] } };
+  'GET /api/own-names': { reply: { names: { key: string; name: string; what: string }[] } };
+  'PUT /api/own-names': { body: { name: string; what: string }; reply: { ok: boolean; why?: string } };
+  'DELETE /api/own-names/:key': { reply: { ok: boolean } };
   'PUT /api/web-versions': { body: { id: string; how: 'auto' | 'app' | 'web' }; reply: { ok: boolean } };
   /** Shortcuts learned from finished screen jobs. */
   'GET /api/macros': { reply: { macros: { name: string; phrase: string; lines: string[]; uses: number; paused: boolean }[] } };
   'DELETE /api/macros/:name': { params: { name: string }; reply: { ok: boolean } };
+  // SWARM: the council, as a mission
+  'POST /api/council': { body: { question: string }; reply: Mission };
+  // WORKSHOP
+  'GET /api/workshop': { reply: Project[] };
+  'GET /api/workshop/:id': { reply: ProjectDetail };
+  'POST /api/workshop': { body: { words: string } | { /** full path of a folder that is there already */ folder: string }; reply: { id: string } };
+  /** Go on with a project: the owner's words. */
+  'POST /api/workshop/:id/change': { body: { words: string }; reply: { ok: boolean } };
+  /** open: the page in the browser, or the folder. show: its folder. stop: the work, or a program that runs. go: go on where it stopped. */
+  'POST /api/workshop/:id': { body: { do: 'open' | 'show' | 'stop' | 'go' | 'forget' }; reply: { ok: boolean; why?: string; url?: string } };
+  /** Starts a program for real. `folder`: the folder of the owner it may work in. */
+  'POST /api/workshop/:id/start': { body: { args: string; folder?: string }; reply: { ok: boolean } };
+  'POST /api/workshop/:id/back': { body: { version: number }; reply: { ok: boolean; say: string } };
+  /** What one round changed. */
+  'GET /api/workshop/:id/changes/:version': { reply: { changes: ProjectChange[] } };
+  'GET /api/workshop/:id/file': { /** ?path= */ reply: { text: string } };
 };

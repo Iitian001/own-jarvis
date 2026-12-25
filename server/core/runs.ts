@@ -176,7 +176,7 @@ export class Runs {
   constructor(d: Deps) { this.d = d; d.gate.hold = (id) => this.live.get(id)?.hold() ?? (() => {}); d.db.prepare("update runs set status='interrupted', ended=? where status='running'").run(Date.now()); d.db.prepare("update tool_calls set state='interrupted' where state='started'").run(); }
   create(o: RunOptions): RunHandle {
     this.d.safety.check();
-    if (BACKGROUND_ORIGINS.has(o.origin) && !this.d.settings.get().background.enabled) throw new Error('Background work is off. The owner can turn it on in Settings.');
+    if (BACKGROUND_ORIGINS.has(o.origin) && !o.noModel && !this.d.settings.get().background.enabled) throw new Error('Background work is off. The owner can turn it on in Settings.');
     const r: Run = new Run(this.d, o, () => this.live.delete(r.id)); this.live.set(r.id, r); return r;
   }
   /** Which conversations are private. Set by the brain. */

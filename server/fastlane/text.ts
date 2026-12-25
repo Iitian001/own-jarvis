@@ -13,22 +13,30 @@ export function asSaid(raw: string, part: string, rest = false): string {
 }
 /** Damerau-Levenshtein (adjacent swap counts once). */
 export function dist(a: string, b: string): number {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
-    const c = a[i - 1] === b[j - 1] ? 0 : 1;
-    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
-    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  const n = b.length; let two = new Uint16Array(n + 1), one = new Uint16Array(n + 1), now = new Uint16Array(n + 1); for (let j = 1; j <= n; j++) one[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    now[0] = i; const x = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) {
+      const y = b.charCodeAt(j - 1); let v = Math.min(one[j] + 1, now[j - 1] + 1, one[j - 1] + (x === y ? 0 : 1));
+      if (i > 1 && j > 1 && x === b.charCodeAt(j - 2) && a.charCodeAt(i - 2) === y) v = Math.min(v, two[j - 2] + 1); now[j] = v;
+    }
+    const old = two; two = one; one = now; now = old;
   }
-  return d[a.length][b.length];
+  return one[n];
 }
-const squash = (s: string) => clean(s).replace(/[^\p{L}\p{N}]/gu, '');
+/** Kept, because the names of all programs and files are compared again with every sentence. */
+export const kept = (f: (s: string) => string): ((s: string) => string) => { const m = new Map<string, string>(); return (s) => { let q = m.get(s); if (q === undefined) { if (m.size > 20_000) m.clear(); m.set(s, (q = f(s))); } return q; }; };
+const squash = kept((s) => clean(s).replace(/[^\p{L}\p{N}]/gu, ''));
 export const sim = (a: string, b: string) => { const x = squash(a), y = squash(b); if (!x || !y) return 0; return 1 - dist(x, y) / Math.max(x.length, y.length); };
 export type Named = { names: string[] };
 export type Match<T> = { kind: 'one'; item: T; score: number; exact: boolean } | { kind: 'many'; items: T[] } | { kind: 'none' };
 /** One clear winner or nothing. Exact names win; two equal names are never guessed between. */
 export function pick<T extends Named>(said: string, list: T[], min = 0.8, margin = 0.15): Match<T> {
-  const s = list.map(item => ({ item, score: Math.max(...item.names.map(n => sim(said, n))) })).sort((a, b) => b.score - a.score);
+  const me = squash(said), s: { item: T; score: number }[] = [];
+  for (const item of list) { // a name too different in length to count is not compared letter by letter
+    let score = 0; for (const n of item.names) { const y = squash(n), k = Math.min(me.length, y.length) / Math.max(me.length, y.length, 1); if (k >= min - margin && k > score) score = Math.max(score, me === y ? 1 : 1 - dist(me, y) / Math.max(me.length, y.length)); } if (score >= min - margin) s.push({ item, score });
+  }
+  s.sort((a, b) => b.score - a.score);
   if (!s.length) return { kind: 'none' };
   const exact = s.filter(x => x.score === 1);
   if (exact.length === 1) return { kind: 'one', item: exact[0].item, score: 1, exact: true };

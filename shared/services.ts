@@ -6,6 +6,7 @@ import type { Block, BrainEvent, Effort, ProviderInfo, Tier, TurnInput, Usage } 
 import type { RunHandle } from './tools.ts';
 import type { Memory, NewMemory, SaveResult, StoredMessage } from './memory.ts';
 import type { MailService } from './mail.ts';
+import type { Protocol } from './protocols.ts';
 import type { Job, NewJob } from './schedule.ts';
 import type { Mission, Skill, StartMission } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
@@ -96,7 +97,23 @@ export interface ImproveService {
   /** "Go back to yesterday's version", understood without a model. Undefined = these words are about something else. */
   heard(text: string): { ok: boolean; say: string } | undefined;
 }
+/** server/protocols: one sentence starts many things. Asked before the fast lane, and only with the owner's own typed or spoken words. */
+export interface ProtocolsService { tryHandle(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult>; list(): Protocol[]; }
+/** server/workshop: projects Jarvis builds */
+export interface WorkshopService {
+  /** "Build me a website for my shop", "ask the council whether ...": started without a model. Undefined = about something else, or not clear enough. */
+  heard(o: { text: string; conversationId: string }): Promise<{ ok: boolean; say: string } | undefined>;
+  /** Words about building something, or about the project of this chat: the thinking part answers them, not the quick screen planner. */
+  near(text: string, conversationId: string): boolean;
+}
+/** server/overlay: the command bar and the glass display on top of Windows */
+export interface OverlayService {
+  /** "Open the command bar", "turn off the glass display", understood without a model. Undefined = something else. */
+  heard(text: string): { ok: boolean; say: string } | undefined;
+  /** The owner is typing into the command bar right now, so keys of ours would land there. */
+  readonly typing: boolean;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService;
 }

@@ -8,6 +8,7 @@ import type { SpeechItem, Transcript, VoiceStatus, VoiceTurn } from './voice.ts'
 import type { FastResult, ScreenStatus } from './screen.ts';
 import type { Settings } from './settings.ts';
 import type { Health, Telemetry } from './telemetry.ts';
+import type { ProtocolRun } from './protocols.ts';
 
 /* ---------- browser -> server. Checked with zod before any handler sees it. ---------- */
 const id = z.string().min(1).max(100);
@@ -91,6 +92,12 @@ export type ServerEvent =
   | { type: 'skill.changed'; name: string }
   /** Ideas, updates or versions of Jarvis's own code changed: read GET /api/improve again. */
   | { type: 'improve.changed' }
+  /** The list or a draft changed: read GET /api/protocols again. */
+  | { type: 'protocols.changed' }
+  /** One protocol at work: sent again with every step that starts or ends. */
+  | { type: 'protocol.run'; run: ProtocolRun }
+  /** A project of the workshop changed: read GET /api/workshop again. */
+  | { type: 'workshop.changed'; id: string }
   | { type: 'voice.status'; status: VoiceStatus }
   | { type: 'voice.transcript'; transcript: Transcript }
   | { type: 'voice.speech'; item: SpeechItem }
@@ -98,6 +105,10 @@ export type ServerEvent =
   /** Only to the page that is listening. */
   | ({ type: 'voice.turn' } & VoiceTurn)
   | { type: 'screen.status'; status: ScreenStatus }
+  /** Where the next press or typing lands, in pixels of the whole desktop, for the glass display. */
+  | { type: 'screen.target'; rect: [number, number, number, number]; what: string }
+  /** To the program with the command bar. */
+  | { type: 'overlay'; do: 'bar' | 'close' }
   | { type: 'screen.action'; runId: string; text: string; ms: number; ok: boolean }
   | { type: 'auth'; signedIn: boolean; account?: string; plan?: string; note?: string; /** the sign-in ran out by itself, nobody signed out */ ended?: boolean }
   | { type: 'providers'; providers: ProviderInfo[] }
@@ -107,7 +118,7 @@ export type ServerEvent =
   | { type: 'health'; health: Health }
   | { type: 'telemetry'; t: Telemetry }
   /** Jarvis moves the UI: open a view, change theme, focus the composer. */
-  | { type: 'ui'; do: 'open-view' | 'theme' | 'focus-composer'; value?: string };
+  | { type: 'ui'; do: 'open-view' | 'theme' | 'focus-composer' | /** value: conversation id */ 'open-conversation' | /** the microphone key of the command bar; value: conversation id, space, time */ 'talk'; value?: string };
 export type ServerEventType = ServerEvent['type'];
 export type EventOf<T extends ServerEventType> = Extract<ServerEvent, { type: T }>;
 /** On the wire every event also carries a running number. */

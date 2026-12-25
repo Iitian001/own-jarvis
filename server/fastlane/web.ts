@@ -12,7 +12,7 @@ import { onSite, siteById, titled, type Site } from './sites.ts';
 import { sim } from './text.ts';
 
 export class Unsure extends Error { constructor(why: string) { super(why); this.name = 'Unsure'; } }
-type Deps = { control: ScreenControl; who(by: By): Who };
+type Deps = { control: ScreenControl; who(by: By): Who; /** our list and the owner's own pages */ site?(id: string): Site | undefined };
 type Box = [number, number, number, number];
 const box = (c: Control): Box => c.box as Box, mid = (c: Control): number => box(c)[1] + box(c)[3] / 2, right = (c: Control): number => box(c)[0] + box(c)[2];
 const inside = (c: Control, b: Box): boolean => { const x = box(c)[0] + box(c)[2] / 2, y = mid(c); return x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3]; };
@@ -22,7 +22,7 @@ const plain = (s: string): string => norm(s).toLowerCase().replace(/[\ufe00-\ufe
 /** At the same height as the message box, at its right end. */
 const beside = (c: Control, b: Control): boolean => Math.abs(mid(c) - mid(b)) < 40 + box(b)[3] / 2 && right(c) > right(b) - 80;
 /** What is on the page itself, without the browser around it. */
-const page = (l: Look): { all: Control[]; at: Box } => { const d = l.controls.filter((c) => is(c, 'document') && c.box).sort((a, b) => box(b)[2] * box(b)[3] - box(a)[2] * box(a)[3])[0], at: Box = d ? box(d) : [0, 0, 1e9, 1e9]; return { all: l.controls.filter((c) => c.box && !is(c, 'document') && inside(c, at)), at }; };
+export const page = (l: Look): { all: Control[]; at: Box } => { const d = l.controls.filter((c) => is(c, 'document') && c.box).sort((a, b) => box(b)[2] * box(b)[3] - box(a)[2] * box(a)[3])[0], at: Box = d ? box(d) : [0, 0, 1e9, 1e9]; return { all: l.controls.filter((c) => c.box && !is(c, 'document') && inside(c, at)), at }; };
 const looks = (x: Site) => ({ name: x.name, titled: (t: string) => titled(x, t), fits: (u: string) => onSite(x, u) });
 
 const SIGN: Record<Service, RegExp> = { whatsapp: /^(scan (this|the) qr code|scan to log ?in|log ?in with (your )?phone number|stay logged in on this browser)/i, telegram: /^log ?in (to telegram )?(by|with) (qr code|phone number|passkey)|^log ?in to telegram\b/i };
@@ -79,7 +79,7 @@ const inBox = (c: Control): string => { const v = norm(c.value ?? ''); return v 
 const holds = (v: string, text: string): boolean => { if (v === text) return true; const cut = v.replace(/(…|\.\.\.)$/, ''); return cut !== v && cut.length > 180 && text.length > cut.length && text.startsWith(cut.trimEnd()); };
 
 /** An advertisement, or a film that is for sale, by what stands in its part of the page. */
-const AD = /^(sponsored|ad|ads|promoted|my ad cent(er|re)|why this ad|visit (site|advertiser)|includes paid promotion|विज्ञापन|प्रायोजित|जाहिरात|বিজ্ঞাপন|விளம்பரம்|ప్రకటన|gesponsert|anzeige|patrocinado|sponsoris[eé]|sponsorizzato|реклама|广告|広告|buy|rent|buy or rent|rent or buy|(buy|rent) from .{1,12}|kaufen|leihen)(\s*[·•:.,].*)?$/i;
+export const AD = /^(sponsored|ad|ads|promoted|my ad cent(er|re)|why this ad|visit (site|advertiser)|includes paid promotion|विज्ञापन|प्रायोजित|जाहिरात|বিজ্ঞাপন|விளம்பரம்|ప్రకటన|gesponsert|anzeige|patrocinado|sponsoris[eé]|sponsorizzato|реклама|广告|広告|buy|rent|buy or rent|rent or buy|(buy|rent) from .{1,12}|kaufen|leihen)(\s*[·•:.,].*)?$/i;
 export type Video = { ref: string; id: string; title: string; is: { name: string; href: string } };
 export function videos(l: Look): Video[] {
   const { all } = page(l), found = new Map<string, Control[]>(), id = (c: Control): string | undefined => { const m = /^https:\/\/www\.youtube\.com\/watch\?v=([\w-]{6,20})(&.*)?$/.exec(c.value ?? ''); if (!m) return undefined;
@@ -100,28 +100,30 @@ export class Web {
   private act(s: Step, by: By): Promise<Found> { return this.c.act(s, 'desktop', this.d.who(by)); }
   private look(by: By): Promise<Look> { const w = this.d.who(by); return this.c.look('desktop', { signal: w.signal, run: w.run }); }
   /** Reads the page again and again until `f` finds what it needs. Text means: not yet, and this is why. */
-  private async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
+  async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
     const { signal } = this.d.who(by); for (const end = Date.now() + ms; ; ) {
       let why: string; try { const r = f(await this.look(by)); if (typeof r !== 'string') return r; why = r; } catch (e) { if (!(e instanceof Replan)) throw e; why = e.message; }
       if (Date.now() > end) throw new Refused('now', why); await sleep(90, signal); await this.c.clear(signal);
     }
   }
   /** Does a step on something that was just found. When the owner moved or the page changed under it, it is looked for again. */
-  private async on<T extends object>(by: By, f: (l: Look) => T | string, step: (x: T) => Step): Promise<T> {
+  async on<T extends object>(by: By, f: (l: Look) => T | string, step: (x: T) => Step): Promise<T> {
     return this.tries(by, async () => { const x = await this.until(by, f); await this.act(step(x), by); return x; });
   }
 
   /** Tries again when the owner moved, or when the page changed between looking and acting. */
   private async tries<T>(by: By, f: () => Promise<T>): Promise<T> { for (let n = 0; ; n++) try { return await f(); } catch (e) { if (!(e instanceof Replan) || n >= 4) throw e; await sleep(80, this.d.who(by).signal); } }
 
+  /** The address that was opened last, when it was not an open tab. */ opened?: string;
+  private site(id: string): Site | undefined { return this.d.site?.(id) ?? siteById(id); }
   /** The web version: its open tab when there is one, otherwise its page. True: it was open already. */
   async open(id: string, by: By): Promise<boolean> {
-    const x = siteById(id); if (!x) throw new Replan(`I do not know the site "${id}".`); if (await this.c.visit(looks(x), this.d.who(by))) return true;
+    const x = this.site(id); this.opened = undefined; if (!x) throw new Replan(`I do not know the site "${id}".`); if (await this.c.visit(looks(x), this.d.who(by))) return true;
     if (by !== 'owner') this.d.who(by).run.mark({ urls: [x.url] }); // a front page from our own list: whoever asked for it, it carries nothing
-    await this.act({ do: 'open', url: x.url, built: true }, by); return false;
+    await this.act({ do: 'open', url: x.url, built: true }, by); this.opened = x.url; return false;
   }
   async close(id: string, by: By): Promise<string> {
-    const x = siteById(id)!, r = await this.c.closeTab(looks(x), this.d.who(by)); if (r === 'closed') return `Closed ${x.name}.`;
+    const x = this.site(id)!, r = await this.c.closeTab(looks(x), this.d.who(by)); if (r === 'closed') return `Closed ${x.name}.`;
     if (typeof r === 'number') throw new Refused('now', `${r} ${x.name} tabs are open, so I closed none. I brought one to the front. If it is the right one, say the same again and I close it.`);
     throw new Refused('now', r === 'open' ? `${x.name} did not close. Maybe the page asks you something first.` : r === 'none' ? `I do not see ${x.name} open in your browser, so I closed nothing.` : `I am not sure which tab is ${x.name}, so I closed nothing.`);
   }

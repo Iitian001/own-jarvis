@@ -144,7 +144,7 @@ export class Hands extends EventEmitter implements HandsApi {
     const p = this.p; if (!p?.stdin?.writable) return Promise.resolve({ err: 'helper_gone' }); const id = ++this.n; if (op === 'task') m = this.number(m);
     return new Promise((ok) => { const t = setTimeout(() => { this.open.delete(id); ok({ err: 'timeout' }); }, ms); this.open.set(id, (r) => { clearTimeout(t); ok(r); }); p.stdin!.write(JSON.stringify({ ...m, id, op }) + '\n'); });
   }
-  do(steps: Msg[], m: Msg = {}): Promise<Msg> { return this.ask('do', { steps, task: this.task, ...m }); }
+  do(steps: Msg[], m: Msg = {}): Promise<Msg> { /* a long text is typed and checked piece by piece */ return this.ask('do', { steps, task: this.task, ...m }, 30_000 + 60 * steps.reduce((n, s) => n + String(s.text ?? '').length, 0)); }
   get pid(): number | undefined { return this.p?.pid; }
   get watcherPid(): number | undefined { return this.w?.pid; }
   /** For tests: the watcher's number inside Windows. */ watcherNo = 0;

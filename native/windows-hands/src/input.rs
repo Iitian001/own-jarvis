@@ -75,6 +75,8 @@ fn real(c: char, front: isize) -> Option<(u16, bool)> { unsafe {
     let l = GetKeyboardLayout(GetWindowThreadProcessId(windows::Win32::Foundation::HWND(front as _), None)); if l.0 as usize & 0x3FF != 9 || !(' '..='~').contains(&c) || (c.is_ascii_alphabetic() && GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0) { return None }
     let r = VkKeyScanExW(c as u16, l); let (k, m) = (r as u16 & 0xFF, r as u16 >> 8); if r == -1 || m > 1 || MapVirtualKeyExW(k as u32, MAPVK_VK_TO_CHAR, Some(l)) & 0x8000_0000 != 0 { return None } Some((k, m == 1))
 } }
+/// A sign that a Store program takes as a real key. They read Shift late, so what needs it goes another way.
+pub fn quick(c: char, front: isize) -> bool { real(c, front).is_some_and(|(_, shift)| !shift) }
 /// Types any language. Newlines and tabs become real keys, and so does English on an English keyboard: the new Notepad and other Store programs
 /// mix up letters when a Unicode one comes before they have read the others ("Rice and dal" became "Rice lllllll"). What has to go as Unicode goes to them one letter at a time.
 /// Checks for a pause every 8 characters. Stops too if another window comes to the front, so half a sentence never lands in the wrong program.
@@ -107,6 +109,8 @@ pub fn vk(name: &str) -> Option<u16> {
         "ctrl" | "control" => 0x11, "shift" => 0x10, "alt" => 0x12, "win" | "meta" => 0x5B, "enter" | "return" => 0x0D, "esc" | "escape" => 0x1B, "tab" => 0x09, "space" => 0x20,
         "backspace" => 0x08, "delete" | "del" => 0x2E, "insert" => 0x2D, "home" => 0x24, "end" => 0x23, "pageup" => 0x21, "pagedown" => 0x22, "left" => 0x25, "up" => 0x26, "right" => 0x27, "down" => 0x28,
         "apps" | "menu" => 0x5D, "printscreen" => 0x2C, "plus" => 0xBB, "minus" => 0xBD, "comma" => 0xBC, "period" => 0xBE,
+        "numplus" => 0x6B, "numminus" => 0x6D, "nummultiply" => 0x6A, "numdivide" => 0x6F, "numpoint" => 0x6E, "numenter" => 0x0D, // the number pad: the same on every keyboard language
+        s if s.len() == 4 && s.starts_with("num") && s.as_bytes()[3].is_ascii_digit() => 0x60 + (s.as_bytes()[3] - b'0') as u16,
         s if s.starts_with('f') && s[1..].parse::<u16>().is_ok_and(|n| (1..=24).contains(&n)) => 0x6F + s[1..].parse::<u16>().unwrap(),
         s if s.chars().count() == 1 => { let c = s.chars().next().unwrap().to_ascii_uppercase(); if c.is_ascii_alphanumeric() { c as u16 } else { let r = unsafe { VkKeyScanW(c as u16) }; if r == -1 { return None } r as u16 & 0xFF } }
         _ => return None,

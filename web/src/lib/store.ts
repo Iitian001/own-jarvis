@@ -1,6 +1,7 @@
 /** Everything the page knows, fed only by real events from Jarvis. No sample data lives here. */
 import { create } from 'zustand';
 import type { Agent, Approval, AuthStatus, BrainError, BrainMode, Card, Conversation, Health, Mission, PartApi, ProviderInfo, SafetyState, ScreenStatus, ServerEvent, Settings, StoredMessage, Telemetry, TurnStatus, Usage, VoiceStatus } from '../../../shared/index.ts';
+import { inApp } from './app.ts';
 import { api, call, link, type LinkState } from './link.ts';
 
 export type ToolRow = { callId: string; runId: string; name: string; title: string; preview: string; note?: string; started: number; done?: { ok: boolean; ms: number; summary: string; undoable: boolean; refused?: string; undone?: boolean } };
@@ -178,7 +179,7 @@ export function handle(e: ServerEvent): void {
       if (last && last.status !== 'ended') editTurn((t) => t.id === last.id, f); else editTalk(e.conversationId, (t) => ({ ...t, turns: [...t.turns, f(blankTurn({ id: 'quick:' + newId(), conversationId: e.conversationId, runId: '', source: 'typed' }))] })); } break;
     case 'card': editTalk(e.conversationId ?? get().conversationId, (t) => { const turns = t.turns.slice(), i = turns.length - 1; if (i < 0) return { ...t, turns: [{ ...blankTurn({ id: 'card:' + newId(), conversationId: e.conversationId ?? get().conversationId, runId: '', source: 'typed' }), status: 'ended', cards: [e.card] }] }; const x = turns[i]!; turns[i] = { ...x, cards: [...x.cards.filter((c) => !e.card.id || c.id !== e.card.id), e.card] }; return { ...t, turns }; }); break;
     case 'tool.start': {
-      if (e.agentId || e.missionId) break; const row: ToolRow = { callId: e.callId, runId: e.runId, name: e.name, title: e.title, preview: e.preview, started: Date.now() };
+      if (e.agentId || e.missionId || e.callId.startsWith('protocol-')) break; /* shown over the input, step by step */ const row: ToolRow = { callId: e.callId, runId: e.runId, name: e.name, title: e.title, preview: e.preview, started: Date.now() };
       if (!editTurn((t) => t.runId === e.runId, (t) => ({ ...t, status: t.status === 'ended' ? t.status : 'working', tools: [...t.tools.filter((x) => x.callId !== e.callId), row] })) && e.conversationId) editTalk(e.conversationId, (t) => ({ ...t, turns: [...t.turns, { ...blankTurn({ id: 'run:' + e.runId, conversationId: e.conversationId!, runId: e.runId, source: 'typed' }), status: 'working', tools: [row] }] })); break;
     }
     case 'tool.progress': editTurn((t) => t.tools.some((x) => x.callId === e.callId), (t) => ({ ...t, tools: t.tools.map((x) => (x.callId === e.callId ? { ...x, note: e.note } : x)) })); break;
@@ -204,7 +205,7 @@ export function handle(e: ServerEvent): void {
     case 'settings': set({ settings: e.settings }); break;
     case 'health': set((s) => ({ health: s.health.some((h) => h.part === e.health.part) ? s.health.map((h) => (h.part === e.health.part ? e.health : h)) : [...s.health, e.health] })); break;
     case 'telemetry': set((s) => ({ tele: [...s.tele.slice(-59), e.t] })); break;
-    case 'ui': if (e.do === 'open-view' && e.value) { const [v, sec] = e.value.split('/'); go(v!, sec); } else if (e.do === 'theme' && e.value) { const t = e.value as Settings['look']['theme']; if (['halcyon', 'vigil', 'crimson', 'daylight'].includes(t)) void saveSettings({ look: { theme: t } }); } else if (e.do === 'focus-composer') focusComposer(); break;
+    case 'ui': if (e.do === 'open-view' && e.value) { const [v, sec] = e.value.split('/'); go(v!, sec); } else if (e.do === 'theme' && e.value) { const t = e.value as Settings['look']['theme']; if (['halcyon', 'vigil', 'crimson', 'daylight'].includes(t)) void saveSettings({ look: { theme: t } }); } else if (e.do === 'focus-composer') focusComposer(); else if (inApp && e.value && e.do === 'open-conversation') openConversation(e.value); break;
     default: break;
   }
   for (const b of beats) b(e);
