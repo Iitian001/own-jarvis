@@ -91,7 +91,7 @@ pub fn run(parent: u32) -> Result<()> { unsafe {
     let live = Live::start(move |i| { let mut q = n.lock().unwrap_or_else(|e| e.into_inner()); q.push_back(i); if q.len() == 1 { let _ = PostMessageW(Some(HWND(h as _)), M_LIVE, WPARAM(0), LPARAM(0)); } });
     let was = side::read(); let cfg = Cfg { bar: was["bar"] != false, glass: was["glass"] != false, keys: was["wish"].as_str().filter(|k| chord(k).is_some()).unwrap_or(KEYS).into() };
     let mut t = Top { main, bar: pane(inst, true)?, glass: pane(inst, false)?, mark: pane(inst, false)?, edges: [pane(inst, false)?, pane(inst, false)?, pane(inst, false)?, pane(inst, false)?], art: Art::new()?, live, news, work: Work::new(), cfg, hot: String::new(), why: String::new(), b: Open::default(), g: Glass::default(), bcore: Core::new(), gcore: Core::new(), tick: 0, step: Instant::now(), m: (None, 0.0), edge: None, watching: false, deaf: false, typing: false };
-    if let Some(theme) = was["theme"].as_str() { t.work.theme = theme.into() } t.keys(); log(&format!("ready, {}", if t.hot.is_empty() { "without a shortcut" } else { &t.hot }));
+    if let Some(theme) = was["theme"].as_str() { t.work.theme = theme.into() } t.keys(); t.place(); let _ = t.draw_bar(); t.b.pic = None; t.b.drawn = None; /* the first picture takes long: letters and drawing tools are loaded */ log(&format!("ready, {}", if t.hot.is_empty() { "without a shortcut" } else { &t.hot }));
     let mut m = MSG::default(); while GetMessageW(&mut m, None, 0, 0).as_bool() {
         if m.hwnd == t.main && m.message == side::show_msg() { t.open(); continue }
         match m.message {
@@ -138,17 +138,16 @@ impl Top {
     fn open(&mut self) {
         let f = front(); if f != self.bar { self.b.was = before(f).0 as isize }
         if !self.b.on {
-            if self.b.talk.is_empty() || self.b.last.is_none_or(|t| t.elapsed() > SAME) { self.b.talk = live::uuid() } self.b.on = true; self.listen(); /* first of all: the owner may type at once */ self.b.error.clear(); self.b.follow = true; self.b.scroll = 0.0; self.b.back = 0; self.place(); self.b.dirty = true; self.b.since = Some(Instant::now());
-            if !self.draw_bar() { self.b.on = false; side::main_window(1); return } show(self.bar)
+            if self.b.talk.is_empty() || self.b.last.is_none_or(|t| t.elapsed() > SAME) { self.b.talk = live::uuid() } self.b.on = true; self.listen(); /* first of all: the owner may type at once */ self.b.error.clear(); self.b.follow = true; self.b.scroll = 0.0; self.b.back = 0; self.place(); self.b.dirty = true; self.b.since = Some(Instant::now()); show(self.bar); // see-through until it is drawn, but the keys land here from now on
         }
-        if !raise(self.bar) { log("Windows kept another program in front of the bar") } self.focus()
+        if !raise(self.bar) { log("Windows kept another program in front of the bar") } self.focus(); if self.b.pic.is_none() && !self.draw_bar() { self.close(true); side::main_window(1) }
     }
     fn place(&mut self) { let (m, area, _, s) = monitor(HWND(self.b.was as _)); self.b.home = m; self.b.area = area; self.b.s = s; self.b.pic = None }
     /// `back`: the program from before gets the keyboard again.
     fn close(&mut self, back: bool) { if !self.b.on { return } if back { self.give_back() } self.b.on = false; self.b.pic = None; self.b.zones.clear(); self.b.last = Some(Instant::now()); hide(self.bar); self.focus() }
     fn give_back(&mut self) { unsafe {
         if front() != self.bar { return } let w = HWND(self.b.was as _); let ok = IsWindow(Some(w)).as_bool() && IsWindowVisible(w).as_bool() && !IsIconic(w).as_bool(); let to = if ok { w } else { before(HWND::default()) }; let _ = SetForegroundWindow(to);
-        for _ in 0..40 { if front() != self.bar { break } std::thread::sleep(Duration::from_millis(5)) } self.focus()
+        for _ in 0..40 { if front() != self.bar { break } std::thread::sleep(Duration::from_millis(5)) } show(self.bar); if self.g.on { show(self.glass) } self.focus()
     } }
     /// While the owner types here, work on the screen holds still: its keys would land in the bar.
     fn focus(&mut self) { let on = self.b.on && front() == self.bar; if on != self.b.focus { self.b.focus = on; self.b.dirty = true } if on != self.typing && self.live.send(json!({"type": "overlay.typing", "on": on})) { self.typing = on } if on && self.g.on { show(self.glass) /* a question stays above the bar, or a click on the bar could mean yes */ } }
@@ -197,7 +196,7 @@ impl Top {
                 Id::Yes => self.answer(true), Id::No => self.answer(false), Id::Open => self.big(), Id::Stop => { self.ask_server(json!({"type": "stop.all"})); }
                 Id::Mic => { self.give_back(); self.b.error.clear(); self.b.last = Some(Instant::now()); let id = self.b.talk.clone(); self.ask_server(json!({"type": "overlay.talk", "conversationId": id})); }
                 Id::Chip(i) => { if (i as usize) < self.b.pasted.len() { self.b.pasted.remove(i as usize); } }
-                Id::Field => { let f = front(); if f != self.bar { self.b.was = before(f).0 as isize } raise(self.bar); self.focus(); let t = self.b.field.text(); if let Ok((l, x, y)) = draw::field(&self.art, &t) { let to = self.spot(&l, (p.x - self.b.at.0) as f32 / self.b.s - x, (p.y - self.b.at.1) as f32 / self.b.s - y + (l.h - 27.0 * 6.0).max(0.0)); self.b.field.go(to, false) } self.b.since = Some(Instant::now()) }
+                Id::Field => { let f = front(); if f != self.bar { self.b.was = before(f).0 as isize } raise(self.bar); self.focus(); let t = self.b.field.text(); if let Ok((l, x, y)) = draw::field(&self.art, &t) { let to = self.spot(&l, (p.x - self.b.at.0) as f32 / self.b.s - x, (p.y - self.b.at.1) as f32 / self.b.s - y + draw::caret(&l, self.b.field.at as u32).2); self.b.field.go(to, false) } self.b.since = Some(Instant::now()) }
                 Id::Body | Id::Pane => {}
             },
         }

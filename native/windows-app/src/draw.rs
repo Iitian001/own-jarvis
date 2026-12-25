@@ -30,10 +30,13 @@ fn mike(p: &Pen, x: f32, y: f32, k: &Look, on: bool) {
 /* ---------- the bar ---------- */
 pub struct Bar<'a> { pub text: &'a str, pub sel: (u32, u32), /** the caret is there to see */ pub blink: bool, pub focus: bool, pub hint: &'a str, pub chips: &'a [String], /** the owner's last sentence and what came of it */ pub words: &'a str, pub steps: &'a [(Is, String)], pub note: &'a str, pub answer: &'a str, pub bad: bool, pub busy: bool, pub error: &'a str, pub foot: &'a str, pub scroll: f32, /** keep the end in sight */ pub follow: bool, /** the most the answer may take */ pub room: f32, /** the microphone key; true while Jarvis listens */ pub mic: bool }
 pub struct BarOut { pub out: Out, pub scroll: f32 }
+const LINE: f32 = 27.0; const SEEN: f32 = 6.0;
+/// Where the caret stands in the text, and how far the text is moved up so that it is in sight.
+pub fn caret(t: &Text, at: u32) -> (f32, f32, f32) { let (mut x, mut y) = (0.0, 0.0); let mut m = Default::default(); if unsafe { t.l.HitTestTextPosition(at, false, &mut x, &mut y, &mut m) }.is_err() { (x, y) = (t.w, (t.h - LINE).max(0.0)) } (x, y, (y + LINE - t.h.min(LINE * SEEN)).max(0.0)) }
 /// The place of the text field: text layout, its left and top.
 pub fn field(a: &Art, t: &str) -> Result<(Text, f32, f32)> { Ok((a.text(t, 19.0, false, BAR - 84.0 - 66.0, Fit::Wrap)?, EDGE + 84.0, EDGE + 22.0)) }
 pub fn bar(a: &Art, old: Option<Pic>, s: f32, k: &Look, b: &Bar) -> Result<BarOut> {
-    let (t, tx, ty) = field(a, b.text)?; let shown = t.h.min(27.0 * 6.0); let (mut cx, mut cy) = (0.0, 0.0); let mut m = Default::default(); unsafe { t.l.HitTestTextPosition(b.sel.1, false, &mut cx, &mut cy, &mut m)?; } let up = (cy + 27.0 - shown).max(0.0); let top = (22.0 + shown + 20.0).max(70.0);
+    let (t, tx, ty) = field(a, b.text)?; let shown = t.h.min(LINE * SEEN); let (cx, cy, up) = caret(&t, b.sel.1); let top = (22.0 + shown + 20.0).max(70.0);
     let inner = BAR - 48.0; let talk = !b.words.is_empty() || !b.answer.is_empty() || !b.error.is_empty() || !b.chips.is_empty(); let words = a.text(b.words, 13.5, false, inner - 14.0, Fit::Lines(2))?; let list = rows(a, b.steps, inner)?; let note = a.text(b.note, 13.5, false, inner, Fit::One)?; let ans = a.text(b.answer, 15.0, false, inner - 14.0, Fit::Wrap)?; let err = a.text(b.error, 13.5, false, inner, Fit::Wrap)?; let foot = a.text(b.foot, 12.0, false, 420.0, Fit::One)?;
     let mut chips = vec![]; let mut at = EDGE + 24.0; for c in b.chips { let q = a.text(c, 12.5, false, 180.0, Fit::One)?; let r = [at, EDGE + top + 14.0, at + q.w + 20.0, EDGE + top + 40.0]; at = r[2] + 8.0; chips.push((q, r)) }
     let see = ans.h.min(b.room); let max = (ans.h - see).max(0.0); let scroll = if b.follow { max } else { b.scroll.clamp(0.0, max) }; let gap = |on: bool, h: f32| if on { h } else { 0.0 };
@@ -41,7 +44,7 @@ pub fn bar(a: &Art, old: Option<Pic>, s: f32, k: &Look, b: &Bar) -> Result<BarOu
     let mut pic = fresh(a, old, BAR + 2.0 * EDGE, h + 2.0 * EDGE, s)?; let mut zones = vec![]; let pane = [EDGE, EDGE, EDGE + BAR, EDGE + h]; let lit = if b.bad { k.attn } else { k.accent }; let core = [EDGE + 12.0, EDGE + 5.0, 60.0];
     pic.paint(pane, 20.0, k, lit, [EDGE + 42.0, EDGE + 35.0, 190.0], |p| {
         mike(p, EDGE + BAR - 40.0, EDGE + 35.0, k, b.mic); p.only([tx - 2.0, ty, EDGE + BAR - 62.0, ty + shown + 2.0]);
-        if b.sel.0 != b.sel.1 { let mut r = [Default::default(); 16]; let mut n = 0; unsafe { let r: &mut [windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS] = &mut r; if t.l.HitTestTextRange(b.sel.0.min(b.sel.1), b.sel.0.abs_diff(b.sel.1), tx, ty - up, Some(r), &mut n).is_ok() { for q in &r[..n as usize] { p.fill([q.left, q.top, q.left + q.width, q.top + q.height], 3.0, k.accent, 0.30) } } } }
+        if b.sel.0 != b.sel.1 { let mut r = [Default::default(); 160]; let mut n = 0; unsafe { let r: &mut [windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS] = &mut r; if t.l.HitTestTextRange(b.sel.0.min(b.sel.1), b.sel.0.abs_diff(b.sel.1), tx, ty - up, Some(r), &mut n).is_ok() { for q in &r[..n as usize] { p.fill([q.left, q.top, q.left + q.width, q.top + q.height], 3.0, k.accent, 0.30) } } } }
         if b.text.is_empty() { if let Ok(x) = a.text(b.hint, 19.0, false, BAR - 150.0, Fit::One) { p.text(&x, tx, ty, k.faint) } } else { p.text(&t, tx, ty - up, k.text) }
         if b.focus && b.blink { p.fill([tx + cx - 0.5, ty + cy - up + 2.0, tx + cx + 1.5, ty + cy - up + 25.0], 1.0, k.accent, 1.0) } p.free();
         let (x, mut y) = (EDGE + 24.0, EDGE + top); if !talk { return } p.line(x, y, x + inner, y, k.line, 0.35, 1.0); y += 14.0;

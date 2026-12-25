@@ -15,7 +15,7 @@ windows-core = "0.62"
 windows-numerics = "0.3"
 
 [features]
-# Never in the program the owner gets: a test program for the Windows check, where every key and click comes from a program (tests/windows/overlay-live.ts).
+# Never in the program the owner gets: a test program, where every key and click comes from a program.
 practice = []
 
 [dependencies.windows]

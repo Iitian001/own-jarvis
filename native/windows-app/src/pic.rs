@@ -23,7 +23,7 @@ pub enum Fit { /** as many lines as it needs */ Wrap, /** one line, the rest is 
 impl Art {
     pub fn new() -> Result<Art> { unsafe {
         let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?; let mut all = None; write.GetSystemFontCollection(&mut all, false)?; let has = |n: PCWSTR| { let (mut i, mut b) = (0, BOOL(0)); all.as_ref().is_some_and(|c| c.FindFamilyName(n, &mut i, &mut b).is_ok() && b.as_bool()) };
-        let font = [w!("Segoe UI Variable Text"), w!("Segoe UI")].into_iter().find(|n| has(*n)).unwrap_or(w!("Tahoma")); Ok(Art { draw: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?, write, font: font.to_hstring() })
+        let font = [w!("Segoe UI Variable Text"), w!("Segoe UI"), w!("Tahoma"), w!("Arial"), w!("Liberation Sans"), w!("DejaVu Sans")].into_iter().find(|n| has(*n)).unwrap_or(w!("Tahoma")); Ok(Art { draw: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?, write, font: font.to_hstring() })
     } }
     /// Words in one place, measured. `size` and `width` count in points of 1/96 inch, whatever the screen.
     pub fn text(&self, t: &str, size: f32, bold: bool, width: f32, fit: Fit) -> Result<Text> { unsafe {

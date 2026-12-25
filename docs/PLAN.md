@@ -54,11 +54,14 @@ All three hold the newest `main` and pass the type check. None of them can be us
 
 ### 3. Command bar and glass display in Rust. Branch `work/overlay`
 Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvis does.
-- [x] Written in `native/windows-app/src`: drawing (`draw.rs`, `pic.rs`, `glow.rs`), connection to the server (`live.rs`), only real clicks and keys of the owner count (`real.rs`), what Jarvis does now (`work.rs`)
-- [ ] **These six files were never compiled:** `main.rs` does not name them with `mod` yet. Expect errors first.
-- [ ] The windows themselves, the shortcut, focus back to the program that was in front
-- [ ] Screen control must not see it, press it, or count it as something in the way
-- [ ] Pictures and times on real Windows
+- [x] A process of its own (`jarvis.exe --top`, `top.rs`), started and restarted by `side.rs`. When it ends, the window, the icon and the server keeper go on. Its log is `logs/bar.log` in the data folder
+- [x] Command bar: type, paste, history, answer in the bar, Stop, Open in Jarvis, microphone key, focus back to the program that was in front. A taken shortcut falls back to the one with Shift and is said plainly
+- [x] Glass display: steps, the next target, light at the screen edges, questions. Only real input answers (`real.rs`); a long question must be read to its end first
+- [x] Server part `server/overlay`, page Settings > On top, sentences ("open the command bar", "turn off the glass display", "change the command bar shortcut to Ctrl Alt K")
+- [x] Screen control waits while the owner types in the bar. The windows are tool windows that clicks fall through, and they ask Windows to leave them out of pictures
+- [x] Started once under Wine with a practice AI: opened, typed, answered, a question allowed and refused, ended with its parent. Wine has no see-through windows and no caret positions
+- [ ] **Never run on real Windows.** To look at there: transparency, focus in programs run as administrator (keys and clicks there do not reach us), several screens and scales, the microphone key, screen control with the glass on, CPU while it moves
+- [ ] The touch keyboard, Win+H dictation and input methods (Chinese, Japanese) cannot type into the bar: only real keys count
 
 ## ⬜ Faults that are known
 - [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
