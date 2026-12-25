@@ -12,8 +12,10 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Chromium's renderer window. Chrome, Edge and Electron (VS Code, WhatsApp desktop, and others) all use this class.
+/// Chromium's renderer window. Chrome, Edge, Electron, WhatsApp Desktop (WebView2) and new Teams all use this class.
 pub const RENDER_WIDGET: &str = "Chrome_RenderWidgetHostHWND";
+/// WebView2 host. WhatsApp Desktop is WinUI with the page in this window; new Teams is the same.
+pub fn is_webview_host(class: &str) -> bool { class == "Chrome_WidgetWin_0" || class == "Chrome_WidgetWin_1" }
 /// WM_GETOBJECT. Asking this of the render widget is what makes Chromium build the page tree.
 pub const WM_GETOBJECT_MSG: u32 = 0x003D;
 /// OBJID_CLIENT as LPARAM (-4). Chromium answers this with the page's IAccessible and turns accessibility on.
@@ -24,6 +26,7 @@ pub const UIA_ROOT_OBJECT_ID: isize = -25;
 pub const WAIT_MS: u64 = 2000;
 
 pub fn is_render_widget(class: &str) -> bool { class == RENDER_WIDGET }
+pub fn needs_wake_class(class: &str) -> bool { is_render_widget(class) || is_webview_host(class) }
 
 fn class_of(h: HWND) -> String { unsafe {
     let mut c = [0u16; 64]; let n = GetClassNameW(h, &mut c) as usize; String::from_utf16_lossy(&c[..n])
@@ -34,7 +37,7 @@ pub fn widgets(root: isize) -> Vec<isize> { unsafe {
     let mut v: Vec<isize> = Vec::new();
     unsafe extern "system" fn cb(w: HWND, l: LPARAM) -> BOOL {
         let v = &mut *(l.0 as *mut Vec<isize>);
-        if v.len() < 12 && is_render_widget(&class_of(w)) { v.push(w.0 as isize) }
+        if v.len() < 16 && needs_wake_class(&class_of(w)) { v.push(w.0 as isize) }
         TRUE
     }
     if root != 0 { let _ = EnumChildWindows(Some(HWND(root as _)), Some(cb), LPARAM(&mut v as *mut _ as isize)); }
@@ -82,8 +85,8 @@ pub fn wait_document(u: &Uia, h: isize, ms: u64) -> bool {
 /// Last time we woke this window. A page that never shows a Document must not make every later read wait two seconds.
 static WOKE: Mutex<Option<HashMap<isize, Instant>>> = Mutex::new(None);
 
-/// If this window is Chrome, Edge or Electron, wake the renderer, wait for a Document, then return so the caller can read.
-/// A window that already shows a Document is left alone. A window with no render widget is not Chromium, so nothing is sent.
+/// If this window is Chrome, Edge, Electron, WhatsApp Desktop or Teams, wake the renderer, wait for a Document, then return so the caller can read.
+/// A window that already shows a Document is left alone. A window with no Chromium or WebView2 child is not one of those, so nothing is sent. Qt apps such as Telegram Desktop are read as they are.
 pub fn ready(u: &Uia, h: isize) {
     if h == 0 || widgets(h).is_empty() { return }
     if document_exists(u, h) {

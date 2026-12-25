@@ -17,7 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps` and `work/automation-id`. More branches will join it later. `main` is unchanged.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps`, `work/automation-id` and `work/chat-maps`. More branches will join it later. `main` is unchanged.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
@@ -33,6 +33,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/contacts` adds a contact list the owner edits.
 - **Cloud:** `work/batch-steps` sends steps that need no new question as one helper batch, with a check after each step.
 - **Cloud:** `work/automation-id` caches AutomationId on each control and finds by id. Office ribbon and Teams meeting buttons stay findable when the name changes.
+- **Cloud:** `work/chat-maps` adds control maps for WhatsApp Desktop, Telegram Desktop and Teams. Send still asks. Chat history is not given to the model. The web fast lane stays where it already works.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -49,7 +50,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 | **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
 
 ## 🟡 Half done, each on its own branch
-The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/more-apps` is a Linux pass on top of `main`. `work/approval-key` is built; Windows still has to prove the real key. The overlay bar is on `work/overlay-bar` and still needs a real Windows laptop. `work/contacts` is built; the owner still has to try it on the laptop.
+The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/more-apps` is a Linux pass on top of `main`. `work/approval-key` is built; Windows still has to prove the real key. The overlay bar is on `work/overlay-bar` and still needs a real Windows laptop. `work/contacts` is built; the owner still has to try it on the laptop. `work/chat-maps` is a Linux pass: WhatsApp Desktop, Telegram Desktop and Teams maps, Send still asks, chat history stays off the model. Signed-in apps still need the owner's laptop.
 
 ### 1. Named routines: one sentence starts many things. Branch `work/routines`
 "When I say work mode, open Chrome, VS Code and Spotify ..." **Built from `work/protocols`, ready to try on the laptop. Nobody ran it on Windows yet.** On Linux the tests (`tests/protocols`) passed on a pretend desktop, and the Routines page was opened.
@@ -104,7 +105,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 
 ### 6. Integration. Branch `grok-research`
 - [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar` and `work/contacts` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Every feature from those branches is kept. Not joined into `main`.
-- [x] `work/batch-steps` and `work/automation-id` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Batch steps still bind a name or an AutomationId before the helper list is sent. Not joined into `main`.
+- [x] `work/batch-steps`, `work/automation-id` and `work/chat-maps` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. A look carries AutomationId as both `automationId` and `aid`, so find-by-id and the chat maps both work. Not joined into `main`.
 - [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
@@ -159,6 +160,14 @@ Office ribbon buttons and Teams meeting buttons keep a stable id. The visible na
 - [x] A look carries the id. `screen_do` can press or type by `automationId`. English names such as Save, Hang up and Mute find the Office and Teams ids when the ribbon or the meeting bar is in another language
 - [x] Tests that run on Linux (`tests/screen/automation-id.test.ts`): German Office names, Teams meeting ids, no guess between two ids, hang-up and Send still ask
 - [ ] Real Windows: Word or Excel ribbon in English and one other UI language; Teams meeting Mute and Hang up by id. Approvals stay
+
+### 15. Chat maps: WhatsApp Desktop, Telegram Desktop, Teams. Branch `work/chat-maps`
+WhatsApp Desktop is WinUI and WebView2. Telegram Desktop is Qt. Teams is WebView2. Sending still asks. Chat history is not scraped into the model. WhatsApp Web and Telegram Web stay the fast lane when that is the path.
+- [x] Maps find search, a chat by its exact name, the composer and Send. Clicks go by name or AutomationId, never by a point (`server/fastlane/maps.ts`, `desk.ts`)
+- [x] Helper caches AutomationId; WebView2 hosts are woken like Chromium. Telegram Qt is read as it is (`eyes.rs`, `wake.rs`)
+- [x] A look the model sees drops the messages of the open chat. A point click in these apps asks
+- [x] Linux tests of the maps and of writing on a pretend desktop. The web chat tests still pass
+- [ ] Owner's Windows laptop, signed-in WhatsApp Desktop, Telegram Desktop and Teams: tree after wake, open a chat by name, Send asks, a point click is not used
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

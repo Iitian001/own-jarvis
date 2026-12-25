@@ -13,6 +13,8 @@ import { asked, choose, isApp, searchUrl, siteById, siteNamed, SITES, type Choic
 import { pick, sim } from './text.ts';
 import { fieldsMatch, loaded, type Filled } from './pages.ts';
 import { signedOut, Unsure, Web } from './web.ts';
+import { DeskChat, useDesktopChat } from './desk.ts';
+import type { ChatApp } from './maps.ts';
 
 export const PLAN_RULES = `You turn the owner's words into screen steps for a Windows laptop. Answer ONLY with steps, one per line, no other text.
 Steps:
@@ -20,7 +22,7 @@ app NAME              start or switch to a program. Without such a program, the 
 site NAME             the web version of a service in the owner's browser, where they are signed in: ${SITES.map((s) => s.name).join(', ')}
 site NAME = WORDS     its search page for these words
 play WORDS            find a song or video on YouTube and start it
-chat SERVICE NAME = TEXT   write to the chat with exactly this name in whatsapp or telegram. The owner is asked before it is sent
+chat SERVICE NAME = TEXT   write to the chat with exactly this name in whatsapp, telegram or teams. The owner is asked before it is sent
 open https://...      open a web address (only one you are sure exists)
 use RECIPE k="v"      a prepared address, best when one fits: ${Object.entries(RECIPES).map(([k, r]) => `${k}${r.about ? ` (${r.about})` : ''}`).join(', ')}. For a saved person write phone="@Name" or to="@Name".
 finish                press the final button of the mail, message or event prepared by the last "use". The owner is asked first.
@@ -44,7 +46,8 @@ export class Job {
   /** Fields this job typed, until something else happens that can empty them. */ private filled: Filled[] = [];
   /** The owner's own words. For a job the chat model wrote, that is not the text of the job: words of the model never count as the owner's. */ private ownerText: string;
   /** The steps after the running one, as far as they are single steps in the same place. */ private ahead?: () => Promise<Step[]>;
-  constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; this.web = new Web({ control: d.control, who: (by) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }) }); }
+  private desk: DeskChat;
+  constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; const who = (by: By) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }); this.web = new Web({ control: d.control, who }); this.desk = new DeskChat({ control: d.control, who, prefer: d.prefer }); }
   private who(by: By): Who { return { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }; }
   private async step(s: Step, by: By): Promise<unknown> {
     if (s.do !== 'type') this.filled = []; // a later step can empty a field; only the typing itself is checked again at the end
@@ -76,7 +79,7 @@ export class Job {
       case 'site': await this.site(a.id, a.q, by); return this.shown();
       case 'closeSite': this.page = undefined; this.saidBack = await this.web.close(a.id, by); return;
       case 'play': this.page = undefined; this.filled = []; this.saidBack = await this.web.play(a.q, by, () => this.d.tool('media', { do: 'pause' })); this.fromPage = true; return;
-      case 'chat': this.filled = []; this.saidBack = await this.web.chat(a, by); return;
+      case 'chat': this.filled = []; this.saidBack = (a.service === 'teams' || await useDesktopChat(this.d.control, a.service as ChatApp, this.d.prefer)) ? await this.desk.chat(a, by) : await this.web.chat(a as { service: 'whatsapp' | 'telegram'; name: string; text: string }, by); return;
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
       case 'press': await this.named(a, by); return;
       case 'type': await this.named(a, by); return this.held(a);
@@ -195,7 +198,7 @@ export class Job {
     if (l === 'finish') { this.filled = []; return this.finish(by); } if (R(/^app (.+)$/)) { await this.start(m![1]!, by); const what = await this.d.control.landed(this.signal); if (what) throw new Unsure(`Not finished: ${what} did not come to the front.`); return this.shown(); }
     if (R(/^open (\S+)$/)) { await this.step({ do: 'open', url: m![1]! }, by); return this.shown(); }
     if (R(/^site (.+?)(?: = (.+))?$/)) { const x = siteNamed(asked(m![1]!).name); if (!x) throw new Replan(`I do not know the site "${m![1]!.slice(0, 60)}". Use its address, or a search.`); await this.site(x.id, m![2], by); return this.shown(); }
-    if (R(/^play (.+)$/)) { await this.use('youtube.search', { q: m![1]! }, by); await this.shown(); return this.act({ do: 'play', q: m![1]! }, by); } if (R(/^chat (whatsapp|telegram) (.+?) = (.+)$/i)) return this.act({ do: 'chat', service: m![1]!.toLowerCase() as 'whatsapp', name: m![2]!, text: m![3]! }, by);
+    if (R(/^play (.+)$/)) { await this.use('youtube.search', { q: m![1]! }, by); await this.shown(); return this.act({ do: 'play', q: m![1]! }, by); } if (R(/^chat (whatsapp|telegram|teams) (.+?) = (.+)$/i)) return this.act({ do: 'chat', service: m![1]!.toLowerCase() as ChatApp, name: m![2]!, text: m![3]! }, by);
     if (R(/^press (.+)$/)) return this.named({ do: 'press', at: { name: m![1]! } }, by); if (R(/^fill \* = (.*)$/)) { await this.step({ do: 'type', text: m![1]! }, by); return this.held({ do: 'type', text: m![1]! }); }
     if (R(/^fill (.+?) = (.*)$/)) { await this.named({ do: 'type', into: { name: m![1]! }, text: m![2]! }, by); return this.held({ do: 'type', into: { name: m![1]! }, text: m![2]! }); } if (R(/^key (.+)$/)) return void (await this.step({ do: 'keys', chord: m![1]! }, by));
     if (R(/^scroll (-?\d+)$/)) return void (await this.step({ do: 'scroll', dy: Math.max(-5000, Math.min(5000, +m![1]!)) }, by)); if (R(/^say (.+)$/)) { this.saidBack = m![1]!; return; }

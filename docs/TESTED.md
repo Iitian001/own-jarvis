@@ -38,6 +38,7 @@
 | Notepad, File Explorer, Settings, Paint, Control Panel, windows side by side, copy between programs | ✅ Windows Server, 🟡 Windows 11 | Windows (`programs-live.ts`). On Windows 11 some checks still fail, see `docs/PLAN.md`. Never on the laptop |
 | "email (name) subject ... saying ..." in the browser: asks once, Yes sends, No does not | 🟡 | Windows, on film, on a practice mail page |
 | Sending a WhatsApp or Telegram message | 🟡 | Windows, in a normal Edge, on practice pages: one question, sent once. Linux, 25 Dec, same practice pages. Never on the real sites |
+| Chat maps: WhatsApp Desktop, Telegram Desktop, Teams | 🟡 | Linux, 25 Dec: maps, send asks, history kept off the model, web lane unchanged. Real signed-in apps need the owner's Windows laptop |
 | Linux: open a program or a site from the live page | 🟡 | 25 Dec: the page says "Screen control works on Windows only." Real clicks were not faked |
 | Mail settings page, add a practice account | ❌ on this Linux VM | `tests/mail/page.e2e.ts`: `localhost` goes to IPv6, the practice server listens on 127.0.0.1 |
 | Email | 🟡 | Practice mail server |

@@ -163,6 +163,8 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (desk && !a.button && a.count !== 2 && f.class === '#32770' && /^confirm save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'No') return GO; // keeps the old file
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
     if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
+    // WhatsApp Desktop hit-testing lands on WinUI chrome; Telegram lands on the list, not the row. A point is never shown to be safe there.
+    if (desk && 'x' in a.at && /^(whatsapp(\.root)?|telegram|ms-teams|msteams|teams)(\.exe)?$/i.test(f.app)) return ask('unclear', 'a point click in this chat app is not shown to be safe');
     return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);
   }
   const k = chord(a.chord);

@@ -12,9 +12,10 @@ import { asSaid, clean, command, pick, type Named } from './text.ts';
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
 export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
   | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
-  | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: Service; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
+  | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: ChatService; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
   | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number };
 export type Service = 'whatsapp' | 'telegram';
+export type ChatService = Service | 'teams';
 export type Contact = Named & { phone?: string; email?: string };
 export type Ctx = {
   /** Start menu names */ apps: string[];
@@ -95,14 +96,14 @@ function opening(what: string, x: Ctx, sites = true): Hit {
 /** People by full name, nickname or first name. A first name shared by two people is never guessed. */
 const who = (n: string, x: Ctx) => { const list = x.people(n.replace(/^(my|to) /, '')); return pick(n.replace(/^(my|to) /, ''), list.map((c) => ({ names: [...new Set(c.names.flatMap((y) => [y, y.split(' ')[0]!]))], c })), 0.8); };
 
-/** "message Rahul on telegram saying hi", "telegram pe Rahul ko message karo ki hi". WhatsApp when no service is named. */
-function message(t: string): { service: Service; to: string; text: string } | null {
-  const S = '(whatsapp|telegram)(?: web)?', ON = `(?: (?:on|in|via|over|through) ${S})?`, K = '(?:karo|kar do|kardo|karna|bhejo|bhej do|bhejna|likho)', SAY = 'saying(?: that(?= (?:i|im|ive|ill|we|were|he|she|they|you|my|our|the)\\b))?'; let m: RegExpExecArray | null;
-  const of = (to: string, text: string, ...s: (string | undefined)[]) => / (?:on|via|over|through|pe|par) /.test(` ${to} `) ? null : ({ to, text, service: (s.find(Boolean) ?? 'whatsapp') as Service });
-  if ((m = new RegExp(`^(?:${S} (?:pe|par|me|mein) )?(.+?) ko (?:${S} (?:pe|par|me|mein) )?(?:(whatsapp|telegram)(?: message| msg)?|message|msg|text) ${K} (?:ki|ke|that) (.+)$`).exec(t))) return of(m[2]!, m[5]!, m[1], m[3], m[4]);
-  if ((m = new RegExp(`^(?:(?:message|msg|text)|(whatsapp|telegram)) (.+?)${ON} (?:${SAY}|that|ki|:) (.+)$`).exec(t))) return of(m[2]!, m[4]!, m[3], m[1]);
-  if ((m = new RegExp(`^send (?:an? )?(?:(whatsapp|telegram) )?(?:message|msg|text) to (.+?)${ON} (?:${SAY}|that) (.+)$`).exec(t))) return of(m[2]!, m[4]!, m[3], m[1]);
-  if ((m = new RegExp(`^send (.+?) an? (?:(whatsapp|telegram)(?: message| msg)?|message|msg|text)${ON} (?:${SAY}|that) (.+)$`).exec(t))) return of(m[1]!, m[4]!, m[3], m[2]);
+/** "message Rahul on telegram saying hi", "telegram pe Rahul ko message karo ki hi". WhatsApp when no service is named. Teams only when named. */
+function message(t: string): { service: ChatService; to: string; text: string } | null {
+  const S = '(whatsapp|telegram|teams)(?: web)?', ON = `(?: (?:on|in|via|over|through) ${S})?`, K = '(?:karo|kar do|kardo|karna|bhejo|bhej do|bhejna|likho)', SAY = 'saying(?: that(?= (?:i|im|ive|ill|we|were|he|she|they|you|my|our|the)\\b))?'; let m: RegExpExecArray | null;
+  const of = (to: string, text: string, ...s: (string | undefined)[]) => / (?:on|via|over|through|pe|par) /.test(` ${to} `) ? null : ({ to, text, service: (s.find(Boolean) ?? 'whatsapp') as ChatService });
+  if ((m = new RegExp(`^(?:${S} (?:pe|par|me|mein) )?(.+?) ko (?:${S} (?:pe|par|me|mein) )?(?:(whatsapp|telegram|teams)(?: message| msg)?|message|msg|text) ${K} (?:ki|ke|that) (.+)$`).exec(t))) return of(m[2]!, m[5]!, m[1], m[3], m[4]);
+  if ((m = new RegExp(`^(?:(?:message|msg|text)|(whatsapp|telegram|teams)) (.+?)${ON} (?:${SAY}|that|ki|:) (.+)$`).exec(t))) return of(m[2]!, m[4]!, m[3], m[1]);
+  if ((m = new RegExp(`^send (?:an? )?(?:(whatsapp|telegram|teams) )?(?:message|msg|text) to (.+?)${ON} (?:${SAY}|that) (.+)$`).exec(t))) return of(m[2]!, m[4]!, m[3], m[1]);
+  if ((m = new RegExp(`^send (.+?) an? (?:(whatsapp|telegram|teams)(?: message| msg)?|message|msg|text)${ON} (?:${SAY}|that) (.+)$`).exec(t))) return of(m[1]!, m[4]!, m[3], m[2]);
   if ((m = new RegExp(`^tell (.+?) (?:on|in|via|over) ${S} (?:that )(.+)$`).exec(t))) return of(m[1]!, m[3]!, m[2]);
   return null;
 }

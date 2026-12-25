@@ -3,6 +3,8 @@
  * Never set a global screen-reader flag. Never start Chrome with a debug port. */
 
 export const RENDER_WIDGET = 'Chrome_RenderWidgetHostHWND';
+/** WebView2 host windows. WhatsApp Desktop (WinUI) and new Teams put the page in these. */
+export const WEBVIEW_HOST = /^Chrome_WidgetWin_[01]$/;
 export const WM_GETOBJECT = 0x003d;
 /** OBJID_CLIENT as LPARAM. Chromium answers this on the render widget and builds the page tree. */
 export const OBJID_CLIENT = -4;
@@ -14,9 +16,13 @@ export function isRenderWidget(className: string): boolean {
   return className === RENDER_WIDGET;
 }
 
-/** True when this window has a Chromium render widget, so it is Chrome, Edge or Electron. */
+export function isWebViewHost(className: string): boolean {
+  return WEBVIEW_HOST.test(className);
+}
+
+/** True when this window has a Chromium render widget or a WebView2 host, so it is Chrome, Edge, Electron, WhatsApp Desktop or Teams. */
 export function needsWake(childClasses: readonly string[]): boolean {
-  return childClasses.some(isRenderWidget);
+  return childClasses.some((c) => isRenderWidget(c) || isWebViewHost(c));
 }
 
 export function hasDocument(roles: readonly string[]): boolean {

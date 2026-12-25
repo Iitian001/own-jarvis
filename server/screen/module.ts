@@ -10,6 +10,7 @@ import { OwnerMoved, Refused, Replan, sleep, WINDOW_DO, type At, type Step, type
 import { one } from './review.ts';
 import { findPlace } from './find.ts';
 import { broken, fieldHolds, loaded } from '../fastlane/pages.ts';
+import { withoutHistory } from '../fastlane/maps.ts';
 
 /** Reasons it cannot run on this system at all. Windows has the helper; other systems have no input watcher, so nothing moves. */
 class NoHands implements HandsApi {
@@ -42,7 +43,8 @@ const coming = (l: StepIn[]): Step[] => { const out: Step[] = []; for (const s o
 const lane = z.enum(['desktop', 'browser']).default('desktop').describe("desktop = the owner's programs on screen; browser = Jarvis's own browser window");
 /** One short line per control. Secrets never have a value here. */
 export function lookText(l: Look, max = 160): string {
-  const c = l.controls.slice(0, max).map((c) => `[${c.ref}] ${c.role} "${one(c.name)}"${c.automationId ? ` id:${one(c.automationId, 160)}` : ''}${c.secret ? ' (secret, owner types this)' : c.value ? ` = ${JSON.stringify(c.value.slice(0, 200))}` : ''}${c.focused ? ' *cursor*' : ''}${'href' in c && typeof c.href === 'string' ? ` -> ${c.href.slice(0, 200)}` : ''}`);
+  l = withoutHistory(l);
+  const c = l.controls.slice(0, max).map((c) => { const id = c.automationId ?? c.aid; return `[${c.ref}] ${c.role} "${one(c.name)}"${id ? ` id:${one(id, 160)}` : ''}${c.secret ? ' (secret, owner types this)' : c.value ? ` = ${JSON.stringify(c.value.slice(0, 200))}` : ''}${c.focused ? ' *cursor*' : ''}${'href' in c && typeof c.href === 'string' ? ` -> ${c.href.slice(0, 200)}` : ''}`; });
   const p = l.jpeg, other = l.windows?.map((w) => `[${w.id}] "${one(w.title, 80)}" (${one(w.app)})${w.min ? ' minimised' : ''}`);
   return [`Window: ${one(l.title)} (${one(l.app)})${l.windowId ? ` [${l.windowId}]` : ''}${l.url ? `\nAddress: ${l.url}` : ''}`, p?.scale ? `Picture: for a point in it use x = ${p.x} + ${p.scale} * its x, y = ${p.y} + ${p.scale} * its y.` : '', ...c, l.controls.length > max ? `(${l.controls.length - max} more not shown)` : '', l.text ? `Text on the page:\n${l.text.slice(0, 5000)}` : '', other?.length ? `Other open windows, for focus and window: ${other.join(', ')}` : ''].filter(Boolean).join('\n');
 }
