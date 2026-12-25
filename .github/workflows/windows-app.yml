@@ -40,6 +40,7 @@ jobs:
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
+          list=$(cat scripts/tmp-film.json) # only on this branch
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
   types:
