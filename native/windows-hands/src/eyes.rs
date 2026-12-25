@@ -314,6 +314,8 @@ pub fn at(u: &Uia, x: i32, y: i32) -> Option<Item> { unsafe {
         let mut h = WindowFromPoint(POINT { x, y }); loop { let mut p = POINT { x, y }; let _ = windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut p); let c = RealChildWindowFromPoint(h, p); if c.0.is_null() || c == h { break } h = c }
         u.0.ElementFromHandle(h).and_then(|e| e.BuildUpdatedCache(&u.1)) }).ok()?;
     let first = item(e.clone());
+    // File Explorer builds a line of its list from fields that are only for reading. A press there is a press on the line.
+    if first.role == "edit" && first.pats & P_READONLY != 0 && !first.focus { if let Some(i) = u.0.ControlViewWalker().ok().and_then(|w| w.GetParentElementBuildCache(&e, &u.1).ok()).map(item) { if matches!(i.role, "item" | "row") && i.pats & P_SELECT != 0 { return Some(i) } } }
     if matches!(first.role, "text" | "image" | "group" | "pane" | "custom") && first.pats & (P_INVOKE | P_TOGGLE | P_SELECT | P_EXPAND) == 0 { // a label inside a button is the button
         let w = u.0.ControlViewWalker().ok()?; let mut c = e;
         for _ in 0..4 { let Ok(p) = w.GetParentElementBuildCache(&c, &u.1) else { break }; let i = item(p.clone()); if i.role == "window" { break } if i.pats & (P_INVOKE | P_TOGGLE | P_SELECT | P_EXPAND) != 0 || matches!(i.role, "button" | "link" | "menuitem") { return Some(i) } c = p }
