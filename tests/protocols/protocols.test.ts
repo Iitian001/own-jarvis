@@ -22,7 +22,7 @@ test('one sentence to steps, in English and Hinglish, and without commas', () =>
   assert.deepEqual(understand('order me a pizza', X).steps, []);
 });
 test('every line reads back to the same step, and the same moment', () => {
-  for (const l of ['Open Notepad on the left', 'Put Paint full screen', 'Minimise Paint', 'Close Notepad', 'Close everything', 'Close everything Jarvis opened', 'Set the volume to 30', 'Mute the sound', 'Set the brightness to 50', 'Play the music', 'Pause the music', 'Say "good evening, sir"', "Tell me tomorrow's first event", 'Give me the briefing', 'Sort the Downloads folder', 'Wait 5 seconds', 'Lock the laptop']) assert.deepEqual(steps(l), [l]);
+  for (const l of ['Open Notepad on the left', 'Put Paint full screen', 'Minimise Paint', 'Close Notepad', 'Close everything', 'Close everything Jarvis opened', 'Set the volume to 30', 'Mute the sound', 'Set the brightness to 50', 'Play the music', 'Pause the music', 'Say "good evening, sir"', "Tell me tomorrow's first event", 'Give me the briefing', 'Sort the Downloads folder', 'Wait 5 seconds', 'Wait 1 second', 'Wait 1 minute', 'Lock the laptop']) assert.deepEqual(steps(l), [l]);
   for (const l of ['Every weekday at 09:00', 'When the laptop starts', 'When the laptop wakes up', 'When Notepad opens', 'When the battery is below 20 percent', 'When the charger is unplugged', 'When a download is finished', 'When the network Home 5G appears']) assert.equal(tellStart(start(l, TZ, X)!, TZ), l);
 });
 test('a stored yes has no place in a step', () => { assert.throws(() => StepShape.parse({ do: 'sort', approved: true })); assert.throws(() => StepShape.parse({ do: 'shell', command: 'x' })); });
@@ -81,4 +81,24 @@ test('the moments: once each, not again after a wobble, and not because of a pro
 test('sorting Downloads: by kind, never over another file, unfinished and hidden files stay', () => {
   const dir = tempDir(); try { for (const f of ['a.pdf', 'b.jpg', 'c.xyz', 'd.zip.crdownload', '.hidden', 'keys.txt']) fs.writeFileSync(path.join(dir, f), 'x'); fs.mkdirSync(path.join(dir, 'Documents')); fs.writeFileSync(path.join(dir, 'Documents', 'a.pdf'), 'old');
     assert.deepEqual(plan(dir, (n) => n === 'keys.txt', Date.now() + 60_000).map((m) => m.to.replaceAll('\\', '/')).sort(), ['Documents/a (2).pdf', 'Other/c.xyz', 'Pictures/b.jpg']); } finally { fs.rmSync(dir, { recursive: true }); }
+});
+test('names that are also verbs, questions about a word, and damaged rows', async () => {
+  const Y = { ...X, apps: [...X.apps, 'WhatsApp'] }; assert.deepEqual(understand('open spotify, whatsapp on the right and google chrome', Y).steps.map((y) => y.text), ['Open Spotify', 'Open WhatsApp on the right', 'Open Google Chrome']); assert.deepEqual(understand('open spotify, whatsapp Rahul saying hi', Y).steps[1]!.do, 'order');
+  const r = await rig(); try {
+    for (const s of ['what does focus mean', 'success means open doors']) assert.equal((await r.say(s)).handled, false, s);
+    r.x.db.prepare("insert into protocol_runs values('bad','x',1,'{')").run(); r.x.db.prepare("update protocols set phrases='[5]' where ready='film'").run(); const l = (await r.page.api<{ protocols: Protocol[]; runs: ProtocolRun[] }>('GET', '/api/protocols')); assert.equal(l.status, 200); assert.equal(l.body.runs.length, 0);
+  } finally { await r.app.close(); }
+});
+test('by itself: a touch of the mouse in the middle makes it wait and go on, not give up', async () => {
+  const r = await rig(); try {
+    await r.x.services.get('protocols').tryHandle({ text: 'open notepad', conversationId: 'c', source: 'typed', signal: new AbortController().signal }); const run = new Runner(r.x); run.restMs = 200; run.patienceMs = 5000; let once = false; r.d.on1['app:Paint'] = () => { r.d.win('mspaint.exe', 'Untitled - Paint'); if (!once) { once = true; r.d.touch(); } };
+    const a = (await run.go(proto('open paint, minimise paint'), { origin: 'schedule', because: 'When the laptop starts' })).run; assert.equal(a.state, 'done', a.summary);
+  } finally { await r.app.close(); }
+});
+test('one yes sorts Downloads and Undo puts every file back, also when a file is finished while the question is open', async () => {
+  const r = await rig(); const { shareTools } = await import('../../server/tools/shared.ts'), dir = tempDir(), places = shareTools.get(r.x).places, was = places.allow.bind(places); places.allow = (p) => (p === 'Downloads' || p === dir ? dir : was(p)); try {
+    await r.x.tools.recheck?.(); const old = new Date(Date.now() - 60_000); for (const f of ['a.pdf', 'b.jpg']) { fs.writeFileSync(path.join(dir, f), 'x'); fs.utimesSync(path.join(dir, f), old, old); }
+    const off = r.app.core.bus.on('approval.request', (e) => { fs.writeFileSync(path.join(dir, 'late.zip'), 'x'); fs.utimesSync(path.join(dir, 'late.zip'), old, old); setTimeout(() => r.app.core.gate.answer(e.approval.id, e.approval.digest, true, 'click', false), 20); });
+    const a = (await new Runner(r.x).go(proto('sort my downloads'), { origin: 'owner' })).run; off(); assert.equal(a.state, 'done', a.summary); assert.deepEqual(fs.readdirSync(dir).sort(), ['Documents', 'Pictures', 'late.zip']); assert.deepEqual(await r.app.core.runs.undo(a.rows[0]!.callId!), { ok: true }); assert.deepEqual(fs.readdirSync(dir).sort(), ['a.pdf', 'b.jpg', 'late.zip']);
+  } finally { await r.app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

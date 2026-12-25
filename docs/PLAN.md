@@ -44,6 +44,7 @@ All three hold the newest `main` and pass the type check. None of them can be us
 - [x] Page "Protocols": make, change as lines, try without effect, run, on and off, delete, earlier runs. The steps of what runs now stand over the input on every page, with Stop and Undo
 - [x] Starts by itself: time, laptop start, wake, program opens or closes, battery, charger, download, network. It waits up to 10 minutes for the owner's hands to rest, asks before closing, and leaves out steps that write, press or send
 - [x] Tools for the chat model: `do_together`, `protocol_list`, `protocol_run`, `protocol_draft`. They refuse once the chat has seen outside text
+- [x] Read once more from the owner's sentence to the end, and repaired: a start by itself gave up for 10 minutes after one touch of the mouse; "open Spotify, WhatsApp and Google Chrome" was not understood; long lists of files made a sentence slow; the yes for Clean desk became worthless when a download ended meanwhile; Esc twice did not end the answer of the model that had started it; damaged rows closed the page; the chat kept "working" after a protocol; what is said by "Run now" was not shown or spoken
 - [ ] On the laptop: windows really land left and right; start with Windows "fast startup" (read from the Windows log); wake after sleep; network names; brightness and lock
 - [ ] A timer or reminder as a step; choosing between two programs of the same name by voice; a "say it again differently" for a draft (today: change it on the page)
 

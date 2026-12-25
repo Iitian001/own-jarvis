@@ -33,6 +33,8 @@ const EMPTY: Ctx = { apps: [], open: [], people: () => [], files: [] };
 const words = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^It did not work: /, ''), low = (l: string[]): string[] => l.map((n) => n.toLowerCase());
 const secs = (ms: number): string => (ms < 950 ? 'under a second' : ms < 9950 ? `${(ms / 1000).toFixed(1)} seconds` : ms < 90_000 ? `${Math.round(ms / 1000)} seconds` : `${Math.round(ms / 60_000)} minutes`);
 class Skip extends Error {}
+/** A new window that very likely belongs to the program just started, although it calls itself a little differently. */
+const akin = (name: string, w: Win): boolean => { const first = name.toLowerCase().split(/[^\p{L}\p{N}]+/u).find((y) => y.length > 2 && !/^(the|microsoft|google|adobe)$/.test(y)); return !!first && (w.app.toLowerCase().startsWith(first) || w.title.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(first)); };
 type Kind = 'hand' | 'screen' | 'late' | 'end' | 'bar';
 const KIND: Record<ProtocolStep['do'], Kind> = { open: 'screen', place: 'screen', close: 'screen', closeAll: 'screen', order: 'screen', volume: 'hand', brightness: 'hand', media: 'hand', say: 'hand', event: 'hand', briefing: 'hand', weather: 'hand', sort: 'late', wait: 'bar', lock: 'end' };
 
@@ -67,15 +69,17 @@ export class Runner {
         const screens = of('screen'), first = screens[0]?.i ?? Infinity, screen = screens.length ? this.screen(screens, main, run, row, alone, tell, how.parent ? 'model' : 'owner') : Promise.resolve();
         for (const y of of('hand')) { const k = ['volume', 'brightness'].includes(y.s.do) ? y.s.do : y.s.do === 'media' ? (y.s.what !== 'pause' && y.i > first ? 'after' : 'media') : String(y.i); chains.set(k, [...(chains.get(k) ?? []), y]); } // "open Spotify and play" waits for Spotify
         await Promise.all([screen, ...[...chains].map(async ([k, l]) => { if (k === 'after') await screen; for (const y of l) await hand(y.i, y.s); })]);
-        for (const y of [...of('late'), ...of('end')]) { if (alone && y.s.do === 'lock' && !(await this.rest(main, run, tell))) { await row(y.i, () => Promise.reject(new Skip('you were using the laptop'))); continue; } await hand(y.i, y.s); }
+        for (const y of [...of('late'), ...of('end')]) { const why = alone && y.s.do === 'lock' ? await this.rest(main, run, tell) : ''; if (why) { await row(y.i, () => Promise.reject(new Skip(why))); continue; } await hand(y.i, y.s); }
         const w = p.steps[b]; if (w?.do === 'wait') await row(b, async () => { await sleep(w.seconds * 1000, main.signal); }); a = b + 1;
       }
     } catch (e) { x.log.error('protocol', e); }
     finally {
       const stopped = main.signal.aborted; for (const r of run.rows) if (r.state === 'waiting' || r.state === 'running') { r.state = 'skipped'; r.note ??= stopped ? 'stopped' : 'not started'; }
       run.ms = Math.round(performance.now() - t0); run.state = stopped ? 'stopped' : run.rows.every((r) => r.state === 'done') ? 'done' : 'failed'; delete run.holds; run.summary = summary(run, said.filter(Boolean));
-      main.finish(run.state, run.summary); this.live.delete(p.id); x.db.prepare('insert into protocol_runs(id, protocol_id, started, body) values(?,?,?,?)').run(run.id, p.id, run.started, JSON.stringify({ ...run, summary: summary(run, []), rows: run.rows.map((r) => (r.note && seen.some((l) => l.private) && said.includes(r.note) ? { ...r, note: undefined } : r)) })); // what stood in the calendar is not kept
-      x.db.prepare('delete from protocol_runs where id not in (select id from protocol_runs order by started desc limit 100)').run(); tell();
+      const rest = said.filter(Boolean).join(' '); this.live.delete(p.id); main.finish(run.state, seen.some((l) => l.private) ? summary(run, []) : run.summary);
+      try { x.db.prepare('insert into protocol_runs(id, protocol_id, started, body) values(?,?,?,?)').run(run.id, p.id, run.started, JSON.stringify({ ...run, summary: summary(run, []), rows: run.rows.map((r) => (r.note && seen.some((l) => l.private) && said.includes(r.note) ? { ...r, note: undefined } : r)) })); // what stood in the calendar is not kept
+      x.db.prepare('delete from protocol_runs where id not in (select id from protocol_runs order by started desc limit 100)').run(); } catch (e) { x.log.error('protocol', e); }
+      if (rest && !how.conversationId) run.said = rest; tell();
     }
     const l = seen.filter((y) => y.untrusted || y.private); return { run, said: said.filter(Boolean).join(' '), ...(l.length ? { labels: { untrusted: l.some((y) => y.untrusted), private: l.some((y) => y.private), urls: [...new Set(l.flatMap((y) => y.urls))], sites: [...new Set(l.flatMap((y) => y.sites))] } } : {}) };
   }
@@ -106,21 +110,21 @@ export class Runner {
   private look<T>(run: RunHandle, tool: string, preview: string, fn: () => Promise<T>): Promise<T> { return this.x.gate.execute({ tool, args: {}, risk: 0, kind: 'read', reversible: true, flow: { readsPrivate: true, returnsUntrusted: true }, preview }, { runId: run.id, origin: run.origin, labels: run.labels, signal: run.signal }, fn); }
 
   /* ---------- on the screen ---------- */
-  /** Waits until the owner's hands have rested, so nothing that starts by itself takes the screen away from them. False: they never did. */
-  private async rest(main: RunHandle, run: ProtocolRun, tell: () => void, ms = this.restMs): Promise<boolean> {
-    const c = this.control(); if (!c) return true; let n = -1, since = Date.now(); const end = Date.now() + this.patienceMs;
-    try { for (;;) { const s = await c.hands.ask('status'), k = (s.owner ?? 0) + (s.foreign ?? 0); if (k !== n || s.paused || this.x.gate.pending > 0 || s.desktop_ok === false) { n = k; since = Date.now(); } if (Date.now() - since >= ms) return true; if (Date.now() > end) return false; if (!run.holds && Date.now() - since < ms) { run.holds = 'I wait until you are not using the mouse and keyboard.'; tell(); } await sleep(Math.min(200, ms / 4 + 1), main.signal); } }
+  /** Waits until the owner's hands have rested, so nothing that starts by itself takes the screen away from them. The answer says why not; empty: they rest. */
+  private async rest(main: RunHandle, run: ProtocolRun, tell: () => void, ms = this.restMs): Promise<string> {
+    const c = this.control(); if (!c) return ''; let locked = false; let n = -1, since = Date.now(); const end = Date.now() + this.patienceMs;
+    try { for (;;) { const s = await c.hands.ask('status'), k = (s.owner ?? 0) + (s.foreign ?? 0); /* a hand on the mouse leaves the helper paused until the next step wakes it, so only the count tells whether it rests; a pause by button stays one */ if (k !== n || c.heldByOwner || this.x.gate.pending > 0 || s.desktop_ok === false) { n = k; since = Date.now(); locked = s.desktop_ok === false; } if (Date.now() - since >= ms) return ''; if (Date.now() > end) return locked ? 'the laptop was locked' : 'you were using the laptop'; const holds = locked ? 'I wait until the laptop is unlocked.' : 'I wait until you are not using the mouse and keyboard.'; if (run.holds !== holds) { run.holds = holds; tell(); } await sleep(Math.min(200, ms / 4 + 1), main.signal); } }
     finally { if (run.holds) { delete run.holds; tell(); } }
   }
   private async screen(list: { s: Step; i: number }[], main: RunHandle, run: ProtocolRun, row: (i: number, f: () => Promise<string | void>) => Promise<boolean>, alone: boolean, tell: () => void, by: By): Promise<void> {
     const c = this.control(); if (!c) { const why = controlOf(this.x.services)?.status().note ?? 'Screen control is not running.'; for (const y of list) await row(y.i, () => Promise.reject(new Error(why))); return; }
-    if (alone && !(await this.rest(main, run, tell))) { for (const y of list) await row(y.i, () => Promise.reject(new Skip('you were using the laptop'))); return; }
-    if (!c.desktop.knownApps.length) await c.programs(6000);
     try {
+      const why = alone ? await this.rest(main, run, tell) : ''; if (why) { for (const y of list) await row(y.i, () => Promise.reject(new Skip(why))); return; }
+      if (!c.desktop.knownApps.length) await c.programs(6000);
       await c.use(main, run.name, main.signal, async (signal) => {
         const job: Hand = Object.assign(lanes.get(this.x.db)!.job(main, by === 'owner' ? list.map((y) => y.s.text).join('. ') : main.ownerText ?? '', signal), { by }), had = new Set((await c.desktop.windows()).windows.map((w) => w.hwnd)); let lost = '';
         const counts = async (): Promise<number> => { const s = await c.hands.ask('status'); return (s.owner ?? 0) + (s.foreign ?? 0); }; let hands = alone ? await counts() : 0;
-        const calm = async (): Promise<void> => { if (!alone) return; const n = await counts(); if (n === hands) return; if (!(await this.rest(main, run, tell))) throw new Skip('you were using the laptop'); hands = await counts(); };
+        const calm = async (): Promise<void> => { if (!alone) return; const n = await counts(); if (n === hands) return; const why = await this.rest(main, run, tell); if (why) throw new Skip(why); hands = await counts(); };
         for (let k = 0; k < list.length && !signal.aborted; k++) {
           const { s, i } = list[k]!; this.touched = Date.now(); const did = async (f: () => Promise<string | void>): Promise<boolean> => { const ok = await row(i, async () => { await calm(); return f(); }); if (!ok) lost = s.text; return ok; };
           if (s.do === 'open') { let e = k; while (e < list.length && list[e]!.s.do === 'open') e++; if (!(await this.opens(list.slice(k, e) as { s: Step & { do: 'open' }; i: number }[], c, job, signal, row, calm))) lost = s.text; k = e - 1; }
@@ -144,15 +148,15 @@ export class Runner {
   private async put(job: Hand, w: { hwnd: number }, what: ProtocolPlace): Promise<void> { const windowId = String(w.hwnd); if (what !== 'min') await job.act({ do: 'focus', windowId }, job.by); await job.act({ do: 'window', what, windowId }, job.by); }
   /** All programs are started one right after the other, then each window is taken as it comes. True: every one is there. */
   private async opens(list: { s: Step & { do: 'open' }; i: number }[], c: ScreenControl, job: Hand, signal: AbortSignal, row: (i: number, f: () => Promise<string | void>) => Promise<boolean>, calm: () => Promise<void>): Promise<boolean> {
-    const x = await this.around(), start = (await c.desktop.windows()).windows, had = new Set(start.map((w) => w.hwnd)), given = new Set<number>(), t0 = Date.now(); let fired!: () => void; const all = new Promise<void>((r) => { fired = r; }), placed: { name: string; place: ProtocolPlace; hwnd: number; rect: number[] }[] = []; let line: Promise<unknown> = Promise.resolve();
+    const x = await this.around(), start = (await c.desktop.windows()).windows, had = new Set(start.map((w) => w.hwnd)), given = new Set<number>(), t0 = Date.now(); let fired!: () => void; const all = new Promise<void>((r) => { fired = r; }), placed: { name: string; place: ProtocolPlace; hwnd: number; rect: number[] }[] = [], open = new Set<string>(); let line: Promise<unknown> = Promise.resolve();
     /** The mouse and the front window are one: placing goes in turn, waiting does not. */
     const turn = <T>(f: () => Promise<T>): Promise<T> => { const p = line.then(f); line = p.catch(() => {}); return p; };
     const place = (name: string, w: Win, p: ProtocolPlace): Promise<void> => turn(async () => { await this.put(job, w, p); await sleep(30, signal); const now = (await c.desktop.windows()).windows.find((y) => y.hwnd === w.hwnd); placed.push({ name, place: p, hwnd: w.hwnd, rect: now?.rect ?? [] }); });
     const wait = async (name: string): Promise<Win> => {
       for (;;) {
-        await sleep(40, signal); const now = (await c.desktop.windows()).windows, l = this.named(name, now).filter((w) => !given.has(w.hwnd)), fresh = l.find((w) => !had.has(w.hwnd)); if (fresh) { given.add(fresh.hwnd); return fresh; }
-        if (Date.now() - t0 > 1500 && l[0]) { given.add(l[0].hwnd); return l[0]; } // it has one window only and brought that one
-        const other = now.filter((w) => w.title && !had.has(w.hwnd) && !given.has(w.hwnd) && !w.admin && !isOwnPage(w)); if (Date.now() - t0 > 2500 && other.length === 1 && list.length === 1) { given.add(other[0]!.hwnd); return other[0]!; }
+        await sleep(40, signal); const now = (await c.desktop.windows()).windows, l = this.named(name, now).filter((w) => !given.has(w.hwnd)), fresh = l.find((w) => !had.has(w.hwnd)); if (fresh) { given.add(fresh.hwnd); open.delete(name); return fresh; }
+        if (Date.now() - t0 > 1500 && l[0]) { given.add(l[0].hwnd); open.delete(name); return l[0]; } // it has one window only and brought that one
+        const other = now.filter((w) => w.title && !had.has(w.hwnd) && !given.has(w.hwnd) && !w.admin && !isOwnPage(w)); const like = other.filter((w) => akin(name, w)), one = like.length === 1 ? like[0] : other.length === 1 && open.size === 1 ? other[0] : undefined; if (Date.now() - t0 > 2500 && one) { given.add(one.hwnd); open.delete(name); return one; } // "Telegram Desktop" calls its window and its program just Telegram
         if (Date.now() - t0 > this.windowMs) throw new Error('its window did not come in time');
       }
     };
@@ -160,7 +164,7 @@ export class Runner {
       let go!: (a: Act | Error) => void; const mine = new Promise<Act | Error>((r) => { go = r; });
       const done = row(i, async () => {
         const t = target(s.name, x); if (!t.act) { go(new Error('')); throw new Error(t.which ? `it can mean ${t.which.join(' or ')}` : 'it is not on this laptop'); }
-        const a = await mine; if (a instanceof Error) throw a; await all; if (a.do === 'app') { const w = await wait(s.name); if (s.place) await place(s.name, w, s.place); return; }
+        const a = await mine; if (a instanceof Error) throw a; await all; if (a.do === 'app') { open.add(s.name); const w = await wait(s.name).finally(() => open.delete(s.name)); if (s.place) await place(s.name, w, s.place); return; }
         if (a.do === 'front') { const w = this.named(s.name, start)[0] ?? start.find((y) => y.app === a.app); if (s.place && w) await place(s.name, w, s.place); return 'was open already'; }
         if (!s.place) return; for (const end = Date.now() + 10_000; ; await sleep(50, signal)) { const w = await c.desktop.windows(), f = w.windows.find((y) => y.hwnd === w.front && !isOwnPage(y)); if (f && (a.do === 'site' || a.do === 'open' ? BROWSERS.test(f.app) : !had.has(f.hwnd))) { await place(s.name, f, s.place); return; } if (Date.now() > end) throw new Error('it did not come to the front'); }
       });

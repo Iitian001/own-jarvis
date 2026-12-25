@@ -35,13 +35,15 @@ function back(u: Undo): string[] {
 }
 export function sortTool(ctx: ModuleContext): void {
   const dir = (): string => { const p = shareTools.get(ctx).places; return p.allow('Downloads'); }, now = (): Move[] => { const p = shareTools.get(ctx).places; return plan(dir(), (n) => p.hidden(n)); };
+  /** The list the question shows is the list that is moved: a file that is finished meanwhile must not make the yes worthless. */ let shown: Move[] | undefined; const listed = (): Move[] => (shown ??= now());
+  const mine = new Set<string>(); ctx.onStop(ctx.bus.on('tool.start', (e) => { if (e.name === 'sort_downloads') mine.add(e.callId); })); ctx.onStop(ctx.bus.on('tool.end', (e) => { if (mine.delete(e.callId)) shown = undefined; })); // the next time it looks anew, also after a no
   const print = (l: Move[]): string => createHash('sha256').update(JSON.stringify(l.map((m) => { const s = fs.statSync(path.join(dir(), m.from), { throwIfNoEntry: false }); return [m.from, m.to, s?.size, s?.mtimeMs]; }))).digest('hex');
   ctx.tools.register(defineTool({
     name: 'sort_downloads', title: 'Sort the Downloads folder?', risk: 2, kind: 'write', reversible: true, timeoutMs: 120_000, description: 'Put the loose files in the Downloads folder into folders by kind (Documents, Pictures, Programs and so on). Shows the list and asks once. Never overwrites or deletes. Undo puts everything back.',
-    input: z.object({}), available: () => { try { return fs.existsSync(dir()) ? true : 'There is no Downloads folder.'; } catch (e) { return e instanceof Error ? e.message : String(e); } }, bind: () => print(now()),
-    preview: () => { const l = now(); return l.length ? [`Move ${count(l.length)} in ${dir()} into folders. Nothing is deleted, and Undo puts every file back.`, ...groups(l).map(([k, m]) => `${k} (${m.length}): ${m.slice(0, 40).map((x) => x.from).join(', ')}${m.length > 40 ? ` and ${m.length - 40} more` : ''}`)].join('\n') : `Nothing lies loose in ${dir()}.`; },
+    input: z.object({}), available: () => { try { return fs.existsSync(dir()) ? true : 'There is no Downloads folder.'; } catch (e) { return e instanceof Error ? e.message : String(e); } }, bind: () => print(listed()),
+    preview: () => { const l = listed(); return l.length ? [`Move ${count(l.length)} in ${dir()} into folders. Nothing is deleted, and Undo puts every file back.`, ...groups(l).map(([k, m]) => `${k} (${m.length}): ${m.slice(0, 40).map((x) => x.from).join(', ')}${m.length > 40 ? ` and ${m.length - 40} more` : ''}`)].join('\n') : `Nothing lies loose in ${dir()}.`; },
     run: async (_a, c) => {
-      const root = dir(), list = now(), moves: [string, string][] = [], made: string[] = []; let left = 0; if (!list.length) return 'The Downloads folder is tidy already.';
+      const root = dir(), list = listed().slice(), moves: [string, string][] = [], made: string[] = []; let left = 0; if (!list.length) return 'The Downloads folder is tidy already.';
       for (const m of list) {
         if (c.signal.aborted) { back({ root, moves, made }); throw new Error('Stopped. Every file is back in its place.'); } // half sorted and without Undo is worse than not sorted
         const to = path.join(root, m.to), folder = path.dirname(to); if (!fs.existsSync(folder)) { await fs.promises.mkdir(folder); made.push(m.kind); }

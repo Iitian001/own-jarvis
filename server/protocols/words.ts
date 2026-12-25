@@ -3,7 +3,7 @@
  * so a protocol can be changed as lines of text. A part that no rule explains is said so and never guessed.
  */
 import type { JobWhen, ProtocolPlace, ProtocolStart, ProtocolStep, Told } from '../../shared/index.ts';
-import { figure, instant, STOP, type Act, type Ctx } from '../fastlane/grammar.ts';
+import { appNames, figure, instant, STOP, type Act, type Ctx } from '../fastlane/grammar.ts';
 import { place } from '../fastlane/programs.ts';
 import { siteNamed } from '../fastlane/sites.ts';
 import { asSaid, clean, command } from '../fastlane/text.ts';
@@ -21,7 +21,7 @@ export function tellStep(s: ProtocolStep): string {
     case 'brightness': return s.level !== undefined ? `Set the brightness to ${s.level}` : `Turn the brightness ${(s.by ?? 0) > 0 ? 'up' : 'down'}`;
     case 'media': return { play: 'Play the music', pause: 'Pause the music', next: 'Next song', prev: 'Previous song' }[s.what];
     case 'say': return `Say ${quote(s.words)}`; case 'event': return `Tell me ${s.day}'s first event`; case 'briefing': return 'Give me the briefing'; case 'weather': return 'Tell me the weather';
-    case 'sort': return 'Sort the Downloads folder'; case 'wait': return `Wait ${s.seconds % 60 ? `${s.seconds} seconds` : `${s.seconds / 60} minutes`}`; case 'lock': return 'Lock the laptop'; case 'order': return cap(s.words);
+    case 'sort': return 'Sort the Downloads folder'; case 'wait': { const n = s.seconds % 60 ? s.seconds : s.seconds / 60; return `Wait ${n} ${s.seconds % 60 ? 'second' : 'minute'}${n === 1 ? '' : 's'}`; } case 'lock': return 'Lock the laptop'; case 'order': return cap(s.words);
   }
 }
 export const told = <T extends ProtocolStep>(s: T): Told<T> => ({ ...s, text: tellStep(s) });
@@ -39,7 +39,12 @@ function spot(s: string): { name: string; place: ProtocolPlace } | undefined {
   const m = /^(.+?) (?:(?:to|on|in|into|at|ko) )?((?:the |my )?(?:left|right|top|bottom|upper|lower|middle|center|centre|other|second|baye|bayi|daye|dayi|upar|neeche|niche|beech|bich|dusri|doosri)(?: (?:left|right|half|side|corner|screen|monitor|taraf|edge))*(?: of (?:the |my )?(?:screen|display))?)(?: (?:me|mein|par|pe))?$/.exec(s); const p = m && place(m[2]!); return p && p !== 'max' ? { name: m[1]!.replace(/ ko$/, ''), place: p as ProtocolPlace } : undefined;
 }
 /** The program, page, file or folder of this name, as the fast lane would open it. `name` is what is saved and shown. */
-export function target(name: string, x: Ctx): { act?: Act; name: string; which?: string[] } {
+type Target = { act?: Act; name: string; which?: string[] };
+const looked = new WeakMap<Ctx, Map<string, Target>>();
+export function target(name: string, x: Ctx): Target { // one sentence asks for the same names again and again
+  let m = looked.get(x); if (!m) looked.set(x, (m = new Map())); let t = m.get(name); if (!t) m.set(name, (t = find1(name, x))); return t;
+}
+function find1(name: string, x: Ctx): Target {
   const h = instant(`open ${name}`, x); if (h?.kind === 'which') return { name, which: h.choices }; if (h?.kind !== 'do' || h.acts.length !== 1) return { name }; const a = h.acts[0]!;
   if (a.do === 'app') return { act: a, name: a.name }; if (a.do === 'front') return { act: a, name: x.apps.find((n) => instant(`open ${n}`, { ...x, open: x.open.filter((w) => w.app === a.app) })?.kind === 'do' && x.open.some((w) => w.app === a.app && w.names.some((m) => m === n.toLowerCase()))) ?? name };
   if (a.do === 'site') return { act: a, name: siteNamed(name)?.name ?? name }; if (a.do === 'keys' || a.do === 'window') return { name }; return { act: a, name };
@@ -92,6 +97,8 @@ function parts(raw: string): { text: string; before: string }[] {
   const back = (s: string): string => s.replace(/\u0001(\d+)\u0001/g, (_, n: string) => kept[+n]!); const add = (s: string, sep: string): void => { if (s.trim()) out.push({ text: back(s.trim()), before }); before = s.trim() ? sep : before + sep; };
   for (const m of hidden.matchAll(CUT)) { add(hidden.slice(at, m.index), m[0]); at = m.index + m[0].length; } add(hidden.slice(at), ''); return out;
 }
+/** Names that are also a verb: "open Spotify, WhatsApp and Google Chrome". Only the exact name of something that is there, perhaps with its place. */
+const nameToo = (t: string, x: Ctx): boolean => { if (!VERB.test(t)) return false; const n = spot(t)?.name ?? t, a = target(n, x).act; return !!a && ((a.do === 'site' && !!siteNamed(n, true)) || (a.do === 'app' && appNames(a.name).concat(a.name).some((y) => y.toLowerCase() === n)) || (a.do === 'front' && x.open.some((w) => w.app === a.app && w.names.some((y) => y.toLowerCase() === n)))); };
 export function understand(raw: string, x: Ctx): Understood {
   const out: Understood = { steps: [], unknown: [], notes: [] }, list = parts(raw.replace(/\s+(?:for me|please|jarvis)\s*$/i, '')).slice(0, 60); let verb: Shape['verb'], last: ProtocolStep | undefined;
   const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -107,10 +114,10 @@ export function understand(raw: string, x: Ctx): Understood {
       const two = out.steps.filter((s) => s.do === 'open').slice(-2); if (two.length === 2) { two.forEach((o, n) => { o.place = n ? 'right' : 'left'; o.text = tellStep(o); }); continue; } out.unknown.push(text); continue;
     }
     // Words after "say" without quotes belong to what is said, unless they are an order themselves.
-    let h = one(text, x); if (last?.do === 'say' && !h && !VERB.test(t)) { const s = out.steps.at(-1)!; if (s.do === 'say') { s.words = `${s.words}${before.replace(/^\s*,/, ',')}${/\s$/.test(before) ? '' : ' '}${text}`.slice(0, 300); s.text = tellStep(s); continue; } }
-    if (!h && !VERB.test(t)) { // a bare name takes the verb before it, or in Hinglish the one after it
+    const named = nameToo(t, x); let h = named ? undefined : one(text, x); if (last?.do === 'say' && !h && !named && !VERB.test(t)) { const s = out.steps.at(-1)!; if (s.do === 'say') { s.words = `${s.words}${before.replace(/^\s*,/, ',')}${/\s$/.test(before) ? '' : ' '}${text}`.slice(0, 300); s.text = tellStep(s); continue; } }
+    if (!h && (named || !VERB.test(t))) { // a bare name takes the verb before it, or in Hinglish the one after it
       if (verb === 'put') h = one(`put ${text}`, x); else if (verb) h = one(`${verb} ${text}`, x);
-      if (!h) for (let j = i + 1; j < Math.min(list.length, i + 8); j++) { const n = command(list[j]!.text), k = new RegExp(`(${KHOLO}|${BAND}|(?:left|right)(?: (?:me|mein|par|pe|side))? ?(?:karo|kar do|rakho|rakh do))$`).exec(n); if (k) { h = NAME_LAST.test(k[1]!) ? one(`${text} ${k[1]}`, x) : / (?:left|right|baye|daye)$/.test(` ${t}`) ? one(`${text} karo`, x) : undefined; break; } if (VERB.test(n)) break; }
+      if (!h) for (let j = i + 1; j < Math.min(list.length, i + 8); j++) { const n = command(list[j]!.text), k = new RegExp(`(${KHOLO}|${BAND}|(?:left|right)(?: (?:me|mein|par|pe|side))? ?(?:karo|kar do|rakho|rakh do))$`).exec(n); if (k) { h = NAME_LAST.test(k[1]!) ? one(`${text} ${k[1]}`, x) : / (?:left|right|baye|daye)$/.test(` ${t}`) ? one(`${text} karo`, x) : undefined; break; } if (VERB.test(n) && !nameToo(n, x)) break; }
     }
     // "search rock and roll on youtube": the cut was inside of one order.
     if (!h) for (let j = i + 1, long = text; j < Math.min(list.length, i + 4); j++) { long += list[j]!.before.replace(/^\s*,\s*/, ', ').replace(/^(?=\S)(?!,)/, ' ') + list[j]!.text; const l = one(long, x); if (l && l.steps[0]?.do === 'order') { h = l; i = j; break; } }
@@ -175,7 +182,7 @@ export function hear(raw: string, x: Ctx, known: Known[], tz: string, now = Date
   if ((m = /^(?:when(?:ever)?|if|every time|as soon as) (?:i|you hear me) say\s+(?:that\s+)?(.+)$/is.exec(raw)) || (m = /^jab(?: bhi)?(?: main| mai| mein)?\s+(?:bolu|bolun|boloon|kahu|kahun|kahoon)\s+(.+)$/is.exec(raw))) return make(divide(m[1]!, x));
   if ((m = /^jab(?: bhi)?(?: main| mai| mein)?\s+(.{2,60}?)\s+(?:bolu|bolun|boloon|kahu|kahun|kahoon)[\s,]*(?:to|toh|tab)?[\s,:]+(.+)$/is.exec(raw)) || (m = /^(.{2,60}?)\s+(?:bolne (?:pe|par)|bole to|bolu to|bolun to|bolun toh|kehne (?:pe|par))[\s,]+(.+)$/is.exec(raw)) || (m = /^(.{2,60}?)\s+ka matlab(?:\s+(?:hai|hota hai|he))?(?:\s+ki)?[\s,:]+(.+)$/is.exec(raw))) return make({ phrase: m[1]!.replace(/^["“'](.+)["”']$/, '$1'), words: m[2]!, got: understand(m[2]!, x) }, 1);
   if ((m = /^(?:make|create|add|set up|new|build)\s+(?:me\s+)?(?:a\s+)?(?:new\s+)?(?:protocol|mode)\s+(?:called|named|for)?\s*(.+)$/is.exec(raw))) { const d = divide(m[1]!.replace(/^([^,:]{2,60}?)\s+(?:that|which|to|and it should|so that it)\s+(?=\w)/i, (_a, n: string) => `${n}, `), x); if (d) return make(d); }
-  if ((m = /^["“']?([^"”',:]{2,60}?)["”']?\s+(?:should mean|means|shall mean)(?:\s+(?:that\s+)?(?:you|i want you to))?(?:\s+(?:should|to))?[\s,:]+(.+)$/is.exec(raw)) && !/^(?:what|which|who|how|that|this|it|when|where|why)\b/i.test(m[1]!)) return make({ phrase: m[1]!, words: m[2]!, got: understand(m[2]!, x) }, 1);
+  if ((m = /^["“']?([^"”',:]{2,60}?)["”']?\s+(?:should mean|means|shall mean)(?:\s+(?:that\s+)?(?:you|i want you to))?(?:\s+(?:should|to))?[\s,:]+(.+)$/is.exec(raw)) && !/^(?:what|which|who|how|that|this|it|when|where|why)\b/i.test(m[1]!)) { const got = understand(m[2]!, x); if (/\b(?:should|shall) mean\b/i.test(raw) || (!got.unknown.length && !got.notes.length)) return make({ phrase: m[1]!, words: m[2]!, got }, 1); } // "success means opening doors" is no order
 
   /* ---------- about one that is there ---------- */
   if (/^(?:(?:show|list|open|tell)(?: me)? (?:all )?(?:my |the )?protocols?|what protocols (?:do i have|are there)|(?:mere |saare )?protocols? (?:dikhao|batao|kholo))$/.test(c)) return { do: 'list' };
@@ -183,7 +190,7 @@ export function hear(raw: string, x: Ctx, known: Known[], tz: string, now = Date
   const P = '(?: protocol| routine)?';
   const h = about(/^(?:delete|remove|forget|erase) (?:the |my )?(?:protocol )?(.+?)$/, 'delete') ?? about(/^(.+?) (?:protocol )?(?:hata do|hatao|delete karo|delete kar do|bhool jao)$/, 'delete') ?? about(new RegExp(`^(?:try|test|dry run|try out|rehearse) (?:the |my )?(?:protocol )?(.+?)${P}(?: without (?:doing|effect|doing anything).*)?$`), 'try') ?? about(/^what would (.+?) do$/, 'try')
     ?? about(/^(?:what does|what is in|explain|describe) (?:the |my )?(.+?)(?: do| mean)?$/, 'tell') ?? about(/^(.+?) (?:me |mein )?(?:kya karta hai|kya hota hai|kya hai)$/, 'tell') ?? about(/^(?:enable|turn on|switch on) (?:the |my )?(.+?) protocol$/, 'on') ?? about(/^enable (?:the |my )?(.+)$/, 'on') ?? about(/^(?:disable|turn off|switch off) (?:the |my )?(.+?)$/, 'off')
-    ?? about(/^(?:never|do not|dont|stop) (?:start(?:ing)? )?(?:the |my )?(.+?) (?:by itself|automatically|on its own|by itself any ?more)$/, 'nostart'); if (h) return h;
+    ?? about(/^(?:never|do not|dont|stop) (?:start(?:ing)? )?(?:the |my )?(.+?) (?:by itself|automatically|on its own|by itself any ?more)$/, 'nostart'); if (h && !(h.do === 'tell' && !/\b(?:mode|protocol|routine|do|karta)\b/.test(c) && !known.some((p) => p.id === (h as { id: string }).id && p.on))) return h; // "what does focus mean" is a question about the word
   if ((m = /^(?:also )?add (.+) to (?:the |my )?(.+?)$/is.exec(raw))) { const p = find(m[2]!, known); if (p) return { do: 'add', id: p.id, words: VERB.test(command(m[1]!)) ? m[1]! : `open ${m[1]!}` }; }
   if ((m = /^(?:remove|take|drop) (.+) (?:from|out of) (?:the |my )?(.+?)$/is.exec(raw))) { const p = find(m[2]!, known); if (p) return { do: 'remove', id: p.id, words: m[1]! }; }
 
@@ -202,5 +209,5 @@ export function hear(raw: string, x: Ctx, known: Known[], tz: string, now = Date
 
   /* ---------- starting one now ---------- */
   const exact = known.find((p) => p.phrases.some((n) => flat(n) === flat(c) || flat(n) === flat(raw))); if (exact) return { do: 'run', id: exact.id };
-  return about(/^(?:start|run|activate|begin|launch|turn on|switch to|go (?:in)?to|initiate|execute|its time for|time for) (?:the |my )?(.+?)$/, 'run') ?? about(/^(.+?) (?:chalu|shuru|start|on|activate) (?:karo|kar do|kardo)$/, 'run') ?? about(/^(.+?) (?:protocol|chalao|chala do)$/, 'run');
+  return about(/^(?:start|run|activate|begin|launch|turn on|switch to|go (?:in)?to|initiate|execute|its time for|time for) (?:the |my )?(.+?)$/, 'run') ?? about(/^open (?:the |my )?(.+ (?:mode|protocol|routine))$/, 'run') ?? about(/^(.+?) (?:chalu|shuru|start|on|activate) (?:karo|kar do|kardo)$/, 'run') ?? about(/^(.+?) (?:protocol|chalao|chala do)$/, 'run');
 }

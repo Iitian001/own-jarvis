@@ -22,7 +22,7 @@ export class Store {
   private db: Db; private tell: { step(s: ProtocolStep): string; start(s: ProtocolStart): string };
   constructor(db: Db, tell: Store['tell']) { this.db = db; this.tell = tell; }
   private read(r: Row): Protocol | undefined {
-    try { const steps = z.array(StepShape).max(MOST.steps).parse(JSON.parse(r.steps)), starts = z.array(StartShape).max(MOST.starts).parse(JSON.parse(r.starts)); return { id: r.id, name: r.name, phrases: JSON.parse(r.phrases) as string[], steps: steps.map((s) => ({ ...s, text: this.tell.step(s) })), starts: starts.map((s) => ({ ...s, text: this.tell.start(s) })), on: !!r.enabled, ready: !!r.ready, ...(r.about ? { about: r.about } : {}), updated: r.updated }; } catch { return undefined; }
+    try { const steps = z.array(StepShape).max(MOST.steps).parse(JSON.parse(r.steps)), starts = z.array(StartShape).max(MOST.starts).parse(JSON.parse(r.starts)); return { id: r.id, name: r.name, phrases: z.array(z.string().min(1)).max(MOST.phrases).parse(JSON.parse(r.phrases)), steps: steps.map((s) => ({ ...s, text: this.tell.step(s) })), starts: starts.map((s) => ({ ...s, text: this.tell.start(s) })), on: !!r.enabled, ready: !!r.ready, ...(r.about ? { about: r.about } : {}), updated: r.updated }; } catch { return undefined; }
   }
   list(): Protocol[] { return (this.db.prepare('select * from protocols order by ready is not null, name collate nocase').all() as Row[]).flatMap((r) => this.read(r) ?? []); }
   get(id: string): Protocol | undefined { const r = this.db.prepare('select * from protocols where id=?').get(id) as Row | undefined; return r && this.read(r); }
@@ -31,12 +31,14 @@ export class Store {
     if (!p.id && (this.db.prepare('select count(*) from protocols').pluck().get() as number) >= MOST.protocols) throw new Error('That are too many protocols. Delete one first.');
     this.db.prepare('insert into protocols(id,name,phrases,steps,starts,enabled,ready,about,updated) values(@id,@name,@phrases,@steps,@starts,@on,@ready,@about,@now) on conflict(id) do update set name=@name, phrases=@phrases, steps=@steps, starts=@starts, enabled=@on, updated=@now').run({ id, name: p.name.slice(0, 60), phrases: JSON.stringify(p.phrases.slice(0, MOST.phrases)), steps, starts, on: more.on === false ? 0 : 1, ready: more.ready ?? null, about: more.about ?? null, now: Date.now() }); return id;
   }
+  /** New steps from the owner: from now on it is his own, not a ready-made one. It does not come back as one either. */
+  adopt(id: string): void { this.db.prepare('update protocols set ready=null, about=null where id=?').run(id); }
   turn(id: string, on: boolean): boolean { return this.db.prepare('update protocols set enabled=?, updated=? where id=?').run(on ? 1 : 0, Date.now(), id).changes === 1; }
   remove(id: string): boolean { return this.db.prepare('delete from protocols where id=?').run(id).changes === 1; }
-  runs(max = 20): ProtocolRun[] { return (this.db.prepare('select body from protocol_runs order by started desc limit ?').pluck().all(max) as string[]).map((b) => JSON.parse(b) as ProtocolRun); }
+  runs(max = 20): ProtocolRun[] { return (this.db.prepare('select body from protocol_runs order by started desc limit ?').pluck().all(max) as string[]).flatMap((b) => { try { const r = JSON.parse(b) as ProtocolRun; return Array.isArray(r?.rows) ? [r] : []; } catch { return []; } }); }
   /** The ready ones are put in once. One the owner deleted does not come back. */
   seed(list: (Ready & { steps: ProtocolStep[]; starts2: ProtocolStart[] })[]): void {
-    const had = new Set(JSON.parse(kv.get(this.db, 'protocols.ready') ?? '[]') as string[]), fresh = list.filter((r) => !had.has(r.key)); if (!fresh.length) return;
+    let before: unknown; try { before = JSON.parse(kv.get(this.db, 'protocols.ready') ?? '[]'); } catch { /* damaged: the ones still there tell */ } const had = new Set([...(Array.isArray(before) ? before as string[] : []), ...(this.db.prepare('select ready from protocols where ready is not null').pluck().all() as string[])]), fresh = list.filter((r) => !had.has(r.key)); if (!fresh.length) return;
     this.db.transaction(() => { for (const r of fresh) { this.save({ name: r.name, phrases: r.phrases, steps: r.steps, starts: r.starts2 }, { on: false, ready: r.key, about: r.about }); had.add(r.key); } kv.set(this.db, 'protocols.ready', JSON.stringify([...had])); })();
   }
 }

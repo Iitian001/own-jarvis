@@ -3,7 +3,7 @@
  * Addresses were opened and seen on 24 Dec 2026 unless marked "home only": there only the well-known front page is used.
  */
 import { BROWSERS } from '../screen/types.ts';
-import { clean, dist, sim } from './text.ts';
+import { clean, kept, dist, sim } from './text.ts';
 
 export type Choice = 'app' | 'web';
 export type Site = {
@@ -54,7 +54,7 @@ export const SITES: Site[] = [
 ];
 const byId = new Map(SITES.map((x) => [x.id, x]));
 export const siteById = (id: string): Site | undefined => byId.get(id);
-export const flat = (x: string): string => clean(x).replace(/[^\p{L}\p{N}\p{M}]/gu, '');
+export const flat = kept((x) => clean(x).replace(/[^\p{L}\p{N}\p{M}]/gu, ''));
 const exact = new Map(SITES.flatMap((x) => x.names.map((n) => [flat(n), x] as const)));
 /** Everyday words and other services that look like a name of ours. */
 const OTHER = new Set('discard discards wikimedia twister twisters twitters thread threaded threats notions office360 mydriver mydrivers calender calendars telegraph telegrams messages snapchats canvas canvass interest gamma nation facebooks faceboom classrooms sheetjs translated translates translator translators translatex'.split(' '));
