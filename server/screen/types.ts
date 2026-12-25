@@ -39,10 +39,12 @@ export interface Driver {
   /** What this step would touch, read now. Touches nothing. `fresh`: for a question to the owner, so what is filled in is read again from the window itself. */
   fact(s: Step, signal: AbortSignal, fresh?: boolean): Promise<Found>;
   /** Does it. Only control.ts may call this, from inside the gate, so the step is allowed: by a rule, a trusted button, a yes for the whole plan, or a yes just now. `approved` is true only for the last one. Helper tickets are needed in every case: take them from the fact this step was judged by. */
-  emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal }): Promise<void>;
+  emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal; /** called at the last moment before the step leaves our hands; an error after it can mean that it was done */ handed?: () => void }): Promise<void>;
 }
 /** Refused by a rule. `level`: block = never, handoff = the owner does it, now = not possible at the moment. */
 export class Refused extends Error { readonly level: 'block' | 'handoff' | 'now'; constructor(level: Refused['level'], why: string) { super(why); this.name = 'Refused'; this.level = level; } }
+/** Something the owner said yes to was pressed, and nothing tells whether it worked. Never pressed again, never called "not done". */
+export class Pressed extends Refused { constructor(what: string, did = 'it worked') { super('now', `I pressed ${what}, but cannot see whether ${did}; please check.`); this.name = 'Pressed'; } }
 /** The screen is not as expected. Look again and plan again. */
 export class Replan extends Error { constructor(why: string) { super(why); this.name = 'Replan'; } }
 /** The owner used the mouse or keyboard before this step began. Nothing was touched, so looking again and repeating the step is safe. */

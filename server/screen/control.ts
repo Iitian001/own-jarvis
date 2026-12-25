@@ -3,12 +3,12 @@ import { ALWAYS_ASK, type Control, type GateAction, type Lane, type Look, type R
 import { normalUrl } from '../core/gate.ts';
 import type { ModuleContext, ServiceMap } from '../core/module.ts';
 import type { HandsApi, Msg } from './hands.ts';
-import { Desktop, isOwnPage, type Strip, type Tab, type Win } from './desktop.ts';
+import { Desktop, isOwnPage, maybeDone, type Strip, type Tab, type Win } from './desktop.ts';
 import { extras } from './extras.ts';
 import { findPlace } from './find.ts';
 import { programId } from './programs.ts';
 import { block, BROWSERS, chord, describe, fileName, inFolder, gateAction, host, norm, offLimits, one, review, type Policy } from './review.ts';
-import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
+import { Moved, OwnerMoved, Pressed, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
 
 const SETTINGS = /^(applicationframehost|systemsettings)\.exe$/i;
 export type BrowserLane = Driver & { close(): Promise<void>; readonly open: boolean };
@@ -22,6 +22,10 @@ const calmTitle = (t: string): string => t.replace(/^[*•]?\s*(\(\d+\+?\)\s*)?/
 const spot = (f: Found): string => JSON.stringify([f.lane, f.app, f.program?.pkg ?? '', f.program?.path ?? '', f.ticket.windowId ?? '', f.url ?? '', f.id, f.role, f.labels, f.href ?? '', f.secret, f.editable, f.opaque]);
 /** What a step does, apart from where. */
 const deed = (s: Step): string => { switch (s.do) { case 'press': return `press ${s.button ?? 'left'} ${s.count ?? 1}`; case 'type': return `type ${s.replace !== false && !!s.into} ${s.text}`; case 'keys': return `keys ${s.chord}`; case 'scroll': return `scroll ${s.dy}`; default: return JSON.stringify(s); } };
+/** Keys that leave the cursor in the text field it is in. */
+const STAY = /^(shift\+)?(up|down|left|right|home|end|page(up|down))$|^(backspace|delete)$|^ctrl\+[acvxyz]$/;
+/** After this step the cursor can be somewhere else. */
+const moves = (x: { s: Step; f: Found }): boolean => x.s.do === 'press' || (x.s.do === 'type' && !!x.s.into) || (x.s.do === 'keys' && !(x.f.editable && STAY.test(chord(x.s.chord))));
 const lines = (c = ''): string[] => c.split('\n').filter(Boolean);
 /** One yes for several steps: exactly these, in this order, in this window, once. */
 type Cover = { run: RunHandle; list: { s: Step; f: Found }[]; i: number; until: number; seen: Set<string>; title: string; typed: { name: string; text: string; whole: boolean }[] };
@@ -263,7 +267,7 @@ export class ScreenControl {
     const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run };
     const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await d.fact(s, signal, fresh)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
     let f = await fact().catch((e: unknown) => { this.cover = undefined; throw e; }), covered = this.covers(run, s, f); const build = (f: Found, again = false): GateAction => this.judge(s, f, policy, run, covered, again);
-    let ok = false, asked = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels).do === 'ask';
+    let ok = false, asked = false, handed = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels).do === 'ask';
     try {
       let a = build(f); asked = asks(a);
       if (asked && !covered && who.ahead && (await this.askTogether(s, f, lane, who, policy))) { f = await fact(true); covered = this.covers(run, s, f); a = build(f); asked = asks(a); }
@@ -272,10 +276,11 @@ export class ScreenControl {
       await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
         if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(); this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Set(w.windows.map((x) => x.hwnd)), tries: 0, next: Date.now() + 900 }; } else if (s.do === 'focus') { this.opening = undefined; this.came = Date.now(); }
-        await d.emit(s, f, { approved: asked, signal });
+        await d.emit(s, f, { approved: asked, signal, handed: () => { handed = true; } });
       }, { title: describe(s, f), ttlMs: this.askMs, ...(asked ? { recheck: async () => { await this.back(lane, f, signal); f = await fact(true); return build(f, true); } } : {}) });
       if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; this.naming = lane !== 'desktop' ? this.naming : s.do === 'keys' && !f.editable && inFolder(f) && /^(ctrl\+shift\+n|f2)$/.test(chord(s.chord)) ? run : s.do === 'type' && !s.into && this.naming === run && fileName(s.text) ? run : undefined; return f;
-    } catch (e) { if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.'); throw e; }
+    } catch (e) { if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
+      if (asked && handed && (s.do === 'press' || s.do === 'keys') && maybeDone(e)) throw new Pressed(s.do === 'keys' ? s.chord : `"${one(f.name, 60)}"`); throw e; } // one yes is one press: nobody plans or tries it again
     finally { if (!ok) this.cover = undefined; if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
   }
   /** Steps that need no new question, sent as one helper call with a look at the end. Stops at the first pause, approval or changed target. A half-done step is never retried. */
@@ -286,7 +291,7 @@ export class ScreenControl {
     if (this.stale.has(run)) throw new Replan('Other work used the screen in between, so I look again first.');
     for (const raw of steps) {
       if (!['press', 'type', 'keys', 'scroll'].includes(raw.do)) break;
-      const s = structuredClone(raw);
+      const s = structuredClone(raw); if (((s.do === 'type' && !s.into) || s.do === 'keys') && ready.some(moves)) break; // it goes where the cursor is, and that is known only after the step before it
       try {
         if (['press', 'type', 'keys', 'scroll'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
         const f = await this.identify(await d.fact(s, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
@@ -372,7 +377,7 @@ export class ScreenControl {
    * For the final button of a prepared message: asks once with the exact content, then checks the screen shows exactly that and presses.
    * Anything more on the form than the owner said yes to (another recipient, a file, other text) is shown in a second question.
    */
-  async finish(o: { title: string; preview: string; want: string[]; buttons: string[]; args: unknown; /** Title of the page or tab */ page: RegExp; /** Host the page must be on. */ site?: string; /** Fields that always hold something here, such as the date of an event. */ normal?: RegExp; /** The page holds only this message, so an address or file anywhere on it belongs to it. */ whole?: boolean; /** the tab it stands in, when it was not just opened */ tab?: Tab; /** A reason to wait: this is not (or no longer) exactly what the owner sees in the question. Asked again right before pressing. */ check?(l: Look): string | undefined; /** A reason to give up at once, such as a page that wants a sign-in. */ stop?(l: Look): string | undefined; /** Can this button be the one? By its place on the page. */ only?(c: Control, l: Look): boolean }, lane: Lane, who: Who): Promise<void> {
+  async finish(o: { title: string; preview: string; want: string[]; buttons: string[]; args: unknown; /** Title of the page or tab */ page: RegExp; /** Host the page must be on. */ site?: string; /** Fields that always hold something here, such as the date of an event. */ normal?: RegExp; /** The page holds only this message, so an address or file anywhere on it belongs to it. */ whole?: boolean; /** the tab it stands in, when it was not just opened */ tab?: Tab; /** A reason to wait: this is not (or no longer) exactly what the owner sees in the question. Asked again right before pressing. */ check?(l: Look): string | undefined; /** The box for this message is seen, and it is empty: it went. Asked when the press gave no clear answer. */ sent?(l: Look): boolean; /** A reason to give up at once, such as a page that wants a sign-in. */ stop?(l: Look): string | undefined; /** Can this button be the one? By its place on the page. */ only?(c: Control, l: Look): boolean }, lane: Lane, who: Who): Promise<void> {
     const d = this.driver(lane), { run, signal } = who, t0 = performance.now(); let ok = false; const flat = (s: string) => norm(s).toLowerCase().replace(/[^\p{L}\p{N}@.+]+/gu, ' ');
     const ctx = { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, preview = o.site ? `${o.preview}\nOn: ${o.site}` : o.preview;
     // Which page is the one just opened is settled while it opens. Later an older one could look the same: same site, same words in the box, another person.
@@ -389,7 +394,7 @@ export class ScreenControl {
             let missing = lacks(seen); const whole = s && missing ? await d.fact(s, signal, true) : undefined; if (whole) missing = lacks(`${seen} ${flat(whole.content ?? '')}`); // the list shortens long texts, the filled-in fields are whole
             if (s && !missing) {
               const f = whole ?? (await d.fact(s, signal, true)); const v = review(s, f, { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port }); if (v.level === 'block' || v.level === 'handoff') throw new Refused(v.level, v.why); if (norm(f.name) !== norm(hits[0]!.name)) throw new Replan('The button changed.');
-              const more = extras(l, f, o), sum = more.map((x) => `${x.label}: ${x.value}`).join('\n'); if (!more.length || sum === agreed) { if (o.check) { const again = await d.look({ signal }), bad = (o.site && host(again.url) !== o.site) || o.check(again); if (bad) throw new Replan(bad === true ? `This page is not ${o.site}.` : bad); } await d.emit(s, f, { approved: true, signal }); ok = true; return; }
+              const more = extras(l, f, o), sum = more.map((x) => `${x.label}: ${x.value}`).join('\n'); if (!more.length || sum === agreed) { if (o.check) { const again = await d.look({ signal }), bad = (o.site && host(again.url) !== o.site) || o.check(again); if (bad) throw new Replan(bad === true ? `This page is not ${o.site}.` : bad); } let handed = false; try { await d.emit(s, f, { approved: true, signal, handed: () => { handed = true; } }); } catch (e) { if (!handed || e instanceof Moved) throw e; /* Moved: the helper itself says that nothing was touched */ await this.went(o, l, lane, signal, norm(f.name), e); } ok = true; return; }
               if (sum === before) { // seen twice, so it is not just the page being built
                 await this.x.gate.execute({ tool: 'screen_send', args: { ...(o.args as object), more }, risk: 2, kind: 'send', reversible: false, preview: `${preview}\n\nThis is also filled in. You have not said yes to it:\n${sum}`, changes: more.map((x) => ({ label: x.label, before: '', after: x.value })) }, ctx, () => {}, { title: 'There is more in it than I showed you. Send it with this?', ttlMs: this.askMs });
                 agreed = sum; await this.quiet(signal); end = Date.now() + this.pageWaitMs;
@@ -401,6 +406,16 @@ export class ScreenControl {
         }
       }, { title: o.title });
     } finally { const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: o.title, ms: Math.round(ms), ok }); this.time('finish', 'asked', ms, ok); }
+  }
+  /** The press left our hands, but no clear answer came back. It is never pressed again: only the box can tell. Empty means it went. */
+  private async went(o: { want: string[]; sent?(l: Look): boolean }, was: Look, lane: Lane, signal: AbortSignal, name: string, e: unknown): Promise<void> {
+    const no = new Pressed(name, 'it went'), stopped = (x: unknown): boolean => signal.aborted || x instanceof Stopped; if (stopped(e)) throw new Stopped(`Stopped. ${no.message}`);
+    const boxes = (l: Look): Control[] => l.controls.filter((c) => /^(edit|textbox|textarea|document)\b/.test(c.role) && !c.secret), want = o.want.map(norm).filter(Boolean), empty = (c: Control): boolean => { const v = norm(c.value ?? ''); return !v || v === norm(c.name) || /^(type a message|write a message|message)$/i.test(v); };
+    const held = boxes(was).filter((c) => { const v = norm(c.value ?? '').replace(/…$/, ''); return !!v && want.some((w) => w === v || (v.length > 180 && w.startsWith(v))); });
+    const sent = o.sent ?? ((l: Look): boolean => held.length > 0 && l.app === was.app && l.url === was.url && calmTitle(l.title) === calmTitle(was.title) && held.every((h) => { const n = boxes(l).filter((c) => c.name === h.name); return n.length === 1 && empty(n[0]!); }));
+    try { for (const end = Date.now() + Math.min(this.pageWaitMs, 4000); ; await sleep(120, signal)) { await this.clear(signal); const l = await this.driver(lane).look({ signal }).catch((x: unknown) => { if (x instanceof Replan) return undefined; throw x; }); if (l && sent(l)) return; if (Date.now() > end) break; } }
+    catch (x) { if (stopped(x)) throw new Stopped(`Stopped. ${no.message}`); }
+    throw no;
   }
 
   /* ---------- controls the owner chose to trust ---------- */

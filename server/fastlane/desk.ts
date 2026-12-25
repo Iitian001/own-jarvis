@@ -11,7 +11,7 @@ import { choose, isApp, siteById } from './sites.ts';
 import { sim } from './text.ts';
 import { Unsure } from './web.ts';
 import { norm, one } from '../screen/review.ts';
-import { Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
+import { Pressed, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
 
 type Deps = { control: ScreenControl; who(by: By): Who; prefer?(id: string): 'app' | 'web' | undefined };
 const inBox = (c: Control): string => { const v = norm(c.value ?? ''); return v === norm(c.name) || /^(type a message|message|write a message|broadcast)$/i.test(v) ? '' : v; };
@@ -86,12 +86,12 @@ export class DeskChat {
       const send = sendButton(s, await this.look(by), (await this.until(by, mine)).box);
       await this.c.finish({
         title: `Send this ${m.name} message to ${name}?`, preview: `Person: ${name}\nService: ${m.name}\nText: ${text}`, want: [text, hit.name], buttons: m.send, args: { service: s, chat: hit.name, text, app: m.name },
-        page: new RegExp(m.name.split(' ').pop()!, 'i'), normal: /^(chats|all|unread|favou?rites|groups|status|channels|communities|activity|calendar|calls)$/i, check,
+        page: new RegExp(m.name.split(' ').pop()!, 'i'), normal: /^(chats|all|unread|favou?rites|groups|status|channels|communities|activity|calendar|calls)$/i, check, sent: (l) => { const o = mine(l); return typeof o !== 'string' && !inBox(o.box); },
         only: (c, l) => { const o = mine(l), b = sendButton(s, l, typeof o === 'string' ? undefined : o.box); return !!b && b.ref === c.ref; },
       }, 'desktop', who);
     } catch (e) {
       if (signal.aborted) throw new Stopped(`${e instanceof Error && e.message ? e.message : 'Stopped.'} Please look at the message box for ${name}: my text may still stand there.`);
-      await this.unwrite(mine, text, by); throw e;
+      if (!(e instanceof Pressed)) await this.unwrite(mine, text, by); throw e; // after the press the box is the only witness, so it stays as it is
     }
     const gone = await this.until(by, (l) => { const o = mine(l); return typeof o === 'string' ? l : holds(inBox(o.box), text) ? 'still there' : l; }, 3000).catch(() => null);
     return gone ? `Sent to ${name} on ${m.name}.` : `I pressed Send, but your text is still in the box for ${name}. Please check it.`;

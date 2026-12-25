@@ -135,3 +135,12 @@ test('one-use approval still holds after a batch of harmless steps', async () =>
     assert.equal(q.length, 2, 'a second press needs a second yes'); q.off();
   } finally { await r.app.close(); }
 });
+
+test('loose text after a press goes where the press put the cursor, and still through the checks', async () => {
+  const r = await rig(); try {
+    const w = r.d.win('notepad.exe', 'a - Notepad', []), e = r.d.edit('Text editor'); w.ctl.push(r.d.btn('Focus tab', () => { w.focus = e.id; }, 'tab'), e, r.d.btn('Send'));
+    const out = r.text(await r.go([{ do: 'press', name: 'Focus tab' }, { do: 'type', text: 'hello' }])); assert.match(out, /2 of 2 steps done/); assert.equal(e.value, 'hello');
+    w.focus = undefined; w.ctl[0]!.on = () => { w.focus = w.ctl[2]!.id; r.d.gen++; }; // now the press leaves no text field with the cursor
+    const no = r.text(await r.go([{ do: 'press', name: 'Focus tab' }, { do: 'type', text: 'x' }])); assert.match(no, /1 of 2 steps done/); assert.match(no, /No text field has the cursor/); assert.deepEqual(r.d.effects, []);
+  } finally { await r.app.close(); }
+});

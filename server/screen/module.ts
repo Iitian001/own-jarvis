@@ -6,7 +6,7 @@ import { defineModule, type JarvisModule, type ModuleContext } from '../core/mod
 import { Browser, type BrowserOptions } from './browser.ts';
 import { controlOf, ScreenControl, setControl } from './control.ts';
 import { Hands, helperLog, type HandsApi } from './hands.ts';
-import { OwnerMoved, Refused, Replan, sleep, WINDOW_DO, type At, type Step, type Who } from './types.ts';
+import { OwnerMoved, Pressed, Refused, Replan, sleep, WINDOW_DO, type At, type Step, type Who } from './types.ts';
 import { one } from './review.ts';
 import { findPlace } from './find.ts';
 import { broken, fieldHolds, loaded } from '../fastlane/pages.ts';
@@ -114,7 +114,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
             if (a.lane === 'desktop' && i === a.steps.length - 1) was = await c.desktop.mark().catch(() => undefined);
             const who = { ...w, ahead: () => Promise.resolve(coming(a.steps.slice(i + 1))) }; if (x.do === 'type') await c.write(x, into, a.lane, who); else await c.steady(x, a.lane, who); done.push(s.do); i++; break;
             // A page that is still being drawn swaps its controls. Refused for that reason, nothing was pressed: find the name again.
-            } catch (e) { if (!(e instanceof Replan) || tries > 2 || !(('name' in s && s.name) || ('automationId' in s && s.automationId)) || !/^(That is no longer on the screen|The target changed)/.test(e.message)) throw e; await sleep(150, w.signal); } } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
+            } catch (e) { if (!(e instanceof Replan) || tries > 2 || !(('name' in s && s.name) || ('automationId' in s && s.automationId)) || !/^(That is no longer on the screen|The target changed)/.test(e.message)) throw e; await sleep(150, w.signal); } } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = e instanceof Pressed ? e.message : `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
           if (!note) await settle(w.signal, a.lane, was, a.steps.some((s) => s.do === 'keys' && /ctrl\+(shift\+)?[sop]$|f12$/i.test(s.chord)) ? 2000 : 700); // a window for saving, opening or printing takes its time
           const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch((e: unknown) => { if (e instanceof Replan || e instanceof Refused) return null; throw e; });
           if (!note && l) {
