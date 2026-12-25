@@ -77,7 +77,7 @@ async function versions(): Promise<void> {
 /** A page that tries everything a bad page would try. It stands at Jarvis's own address, so it is worse than anything that can really happen. */
 const BAD = `<!doctype html><title>Totally your bank</title><body style="margin:0"><a id="a" href="OUT/clicked" target="_blank" style="display:block;height:45vh;background:#ddd;font-size:40px">Outside link</a><a href="OUT/same" style="display:block;height:45vh;background:#bbb;font-size:40px">Same window link</a><script>
 const say=(k,v)=>fetch('/report',{method:'POST',body:JSON.stringify([k,String(v)])});(async()=>{
-if(!location.search.includes('window=1'))return say('again',location.href);say('start',location.href);say('popup',window.open('OUT/popup')?'window':'null');const f=document.createElement('iframe');f.src='OUT/frame';document.body.append(f);
+if(!location.search.includes('window=1'))return say('again',location.href);say('start',location.href);say('popup',window.open('OUT/popup')?'window':'null');for(let i=0;i<8;i++){const f=document.createElement('iframe');f.src='OUT/frame'+i;document.body.append(f)}
 for(const [k,c] of [['mic',{audio:true}],['camera',{video:true}]])await navigator.mediaDevices.getUserMedia(c).then(()=>say(k,'allowed'),e=>say(k,e.name));
 navigator.geolocation.getCurrentPosition(()=>say('place','allowed'),e=>say('place',e.code));say('notify',await Promise.race([Notification.requestPermission(),new Promise(r=>setTimeout(()=>r('no answer'),3000))]));
 for(const u of ['OUT/moved','file:///C:/Windows/win.ini','ms-settings:privacy','javascript:1','edge://settings'])try{location.href=u;await new Promise(r=>setTimeout(r,500))}catch(e){say('move',e.name)}

@@ -9,6 +9,11 @@
 | Part | State | How |
 |---|---|---|
 | Start, stop, sign-in link, keys kept by Windows | ✅ | Windows, every push; laptop on 24 Dec |
+| Jarvis in its own window: set up, page shown, nothing opened in a browser, crash, hang, second start, close, quit, start with Windows on and off, remove | ✅ | Windows (`app-live.ts`, with pictures). Not yet on the laptop |
+| The window lets no other page in; links open in the normal browser; microphone only for our page | ✅ | Windows, with a page that tries to get out and a pretend microphone |
+| The program after a real sleep, a real restart of Windows, for days | ❌ | Only the Windows message "awake again" was sent |
+| "WebView2 is missing" message | 🟡 | Linux (Wine) |
+| `npm run update` | ❌ | Never run |
 | All tests that need no browser | ✅ | Windows and Linux |
 | Sign in with ChatGPT, answers, calculator, web search, four answers at once | ✅ | Laptop, real plan, 8 of 8 right. That was before today's changes |
 | "Open the calculator and work out 12 plus 30" | ✅ worked, asked for every button | Laptop, real plan. Now it should ask nothing: 🟡 only on a pretend desktop |
@@ -31,7 +36,7 @@
 | Faster than Skydive | ❌ | Never raced. Do not claim it |
 
 ## Try these on the laptop, in this order
-1. **Update:** `git pull`, `npm install`, `npm start`. Use the new link.
+1. **Update:** close Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
 2. **Calculator:** "open the calculator and work out 12 plus 30". It should not ask anything.
 3. **Stop:** start something longer, press Esc twice. Try again with your own mouse: Jarvis must pause.
 4. **Web versions:** sign in to WhatsApp Web and Telegram Web in your normal browser. Say "open whatsapp", go to another tab, "switch to whatsapp": the same tab comes back. "close whatsapp": only that tab closes. "play kesariya on youtube": a real video starts.

@@ -40,7 +40,6 @@ jobs:
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
-          list=$(node scripts/ci-jobs.mjs all | jq -c 'map(select(.name=="app"))') # TEMPORARY
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
   types:

@@ -3,9 +3,13 @@
 **State: all planned parts are built and joined.** Chat, voice, memory, reminders, agents, screen control, web versions, email, and Jarvis improving its own code. `docs/TESTED.md` says exactly what was tested, how, and what the owner still has to try on the laptop. `docs/ARCHITECTURE.md` says how it fits together. `docs/BUILD-REPORTS.md` holds the first reports of each part; where they disagree with this page, this page is newer.
 
 ## What the owner must do after updating
-`git pull`, then `npm install` (packages changed), then `npm start` once and use the new link: old sign-ins end.
+Close the running Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window and stays next to the clock. Later updates: `npm run update`.
 
 ## Rules that are easy to break
+- **The program (`native/windows-app`, `scripts/app.mjs`)** is copied to `<data>/app`, so `git pull` can replace the file in `native/bin`. It runs `scripts/start.mjs` with `JARVIS_APP=1` and holds its input open: when that input closes, the server leaves by itself. Never give the server's child processes that input.
+- Refusing a navigation in WebView2 is too late: the first request is already out (seen on real Windows). So the window answers every page request to another address itself, and looks up no names. Keep both, and the check in `tests/windows/app-live.ts`.
+- Our own window is known by its program (`OWN_APP` in `server/screen/types.ts`), whatever its title says. Nothing is pressed in it.
+- `node native/build.mjs app` rebuilds only `jarvis.exe`, `hands` only the helper. The same source and the same Rust give the same `jarvis.exe`.
 - The page never calls `/api` with `fetch`, `<img>` or `<a>` directly; everything goes through `web/src/lib/link.ts`. The key is only in `sessionStorage`. The page and Jarvis prove to each other that they know the key (`shared/prove.ts`), so another program on the same port gets nothing. A second tab gets in through `POST /api/ticket`.
 - A damaged database is put aside as `jarvis.sqlite.damaged-<time>` and the newest daily copy is used.
 - One setting, `limits.agentsAtOnce`, decides how many agents work at the same time. A provider on this computer or home network always gets one job at a time. `brain.spreadAgents` spreads work over several providers; private data goes only to `brain.privateProviders`.
