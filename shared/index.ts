@@ -8,6 +8,7 @@ export * from './swarm.ts';
 export * from './workshop.ts';
 export * from './voice.ts';
 export * from './screen.ts';
+export * from './overlay.ts';
 export * from './settings.ts';
 export * from './telemetry.ts';
 export * from './ws.ts';

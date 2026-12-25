@@ -106,7 +106,14 @@ export interface WorkshopService {
   /** Words about building something, or about the project of this chat: the thinking part answers them, not the quick screen planner. */
   near(text: string, conversationId: string): boolean;
 }
+/** server/overlay: the command bar and the glass display on top of Windows */
+export interface OverlayService {
+  /** "Open the command bar", "turn off the glass display", understood without a model. Undefined = something else. */
+  heard(text: string): { ok: boolean; say: string } | undefined;
+  /** The owner is typing into the command bar right now, so keys of ours would land there. */
+  readonly typing: boolean;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService;
 }

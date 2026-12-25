@@ -82,7 +82,7 @@ pub fn quick(c: char, front: isize) -> bool { real(c, front).is_some_and(|(_, sh
 /// Checks for a pause every 8 characters. Stops too if another window comes to the front, so half a sentence never lands in the wrong program.
 /// `arrived` waits until the program shows the text it is given; at the end too, so the next step does not overtake the last letters.
 pub fn type_text(s: &str, front: isize, arrived: &mut dyn FnMut(&str)) -> Result<usize, (usize, String)> {
-    let bad = || if halted() { Some(halt_reason()) } else if unsafe { GetForegroundWindow().0 as isize } != front { Some("window_changed") } else { None };
+    let bad = || if halted() { Some(halt_reason()) } else if crate::win::glass(unsafe { GetForegroundWindow().0 as isize }) || unsafe { GetForegroundWindow().0 as isize } != front { Some("window_changed") } else { None };
     let mut v: Vec<INPUT> = Vec::with_capacity(40); let (mut done, mut pending) = (0, 0); let store = !crate::win::info(front).pkg.is_empty(); let mut sent = String::new(); // the line so far
     fn last(s: &str) -> &str { s.char_indices().rev().nth(23).map(|(k, _)| &s[k..]).unwrap_or(s) }
     let sc = |k: u16| unsafe { MapVirtualKeyW(k as u32, MAPVK_VK_TO_VSC) as u16 };

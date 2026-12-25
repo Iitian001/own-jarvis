@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { BAR_KEYS, barKeys } from './overlay.ts';
 
 /** Every section has full defaults, so an empty database is a valid setup. Add keys with a default; never rename. */
 export const Settings = z.object({
@@ -72,9 +73,11 @@ export const Settings = z.object({
   }).prefault({}),
   files: z.object({ folders: z.array(z.string().max(400)).max(20).default([]) }).prefault({}),
   screen: z.object({ enabled: z.boolean().default(true), browser: z.enum(['auto', 'chrome', 'msedge']).default('auto') }).prefault({}),
+  /** On top of every program, only on Windows: the command bar and the glass display. */
+  overlay: z.object({ bar: z.boolean().default(true), glass: z.boolean().default(true), keys: z.string().max(40).refine((k) => barKeys(k) === k, 'That shortcut cannot be used.').default(BAR_KEYS) }).prefault({}),
 });
 export type Settings = z.output<typeof Settings>;
 export type SettingsSection = keyof Settings;
 export type SettingsPatch = { [K in SettingsSection]?: Partial<Settings[K]> };
 /** Sections a module or voice command may change itself. Everything else needs the owner's own click. */
-export const SAFE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['look']);
+export const SAFE_SECTIONS: ReadonlySet<SettingsSection> = new Set(['look', 'overlay']);

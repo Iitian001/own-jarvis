@@ -19,6 +19,10 @@ fn owner(port: u16) -> Option<u32> { unsafe {
     let t = b.as_ptr() as *const MIB_TCPTABLE_OWNER_PID; let rows = std::slice::from_raw_parts(std::ptr::addr_of!((*t).table) as *const MIB_TCPROW_OWNER_PID, (*t).dwNumEntries as usize);
     rows.iter().find(|r| u16::from_be(r.dwLocalPort as u16) == port && r.dwLocalAddr == u32::from_ne_bytes([127, 0, 0, 1])).map(|r| r.dwOwningPid)
 } }
+/// The practice program looks at a server on Linux, where Windows cannot name the owner of a port.
+#[cfg(feature = "practice")]
+pub fn ours(_: &Run) -> bool { true }
+#[cfg(not(feature = "practice"))]
 pub fn ours(r: &Run) -> bool { owner(r.port) == Some(r.pid) }
 /// Is it still our server that stands at this port, right now? After a crash any program could take the port.
 pub fn still(port: u16) -> bool { run_file().is_some_and(|r| r.port == port && ours(&r)) }
@@ -40,6 +44,8 @@ fn ticket(r: &Run) -> Option<String> {
 }
 /// `n` makes every address different, so the page really loads again and uses its new ticket.
 pub fn link(r: &Run, n: u32) -> Option<String> { Some(format!("http://127.0.0.1:{}/?window={n}#ticket={}", r.port, ticket(r)?)) }
+/// A sign-in of our own, for the bar and the glass display (live.rs). It stays in memory.
+pub fn pair(r: &Run) -> Option<String> { let t = ticket(r)?; if !ours(r) { return None } let (code, b) = ask(r.port, "POST", "/pair", &[("origin", &format!("http://127.0.0.1:{}", r.port))], &format!("{{\"ticket\":\"{t}\"}}"), SOON)?; if code != 200 { return None } serde_json::from_str::<Value>(&b).ok()?["key"].as_str().map(String::from) }
 /// The same Stop as in the page: ends every running task. Signs in once and keeps that sign-in in memory only.
 pub fn stop_all(r: &Run, session: &mut String) -> bool {
     let me = format!("http://127.0.0.1:{}", r.port);

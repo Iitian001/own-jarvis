@@ -212,7 +212,7 @@ pub fn start() {
             let empty = MODEL.read().unwrap().as_ref().is_some_and(|m| m.hwnd == cur && thin(m)); let own = now_us() < ACTED.load(SeqCst) + 4_000_000; let young = cur != 0 && (since.elapsed().as_millis() < 1500 || empty || own);
             { let mut g = WAKE.0.lock().unwrap(); while !*g { let (h, r) = WAKE.1.wait_timeout(g, Duration::from_millis(if young && (own || since.elapsed().as_secs() < 12) { 250 } else { 1000 })).unwrap(); g = h; if r.timed_out() { break } } *g = false; }
             let on = WATCH.load(SeqCst); if young && on && DIRTY_AT.load(SeqCst) == 0 { dirty(0) }
-            let fg = if on { let h = unsafe { GetForegroundWindow().0 as isize }; FG.store(h, SeqCst); h } else { 0 };
+            let fg = if on { let h = crate::win::work(); FG.store(h, SeqCst); h } else { 0 };
             if fg != cur { unsafe {
                 if let Some(o) = sub.take() { let _ = u.0.RemoveStructureChangedEventHandler(&o, &s); let _ = u.0.RemovePropertyChangedEventHandler(&o, &p); let _ = u.0.RemoveAutomationEventHandler(UIA_Window_WindowOpenedEventId, &o, &e); let _ = u.0.RemoveAutomationEventHandler(UIA_Text_TextChangedEventId, &o, &e); }
                 cur = fg; since = Instant::now();
@@ -319,10 +319,13 @@ pub fn current() -> (isize, String, String) { MODEL.read().unwrap().as_ref().map
 
 /// What is really under this point right now, asked of Windows, never of our list.
 pub fn at(u: &Uia, x: i32, y: i32) -> Option<Item> { unsafe {
-    crate::wake::ready(u, GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT).0 as isize);
-    let e = u.0.ElementFromPointBuildCache(POINT { x, y }, &u.1).or_else(|_| { // second way: the innermost window under the point
-        let mut h = WindowFromPoint(POINT { x, y }); loop { let mut p = POINT { x, y }; let _ = windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut p); let c = RealChildWindowFromPoint(h, p); if c.0.is_null() || c == h { break } h = c }
-        u.0.ElementFromHandle(h).and_then(|e| e.BuildUpdatedCache(&u.1)) }).ok()?;
+    let under = |e: IUIAutomationElement| { let h = e.CachedNativeWindowHandle().unwrap_or_default(); crate::win::glass(h.0 as isize) };
+    let root = crate::win::at(x, y); if root != 0 { crate::wake::ready(u, root); } // wake the real window under the point, never the command bar
+    let e = u.0.ElementFromPointBuildCache(POINT { x, y }, &u.1).ok().filter(|e| !under(e.clone())).or_else(|| { // second way: the innermost window under the point, never the command bar
+        if root == 0 { return None }
+        let mut h = HWND(root as _); loop { let mut p = POINT { x, y }; let _ = windows::Win32::Graphics::Gdi::ScreenToClient(h, &mut p); let c = RealChildWindowFromPoint(h, p); if c.0.is_null() || c == h { break } h = c }
+        u.0.ElementFromHandle(h).and_then(|e| e.BuildUpdatedCache(&u.1)).ok() })?;
+    if under(e.clone()) { return None }
     let first = item(e.clone());
     // File Explorer builds a line of its list from fields that are only for reading. A press there is a press on the line.
     if first.role == "edit" && first.pats & P_READONLY != 0 && !first.focus { if let Some(i) = u.0.ControlViewWalker().ok().and_then(|w| w.GetParentElementBuildCache(&e, &u.1).ok()).map(|e| item(e)) { if matches!(i.role, "item" | "row") && i.pats & P_SELECT != 0 { return Some(i) } } }
@@ -333,7 +336,7 @@ pub fn at(u: &Uia, x: i32, y: i32) -> Option<Item> { unsafe {
     Some(first)
 } }
 pub fn focused(u: &Uia) -> Option<Item> { unsafe {
-    crate::wake::ready(u, GetForegroundWindow().0 as isize);
+    crate::wake::ready(u, crate::win::work()); // if the command bar is in front, wake the real window behind it
     let i = u.0.GetFocusedElementBuildCache(&u.1).ok().map(|e| item(e));
     if i.as_ref().is_some_and(|i| !matches!(i.role, "pane" | "window" | "other")) { return i }
     // Nothing useful: ask for the window that has the keyboard inside the front thread.
