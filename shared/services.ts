@@ -126,6 +126,11 @@ export interface WorkshopService {
   /** Words about building something, or about the project of this chat: the thinking part answers them, not the quick screen planner. */
   near(text: string, conversationId: string): boolean;
 }
+/** server/poster: posters painted in the real Microsoft Paint */
+export interface PosterService {
+  /** "Make a doomsday poster in Paint", understood without a model, and done before it answers. Undefined = about something else. */
+  heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string } | undefined>;
+}
 /** server/overlay: the command bar and the glass display on top of Windows */
 export interface OverlayService {
   /** "Open the command bar", "turn off the glass display", understood without a model. Undefined = something else. */
@@ -149,5 +154,5 @@ export interface MediaService {
 }
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; contacts: ContactsService; journal: JournalService; media: MediaService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; contacts: ContactsService; journal: JournalService; media: MediaService; poster: PosterService;
 }

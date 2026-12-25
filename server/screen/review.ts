@@ -2,9 +2,9 @@
 import type { ActionKind, Fact, GateAction, Verdict } from '../../shared/index.ts';
 import { appNames } from '../fastlane/grammar.ts';
 import { harmlessProgram, programId } from './programs.ts';
-import { BROWSERS, OWN_APP, type By, type Program, type Step } from './types.ts';
+import { BROWSERS, OWN_APP, type By, type Easel, type Program, type Step } from './types.ts';
 
-export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean };
+export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel };
 /** Programs Jarvis never operates: password stores, permission prompts, security tools, other computers, shells. */
 export const BLOCKED = /^(windowsterminal|wt|conhost|openconsole|cmd|powershell|pwsh|bash|wsl|mintty|putty|kitty|alacritty|wezterm(-gui)?|ghostty|hyper|tabby|warp|powershell_ise|conemu\w*|cmder|mobaxterm\w*|securecrt|xshell|termius|git-(bash|cmd)|mstsc|msrdc|anydesk|teamviewer|1password|bitwarden|keepass(xc)?|lastpass|dashlane|nordpass|protonpass|credentialuibroker|consent|securityhealth\w*|sechealthui|regedit|mmc|taskmgr|gpedit|secpol|diskpart|lockapp|logonui)(\.exe)?$/i;
 /** Off limits, also when Windows shows the program inside its frame for Store apps. */
@@ -128,6 +128,23 @@ export function pressing(f: Seen): Verdict {
   return all.length ? ask('unclear', `${what}: I do not know what this does`, one) : ask('unclear', 'a button with no name');
 }
 
+/** What our painter may touch in the real Paint: tools, colours, the size of the picture, and its own two files. The rest of Paint asks as always. */
+const PAINT_BUTTON = /^(rectangle|oval|polygon|text|color picker|(shape )?(outline|fill)|no outline|solid (fill|color)|color ?[12]\b.*|font family|font size|richedit control|bold|transparent|pixels|using .+ on canvas|open)$/i, PAINT_KEY = /^(ctrl\+[aeosz]|f12|esc|ctrl\+page(up|down))$/;
+const realPaint = (g?: Program): boolean => { const pkg = g?.pkg?.toLowerCase(), path = g?.path?.toLowerCase().replaceAll('/', '\\') ?? ''; return pkg ? pkg === 'microsoft.paint_8wekyb3d8bbwe' : /^[a-z]:\\windows\\system32\\mspaint\.exe$/.test(path); };
+function painting(a: Step, f: Seen & { ticket?: { windowId?: string } }, e: Easel): boolean {
+  if (f.secret || f.lane !== 'desktop' || !realPaint(f.program)) return false; if (a.do === 'press' && f.role === 'menuitem' && /^(no outline|solid (fill|color))$/i.test(norm(f.name))) return true; // the older Paint shows this list in a window of its own
+  if (!e.windows.has(f.ticket?.windowId ?? '')) return false; const box = f.class === '#32770', name = norm(f.name), same = (s: string) => (f.saveAs ?? '').trim().replace(/^"(.*)"$/, '$1').toLowerCase() === s.toLowerCase();
+  if (a.do === 'press') {
+    if ((a.button && a.button !== 'left') || (a.count === 2 && (box || f.role === 'button'))) return false;
+    if (box && /^(save as|open)$/i.test(f.title)) return f.editable || (f.role === 'button' && ((/^save as$/i.test(f.title) && name === 'Save' && same(e.save)) || (/^open$/i.test(f.title) && name === 'Open' && same(e.open))));
+    if (name === 'OK') return f.role === 'button' && (!box || /^image properties$/i.test(f.title)); // the size of the picture
+    return !box && (PAINT_BUTTON.test(name) || (f.role === 'item' && /^\d{1,3}$/.test(name)) || (!name && /^(pane|group|window)$/.test(f.role)) || (f.editable && /^text edit box$/i.test(name))); // no name: the sheet, or the grey around it
+  }
+  if (a.do === 'type') return box && f.editable && /^file name:?$/i.test(name) && ((/^save as$/i.test(f.title) && a.text === e.save) || (/^open$/i.test(f.title) && a.text === e.open)); // the exact name, also when it has a number in it
+  if (a.do !== 'keys') return false; const k = chord(a.chord); if (PAINT_KEY.test(k)) return !box || k === 'ctrl+a';
+  return !box && ((k === 'enter' && /^(edit|textbox|combo|item)$/.test(f.role) && !/^text edit box$/i.test(name)) || (/^([a-z]|\d|tab)$/.test(k) && (/^(combo|item)$/.test(f.role) || (f.editable && /^(font (family|size)|richedit control)$/i.test(name))))); // the font
+}
+
 export function review(a: Step, f: Seen, p: Policy): Verdict {
   const desk = f.lane === 'desktop', app = f.app.replace(/\.exe$/i, ''), calm = desk ? harmlessProgram(f.program) : undefined;
   const own = (u?: string) => { try { const h = new URL(u!); return /^((.+\.)?localhost$|127\.|\[::1\]|\[::\]|\[::ffff:7f|0\.0\.0\.0)/.test(h.hostname) && h.port === String(p.ownPort); } catch { return false; } };
@@ -151,6 +168,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (a.do === 'path') return /^[a-z]:[\\/][^:*?"<>|]*$/i.test(a.path) && /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|gif|webp|mp4|mp3|wav|mkv|odt|ods|epub)$/i.test(a.path) ? GO : ask('unclear', `opens ${a.path}`);
   if (a.do === 'window') return a.what !== 'close' ? GO : p.by === 'owner' || calm ? GO : ask('unclear', `closes "${f.title}"`);
   if (desk && offLimits(f)) return { level: 'block', why: `${f.app} is off limits for screen control.` };
+  if (p.easel && painting(a, f, p.easel)) return GO;
   if (a.do === 'scroll') return GO;
   if (a.do === 'type') {
     if (f.secret) return { level: 'handoff', why: 'Only you type passwords and codes.' };

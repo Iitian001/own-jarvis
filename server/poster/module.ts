@@ -1,0 +1,87 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as z from 'zod';
+import { defineTool, type RunHandle } from '../../shared/index.ts';
+import { GateRefused } from '../core/gate.ts';
+import { defineModule } from '../core/module.ts';
+import { controlOf } from '../screen/control.ts';
+import { ownerWords } from '../screen/module.ts';
+import { OwnerMoved, Refused, Replan, Stopped, type Who } from '../screen/types.ts';
+import { Places } from '../tools/places.ts';
+import { Painter, POT, pots, STRIP, TALL } from './paint.ts';
+import { block, font, readPng, writePng, type Pixels } from './picture.ts';
+import { design, H, LAYOUTS, MOODS, W, type Ask, type Poster } from './scene.ts';
+import { hear, MOST, ownTitle, sceneIn, titled, toneIn, type Wish } from './words.ts';
+
+const WIN = process.env.SystemRoot ?? 'C:\\Windows', IMPACT = path.join(WIN, 'Fonts', 'impact.ttf'), PICTURE = /\.(jpe?g|png|bmp)$/i;
+const plain = (s: string): string => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** "THE LAST SUNRISE" as the name of a file. Numbered when it is there already, so nothing is replaced. */
+export function freeName(dir: string, title: string): string {
+  const small = title.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase()), n = small.replace(/[\\/:*?"<>|.\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim() || 'Poster', safe = /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n) ? `Poster ${n}` : n;
+  for (let i = 1; ; i++) { const f = path.join(dir, `${safe}${i > 1 ? ` (${i})` : ''}.png`); if (!fs.existsSync(f)) return f; }
+}
+/** Copies the owner's picture into the shape of a poster: the middle of it, as large as fits. The picture itself stays as it is. Windows' own drawing part does it, and gets the names outside the command. */
+const crop = (from: string, to: string): Promise<boolean> => new Promise((ok) => {
+  const s = `Add-Type -AssemblyName System.Drawing; $i=[Drawing.Image]::FromFile($env:JP_FROM); if ($i.PropertyIdList -contains 274) { switch ($i.GetPropertyItem(274).Value[0]) { 3 {$i.RotateFlip('Rotate180FlipNone')} 6 {$i.RotateFlip('Rotate90FlipNone')} 8 {$i.RotateFlip('Rotate270FlipNone')} } }; $b=New-Object Drawing.Bitmap ${W},${H},([Drawing.Imaging.PixelFormat]::Format24bppRgb); $g=[Drawing.Graphics]::FromImage($b); $g.InterpolationMode='HighQualityBicubic'; $g.PixelOffsetMode='HighQuality'; $k=[Math]::Max(${W}/$i.Width,${H}/$i.Height); $w=[int][Math]::Ceiling($i.Width*$k); $h=[int][Math]::Ceiling($i.Height*$k); $g.DrawImage($i,[int]((${W}-$w)/2),[int]((${H}-$h)/2),$w,$h); $b.Save($env:JP_TO,[Drawing.Imaging.ImageFormat]::Png)`;
+  execFile(path.join(WIN, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', s], { windowsHide: true, timeout: 30_000, env: { ...process.env, JP_FROM: from, JP_TO: to } }, (e) => { ok(!e && fs.existsSync(to)); });
+});
+/** The empty sheet, or the copy of the picture, with the strip of paint pots under it. */
+export function sheet(p: Poster, photo?: Pixels): Buffer {
+  const s: Pixels = { w: W, h: TALL, data: new Uint8Array(W * TALL * 3).fill(255) }; if (photo) s.data.set(photo.data.subarray(0, W * H * 3)); block(s, '#ffffff', 0, H, W, STRIP);
+  for (const [c, [x]] of pots(p)) block(s, c, x - POT / 2, H + 4, POT, STRIP - 8); return writePng(s);
+}
+
+type Job = Wish & { colours?: string[] };
+export default defineModule({
+  id: 'poster',
+  register(ctx) {
+    const places = new Places(ctx); let learned: Promise<void> | undefined;
+    /** The newest picture, or the one with these words in its name. Names only. Pictures that Jarvis fetched come first. */
+    const picture = (name: string): string | undefined => {
+      const words = plain(name.replace(PICTURE, '')).split(' ').filter(Boolean); let all: { f: string; t: number; first: boolean }[] = [];
+      for (const d of ['Pictures/Jarvis', 'Pictures', 'Downloads', 'Desktop']) { let dir: string; try { dir = places.expand(d); } catch { continue; } for (const e of (() => { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; } })()) if (e.isFile() && PICTURE.test(e.name)) all.push({ f: path.join(dir, e.name), t: fs.statSync(path.join(dir, e.name), { throwIfNoEntry: false })?.mtimeMs ?? 0, first: d === 'Pictures/Jarvis' }); }
+      if (words.length) all = all.filter((x) => { const n = ` ${plain(path.parse(x.f).name)} `; return words.every((w) => n.includes(` ${w}`)); }); else if (all.some((x) => x.first)) all = all.filter((x) => x.first);
+      return all.sort((a, b) => Number(b.first) - Number(a.first) || b.t - a.t)[0]?.f;
+    };
+    const paint = async (job: Job, run: RunHandle, by: Who['by'], ownerText: string, stop: AbortSignal, say: (s: string) => void): Promise<{ ok: boolean; say: string }> => {
+      const c = controlOf(ctx.services); if (!c?.able) return { ok: false, say: `I cannot paint now: ${c?.status().note ?? 'screen control is not running.'}` };
+      await (learned ??= places.learn()); const dir = places.expand('Pictures/Jarvis Posters'), work = path.join(ctx.config.dataDir, 'posters'), notes: string[] = [], count = Math.min(job.count, MOST); if (job.count > MOST) notes.push(`I make at most ${MOST} at once.`);
+      let photo: Pixels | undefined, from = '';
+      if (job.picture !== undefined) { const f = picture(job.picture); if (!f) notes.push(job.picture ? `I found no picture called "${job.picture}" in your Pictures, Downloads or Desktop, so I painted all of it myself.` : 'I found no picture in your Pictures, Downloads or Desktop, so I painted all of it myself.'); else { fs.mkdirSync(work, { recursive: true }); const to = path.join(work, `copy ${run.id.replace(/\W/g, '')}.png`); if (await crop(f, to)) { photo = readPng(fs.readFileSync(to)); from = path.basename(f); } else notes.push(`I could not read ${path.basename(f)}, so I painted all of it myself.`); fs.rmSync(to, { force: true }); } }
+      const buf = (() => { try { return fs.readFileSync(IMPACT); } catch { return undefined; } })(), letters = buf && font(buf), made: string[] = []; let begun = '';
+      const trace = (s: string): void => ctx.log.info('[poster]', s);
+      return c.use(run, `Painting ${count > 1 ? `${count} posters` : 'a poster'} in Paint`, stop, async (signal) => {
+        await ctx.gate.execute({ tool: 'poster', args: { count, title: job.title ?? '' }, risk: 1, kind: 'local', reversible: true, preview: `Paint ${count > 1 ? `${count} posters` : 'a poster'} in Paint and save it in ${dir}` }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, () => { fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(work, { recursive: true }); });
+        const had = fs.readdirSync(dir).length, who: Who = { run, by, ownerText, signal }, hand = new Painter(c, who, trace); await hand.open();
+        try {
+          for (let i = 0; i < count; i++) {
+            const seed = had + i + 1, layout = job.layouts?.[i % job.layouts.length] ?? job.layout ?? LAYOUTS[(seed - 1) % LAYOUTS.length]!, own = ownTitle(layout, job.layout ? seed - 1 : Math.floor((seed - 1) / LAYOUTS.length)), title = job.title || own.title, second = job.second ?? (job.title ? undefined : own.second);
+            const latin = /^[\x20-\u024f\u2018-\u201d]*$/.test(title + (second ?? '')), known = latin ? letters : undefined, a: Ask = { title, ...(second ? { second } : {}), layout, ...(job.mood ? { mood: job.mood } : {}), ...(job.colours?.length ? { colours: job.colours } : {}), seed, ...(photo ? { photo: true } : {}) };
+            const p = design(a, (s) => known?.width(s) ?? s.length * 0.75), file = (begun = freeName(dir, title)), base = path.join(work, `Jarvis sheet ${seed}.png`); fs.writeFileSync(base, sheet(p, photo));
+            say(`Poster ${i + 1} of ${count}`); const t0 = Date.now(); try { const bad = await hand.paint(p, base, file, latin ? 'Impact' : 'Nirmala UI', known, (s) => say(`Poster ${i + 1} of ${count}: ${s}`)); notes.push(...bad.map((b) => `${path.basename(file)}: ${b}.`)); } finally { fs.rmSync(base, { force: true }); }
+            trace(`${path.basename(file)} ready in ${Math.round((Date.now() - t0) / 1000)} s`); made.push(path.basename(file));
+          }
+        } catch (e) { if (!(e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped || e instanceof GateRefused) && !signal.aborted) throw e; const why = e instanceof Error ? e.message : String(e); return { ok: false, say: [made.length ? `${made.length} of ${count} posters are ready: ${made.join(', ')}.` : 'The poster is not finished.', why, begun && !made.includes(path.basename(begun)) && fs.existsSync(begun) ? `What I had so far is in Pictures, Jarvis Posters: ${path.basename(begun)}.` : '', ...notes].filter(Boolean).join(' ') }; }
+        return { ok: true, say: [`${made.length > 1 ? `${made.length} posters are` : 'Your poster is'} ready, painted in Paint${from ? ` on a copy of ${from}` : ''}: ${made.join(', ')}. ${made.length > 1 ? 'They are' : 'It is'} in Pictures, Jarvis Posters.`, ...notes].join(' ') };
+      });
+    };
+    ctx.services.provide('poster', {
+      async heard(o) {
+        const w = hear(o.text); if (!w || ctx.safety.state.halted) return undefined; const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 1 });
+        try { const r = await paint(w, run, 'owner', o.text, run.signal, () => {}); run.finish(r.ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', r.say); return r; }
+        catch (e) { const known = e instanceof Refused || e instanceof Replan || e instanceof Stopped || e instanceof OwnerMoved || e instanceof GateRefused; if (!known && !run.signal.aborted) ctx.log.error('[poster]', e); const say = known ? (e as Error).message : run.signal.aborted ? 'Stopped.' : 'That did not work.'; run.finish(run.signal.aborted ? 'stopped' : 'failed', say); return { ok: false, say }; }
+      },
+    });
+    ctx.tools.register(defineTool({
+      name: 'paint_poster', title: 'Paint a poster in Paint', description: 'Paint posters with an end-of-the-world mood (burning sky, meteors, storm, black sun, ruined city) in the real Microsoft Paint on the screen, with a big title, and save them as PNG in Pictures/Jarvis Posters. Takes 1 to 3 minutes for each. Give a title and second line of your own that fit what the owner wants; never the title of a film. The background can be a picture the owner has, by its name; "latest" is the newest one.',
+      input: z.object({ title: z.string().max(60).optional(), second: z.string().max(80).optional().describe('small line'), count: z.number().int().min(1).max(MOST).default(1), layout: z.enum(LAYOUTS).optional(), mood: z.enum(MOODS).optional().describe('colours: fire red, ash grey, toxic green, ice blue, night purple'), colours: z.array(z.string().regex(/^#[\da-fA-F]{6}$/)).max(6).optional().describe('sky from the top down, instead of a mood'), picture: z.string().max(120).optional() }),
+      risk: 1, kind: 'local', reversible: true, timeoutMs: 40 * 60_000, available: () => (process.platform === 'win32' || (controlOf(ctx.services)?.hands.watching ?? false) ? true : 'Painting works on Windows only.'),
+      preview: (a) => `Paint ${a.count > 1 ? `${a.count} posters` : 'a poster'} in Paint${a.title ? `: ${a.title}` : ''}`,
+      run: async (a, t) => {
+        const run = ctx.runs.get(t.runId); if (!run) throw new Error('This work has already ended.'); const title = titled(a.title ?? ''), second = titled(a.second ?? ''), hint = `${title} ${second}`, layout = a.layout ?? sceneIn(hint), mood = a.mood ?? toneIn(hint);
+        const r = await paint({ count: a.count, ...(title ? { title } : {}), ...(second ? { second } : {}), ...(layout ? { layout } : {}), ...(mood ? { mood } : {}), ...(a.colours ? { colours: a.colours } : {}), ...(a.picture !== undefined ? { picture: /^(latest|newest|last)?$/i.test(a.picture.trim()) ? '' : a.picture } : {}) }, run, 'model', ownerWords(ctx, run), t.signal, (s) => t.report(s)); if (!r.ok) throw new Error(r.say); return r.say;
+      },
+    }));
+  },
+});

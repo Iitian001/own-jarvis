@@ -96,6 +96,7 @@ export default defineModule({
       const back = ctx.services.tryGet('improve')?.heard(o.text) ?? ctx.services.tryGet('overlay')?.heard(o.text) ?? ctx.services.tryGet('skills')?.heard(o.text) ?? ctx.services.tryGet('journal')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
       const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, ms: ms() }; }
+      const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, ms: ms() }; }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       if (c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
       o.signal.throwIfAborted(); if (!ready()) {

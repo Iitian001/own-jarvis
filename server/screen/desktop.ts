@@ -165,7 +165,7 @@ export class Desktop implements Driver {
       case 'press': { const t = this.at(s.at); return 'x' in s.at || s.button === 'right' || s.count === 2 ? { do: 'click', ...t, button: s.button ?? 'left', count: s.count ?? 1 } : { do: 'press', ...t }; }
       case 'type': return s.into ? { do: 'set', ...this.at(s.into), text: s.text, ...(s.replace === false ? { add: true } : {}) } : { do: 'type', text: s.text };
       case 'keys': return { do: 'key', keys: chord(s.chord) };
-      case 'drag': { const p = (a: At): number[] => { if (!('x' in a)) throw new Replan('I need the exact place for that.'); return [Math.round(a.x), Math.round(a.y)]; }; return { do: 'drag', from: p(s.from), to: p(s.to), ms: 250 }; }
+      case 'drag': { const p = (a: At): number[] => { if (!('x' in a)) throw new Replan('I need the exact place for that.'); return [Math.round(a.x), Math.round(a.y)]; }; return { do: 'drag', from: p(s.from), to: p(s.to), ms: s.ms ?? 250 }; }
       case 'window': return { do: 'win', what: s.what, ...(s.windowId ? { hwnd: Number(s.windowId) } : {}) };
       default: return { do: s.do };
     }
@@ -185,7 +185,7 @@ export class Desktop implements Driver {
     let spot: Step = s; if (s.do === 'drag') { const at = async (a: At): Promise<At> => { if (!('ref' in a)) return a; const i = (await this.items(signal, MANY)).items.find((i) => `d${i[0]}` === a.ref); if (!i) throw new Replan('That is no longer on the screen.'); return { x: i[6] + i[8] / 2, y: i[7] + i[9] / 2 }; }; spot = { ...s, from: await at(s.from), to: await at(s.to) }; }
     const step = this.step(spot); if (s.do === 'press' || s.do === 'type') await this.items(signal, 1); // the list must belong to the window in front
     const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); const f = this.read(s, step, r);
-    if (s.do === 'press' && f.class === '#32770' && /^save as$/i.test(f.title)) { const v = (await this.items(signal, MANY)).items.filter((i) => i[1] === 'edit' && /^file name:?$/i.test(i[2])); if (v.length === 1) f.saveAs = v[0]![3]; } return f;
+    if (s.do === 'press' && f.class === '#32770' && /^(save as|open)$/i.test(f.title)) { const v = (await this.items(signal, MANY)).items.filter((i) => i[1] === 'edit' && /^file name:?$/i.test(i[2])); if (v.length === 1) f.saveAs = v[0]![3]; } return f;
   }
   private read(s: Step, step: Msg, r: Msg): Found {
     const app = r.app as string, title = one(r.title as string), i = r.item as Item | null, doc = r.doc as [string, string] | null, web = BROWSERS.test(app) || /^https?:\/\/(127\.|localhost|\[::1\])/i.test(doc?.[1] ?? ''); // our own page counts as a page in whatever shows it

@@ -19,7 +19,10 @@ fn e(s: impl Into<String>) -> Value { json!({"err": s.into()}) }
 /// What an approval is tied to: this very control, in this window of this program, and exactly this act. If any part differs when we get there, the step is refused.
 fn print(act: &str, i: Option<&Item>, h: isize, w: &win::Info, extra: &str) -> Value {
     let (path, pkg) = win::behind(w, i.map(|i| i.pid).unwrap_or(0));
-    json!({"act":act,"name":i.map(|i| i.name.as_str()).unwrap_or(""),"role":i.map(|i| i.role).unwrap_or(""),"cid":i.map(|i| i.id),"app":w.app,"path":path,"pkg":pkg,"win":w.title.trim_start_matches(['*',' ']),"hwnd":h,"pid":w.pid,"what":extra})
+    // The ribbon of the older Paint gives every button a new number at each look. There the same name in the same place of the same window counts.
+    let old = pkg.is_empty() && path.to_lowercase().ends_with("\\windows\\system32\\mspaint.exe");
+    let cid = i.map(|i| if old { json!([i.rect.left, i.rect.top, i.rect.right, i.rect.bottom]) } else { json!(i.id) });
+    json!({"act":act,"name":i.map(|i| i.name.as_str()).unwrap_or(""),"role":i.map(|i| i.role).unwrap_or(""),"cid":cid,"app":w.app,"path":path,"pkg":pkg,"win":w.title.trim_start_matches(['*',' ']),"hwnd":h,"pid":w.pid,"what":extra})
 }
 fn harmless_key(k: &str) -> bool { matches!(k.to_lowercase().replace(' ', "").as_str(), "tab" | "shift+tab" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "ctrl+home" | "ctrl+end" | "ctrl+c" | "ctrl+a" | "ctrl+f" | "ctrl+shift+home" | "ctrl+shift+end" | "shift+home" | "shift+end" | "shift+left" | "shift+right" | "shift+up" | "shift+down") }
 fn typeable(i: &Item, app: &str) -> bool { !i.password && i.pats & P_READONLY == 0 && matches!(i.role, "edit" | "combo" | "document" | "spinner") && (i.role != "document" || i.pats & P_VALUE != 0 || matches!(app, "notepad.exe" | "winword.exe")) } // a page that does not say it is editable may treat letters as shortcuts

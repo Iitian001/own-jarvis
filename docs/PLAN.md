@@ -245,6 +245,15 @@ SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Lin
 - [ ] **A video on real Windows**: run the job "media" (`node --import tsx tests/windows/media-live.ts`) once GitHub starts machines again, or say it on the laptop
 - [ ] A library that is busy is left alone for ten minutes; for videos then only NASA is left (space, sun, hurricanes)
 
+### 23. Posters in the real Paint. Branch `work/poster`
+"Make a poster in Paint: THE LAST SUNRISE", "make 3 doomsday posters in paint", "make a poster in paint from my picture burning sky with the title NO TOMORROW". Tool for the chat model: `paint_poster`.
+- [x] `scene.ts`: four layouts (sunrise, meteor, storm, black sun) in five moods as plain filled shapes. `words.ts`: the sentences. `paint.ts`: mouse and keyboard in both Paints. `picture.ts`: reads the saved PNG, so a lost shape or a line in the wrong place is seen and painted again. `review.ts`: the painter may touch only tools and its own two files, only in the window it opened
+- [x] How: Paint opens a sheet that has a strip with a pot for every colour under it; the brush is dipped there with Paint's own colour picker, and the strip is cut off at the end. Nothing of the scene is prepared
+- [x] On Linux on a pretend Paint of both kinds: whole posters without a question, owner's mouse in between, a lost shape, Esc twice, two in a row, the tool
+- [x] Read once more and repaired, seen on the pretend Paint only: small screens and screens at 125% and 150% (the size of the sheet is measured, not assumed); a title keeps its place when Paint takes only small letters; a file name with a number like "(2)" or a long one no longer asks; several posters of one scene get different titles; "open paint and make a doomsday poster", "one meteor and one storm"; after a stop it says which unfinished file is there
+- [ ] **On real Windows no poster was finished yet.** GitHub starts no machine since 25 Dec, 13:33 UTC (billing). Run the jobs `poster` (older Paint) and `poster11` (new Paint) by hand, or on the laptop: `node --import tsx tests/windows/poster-live.ts`. Look at the folder `pictures`. Not sure there: the size of letters in the new Paint, corners at the edge, speed
+- [ ] The copy of the owner's picture (Windows' own drawing part cuts it) was never run
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

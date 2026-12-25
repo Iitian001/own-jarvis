@@ -32,9 +32,11 @@ The page knows it is in the program by `web/src/lib/app.ts` and can say two thin
 | VOICE | `web/src/voice`, `server/voice` | `voice.control`, binary `mic` | speech_log | `voice` |
 | SCREEN | `server/screen`, `server/fastlane`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
 | ROUTINES | `server/protocols`, `web/src/views/protocols`, `web/src/parts/doing.tsx` | | protocols, protocol_runs | `protocols` |
+| POSTER | `server/poster`, `tests/poster` | | none, posters go to Pictures/Jarvis Posters | `poster` |
 | MAIL | `server/mail`, `web/src/views/settings/mail.tsx` | | mail_accounts, mail_out | `mail` |
 | IMPROVE | `server/improve`, `web/src/views/improve`, `scripts/start.mjs`, `scripts/changeable.mjs` | | none, it keeps files in `<data>/versions` | `improve` |
 | JOURNAL | `server/journal`, `web/src/views/journal`, `scripts/report.mjs` | | `journal`, `journal_days` (in `server/core/schema.ts`) | `journal` |
+| MEDIA | `server/media`, `tests/media` | | none, files go to Pictures/Jarvis and Videos/Jarvis | `media` |
 | UI | everything else in `web/` | | | |
 
 Put your tests in `tests/<your part>/`. Edit only your folders. `shared/` changes: small and additive, never rename.
