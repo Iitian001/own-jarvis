@@ -21,7 +21,8 @@
 | Yes and Stop by voice | 🟡 | Same |
 | Page, themes, all views, phone size | 🟡 | Linux browser with a practice AI |
 | Several agents at once | 🟡 | Practice AI |
-| Web versions: find, open, switch and close the right tab; YouTube; signed out | 🟡 | Windows, in a normal Edge, on practice pages. Never on the real sites |
+| Web versions: find, open, switch and close the right tab; YouTube; signed out | 🟡 | Windows, in a normal Edge, on practice pages. On a real site only YouTube, see below |
+| "open youtube and play (a song)" on the real YouTube, signed out | ✅ twice | Windows, 25 Dec, in Edge: the right video page opened. Not heard, that machine has no sound. By hand, not part of the tests |
 | Sending a WhatsApp or Telegram message | 🟡 | Windows, in a normal Edge, on practice pages: one question, sent once. Never on the real sites |
 | Email | 🟡 | Practice mail server |
 | Jarvis improves its own code, restarts, goes back | 🟡 | Windows and Linux, practice AI |
