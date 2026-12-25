@@ -17,7 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools` and `work/uia-wake`. More branches will join it later. `main` is unchanged.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake` and `work/notepad-typing`. More branches will join it later. `main` is unchanged.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
@@ -25,6 +25,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** Named routines: `work/routines`.
 - **Cloud:** `work/mail-tools` — mail search in the owner's own folders, and `find_tools` for mail / email / inbox.
 - **Cloud:** `work/uia-wake` wakes Chrome, Edge and Electron so the helper can read their controls.
+- **Cloud:** `work/notepad-typing` is the Windows 11 Notepad typing fix.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -86,7 +87,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Owner's Windows laptop: real programs and real sites in the list below
 
 ### 6. Integration. Branch `grok-research`
-- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools` and `work/uia-wake` joined on `grok-research`. Conflicts were only in `docs/PLAN.md`; every feature from those branches is kept. Not joined into `main`.
+- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake` and `work/notepad-typing` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Every feature from those branches is kept. Not joined into `main`.
 - [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
@@ -102,8 +103,8 @@ Those apps can show only a title bar, so a click by name fails. The helper now s
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
 - [x] Swarm core stayed idle while agents were working. It shows working as soon as agents are live. Branch `work/swarm-ui`
-- [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
-- [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
+- [ ] **First: the new Notepad of Windows 11 lost words while Jarvis typed.** Code is on `work/notepad-typing`, not proven on Windows yet. Nothing reads the window while keys are on their way, every piece is read back before the next, only what is missing is added, and the clipboard is the last way (what was in it is given back). Typing begins only when the cursor rests. Where the Notepad text box takes text directly, no keys are used. A half-typed field is never typed again by itself. Rules: `native/windows-hands/src/typed.rs` (tests on any computer), `sure.rs`, `clip.rs`. The laptop still has to show "Milk and bread", a second line, and Hindi
+- [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec. This typing branch has not been run there
 - [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four". On `work/more-apps`, unnamed buttons now stop with "this calculator's buttons have no names I can press." The laptop still has to prove a real old Calculator.
 - [ ] "Save it as my house in pictures" is not understood without the AI
 - [x] A page that does not load is still answered with "Done" — a screen job says Done only after a fresh look shows the asked-for result; a page that did not load, or a field that does not match, is not finished. A half-done step is never retried. Approvals stay. Branch `work/honest-done`.
