@@ -1,4 +1,6 @@
-# Hand-off (24 Dec 2026, night)
+# Hand-off (25 Dec 2026)
+
+**What is done, half done and open is in `docs/PLAN.md`. This page says how things fit together.**
 
 **State: all planned parts are built and joined.** Chat, voice, memory, reminders, agents, screen control, web versions, email, and Jarvis improving its own code. `docs/TESTED.md` says exactly what was tested, how, and what the owner still has to try on the laptop. `docs/ARCHITECTURE.md` says how it fits together. `docs/BUILD-REPORTS.md` holds the first reports of each part; where they disagree with this page, this page is newer.
 
