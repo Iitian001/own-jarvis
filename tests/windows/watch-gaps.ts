@@ -18,7 +18,7 @@ async function measure(name: string, load: () => (() => void) | Promise<() => vo
   while (now() - t0 < ms) {
     const s = await h.ask('status', {}, 5000); asks++; gap = Math.max(gap, s.gap ?? 0); if (!s.watched) { blind++; from ||= now(); longest = Math.max(longest, now() - from); } else from = 0;
     if (sent && s.paused) { const e = ev.findLast((x) => x.ev === 'paused' && x.at >= sent); late.push((e?.at ?? now()) - sent); sent = 0; await sleep(200); await h.ask('resume'); }
-    else if (!sent && now() > next) { next = now() + 250; const a = now(), c = (await h.ask('status')).cursor as number[], r = await h.do([{ do: 'move', x: c[0], y: c[1] }], { quiet: 0 }); if (r.ok) moves.push(now() - a); else { const k = String(r.fail?.err ?? r.err); why.set(k, (why.get(k) ?? 0) + 1); } }
+    else if (!sent && now() > next) { next = now() + 250; const a = now(), c = (await h.ask('status')).cursor as number[], r = await h.do([{ do: 'move', x: c[0]! + (moves.length % 2 ? -7 : 7), y: c[1]! }], { quiet: 0 }); if (r.ok) moves.push(now() - a); else { const k = String(r.fail?.err ?? r.err); why.set(k, (why.get(k) ?? 0) + 1); } }
     if (!sent && now() > poke) { poke = now() + 1500; sent = now(); owner.stdin!.write('mouse\n'); }
     if (sent && now() - sent > 5000) { late.push(Infinity); sent = 0; }
     await sleep(5);

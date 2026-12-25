@@ -15,9 +15,9 @@ fn mi(flags: MOUSE_EVENT_FLAGS, x: i32, y: i32, data: i32) -> INPUT {
 fn ki(vk: u16, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: TAG.load(Relaxed) } } }
 }
-/// Sends, then proves the hook saw it. Err = Windows refused it (administrator window or secure desktop) or our hook is dead.
+/// Nothing goes out while nobody watches the owner's hands. Sends, then proves the hook saw it. Err = Windows refused it (administrator window or secure desktop) or our hook is dead.
 fn fire(v: &[INPUT]) -> Result<(), String> {
-    let before = OWN_SEEN.load(SeqCst);
+    if !watched() { return Err("no_watcher".into()) } let before = OWN_SEEN.load(SeqCst);
     let n = unsafe { SendInput(v, std::mem::size_of::<INPUT>() as i32) } as usize;
     if n != v.len() { return Err("input_blocked".into()); }
     let t = now_ms();
@@ -55,7 +55,8 @@ pub fn wheel(x: i32, y: i32, dx: i32, dy: i32) -> Result<(), String> {
     if dy != 0 { v.push(mi(MOUSEEVENTF_WHEEL, 0, 0, dy)); } if dx != 0 { v.push(mi(MOUSEEVENTF_HWHEEL, 0, 0, dx)); }
     fire(&v)
 }
-pub fn drag(a: (i32, i32), b: (i32, i32), ms: u64) -> Result<(), String> {
+pub fn drag(a: (i32, i32), b: (i32, i32), ms: u64) -> Result<(), String> { let r = pull(a, b, ms); if r.is_err() { release_all() } r } // whatever went wrong, the button comes up
+fn pull(a: (i32, i32), b: (i32, i32), ms: u64) -> Result<(), String> {
     let (id, d, u) = btn(side("left")); let (ax, ay) = abs(a.0, a.1);
     *HELD_BTN.lock().unwrap() = Some(id);
     fire(&[mi(MV, ax, ay, 0), mi(d, 0, 0, 0)])?;

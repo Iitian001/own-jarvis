@@ -21,8 +21,11 @@ pub static IGNORE_FOREIGN: AtomicBool = AtomicBool::new(false);
 pub static SLOP: AtomicI32 = AtomicI32::new(0); // pixels the owner may move before it counts
 pub static TALK_VK: AtomicU32 = AtomicU32::new(0); // push-to-talk key: never pauses the hands
 pub static HOOK_OK: AtomicBool = AtomicBool::new(false);
+pub static HOOK_ASKED: AtomicU64 = AtomicU64::new(0); // when the hooks were asked to renew themselves, ms; 0 = done
+/// The hooks are in place and their thread answers.
+pub fn hook_ok() -> bool { let a = HOOK_ASKED.load(SeqCst); HOOK_OK.load(SeqCst) && (a == 0 || now_ms().saturating_sub(a) < 500) }
 pub static WATCHER: AtomicBool = AtomicBool::new(false); // this process is the watcher, not the hands
-pub static BEAT: AtomicU64 = AtomicU64::new(0); // last sign of life from the watcher process, ms
+pub static BEAT: AtomicU64 = AtomicU64::new(0); // last sign of life from the watcher process, ms. The hands stay still unless it is young; how long that may last is the server's business
 pub static GAP: AtomicU64 = AtomicU64::new(0); // longest time between two of them since somebody asked, ms
 pub fn beat() { let t = now_ms().max(1); let b = BEAT.swap(t, SeqCst); if b != 0 { GAP.fetch_max(t.saturating_sub(b), SeqCst); } }
 /// (age of the last one, longest gap so far); none yet = (null, 0)
