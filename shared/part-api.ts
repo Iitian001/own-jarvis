@@ -49,6 +49,8 @@ export type PartApi = {
   'PATCH /api/conversations/:id': { body: { title: string }; reply: { ok: boolean } };
   'DELETE /api/conversations/:id': { reply: { ok: boolean } };
   // TOOLS
+  'GET /api/files/find': { /** ?name= words in the file name; ?folder= one allowed folder */ reply: { files: { path: string; size: string; changed: string }[]; found: number; how: 'windows' | 'index' | 'walk'; ms: number; note?: string } };
+  'GET /api/files/tidy': { /** look only: what a Downloads tidy would move. Nothing is moved. */ reply: { folder: string; moves: { from: string; to: string; group: string }[]; left: string[]; note: string } };
   'GET /api/contacts': { /** ?q= people who fit this name */ reply: Contact[] };
   'POST /api/contacts': { body: ContactDraft; reply: ContactSave };
   'PATCH /api/contacts/:id': { body: ContactDraft; reply: ContactSave };

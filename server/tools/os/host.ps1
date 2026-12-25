@@ -124,6 +124,30 @@ $todo = @{
       if (-not (Test-Path -LiteralPath $p)) { $left += $p }
     }
     @{ left = $left } }
+  'files.search' = { param($a)
+    $max = [Math]::Max(1, [Math]::Min(100, [int]$a.max))
+    $words = @($a.words | ForEach-Object { [string]$_ } | Where-Object { $_ })
+    $folders = @($a.folders | ForEach-Object { [string]$_ } | Where-Object { $_ })
+    if (-not $words.Count -or -not $folders.Count) { throw 'Need words and folders to search.' }
+    $likes = ($words | ForEach-Object { $w = ([string]$_ -replace "'", "''" -replace '\[', '[[]' -replace '%', '[%]' -replace '_', '[_]'); "System.FileName LIKE '%$w%'" }) -join ' OR '
+    $scopes = ($folders | ForEach-Object { $f = ([string]$_ -replace "'", "''"); "SCOPE='file:$f'" }) -join ' OR '
+    $sql = "SELECT TOP $max System.ItemPathDisplay, System.Size, System.DateModified FROM SYSTEMINDEX WHERE ($scopes) AND ($likes)"
+    $conn = New-Object -ComObject ADODB.Connection
+    try {
+      $conn.Open("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")
+      $rs = $conn.Execute($sql); $hits = @(); $epoch = [datetime]::SpecifyKind([datetime]'1970-01-01', 'Utc')
+      while (-not $rs.EOF) {
+        $p = [string]$rs.Fields.Item('System.ItemPathDisplay').Value
+        if ($p) {
+          $sz = $rs.Fields.Item('System.Size').Value; $dt = $rs.Fields.Item('System.DateModified').Value; $ms = 0
+          if ($dt) { try { $ms = [int64]([DateTime]$dt).ToUniversalTime().Subtract($epoch).TotalMilliseconds } catch { $ms = 0 } }
+          $hits += @{ path = $p; size = $(if ($null -ne $sz -and "$sz" -ne '') { [int64]$sz } else { 0 }); changed = $ms }
+        }
+        $rs.MoveNext()
+      }
+      $rs.Close(); @{ hits = $hits }
+    } finally { if ($conn.State -ne 0) { $conn.Close() } }
+  }
 }
 $out.WriteLine('{"id":0,"ok":true}')
 while ($null -ne ($line = $in.ReadLine())) {
