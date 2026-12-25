@@ -7,7 +7,7 @@ Close the running Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`
 
 ## Rules that are easy to break
 - **The program (`native/windows-app`, `scripts/app.mjs`)** is copied to `<data>/app`, so `git pull` can replace the file in `native/bin`. It runs `scripts/start.mjs` with `JARVIS_APP=1` and holds its input open: when that input closes, the server leaves by itself. Never give the server's child processes that input.
-- Refusing a navigation in WebView2 is too late: the first request is already out (seen on real Windows). So the window answers every page request to another address itself, and looks up no names. Keep both, and the check in `tests/windows/app-live.ts`.
+- Refusing a navigation in WebView2 is too late: the first request is already out (seen on real Windows). So the window answers a page request to another address itself, and looks up no names. For frames that is not enough: there only `frame-src` in `server/core/http.ts` stops the first request. Keep all three, and the check in `tests/windows/app-live.ts`.
 - Our own window is known by its program (`OWN_APP` in `server/screen/types.ts`), whatever its title says. Nothing is pressed in it.
 - `node native/build.mjs app` rebuilds only `jarvis.exe`, `hands` only the helper. The same source and the same Rust give the same `jarvis.exe`.
 - The page never calls `/api` with `fetch`, `<img>` or `<a>` directly; everything goes through `web/src/lib/link.ts`. The key is only in `sessionStorage`. The page and Jarvis prove to each other that they know the key (`shared/prove.ts`), so another program on the same port gets nothing. A second tab gets in through `POST /api/ticket`.
