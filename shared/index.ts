@@ -5,6 +5,7 @@ export * from './approvals.ts';
 export * from './memory.ts';
 export * from './schedule.ts';
 export * from './swarm.ts';
+export * from './workshop.ts';
 export * from './voice.ts';
 export * from './screen.ts';
 export * from './settings.ts';

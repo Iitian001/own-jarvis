@@ -96,6 +96,8 @@ export type ServerEvent =
   | { type: 'protocols.changed' }
   /** One protocol at work: sent again with every step that starts or ends. */
   | { type: 'protocol.run'; run: ProtocolRun }
+  /** A project of the workshop changed: read GET /api/workshop again. */
+  | { type: 'workshop.changed'; id: string }
   | { type: 'voice.status'; status: VoiceStatus }
   | { type: 'voice.transcript'; transcript: Transcript }
   | { type: 'voice.speech'; item: SpeechItem }

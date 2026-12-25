@@ -24,3 +24,8 @@ export function NewMission({ done }: { done?(): void }) {
     <label>How do we know it is finished? <i>Optional</i><input className="field" value={test} maxLength={2000} onChange={(e) => setTest(e.target.value)} placeholder="Every price has a link that is less than a month old" /></label>
     <div className="row"><button className="primary" disabled={goal.trim().length < 3}>Start</button>{limits ? <span className="muted">Up to {limits.agentsAtOnce} agents at once, {num(limits.missionTokens)} tokens, {limits.missionMinutes} minutes. <button type="button" className="link" onClick={() => go('settings', 'limits')}>Change</button></span> : null}</div></form>;
 }
+/** A decision, argued from several sides. */
+export function NewCouncil() {
+  const [q, setQ] = useState(''), [busy, setBusy] = useState(false), ask = () => { setBusy(true); void part('POST /api/council', { body: { question: q.trim() } }).then((m) => { setQ(''); setStore((s) => ({ missions: { ...s.missions, [m.id]: s.missions[m.id] ?? m } })); }, fail).finally(() => setBusy(false)); };
+  return <form className="form" onSubmit={(e) => { e.preventDefault(); if (q.trim().length > 4) ask(); }}><label>Ask the council<textarea className="field" rows={2} value={q} maxLength={4000} onChange={(e) => setQ(e.target.value)} placeholder="Should I buy a used electric car, or wait a year? I drive 40 km a day." /></label><p className="muted">Several agents take different sides, check each other against sources, and you get one short verdict with the best argument against it.</p><div className="row"><button className="primary" disabled={busy || q.trim().length < 5}>Ask</button></div></form>;
+}

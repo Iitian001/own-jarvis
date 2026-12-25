@@ -57,14 +57,19 @@ The first three hold the newest `main` and pass the type check. None of them can
 - [ ] On the laptop: windows really land left and right; start with Windows "fast startup" (read from the Windows log); wake after sleep; network names; brightness and lock
 - [ ] A timer or reminder as a step; choosing between two programs of the same name by voice; a "say it again differently" for a draft (today: change it on the page)
 
-### 2. Workshop and council. Branch `work/workshop`
+### 2. Workshop and council. Branch `work/workshop-join` (from `work/workshop`)
 "Build me a website for my shop." "Ask the council whether I should ..."
 - [x] Safe files and versions of a project (`server/workshop/files.ts`)
-- [x] A box for programs that Jarvis wrote (`native/windows-box`, `server/workshop/box.ts`), with tests
+- [x] A box for programs that Jarvis wrote (`native/windows-box`, `server/workshop/box.ts`), with tests. `jarvis-box.exe` is rebuilt from source, not copied
 - [x] Council: first version in `server/swarm`, with tests on a practice AI
-- [ ] `server/workshop/module.ts`: plan, several agents write, run, check, repair, show, "make it blue", undo
-- [ ] The page for projects; council in the agents view
-- [ ] Reached plan limit and Stop in the middle; one whole project on real Windows
+- [x] `server/workshop/module.ts` and `flow.ts`: plan, several agents write, run, check, repair (3 rounds at most), show, "make it blue", undo. `shop.ts` keeps the projects, `check.ts` tries them
+- [x] The page for projects (`web/src/views/workshop`); council in the agents view, with its own box to ask
+- [x] A folder the owner already has: read, explained, changed only after a yes to every line. Undo of that folder also asks
+- [x] Generated programs run in the closed box, also when the owner starts them for real after a yes
+- [x] Reached plan limit and Stop in the middle: what is there stays, "Go on" continues (tested with a practice AI)
+- [x] Second reading: files the owner changes during the work are kept, a locked Jarvis builds nothing, a held file is tried again (virus scanner, OneDrive), Hindi names, damaged records, and the box proves itself first, so a box that Windows does not start is said plainly and not "repaired"
+- [ ] One whole project on real Windows with a real AI: a page, a program with photos, a folder. **Nobody has done that yet**
+- [ ] Only plain pages and single Node programs without packages. No React, no Python, no programs with a window
 
 ### 3. Command bar and glass display in Rust. Branch `work/overlay`
 Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvis does.
