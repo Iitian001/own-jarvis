@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import * as z from 'zod';
-import { canon, errorText, visible, type RunHandle, type Skill, type SkillState, type SkillsService, type ToolResult } from '../../shared/index.ts';
+import { canon, errorText, visible, type GuidePlace, type RunHandle, type Skill, type SkillState, type SkillsService, type ToolResult } from '../../shared/index.ts';
 import type { ModuleContext } from '../core/module.ts';
 import { NOT_FOR_AGENTS } from '../swarm/engine.ts';
+import { Packs } from './packs.ts';
 import { runSandboxed } from './sandbox.ts';
 
 const NAME = /^[a-z][a-z0-9-]{1,47}$/;
@@ -42,8 +43,16 @@ const unwrap = (s: string): string => s.match(/^<outside-text id="([0-9a-f]+)"[^
 const asValue = (s: string): unknown => { try { return JSON.parse(s) as unknown; } catch { return s; } };
 
 export class Skills implements SkillsService {
-  private c: ModuleContext;
-  constructor(c: ModuleContext) { this.c = c; }
+  private c: ModuleContext; /** ready-made guides, files of the code */ readonly packs: Packs;
+  constructor(c: ModuleContext) { this.c = c; this.packs = new Packs(c.db, { own: (n) => this.inUse(n), changed: (name, on) => { c.audit.add('owner', on ? 'skill.on' : 'skill.off', { name, pack: true }); c.bus.emit({ type: 'skill.changed', name }); } }); }
+
+  /* ---------- ready-made guides. A skill of the owner with the same name wins. ---------- */
+  inUse(name: string): boolean { return !!this.c.db.prepare("select 1 from skills where name=? and state='active'").get(name); }
+  groups(): { id: string; about: string }[] { return this.packs.groups(); }
+  hint(text: string): string { return this.packs.hint(text); }
+  guide(text: string, place: GuidePlace): string { return this.packs.forAgents(text, place); }
+  near(text: string): boolean { return !!this.packs.named(text); }
+  heard(text: string): { ok: boolean; say: string } | undefined { const r = this.packs.heard(text, this.list().map((s) => ({ name: s.name, on: s.state === 'active' }))); if (r?.off) this.off(r.off); return r && { ok: r.ok, say: r.say }; }
 
   private rows(name?: string): Row[] { return this.c.db.prepare('select * from skills where (@n is null or name=@n) order by name, version desc').all({ n: name ?? null }) as Row[]; }
   private view(r: Row): FullSkill { const m = JSON.parse(r.manifest) as Manifest; return { name: r.name, kind: r.kind, version: r.version, description: r.description, source: r.source, state: r.state, sha: r.sha, tools: m.tools, untrusted: !!r.untrusted, body: m.body, tests: m.tests, params: m.params, warnings: m.warnings, created: r.created, lastUsed: r.last_used ?? undefined }; }

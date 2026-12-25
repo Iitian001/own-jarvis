@@ -23,6 +23,15 @@ export type StartMission = { goal: string; finishTest?: string; budget?: Partial
 
 export type SkillKind = 'guide' | 'macro' | 'code';
 export type SkillState = 'draft' | 'waiting' | 'active' | 'off' | 'changed';
+/** Kinds of agents that can get a ready-made guide: a new project, a change to one, a mission, the council. */
+export type GuidePlace = 'build' | 'change' | 'missions' | 'council';
+/** A guide that ships with Jarvis (skills/packs). Read-only: the owner can only switch it on and off. */
+export type PackSkill = {
+  name: string; title: string; pack: string; description: string; /** what the owner has at the end */ gives: string; /** a sentence that starts it */ example: string; on: boolean; /** a skill of the owner with this name is used instead */ own?: boolean;
+  tools: string[]; parts: { name: string; about: string; size: number }[]; size: number;
+  sources: { name: string; url: string; commit: string; by: string; licence: string; files: string[] }[]; licence: string; /** what was changed from the sources */ changed: string;
+};
+export type SkillPack = { id: string; title: string; about: string; on: boolean; skills: PackSkill[] };
 export type Skill = {
   name: string; kind: SkillKind; version: number; description: string; source: 'owner' | 'learned' | 'imported';
   state: SkillState; sha: string; tools: string[]; /** made while outside text was in context */ untrusted: boolean;

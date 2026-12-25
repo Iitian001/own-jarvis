@@ -85,6 +85,12 @@ All of these are changed in the code. Nothing here was seen on Windows yet: a po
 - [ ] Drawing without a graphics chip is measured and gets at most about a quarter of the time, otherwise a still picture, also when the quality was chosen by hand; the owner is told. `jarvis.exe` gives a busy but living server 3 to 7 minutes instead of 30 seconds, and a little more priority
 - [ ] Measuring in `server/improve` takes 9 pairs in changing order (`compare.ts`), so the same code should no longer count as faster. `tests/improve/slower.test.ts` was not run again
 
+**Ready-made skills** (branch `work/skills`; how to write one: `skills/packs/README.md`)
+- [x] Base: four groups (Developer, Designer, Security, Founder) as files of the code, a checker, loaded only when needed, parts one at a time, on and off by sentence and on the Skills page, one fitting guide for agents of missions, council and workshop. Tested on Linux with practice models only
+- [x] One skill in each group: `code-review`, `design-craft` (whole, 12 parts), `insecure-defaults`, `idea-check`
+- [ ] The other skills of the four groups
+- [ ] With the real model: does it load the fitting guide by itself, and are the answers better with it?
+
 ## ⬜ Not started
 Phone access · camera · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)
 

@@ -1,0 +1,16 @@
+{
+  "packs": [
+    { "id": "developer", "title": "Developer", "about": "reviewing, repairing, testing and shipping code", "words": ["dev", "development", "coding", "code", "programming", "programmer"] },
+    { "id": "designer", "title": "Designer", "about": "looks, layout, type, colour and words of pages and pictures", "words": ["design", "ui", "ux", "graphic", "graphics"] },
+    { "id": "security", "title": "Security", "about": "finding weak places in own code, computer and accounts, and closing them", "words": ["cyber security", "cybersecurity", "cyber", "safety check"] },
+    { "id": "founder", "title": "Founder", "about": "testing ideas, plans, pricing, selling and running a small company", "words": ["startup", "start up", "business", "company"] }
+  ],
+  "sources": [
+    { "id": "design-craft", "repo": "https://github.com/Iitian001/design-craft", "commit": "85a3c1b0006bd093d38ba08cd29b617546cb900e", "licence": "MIT", "by": "Copyright (c) 2026 Iitian001", "text": "design-craft-MIT.txt" },
+    { "id": "gstack", "repo": "https://github.com/garrytan/gstack", "commit": "ab586066f7d5bbad440d78f3e0c02d6b455def2e", "licence": "MIT", "by": "Copyright (c) 2026 Garry Tan", "text": "gstack-MIT.txt" },
+    { "id": "Cloudflare skills", "repo": "https://github.com/cloudflare/skills", "commit": "632f781b4a1f889050af7dbf70e83375135ba1ad", "licence": "Apache-2.0", "by": "Cloudflare", "text": "cloudflare-Apache-2.0.txt" },
+    { "id": "Trail of Bits skills", "repo": "https://github.com/trailofbits/skills", "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5", "licence": "CC-BY-SA-4.0", "by": "Trail of Bits", "text": "trailofbits-CC-BY-SA-4.0.txt" },
+    { "id": "Anthropic skills", "repo": "https://github.com/anthropics/skills", "commit": "719bc4d770751e89b8937629f83a2f87bcdef070", "licence": "Apache-2.0", "by": "Anthropic", "text": "anthropic-Apache-2.0.txt", "only": ["skills/academy-guide/", "skills/algorithmic-art/", "skills/brand-guidelines/", "skills/canvas-design/", "skills/claude-api/", "skills/discernment-nudge/", "skills/frontend-design/", "skills/internal-comms/", "skills/mcp-builder/", "skills/skill-creator/", "skills/slack-gif-creator/", "skills/theme-factory/", "skills/web-artifacts-builder/", "skills/webapp-testing/"] },
+    { "id": "Vercel agent skills", "repo": "https://github.com/vercel-labs/agent-skills", "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97", "licence": "MIT", "by": "Vercel", "text": "vercel-MIT.txt", "only": ["skills/composition-patterns/", "skills/react-best-practices/", "skills/react-native-skills/", "skills/react-view-transitions/"] }
+  ]
+}

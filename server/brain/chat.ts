@@ -59,7 +59,7 @@ export class Chat implements BrainService {
     let memoryOnly = false; let res: LoopResult | undefined, first: number | undefined, crash: unknown;
     try {
       const past = this.talks.history(conversationId, new Set(asked.map((m) => m.id))); let secret = past.secret, guarded = false; if (past.labels.length) run.mark(join(past.labels)); if (pasted.length || images.length) run.mark({ untrusted: true });
-      const memory = services.tryGet('memory'), profile = memory?.profile() ?? '', lessons = memory?.lessons?.() ?? [], memories = text ? (memory?.recall(text, 8) ?? []).filter((m) => !lessons.some((l) => l.id === m.id)) : [], base = { settings: settings.get(), spoken }, facts = say(context({ ...base, profile, memories, lessons, front: services.tryGet('screen')?.front() })), few = say(context({ ...base, settings: { ...base.settings, owner: { ...base.settings.owner, place: '' } } }));
+      const memory = services.tryGet('memory'), profile = memory?.profile() ?? '', lessons = memory?.lessons?.() ?? [], memories = text ? (memory?.recall(text, 8) ?? []).filter((m) => !lessons.some((l) => l.id === m.id)) : [], base = { settings: settings.get(), spoken, ...(text ? { guides: services.tryGet('skills')?.hint(text) } : {}) }, facts = say(context({ ...base, profile, memories, lessons, front: services.tryGet('screen')?.front() })), few = say(context({ ...base, settings: { ...base.settings, owner: { ...base.settings.owner, place: '' } } }));
       // Memories are private. That starts to matter once outside text could steer the model, so the label is set at that moment;
       // setting it on every turn would make "open bbc.com" ask first.
       const guard = () => { if (!guarded && !secret) secret = run.labels.private; if ((profile || memories.length || lessons.length) && run.labels.untrusted && !run.labels.private) { guarded = true; run.mark({ private: true, sites: ['laptop'] }); } }; if (!run.labels.private) guard(); else guarded = !secret;
@@ -67,7 +67,7 @@ export class Chat implements BrainService {
       const act: LoopInput['exec'] = async (c) => { const had = run.labels.sites.length, r = await kit.exec!(c), f = this.c.tools.get(c.name)?.flow ?? {}; if (guarded && !secret && r.refused === undefined && c.name !== 'find_tools' && (f.readsPrivate || run.labels.sites.length > had || !(f.returnsUntrusted && f.egress))) secret = true; return r; };
       const parts: Msg['parts'] = [...pasted.map((x) => ({ type: 'text' as const, text: wrapOutside(x, 'pasted by the owner') })), ...(text ? [{ type: 'text' as const, text }] : []), ...images.map((x) => ({ type: 'image' as const, ...x }))];
       const kit = this.kit(run, conversationId), g = loop(this.p, {
-        chain: this.p.chain(images.length ? 'vision' : spoken ? 'fast' : 'chat'), instructions: instructions({ mode: this.mode, settings: settings.get(), skills: services.tryGet('skills')?.summary(), finder: kit.finder }),
+        chain: this.p.chain(images.length ? 'vision' : spoken ? 'fast' : 'chat'), instructions: instructions({ mode: this.mode, settings: settings.get(), skills: services.tryGet('skills')?.summary(), groups: services.tryGet('skills')?.groups(), finder: kit.finder }),
         before: (full) => [...past.msgs, full ? facts : few], private: () => secret, input: { role: 'user', parts }, tools: kit.tools, exec: act, afterTools: guard, signal: run.signal, effort: spoken ? 'none' : settings.get().brain.effort, maxSteps: red ? 80 : 30, cacheKey: conversationId,
       });
       for (;;) {
