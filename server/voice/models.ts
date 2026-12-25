@@ -24,6 +24,11 @@ export class ModelStore {
     const d = this.folder(id), files = this.files(id);
     try { return fs.readFileSync(path.join(d, '.ok'), 'utf8') === stampOf(files) && files.every((f) => fs.statSync(path.join(d, f.path)).size === f.size); } catch { return false; }
   }
+  /** `ok` when the stamp and sizes match; `bad` when a folder is there but wrong; `missing` when nothing was downloaded. */
+  state(id: ModelId): 'ok' | 'missing' | 'bad' {
+    if (this.has(id)) return 'ok';
+    try { return fs.existsSync(this.folder(id)) ? 'bad' : 'missing'; } catch { return 'missing'; }
+  }
   /** Bytes still to fetch for these sets. */
   missing(ids: ModelId[]): number { return ids.filter((id) => !this.has(id)).reduce((a, id) => a + this.files(id).reduce((b, f) => b + f.size - (fs.statSync(path.join(this.folder(id), f.path), { throwIfNoEntry: false })?.size ?? fs.statSync(path.join(this.folder(id), f.path + '.part'), { throwIfNoEntry: false })?.size ?? 0), 0), 0); }
 

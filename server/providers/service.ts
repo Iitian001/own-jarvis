@@ -10,7 +10,7 @@ import { quirkIn, step, type Quirk, type StepEvent, type StepRequest, type Wire,
 export const PLAN = 'chatgpt';
 export type Role = 'chat' | 'fast' | 'vision' | 'swarm';
 export type ModelInfo = { id: string; label: string; context?: number; vision?: boolean };
-type Extra = { net?: NetClass; models?: ModelInfo[] };
+type Extra = { net?: NetClass; models?: ModelInfo[]; lastTest?: { at: number; ok: boolean; tools?: boolean; vision?: boolean; message: string } };
 type Row = { id: string; label: string; kind: ProviderKind; base_url: string | null; models: string; enabled: number; ord: number; state: string; note: string | null; created: number; extra: string };
 export type Route = { provider: string; label: string; model: string; by: string; plan: boolean; local: boolean; context?: number };
 export type Options = { planBase?: string; /** ms without a word from the model */ idleMs?: number; /** tests only */ now?: () => number };
@@ -53,9 +53,17 @@ export class Providers {
   list(): ProviderInfo[] { return this.rows().map((r) => this.info(r)); }
   changed(): void {
     this.c.bus.emit({ type: 'providers', providers: this.list() }); const ready = this.ready();
-    this.c.health.set({ part: 'providers', label: 'Models', status: ready ? 'ok' : 'needs-setup', detail: ready ? this.chain('chat').map((x) => `${x.label} (${x.model})`).join(', then ') : 'No model is connected yet.', ...(ready ? {} : { fix: 'Sign in with ChatGPT, or add a provider in Settings.' }) });
+    this.c.health.set({ part: 'providers', label: 'Models', status: ready ? 'ok' : 'needs-setup', detail: `${ready ? this.chain('chat').map((x) => `${x.label} (${x.model})`).join(', then ') : 'No model is connected yet.'} ${this.lastTestLine()}`.trim(), ...(ready ? {} : { fix: 'Sign in with ChatGPT, or add a provider in Settings.' }) });
   }
   ready(): boolean { return this.chain('chat').length > 0; }
+  /** Last Test of any enabled provider, without names or keys. */
+  lastTestLine(): string {
+    const tests = this.rows().filter((r) => r.enabled).map((r) => this.extra(r).lastTest).filter((t): t is NonNullable<Extra['lastTest']> => !!t).sort((a, b) => b.at - a.at);
+    const t = tests[0]; if (!t) return 'Last Test: not run yet. Open Settings, Accounts, and press Test.';
+    const when = new Date(t.at).toISOString().slice(0, 16).replace('T', ' ');
+    const bits = [t.ok ? 'talking passed' : 'talking failed', t.tools === true ? 'tools passed' : t.tools === false ? 'tools failed' : '', t.vision === true ? 'pictures passed' : t.vision === false ? 'pictures failed' : ''].filter(Boolean);
+    return `Last Test ${when} UTC: ${bits.join(', ')}.`;
+  }
 
   /* ---------- who may see private things ---------- */
   /** The first one in the owner's list. When the ChatGPT sign-in only ran out, it keeps its place, so nothing private moves on by itself. */
@@ -208,14 +216,14 @@ export class Providers {
   /** Real requests: model list, one word, one tool call, one picture. */
   async test(id: string, signal: AbortSignal): Promise<ProviderTest> {
     const r = this.row(id), label = r.label, plan = r.kind === 'chatgpt-plan', steps: NonNullable<ProviderTest['steps']> = [], t0 = performance.now(); this.forget(id); let first: BrainError | undefined, found: ModelInfo[] = [];
-    if (plan && !this.signedIn()) return { ok: false, message: 'Sign in with ChatGPT first.' };
+    if (plan && !this.signedIn()) { const message = 'Sign in with ChatGPT first.'; this.saveTest(id, { at: Date.now(), ok: false, message }); this.changed(); return { ok: false, message }; }
     const s = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
     const go = async (name: (typeof steps)[number]['step'], f: () => Promise<string>) => { const t = performance.now(); try { const detail = await f(); steps.push({ step: name, ok: true, ms: Math.round(performance.now() - t), detail }); return true; } catch (e) { const b = toBrainError(e, { id, label, plan }, this.redact, signal.aborted); if (name === 'chat') first = b; steps.push({ step: name, ok: false, ms: Math.round(performance.now() - t), detail: b.message }); return false; } };
     await go('list', async () => { found = await this.models(id, s); return `${found.length} models`; });
     const m = JSON.parse(this.row(id).models) as ProviderModels, model = m.smart ?? m.fast;
     const route = (mod: string): Route => ({ provider: id, label, model: mod, by: `${id}/${mod}`, plan, local: false });
     const ask = async (mod: string, text: string, more: Partial<StepRequest> = {}, image?: string) => { let out = ''; let calls: unknown[] = []; for await (const e of this.step(route(mod), { instructions: 'Answer in one or two words.', msgs: [{ role: 'user', parts: [{ type: 'text', text }, ...(image ? [{ type: 'image' as const, mediaType: 'image/png', data: image }] : [])] }], tools: [], effort: 'low', signal: s, ...more })) { if (e.t === 'text') out += e.d; if (e.t === 'done') { calls = e.calls; this.count(route(mod), e.usage); } } return { out: out.trim(), calls }; };
-    if (!model) { const why = steps[0]!.ok ? 'It answers, but has no model list. Type the name of a model.' : steps[0]!.detail; this.patch(id, { state: 'error', note: why }); this.changed(); return { ok: false, message: why, steps, ms: Math.round(performance.now() - t0) }; }
+    if (!model) { const why = steps[0]!.ok ? 'It answers, but has no model list. Type the name of a model.' : steps[0]!.detail; this.patch(id, { state: 'error', note: why }); this.saveTest(id, { at: Date.now(), ok: false, message: why }); this.changed(); return { ok: false, message: why, steps, ms: Math.round(performance.now() - t0) }; }
     const chat = await go('chat', async () => { const a = await ask(model, 'Say the word: ready'); if (!a.out) throw new Error('It answered with nothing.'); return a.out.slice(0, 60); });
     if (chat) await Promise.all([
       go('tools', async () => { const a = await ask(model, 'Use the tool to look up the weather in Paris.', { instructions: 'Use the tool.', tools: [{ name: 'weather', description: 'Look up the weather in a city.', inputSchema: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'], additionalProperties: false } }] }); if (!a.calls.length) throw new Error('It answered without using the tool, so it can only talk.'); return 'It can use tools.'; }),
@@ -224,9 +232,12 @@ export class Providers {
     const weak = steps.filter((x) => !x.ok && x.step !== 'list').map((x) => x.detail), names = found.map((x) => x.id); steps.sort((a, b) => ORDER.indexOf(a.step) - ORDER.indexOf(b.step));
     const u = r.base_url ? new URL(r.base_url) : undefined, small = chat && u?.port === '11434' ? ' Ollama reads only about 4,000 tokens unless you raise OLLAMA_CONTEXT_LENGTH; Jarvis needs at least 16,000.' : '';
     const message = !chat ? (first?.message ?? 'It did not work.') : weak.length ? `${model} works for talking. ${weak.join(' ')}${small}` : `${model} works, with tools and pictures.${small}`;
-    this.patch(id, { state: chat ? 'ready' : 'error', note: !chat || weak.length || small ? message : this.warnings(u ?? new URL('https://x'), this.extra(r).net ?? 'public') }); if (chat && plan) this.c.services.tryGet('auth')?.trouble(undefined); if (first && plan) this.failed(route(model), first); this.changed();
+    this.patch(id, { state: chat ? 'ready' : 'error', note: !chat || weak.length || small ? message : this.warnings(u ?? new URL('https://x'), this.extra(r).net ?? 'public') });
+    this.saveTest(id, { at: Date.now(), ok: chat, tools: steps.find((x) => x.step === 'tools')?.ok, vision: steps.find((x) => x.step === 'vision')?.ok, message });
+    if (chat && plan) this.c.services.tryGet('auth')?.trouble(undefined); if (first && plan) this.failed(route(model), first); this.changed();
     return { ok: chat, message, ms: Math.round(performance.now() - t0), models: names, steps };
   }
+  private saveTest(id: string, lastTest: NonNullable<Extra['lastTest']>): void { this.patch(id, { extra: JSON.stringify({ ...this.extra(this.row(id)), lastTest }) }); }
   close(): void { for (const o of this.origins.values()) o.close(); }
 }
 const ORDER = ['list', 'chat', 'tools', 'vision'];

@@ -23,7 +23,7 @@
 | "Open the calculator and work out 12 plus 30" | ✅ worked, asked for every button | Laptop, real plan. Now it should ask nothing: 🟡 only on a pretend desktop |
 | Mouse, keyboard, reading windows, Stop, 36 attacks on the helper | ✅ | Windows |
 | Watching the owner's mouse and keyboard while a browser loads a heavy page, the processor is full, or the watcher freezes or is ended, also right before a step | ✅ | Windows. Never on the laptop, and why it failed there is not proven |
-| `npm run doctor` | ✅ | Windows |
+| `npm run doctor` | ✅ | Windows. Linux cloud, 25 Dec: voice files, checksums, engines, Node 24 note, last Test. WebView2 and microphone privacy wait for Windows |
 | Real sleep and wake, real lock screen, a real antivirus | ❌ | Windows only with a frozen helper and with another desktop in front |
 | Volume, clipboard, programs and other laptop tools | ✅ | Windows, laptop |
 | Voice: hearing and speaking | 🟡 | Real speech engines with recorded sound; never a real microphone in a real room |

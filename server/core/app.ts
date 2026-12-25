@@ -9,6 +9,7 @@ import { loadConfig, VERSION, type Config } from './config.ts';
 import { backupDaily, lockFolder, migrate, openOrRestore, type Db } from './db.ts';
 import { Gate } from './gate.ts';
 import { HealthBoard, startTelemetry } from './health.ts';
+import { startHealth } from './look.ts';
 import { HttpServer, type ServerDeps } from './http.ts';
 import { findModules, ServiceMap, type JarvisModule, type Log, type ModuleContext } from './module.ts';
 import { coreRoutes } from './routes.ts';
@@ -52,6 +53,7 @@ async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, un
 
   health.set({ part: 'storage', label: 'Memory and settings', status: lost ? 'broken' : 'ok', detail: lost ?? secrets.note }); if (lost) log.error(lost);
   const check = audit.verify(); health.set({ part: 'log', label: 'Activity log', status: check.ok ? 'ok' : 'broken', detail: check.ok ? 'Checked at the start, all intact.' : `The log was changed: ${check.why} (entry ${check.at}).` });
+  health.set(startHealth());
 
   const stops: (() => void | Promise<void>)[] = [];
   const ctxFor = (part: string): ModuleContext => ({ config, db, bus, log: logs.log(part), gate, runs, tools, safety, secrets, settings, audit, artifacts, http, ws, health, services, onStop: (fn) => { stops.unshift(fn); } });
