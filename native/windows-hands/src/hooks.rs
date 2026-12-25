@@ -49,16 +49,22 @@ unsafe extern "system" fn key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let org = origin((k.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED)).0 != 0, k.dwExtraInfo);
         let up = k.flags.contains(LLKHF_UP);
         let talk = TALK_VK.load(Relaxed);
-        if org != 0 && talk != 0 && k.vkCode == talk {
-            event(json!({"ev":"talk","down":!up,"t":now_ms()}));
-        } else if org != 0 {
-            if k.vkCode == 0x1B {
-                if up { ESC_UP.store(1, Relaxed) } else if ESC_UP.swap(0, Relaxed) == 1 {
-                    let t = now_ms() + 1; let last = ESC.swap(t, Relaxed);
-                    if last != 0 && t - last < 500 { if WATCHER.load(Relaxed) { crate::guard::tell(true) } else if TASK.load(SeqCst) || ACTING.load(SeqCst) { stop("esc esc") } }
-                }
+        match crate::approve::key(k.vkCode, up, org) {
+            crate::approve::How::Swallow => return LRESULT(1),
+            crate::approve::How::Hold => {}
+            crate::approve::How::Pass if org != 0 && talk != 0 && k.vkCode == talk => {
+                event(json!({"ev":"talk","down":!up,"t":now_ms()}));
             }
-            if !up { owner("key", org) }
+            crate::approve::How::Pass if org != 0 => {
+                if k.vkCode == 0x1B {
+                    if up { ESC_UP.store(1, Relaxed) } else if ESC_UP.swap(0, Relaxed) == 1 {
+                        let t = now_ms() + 1; let last = ESC.swap(t, Relaxed);
+                        if last != 0 && t - last < 500 { if WATCHER.load(Relaxed) { crate::guard::tell(true) } else if TASK.load(SeqCst) || ACTING.load(SeqCst) { stop("esc esc") } }
+                    }
+                }
+                if !up { owner("key", org) }
+            }
+            crate::approve::How::Pass => {}
         }
     }
     CallNextHookEx(None, code, w, l)

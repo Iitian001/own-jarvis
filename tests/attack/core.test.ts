@@ -43,6 +43,21 @@ test('a spoken yes never counts for sending, paying, deleting, passwords, comman
     const end = await app.core.gate.authorize(A({ kind }), ctx).then(() => 'ran', () => 'not'); off(); assert.deepEqual([spoke, end], kind === 'write' ? [true, 'ran'] : [false, 'not'], kind);
   }
 });
+test('the approval key counts like Allow, including sending; a spoken yes still does not', async () => {
+  const ctx = { runId: 'r', origin: 'owner' as const, labels: L(), signal: new AbortController().signal };
+  for (const kind of ['send', 'buy', 'delete'] as ActionKind[]) {
+    let keyed: boolean | undefined; const off = app.core.bus.on('approval.request', ({ approval: a }) => setImmediate(() => { keyed = app.core.gate.answer(a.id, a.digest, true, 'key', false).ok; }));
+    const end = await app.core.gate.authorize(A({ kind, risk: 3 }), ctx).then(() => 'ran', () => 'not'); off(); assert.deepEqual([keyed, end], [true, 'ran'], kind);
+  }
+  let spoke: boolean | undefined; const off = app.core.bus.on('approval.request', ({ approval: a }) => setImmediate(() => { spoke = app.core.gate.answer(a.id, a.digest, true, 'voice', true).ok; if (!spoke) app.core.gate.answer(a.id, a.digest, false, 'click', false); }));
+  assert.equal(await app.core.gate.authorize(A({ kind: 'send', risk: 3 }), ctx).then(() => 'ran', () => 'not'), 'not'); off(); assert.equal(spoke, false);
+});
+test('the page cannot claim an approval key: only click or voice go through HTTP', async () => {
+  const p = await pairedPage(app), ctx = { runId: 'r', origin: 'owner' as const, labels: L(), signal: new AbortController().signal };
+  const ask = app.core.gate.authorize(A({ kind: 'send', risk: 3 }), ctx).then(() => 'ran', () => 'not'); await sleep(10); const [q] = app.core.gate.open(); assert.ok(q);
+  const bad = await p.api('POST', `/api/approvals/${q.id}`, { digest: q.digest, yes: true, via: 'key' }); assert.equal(bad.status, 400); assert.equal(app.core.gate.pending, 1);
+  app.core.gate.answer(q.id, q.digest, false, 'click', false); assert.equal(await ask, 'not');
+});
 test('half a private key or a key with a quote in it: the question still comes, nothing shows, and the log can be opened', async () => {
   const p = await pairedPage(app), secret = 'pa"ss\\word-9911-long'; app.core.secrets.set('x', secret); const ctx = { runId: 'r', origin: 'owner' as const, labels: L(), signal: new AbortController().signal };
   const yes = autoAnswer(app, true); await app.core.gate.execute(A({ args: { text: '-----BEGIN RSA PRIVATE KEY-----\nMIIabc', more: secret, [secret]: 1 } }), ctx, () => {}); yes.off(); assert.equal(yes.length, 1);

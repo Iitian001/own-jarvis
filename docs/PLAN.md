@@ -16,7 +16,7 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
 ## Who works on what now (25 Dec 2026)
-- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone. `work/approval-key` adds Ctrl+Alt+Y / Ctrl+Alt+N.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -33,7 +33,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 | **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
 
 ## 🟡 Half done, each on its own branch
-All three hold the newest `main` and pass the type check. None of them can be used yet.
+The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/approval-key` is built; Windows still has to prove the real key.
 
 ### 1. Protocols: one sentence starts many things. Branch `work/protocols`
 "When I say work mode, open Chrome, VS Code and Spotify ..."
@@ -59,6 +59,13 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] The windows themselves, the shortcut, focus back to the program that was in front
 - [ ] Screen control must not see it, press it, or count it as something in the way
 - [ ] Pictures and times on real Windows
+
+### 4. Approval key. Branch `work/approval-key`
+Ctrl+Alt+Y allows the open question, Ctrl+Alt+N refuses. The Windows helper sees a real key. A simulated key does not count. Allow with the mouse still works. A spoken yes still never approves send, pay or delete.
+- [x] Helper watches Ctrl+Alt+Y and Ctrl+Alt+N, and only a real key answers
+- [x] Mouse Allow still works; the page cannot claim `via: key`
+- [x] Spoken yes still never approves send, pay or delete
+- [ ] Proven on Windows: real key answers, simulated key does not, mouse Allow still works
 
 ## ⬜ Faults that are known
 - [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
