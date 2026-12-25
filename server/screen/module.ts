@@ -8,6 +8,7 @@ import { controlOf, ScreenControl, setControl } from './control.ts';
 import { Hands, helperLog, type HandsApi } from './hands.ts';
 import { OwnerMoved, Refused, Replan, sleep, WINDOW_DO, type At, type Step, type Who } from './types.ts';
 import { one } from './review.ts';
+import { broken, fieldHolds, loaded } from '../fastlane/pages.ts';
 
 /** Reasons it cannot run on this system at all. Windows has the helper; other systems have no input watcher, so nothing moves. */
 class NoHands implements HandsApi {
@@ -86,7 +87,13 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
             } catch (e) { if (!(e instanceof Replan) || tries > 2 || !('name' in s && s.name) || !/^(That is no longer on the screen|The target changed)/.test(e.message)) throw e; await sleep(150, w.signal); } } catch (e) { if (e instanceof Replan || e instanceof OwnerMoved || e instanceof Refused) { note = `Step ${done.length + 1} (${s.do}) was not done: ${e.message}`; break; } throw e; } }
           if (!note) await settle(w.signal, a.lane, was, a.steps.some((s) => s.do === 'keys' && /ctrl\+(shift\+)?[sop]$|f12$/i.test(s.chord)) ? 2000 : 700); // a window for saving, opening or printing takes its time
           const l = await c.look(a.lane, { signal: w.signal, run: w.run }).catch((e: unknown) => { if (e instanceof Replan || e instanceof Refused) return null; throw e; });
-          const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : head;
+          if (!note && l) {
+            const last = a.steps[done.length - 1], bad = last?.do === 'open' ? broken(l) : undefined;
+            if (bad) note = `Not finished: the page did not load: ${bad}.`;
+            else if (last?.do === 'open' && last.url) try { await loaded(c, last.url, w.signal, a.lane); } catch (e) { note = e instanceof Error ? e.message : 'Not finished: the page did not load.'; }
+            else if (last?.do === 'type' && last.text && !fieldHolds(l, { text: last.text, replace: last.append !== true, ...('name' in last && last.name ? { name: last.name } : {}) })) note = 'Not finished: the field shows something else than I typed.';
+          }
+          const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : (note || head);
         }),
       }));
       /** Wait for the screen to become quiet, so the next look is not of a half-drawn page. */

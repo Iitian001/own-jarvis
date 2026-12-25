@@ -16,7 +16,7 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
 ## Who works on what now (25 Dec 2026)
-- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone. Honest Done check: `work/honest-done`.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -65,7 +65,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
 - [ ] Old Calculator (Windows Server): "work out 4500 plus 1250" ends with "I cannot find Four"
 - [ ] "Save it as my house in pictures" is not understood without the AI
-- [ ] A page that does not load is still answered with "Done"
+- [x] A page that does not load is still answered with "Done" — a screen job says Done only after a fresh look shows the asked-for result; a page that did not load, or a field that does not match, is not finished. A half-done step is never retried. Approvals stay. Branch `work/honest-done`.
 - [ ] Own names for own sites ("open my music app"), and "open <address> and play a song" there
 - [ ] A small black spot in the middle of the core of light on computers without a graphics chip
 - [ ] `tests/improve/slower.test.ts` fails now and then: the same code can measure more than 10% faster. The measurement needs more rounds

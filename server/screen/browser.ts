@@ -102,7 +102,7 @@ export class Browser implements BrowserLane {
       const now = await this.read(undefined, signal); if (!now.editable || now.secret) throw new Refused('handoff', 'Only you type passwords and codes.');
       if (s.replace !== false && now.value) await this.run('__jarvis.selectAll()', signal); else if (s.into) await this.key(cdp, 'ctrl+end');
       await cdp.send('Input.insertText', { text: s.text }); // no key events, so a line break is only a line break
-      const flat = (x = '') => x.replace(/\s+/g, ' ').trim(); for (let n = 0; ; n++) { const v = (await this.read(undefined, signal)).value; if (v !== undefined && (s.replace !== false ? flat(v) === flat(s.text) : flat(v).includes(flat(s.text)))) return; if (n > 25) throw new Replan('The field shows something else than I typed.'); await sleep(10, signal); }
+      const flat = (x = '') => x.replace(/\s+/g, ' ').trim(); for (let n = 0; ; n++) { const v = (await this.read(undefined, signal)).value; if (v !== undefined && (s.replace !== false ? flat(v) === flat(s.text) : flat(v).includes(flat(s.text)))) return; if (n > 25) throw new Refused('now', 'Not finished: the field shows something else than I typed.'); await sleep(10, signal); }
     }
   }
   private async goto(page: Page, url: string, signal: AbortSignal): Promise<void> {
