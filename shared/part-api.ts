@@ -7,6 +7,7 @@
 import type { BrainMode, ProviderInfo, ProviderKind, ProviderModels, Usage } from './brain.ts';
 import type { ImproveQuestion, ImproveStatus } from './improve.ts';
 import type { MailAccountInfo, NewMailAccount } from './mail.ts';
+import type { Contact, ContactDraft, ContactSave } from './contacts.ts';
 import type { Conversation, Memory, MemoryArea, StoredMessage } from './memory.ts';
 import type { Job, JobRun, NewJob } from './schedule.ts';
 import type { OverlayStatus } from './overlay.ts';
@@ -48,6 +49,10 @@ export type PartApi = {
   'PATCH /api/conversations/:id': { body: { title: string }; reply: { ok: boolean } };
   'DELETE /api/conversations/:id': { reply: { ok: boolean } };
   // TOOLS
+  'GET /api/contacts': { /** ?q= people who fit this name */ reply: Contact[] };
+  'POST /api/contacts': { body: ContactDraft; reply: ContactSave };
+  'PATCH /api/contacts/:id': { body: ContactDraft; reply: ContactSave };
+  'DELETE /api/contacts/:id': { reply: { ok: boolean } };
   'GET /api/memory': { /** ?q= */ reply: Memory[] };
   'POST /api/memory': { body: { text: string; area: MemoryArea; pinned?: boolean }; reply: { ok: boolean; id?: string; why?: string } };
   'PATCH /api/memory/:id': { body: { text?: string; area?: MemoryArea; pinned?: boolean }; reply: { ok: boolean; why?: string } };

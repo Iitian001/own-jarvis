@@ -7,6 +7,7 @@ import type { RunHandle } from './tools.ts';
 import type { Memory, NewMemory, SaveResult, StoredMessage } from './memory.ts';
 import type { MailService } from './mail.ts';
 import type { Protocol } from './protocols.ts';
+import type { Contact } from './contacts.ts';
 import type { Job, NewJob } from './schedule.ts';
 import type { Mission, Skill, StartMission } from './swarm.ts';
 import type { VoiceStatus } from './voice.ts';
@@ -58,6 +59,15 @@ export interface ProvidersService {
   together(): number;
   /** The owner pressed Continue: the next helper may knock again although the plan was used up. */
   tryAgain(): void;
+}
+/** TOOLS: server/contacts. The owner edits the list. A name is used only when exactly one person fits. */
+export interface ContactsService {
+  list(): Contact[];
+  /** Everyone who fits this name. Empty when nobody does. */
+  fit(said: string): Contact[];
+  /** The one person who fits, or undefined when none or several do. */
+  one(said: string): Contact | undefined;
+  emails(): string[];
 }
 /** TOOLS: server/memory */
 export interface MemoryService {
@@ -115,5 +125,5 @@ export interface OverlayService {
 }
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; contacts: ContactsService;
 }

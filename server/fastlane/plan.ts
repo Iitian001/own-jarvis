@@ -150,7 +150,7 @@ export class Job {
   }
   private async use(name: string, args: Args, by: By): Promise<void> {
     const r = recipe(name); if (!r) throw new Replan(`There is no recipe "${name}".`); const a: Args = { ...args };
-    for (const k of ['phone', 'to']) if (a[k]?.startsWith('@')) { const n = a[k]!.slice(1), p = this.d.people(n).filter((c) => (k === 'phone' ? c.phone : c.email)); if (p.length !== 1) throw new Unsure(p.length ? `Which ${n}?` : `I do not know the ${k === 'phone' ? 'number' : 'email address'} of ${n}. Tell me once and I will remember it.`); a[k] = (k === 'phone' ? p[0]!.phone : p[0]!.email)!; a.name = p[0]!.names[0]!; }
+    for (const k of ['phone', 'to']) if (a[k]?.startsWith('@')) { const n = a[k]!.slice(1), p = this.d.people(n).filter((c) => (k === 'phone' ? c.phone : c.email)); if (p.length !== 1) throw new Unsure(p.length ? `Which ${n}?` : `I do not know the ${k === 'phone' ? 'number' : 'email address'} of ${n}. Save them on the Contacts page.`); a[k] = (k === 'phone' ? p[0]!.phone : p[0]!.email)!; a.name = p[0]!.names[0]!; }
     let url: string; try { url = r.url(a); } catch (e) { throw new Replan(`Recipe ${name}: ${e instanceof Error ? e.message : 'bad arguments'}`); }
     await this.step({ do: 'open', url, built: true }, by); this.last = r.final ? { ...r.final(a), args: { recipe: name, ...a }, ...(name.startsWith('whatsapp.') ? { stop: (l: Look) => signedOut('whatsapp', l) } : {}) } : undefined;
   }

@@ -19,3 +19,4 @@ export * from './prove.ts';
 export * from './improve.ts';
 export * from './mail.ts';
 export * from './protocols.ts';
+export * from './contacts.ts';

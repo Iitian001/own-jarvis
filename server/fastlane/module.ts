@@ -37,8 +37,9 @@ const belongs = (text: string, at: number, full: string, value: string): boolean
   const end = at + full.length, v = text.indexOf(value), of = /^(?:['\u2019]s?|\s+(?:ki|ka|ke|की|का|के)(?=\s))\s*([\p{L}\p{M}-]+)/iu.exec(text.slice(end)); if (of && !LABEL.test(of[1]!)) return false;
   return (text.slice(v > at ? end : v + value.length, v > at ? v : at).match(/\p{Lu}[\p{L}-]*/gu) ?? []).every((w) => LABEL.test(w));
 };
-/** A person's number or address from what the owner told Jarvis to remember. Used only when exactly one fits; the owner sees it before anything is sent. */
+/** A person's number or address from the contact list the owner edits, or from memory when the list has nobody who fits. Used only when exactly one fits; the owner sees it before anything is sent. WhatsApp is never scraped. */
 export function people(ctx: ModuleContext, name: string): Contact[] {
+  const book = ctx.services.tryGet('contacts'); if (book?.fit) { const hit = book.fit(name); if (hit.length) return hit.map((c) => ({ names: [...new Set([c.name, ...c.nicknames])], ...(c.phone ? { phone: c.phone } : {}), ...(c.email ? { email: c.email } : {}) })); }
   const n = name.toLowerCase().trim(), mem = ctx.services.tryGet('memory'); if (!mem || n.length < 2) return []; const out = new Map<string, Contact>();
   for (const m of mem.recall(`${name} phone number email`, 12)) {
     const at = m.text.toLowerCase().search(new RegExp(`(?<!\\p{L})${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\p{L})`, 'u')); if (at < 0) continue;

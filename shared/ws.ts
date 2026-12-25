@@ -84,6 +84,7 @@ export type ServerEvent =
   | { type: 'stopped'; why: string }
   // parts
   | { type: 'memory.changed'; action: 'saved' | 'updated' | 'forgotten'; id: string; text?: string; /** 'corrections' = a lesson */ area?: MemoryArea; /** freshly learned: show "Saved" with Undo (POST /api/memory/:id/undo) */ fresh?: boolean }
+  | { type: 'contacts.changed' }
   | { type: 'schedule.changed' }
   | { type: 'reminder'; jobId: string; slot: number; title: string; text: string; late: boolean }
   | { type: 'nudge'; id: string; level: 'badge' | 'card' | 'spoken'; text: string; topic: string }
