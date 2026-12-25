@@ -17,11 +17,12 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps` and `work/honest-done`. More branches will join it later. `main` is unchanged.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done` and `work/routines`. More branches will join it later. `main` is unchanged.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
 - **Cloud:** Honest Done check: `work/honest-done`.
+- **Cloud:** Named routines: `work/routines`.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -40,13 +41,18 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 ## 🟡 Half done, each on its own branch
 The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/more-apps` is a Linux pass on top of `main`.
 
-### 1. Protocols: one sentence starts many things. Branch `work/protocols`
-"When I say work mode, open Chrome, VS Code and Spotify ..."
-- [x] Shapes and rules (`shared/protocols.ts`), saving (`store.ts`), reading the owner's sentence (`words.ts`), running side by side (`run.ts`), starting by itself (`starts.ts`), clean desk with Undo (`sort.ts`), ready-made ones (`ready.ts`)
-- [ ] `server/protocols/module.ts` and its line in `server/main.ts`: nothing calls the files above yet
-- [ ] The page: list, make, change, try without effect, run, delete
-- [ ] Tests (there are none yet), then one sentence that opens and places several programs on real Windows
-- [ ] Try to break it: a start by itself never sends, pays, deletes or takes the mouse from the owner
+### 1. Named routines: one sentence starts many things. Branch `work/routines`
+"When I say work mode, open Chrome, VS Code and Spotify ..." **Built from `work/protocols`, ready to try on the laptop. Nobody ran it on Windows yet.** On Linux the tests (`tests/protocols`) passed on a pretend desktop, and the Routines page was opened.
+- [x] Registered (`server/protocols/module.ts`). `server/brain/chat.ts` asks it before the fast lane, only with the owner's own words
+- [x] Make by saying it (English, Hinglish), see the steps, "yes" or "no". Steps the rules do not know go to the model once (`draft.ts`); what it writes is read by the same rules
+- [x] By voice or text: run, "try work mode", "what does work mode do", "add paint to work mode", "remove ...", "start work mode every weekday at 9", "never start work mode by itself", "turn on the good night routine", "delete work mode" (asks)
+- [x] Several tasks in one sentence without saving: up to 30, programs start together, also without commas when every name is known
+- [x] Page "Routines": make, change as lines, try without effect, run, on and off, delete, earlier runs. The steps of what runs now stand over the input on every page, with Stop and Undo
+- [x] Starts by itself: time, laptop start, wake, program opens or closes, battery, charger, download, network. A start by itself never takes the mouse, and never sends, pays, deletes, closes or sorts. Volume, brightness, music, speaking and the briefing still run
+- [x] Tools for the chat model: `do_together`, `protocol_list`, `protocol_run`, `protocol_draft`. They refuse once the chat has seen outside text. Outside text cannot create or approve a routine
+- [x] Ported from `work/protocols` and tightened: a start by itself used to wait for the mouse and then take the screen
+- [ ] On the laptop: windows really land left and right; start with Windows "fast startup" (read from the Windows log); wake after sleep; network names; brightness and lock
+- [ ] A timer or reminder as a step; choosing between two programs of the same name by voice; a "say it again differently" for a draft (today: change it on the page)
 
 ### 2. Workshop and council. Branch `work/workshop`
 "Build me a website for my shop." "Ask the council whether I should ..."
@@ -78,7 +84,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Owner's Windows laptop: real programs and real sites in the list below
 
 ### 6. Integration. Branch `grok-research`
-- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps` and `work/honest-done` joined on `grok-research`. Conflicts were only in `docs/PLAN.md`; every feature from those branches is kept. Not joined into `main`.
+- [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done` and `work/routines` joined on `grok-research`. Conflicts were only in `docs/PLAN.md`; every feature from those branches is kept. Not joined into `main`.
 - [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
 
 ## ⬜ Faults that are known

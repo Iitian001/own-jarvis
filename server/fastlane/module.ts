@@ -48,6 +48,8 @@ export function people(ctx: ModuleContext, name: string): Contact[] {
   }
   return [...out.values()];
 }
+/** What the lane lends to server/protocols: what is on this laptop and open now, and a worker for single steps without any model. One per running app. */
+export const lanes = new WeakMap<object, { context(fresh: boolean): Promise<Ctx>; job(run: RunHandle, text: string, signal: AbortSignal): Job }>();
 type Spec = { key: string; lines: AsyncIterable<string>; ctl: AbortController };
 
 export default defineModule({
@@ -125,6 +127,7 @@ export default defineModule({
       c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
+    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose }, { run, text, signal }) });
     ctx.services.provide('fastlane', {
       tryHandle: handle,
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
