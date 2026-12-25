@@ -20,7 +20,7 @@ fn e(s: impl Into<String>) -> Value { json!({"err": s.into()}) }
 fn print(act: &str, i: Option<&Item>, h: isize, w: &win::Info, extra: &str) -> Value {
     let (path, pkg) = win::behind(w, i.map(|i| i.pid).unwrap_or(0));
     // The ribbon of the older Paint gives every button a new number at each look. There the same name in the same place of the same window counts.
-    let old = w.class == "MSPaintApp" && pkg.is_empty() && path.to_lowercase().ends_with("\\windows\\system32\\mspaint.exe");
+    let old = pkg.is_empty() && path.to_lowercase().ends_with("\\windows\\system32\\mspaint.exe");
     let cid = i.map(|i| if old { json!([i.rect.left, i.rect.top, i.rect.right, i.rect.bottom]) } else { json!(i.id) });
     json!({"act":act,"name":i.map(|i| i.name.as_str()).unwrap_or(""),"role":i.map(|i| i.role).unwrap_or(""),"cid":cid,"app":w.app,"path":path,"pkg":pkg,"win":w.title.trim_start_matches(['*',' ']),"hwnd":h,"pid":w.pid,"what":extra})
 }
