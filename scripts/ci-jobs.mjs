@@ -27,4 +27,4 @@ const JOBS = [
 const command = (j, exists) => { if (j.run) return j.run; const f = [j.file, `${j.file}.ts`, `${j.file}.mjs`].find((x) => /\.(ts|mjs)$/.test(x) && exists(x)); return f ? `node --import tsx ${f}` : ''; };
 export function jobs(changed, exists = (f) => fs.existsSync(path.join(root, f)), full = false) { return JOBS.filter((j) => (full || !j.byHand) && (!changed || changed.some((f) => j.when.test(f) || (BASE.test(f) && !/^tests\/windows\//.test(f))))).map((j) => ({ name: j.name, run: command(j, exists), ...(j.os ? { os: j.os } : {}) })).filter((j) => j.run); }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) console.log(JSON.stringify(ONLY ?? jobs(['all', 'full'].includes(process.argv[2]) ? null : fs.readFileSync(0, 'utf8').split(/\r?\n/).filter(Boolean), undefined, process.argv[2] === 'full')));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) console.log(JSON.stringify(jobs(['all', 'full'].includes(process.argv[2]) ? null : fs.readFileSync(0, 'utf8').split(/\r?\n/).filter(Boolean), undefined, process.argv[2] === 'full')));
