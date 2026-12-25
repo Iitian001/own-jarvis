@@ -220,6 +220,22 @@ Keep a short plan with a finish test. Done only when that test passed on what th
 - [x] Background ChatGPT use stays off until the owner turns it on. No call to `chatgpt.com/backend-api`
 - [ ] Owner tries a spoken turn and a memory question on the laptop with a real ChatGPT sign-in
 
+### 21. Journal: what was asked, how it went, why not, how long. Branch `work/journal`
+SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Linux with a practice AI and a pretend desk; never run on Windows.**
+- [x] A line holds: time, typed / spoken / by itself, the sentence, the way (instant, recipe, plan, protocol, chat, mission), the result, the reason in Jarvis's own words, times in total and per step, programs, Jarvis's version, links to run and chat. For speech also what was heard. Said again or corrected within a minute is noted. A crash in the middle becomes a line at the next start
+- [x] Written after the answer (`collect.ts` only listens to the event bus). Measured on Linux: far below 1 ms in the instant lane
+- [x] Never private chats. Typed text, messages, passwords, codes and keys are cut out before anything is saved (`words.ts`)
+- [x] 30 days, at most 10,000 lines or about 5 MB; older ones become numbers per day, kept 400 days. Deleting a chat deletes its lines. One switch with "learn"
+- [x] Page "Journal": search, filters, the last 7 days, before and after an update, delete a line, a day or all. "What went wrong today", "show me the journal", "aaj kya galat hua", "journal dikhao"
+- [x] The Improve page gets ideas from it: failed or not understood twice, said again, or broken by an update. A goal only from the owner's own whole sentences
+- [x] A report: the button on the page, or `npm run report`. Masked by a list of allowed words. Nothing sends it, git ignores it
+- [x] Second look by somebody who tried to break it (`tests/journal/holes.test.ts`). Repaired: a password said in front of the word ("swordfish is my password"), spelled-out numbers, Hindi digits and Hindi messages, the last words heard by voice, bare answers to "what should I write?", "write my ..." as text, everyday words of a window's name or of typed text in the steps, private chats that start several tasks at once, notes with message texts in them, lines of the same moment missing on the page
+- [x] Deleted is gone everywhere: the line, "you then said" in the line before, the ideas and notes from it, and reports written after it. Notes that have nothing to do with it stay
+- [ ] On the laptop: use it for a day, then look at the lines. Is something in there that should not be? Is a reason empty or of no use?
+- [ ] What the rules for cutting out cannot know: private things said as a normal order or question ("create a folder named Divorce") stay readable in the journal. The masked report hides them
+- [ ] A chat answer that was wrong counts as "done" unless the owner says it again or corrects it. Speech that Jarvis did not take as meant for it is not written down
+- [ ] Deleted lines stay up to 7 days in the daily copies of the database (`<data>/backups`)
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

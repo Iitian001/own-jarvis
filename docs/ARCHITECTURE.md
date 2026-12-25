@@ -34,6 +34,7 @@ The page knows it is in the program by `web/src/lib/app.ts` and can say two thin
 | ROUTINES | `server/protocols`, `web/src/views/protocols`, `web/src/parts/doing.tsx` | | protocols, protocol_runs | `protocols` |
 | MAIL | `server/mail`, `web/src/views/settings/mail.tsx` | | mail_accounts, mail_out | `mail` |
 | IMPROVE | `server/improve`, `web/src/views/improve`, `scripts/start.mjs`, `scripts/changeable.mjs` | | none, it keeps files in `<data>/versions` | `improve` |
+| JOURNAL | `server/journal`, `web/src/views/journal`, `scripts/report.mjs` | | `journal`, `journal_days` (in `server/core/schema.ts`) | `journal` |
 | UI | everything else in `web/` | | | |
 
 Put your tests in `tests/<your part>/`. Edit only your folders. `shared/` changes: small and additive, never rename.

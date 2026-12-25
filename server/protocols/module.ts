@@ -106,7 +106,7 @@ create table protocol_runs(id text primary key, protocol_id text not null, start
       async tryHandle(o): Promise<FastResult> {
         if (ctx.safety.state.halted || !o.text.trim() || o.text.length > 2000) return { handled: false }; const t0 = performance.now(), ms = (): number => Math.round((performance.now() - t0) * 10) / 10;
         try { const r = await answer(o); return r ? { handled: true, lane: 'protocol', ...r, ms: ms() } : { handled: false }; }
-        catch (e) { if (o.signal.aborted) return { handled: true, lane: 'protocol', say: 'Stopped.', ok: false, ms: ms() }; if (e instanceof GateRefused) return { handled: true, lane: 'protocol', say: e.code === 'owner' ? 'Okay, I did not do it.' : e.message, ok: false, ms: ms() }; ctx.log.error('[protocols]', e); return { handled: true, lane: 'protocol', say: `That did not work: ${why(e)}`, ok: false, ms: ms() }; }
+        catch (e) { if (o.signal.aborted) return { handled: true, lane: 'protocol', say: 'Stopped.', ok: false, why: 'stopped', ms: ms() }; if (e instanceof GateRefused) return { handled: true, lane: 'protocol', say: e.code === 'owner' ? 'Okay, I did not do it.' : e.message, ok: false, ...(e.code === 'owner' ? { why: 'no' as const } : {}), ms: ms() }; ctx.log.error('[protocols]', e); return { handled: true, lane: 'protocol', say: `That did not work: ${why(e)}`, ok: false, ms: ms() }; }
       },
     });
 

@@ -19,6 +19,9 @@ const tokens = (s: string): string => (!s.includes('eyJ') ? s : s.replace(/[\w.-
   for (let i = 0; i < p.length; i++) { const at = i + 2 < p.length && p[i + 1]!.length >= 8 && p[i + 2]!.length >= 8 ? p[i]!.search(/\beyJ[\w-]{8}/) : -1; if (at < 0) out.push(p[i]!); else { out.push(p[i]!.slice(0, at) + '[hidden]'); i += 2; } } return out.join('.');
 }));
 
+/** Keys and tokens known by their shape. For places that do not have the saved ones, such as "npm run report". */
+export const hideShapes = (s: string): string => { for (const [re, to] of SHAPES) s = s.replace(re, to); return tokens(s); };
+
 /** JSON text without secrets. Each text is cleaned by itself first: cleaned as one piece, a key with a quote in it stays, and a cut-off key can take the closing quotes with it. */
 export function cleanJson(v: unknown, redact: (s: string) => string): string {
   const walk = (x: unknown): unknown => (typeof x === 'string' ? redact(x) : Array.isArray(x) ? x.map(walk) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [redact(k), walk(y)])) : x);
@@ -86,7 +89,6 @@ export class Secrets {
   /** Use on anything that goes to a log, the audit, a model or the page. */
   redact(s: string): string {
     for (const k of this.known) if (s.includes(k)) s = s.replaceAll(k, '[hidden]');
-    for (const [re, to] of SHAPES) s = s.replace(re, to);
-    return tokens(s);
+    return hideShapes(s);
   }
 }
