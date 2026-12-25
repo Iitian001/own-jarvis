@@ -23,6 +23,12 @@ export interface HandsApi {
   close(): void;
 }
 export type HandsOptions = { bin: string; track?: <P extends ChildProcess>(p: P) => P; /** tests under Wine */ wrap?: string; skipCheck?: boolean; allowed?: () => boolean; /** one line for each end of the helper or the watcher; never what is on the screen */ log?: (line: string) => void; /** how long to keep trying before it is called a failure, ms */ patience?: number };
+/** Office is driven by AutomationId on the screen, never by COM. Quit and macros are refused even if a COM path is asked for. */
+export function refuseCom(m: Msg): Msg {
+  const id = String(m.progid ?? ''), path = JSON.stringify(m.path ?? []);
+  if (/^(Word|Excel|PowerPoint|Outlook)\.Application$/i.test(id) || /\b(Quit|Run|Macro)\b/i.test(path)) return { err: 'office_com', msg: 'I do not use Office COM automation, I do not quit workbooks, and I do not run macros.' };
+  return { err: 'office_com', msg: 'I do not use Office COM automation.' };
+}
 /** Writes to screen-helper.log in the data folder's logs. Kept small. */
 export const LOG = 'screen-helper.log';
 export function helperLog(dir: string): (line: string) => void {
@@ -137,6 +143,7 @@ export class Hands extends EventEmitter implements HandsApi {
     this.live = true; this.reborn = false; return { task: this.task, ...m };
   }
   ask(op: string, m: Msg = {}, ms = 30_000): Promise<Msg> {
+    if (op === 'com') return Promise.resolve(refuseCom(m));
     if (op === 'stop') this.live = false; else if (op === 'pause') { this.asked = true; this.blind = false; } else if (op === 'resume' || (op === 'task' && !(m.on && this.live && this.reborn))) this.asked = this.blind = false; else if (op === 'config') { this.config = { ...this.config, ...m }; this.w?.stdin?.write(JSON.stringify(m) + '\n'); } else if (op === 'arm') { this.w?.stdin?.write(JSON.stringify({ arm: m.on === true }) + '\n'); }
     return this.send(op, m, ms);
   }

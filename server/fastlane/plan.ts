@@ -14,6 +14,7 @@ import { pick, sim } from './text.ts';
 import { fieldsMatch, loaded, type Filled } from './pages.ts';
 import { signedOut, Unsure, Web } from './web.ts';
 import { DeskChat, useDesktopChat } from './desk.ts';
+import { Office, officeRefuse, type OfficeAct } from './office.ts';
 import type { ChatApp } from './maps.ts';
 
 export const PLAN_RULES = `You turn the owner's words into screen steps for a Windows laptop. Answer ONLY with steps, one per line, no other text.
@@ -26,6 +27,9 @@ chat SERVICE NAME = TEXT   write to the chat with exactly this name in whatsapp,
 open https://...      open a web address (only one you are sure exists)
 use RECIPE k="v"      a prepared address, best when one fits: ${Object.entries(RECIPES).map(([k, r]) => `${k}${r.about ? ` (${r.about})` : ''}`).join(', ')}. For a saved person write phone="@Name" or to="@Name".
 finish                press the final button of the mail, message or event prepared by the last "use". The owner is asked first.
+office word type TEXT     type in the Word document, found by AutomationId, then read it back
+office excel cell B4 = TEXT   put text in that Excel cell through the Name Box and formula bar, then read it back
+office word font 14       set font size by the FontSize id, then read it back
 press NAME            press a control by its exact visible name
 fill NAME = TEXT      put text into a field. fill * = TEXT writes where the cursor is
 key CHORD             like ctrl+f, tab, enter, pagedown
@@ -46,8 +50,8 @@ export class Job {
   /** Fields this job typed, until something else happens that can empty them. */ private filled: Filled[] = [];
   /** The owner's own words. For a job the chat model wrote, that is not the text of the job: words of the model never count as the owner's. */ private ownerText: string;
   /** The steps after the running one, as far as they are single steps in the same place. */ private ahead?: () => Promise<Step[]>;
-  private desk: DeskChat;
-  constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; const who = (by: By) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }); this.web = new Web({ control: d.control, who }); this.desk = new DeskChat({ control: d.control, who, prefer: d.prefer }); }
+  private desk: DeskChat; private office: Office;
+  constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; const who = (by: By) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }); this.web = new Web({ control: d.control, who }); this.desk = new DeskChat({ control: d.control, who, prefer: d.prefer }); this.office = new Office({ control: d.control, who }); }
   private who(by: By): Who { return { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }; }
   private async step(s: Step, by: By): Promise<unknown> {
     if (s.do !== 'type') this.filled = []; // a later step can empty a field; only the typing itself is checked again at the end
@@ -80,6 +84,8 @@ export class Job {
       case 'closeSite': this.page = undefined; this.saidBack = await this.web.close(a.id, by); return;
       case 'play': this.page = undefined; this.filled = []; this.saidBack = await this.web.play(a.q, by, () => this.d.tool('media', { do: 'pause' })); this.fromPage = true; return;
       case 'chat': this.filled = []; this.saidBack = (a.service === 'teams' || await useDesktopChat(this.d.control, a.service as ChatApp, this.d.prefer)) ? await this.desk.chat(a, by) : await this.web.chat(a as { service: 'whatsapp' | 'telegram'; name: string; text: string }, by); return;
+      case 'office': { const no = officeRefuse(this.ownerText); if (no) throw new Refused('block', no); this.filled = []; this.saidBack = await this.office.run(a as OfficeAct, by); return; }
+      case 'officeBan': throw new Refused('block', a.why);
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
       case 'press': await this.named(a, by); return;
       case 'type': await this.named(a, by); return this.held(a);
@@ -199,6 +205,9 @@ export class Job {
     if (R(/^open (\S+)$/)) { await this.step({ do: 'open', url: m![1]! }, by); return this.shown(); }
     if (R(/^site (.+?)(?: = (.+))?$/)) { const x = siteNamed(asked(m![1]!).name); if (!x) throw new Replan(`I do not know the site "${m![1]!.slice(0, 60)}". Use its address, or a search.`); await this.site(x.id, m![2], by); return this.shown(); }
     if (R(/^play (.+)$/)) { await this.use('youtube.search', { q: m![1]! }, by); await this.shown(); return this.act({ do: 'play', q: m![1]! }, by); } if (R(/^chat (whatsapp|telegram|teams) (.+?) = (.+)$/i)) return this.act({ do: 'chat', service: m![1]!.toLowerCase() as ChatApp, name: m![2]!, text: m![3]! }, by);
+    if (R(/^office word type (.+)$/)) return this.act({ do: 'office', app: 'word', act: 'type', text: m![1]! }, by);
+    if (R(/^office excel cell ([A-Za-z]{1,3}[1-9]\d{0,6}) = (.*)$/)) return this.act({ do: 'office', app: 'excel', act: 'cell', cell: m![1]!.toUpperCase(), text: m![2]! }, by);
+    if (R(/^office (word|excel) font (\d{1,2}(?:\.\d)?)$/)) return this.act({ do: 'office', app: m![1]! as 'word' | 'excel', act: 'font', size: m![2]! }, by);
     if (R(/^press (.+)$/)) return this.named({ do: 'press', at: { name: m![1]! } }, by); if (R(/^fill \* = (.*)$/)) { await this.step({ do: 'type', text: m![1]! }, by); return this.held({ do: 'type', text: m![1]! }); }
     if (R(/^fill (.+?) = (.*)$/)) { await this.named({ do: 'type', into: { name: m![1]! }, text: m![2]! }, by); return this.held({ do: 'type', into: { name: m![1]! }, text: m![2]! }); } if (R(/^key (.+)$/)) return void (await this.step({ do: 'keys', chord: m![1]! }, by));
     if (R(/^scroll (-?\d+)$/)) return void (await this.step({ do: 'scroll', dy: Math.max(-5000, Math.min(5000, +m![1]!)) }, by)); if (R(/^say (.+)$/)) { this.saidBack = m![1]!; return; }

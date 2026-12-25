@@ -7,13 +7,15 @@ import type { Args } from './recipes.ts';
 import { BROWSERS } from '../screen/types.ts';
 import { address, asked, choose, flat, isApp, searchUrl, siteNamed, SITES, type Choice } from './sites.ts';
 import { programs } from './programs.ts';
+import { officeRefuse } from './office.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
 export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
   | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
   | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: ChatService; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
-  | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number };
+  | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number }
+  | { do: 'office'; app: 'word' | 'excel'; act: 'type'; text: string } | { do: 'office'; app: 'excel'; act: 'cell'; cell: string; text: string } | { do: 'office'; app: 'word' | 'excel'; act: 'font'; size: string } | { do: 'office'; app: 'word' | 'excel'; act: 'bold' } | { do: 'office'; app: 'excel'; act: 'goto'; cell: string } | { do: 'officeBan'; why: string };
 export type Service = 'whatsapp' | 'telegram';
 export type ChatService = Service | 'teams';
 export type Contact = Named & { phone?: string; email?: string };
@@ -131,6 +133,8 @@ function choice(t: string): Hit {
 
 function single(t: string, raw: string, x: Ctx): Hit {
   let m!: RegExpMatchArray; const R = (re: RegExp): boolean => { const k = t.match(re); if (k) m = k; return !!k; };
+  const banned = officeRefuse(t); if (banned) return one([{ do: 'officeBan', why: banned }], 'office');
+  const office = officeWords(t, raw, x); if (office) return office;
   if (R(/^(?:turn |put |set )?(?:the )?volume (?:to |at )?(\w+(?: hundred)?)(?: percent| %|%)?$/) && num(m[1]!) !== undefined && num(m[1]!)! <= 100) return one([{ do: 'volume', level: num(m[1]!)! }], 'volume');
   if (R(/^(?:turn )?(?:the )?(?:volume|sound|awaaz|awaz) (?:thoda |thodi )?(up|down|kam|badhao|badha do|kam karo|kam kar do)(?: karo| a (?:bit|little))?$/) || R(/^(increase|raise|lower|decrease|reduce) (?:the )?(?:volume|sound)$/) || R(/^turn (up|down) (?:the )?(?:volume|sound)$/) || R(/^(?:turn|make) it (up|down|louder|quieter|softer)(?: a (?:bit|little))?$/) || R(/^(louder|quieter|softer)$/)) return one([{ do: 'volume', by: /up|badha|incr|raise|loud/.test(m[1]!) ? 10 : -10 }], 'volume');
   if (R(/^(?:open|launch|start|use) (?:up )?(?:the |my )?calc(?:ulator)?(?: app)? (?:and then|and|then|to) (?:work out |calculate |compute |do |find |type |enter |solve )?(.+?)(?: (?:in|on|with) it| there)?$/) || R(/^(?:work out|calculate|compute|do|solve) (.+?) (?:in|on|with|using) (?:the |my )?calc(?:ulator)?(?: app)?$/) || R(/^(add .+?) (?:in|on|with|using) (?:the |my )?calc(?:ulator)?(?: app)?$/)) { const a = sum(m[1]!); if (a && (x.apps.some((n) => /^calculator$/i.test(n)) || x.open.some((w) => w.names.includes('calculator')))) return one([a], 'sum'); }
@@ -173,6 +177,23 @@ function single(t: string, raw: string, x: Ctx): Hit {
   if (R(/^(?:create|show(?: me)?) (.+)$/)) { const h = opening(m[1]!, x); return h?.kind === 'do' ? h : null; }
   return null;
 }
+/** Word and Excel sentences that name the document work. The screen job finds controls by AutomationId and reads the value back. */
+function officeWords(t: string, raw: string, x: Ctx): Hit {
+  const front = x.open.find((w) => !w.mine), wordOn = !!front && /^(winword|word)(\.exe)?$/i.test(front.app), excelOn = !!front && /^excel(\.exe)?$/i.test(front.app);
+  let m!: RegExpExecArray; const R = (re: RegExp): boolean => { const k = re.exec(t); if (k) m = k; return !!k; };
+  if (R(/^(?:in |into )?(?:microsoft )?word[,:]? (?:type|write) (.+)$/) || R(/^(?:type|write) (.+) (?:in|into) (?:microsoft )?word$/) || (wordOn && R(/^(?:type|write) (.+) (?:in|into) (?:the |this )?(?:document|word)$/))) {
+    const text = asSaid(raw, m[1]!); return text ? one([{ do: 'office', app: 'word', act: 'type', text }], 'office') : null; }
+  if (R(/^(?:put|type|write|enter) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})(?: (?:in|of|on) (?:microsoft )?excel)?$/) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:put|type|write) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)) {
+    const text = asSaid(raw, m[1]!), cell = m[2]!.toUpperCase(); return text ? one([{ do: 'office', app: 'excel', act: 'cell', cell, text }], 'office') : null; }
+  if ((excelOn || /\bexcel\b/.test(t)) && (R(/^(?:go to|select|jump to) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})(?: (?:in|on) (?:microsoft )?excel)?$/) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:go to|select) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)))
+    return one([{ do: 'office', app: 'excel', act: 'goto', cell: m[1]!.toUpperCase() }], 'office');
+  if (R(/^(?:set |change )?(?:the )?font size (?:to |at )?(\d{1,2}(?:\.\d)?)(?: (?:in|on) (?:microsoft )?(word|excel))?$/) && (m[2] || wordOn || excelOn))
+    return one([{ do: 'office', app: (m[2] as 'word' | 'excel') ?? (excelOn ? 'excel' : 'word'), act: 'font', size: m[1]! }], 'office');
+  if ((wordOn || excelOn || /\b(word|excel)\b/.test(t)) && R(/^(?:make (?:it|this|the selection) )?bold(?: (?:in|on) (?:microsoft )?(word|excel))?$/))
+    return one([{ do: 'office', app: (m[1] as 'word' | 'excel') ?? (excelOn ? 'excel' : 'word'), act: 'bold' }], 'office');
+  return null;
+}
+
 export function instant(raw: string, x: Ctx): Hit {
   if (STOP.test(raw.trim())) return { kind: 'stop' };
   const bare = /^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+(.+?)\W*$/i.exec(raw)?.[1]; if (bare && siteNamed(bare, true)) return service(clean(bare), x); // "Jarvis, YouTube"
