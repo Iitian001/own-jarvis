@@ -11,6 +11,7 @@
 | Start, stop, sign-in link, keys kept by Windows | ✅ | Windows, every push; laptop on 24 Dec |
 | Jarvis in its own window: set up, page shown, nothing opened in a browser, crash, hang, second start, close, quit, start with Windows on and off, remove | ✅ | Windows (`app-live.ts`, with pictures). Not yet on the laptop |
 | The window lets no other page in; links open in the normal browser; microphone only for our page | ✅ | Windows, with a page that tries to get out and a pretend microphone |
+| Camera still: click, one photo, camera off, picture like a paste | 🟡 | Linux page with Chromium's fake camera. The Windows window allowing the camera is built, not run here |
 | The window after trouble: no link at first, a page that breaks off, another program on our port, a frozen server, six starts at once, Quit right after a start, damaged settings, an old Jarvis in a terminal | ✅ | Windows (`app-live.ts`) |
 | The page keeps running and gets sound while the window is closed | ✅ | Windows, 15 seconds with a pretend microphone. "Hey Jarvis" itself was not said |
 | ChatGPT sign-in from the window opens the normal browser | 🟡 | Windows, with a pretend sign-in page |
@@ -57,5 +58,6 @@
 8. **Improve:** open Improve, write: Understand "hide everything" at once. Read the question, Allow once, wait, Restart now. Then press Go back. Your chats must still be there. If the page ever stays empty: `npm start -- --previous`.
 9. **Agents:** "compare three phones under 30,000 rupees" and look at Swarm.
 10. **Hands off the mouse, about two minutes:** `node --import tsx tests/windows/hands-selftest.ts` and `node --import tsx tests/windows/screen-live.ts`.
+11. **Camera still:** in the Jarvis window, press the camera button. One photo must land in the composer. The camera light must go off. Send it: Jarvis should see a picture. There must be no live camera view.
 
 If something fails, copy the text of the message (no passwords, codes or keys) and send it to Claude.

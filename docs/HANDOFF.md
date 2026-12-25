@@ -10,7 +10,7 @@ Close the running Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`
 ## Rules that are easy to break
 - **The program (`native/windows-app`, `scripts/app.mjs`)** is copied to `<data>/app`, so `git pull` can replace the file in `native/bin`. It runs `scripts/start.mjs` with `JARVIS_APP=1` and holds its input open: when that input closes, the server leaves by itself. Never give the server's child processes that input.
 - Refusing a navigation in WebView2 is too late: the first request is already out (seen on real Windows). So the window answers a page request to another address itself, and looks up no names. For frames that is not enough: there only `frame-src` in `server/core/http.ts` stops the first request. Keep all three, and the check in `tests/windows/app-live.ts`.
-- The window opens a page at our own port only while Windows says that the process in `run.json` holds that port. After a crash another program could take it, and with it the page's sign-in and the microphone.
+- The window opens a page at our own port only while Windows says that the process in `run.json` holds that port. After a crash another program could take it, and with it the page's sign-in, the microphone and the camera.
 - What fails is always tried again: no link, a page that breaks off, WebView2 that does not start, the icon at sign-in. A new way to fail in `ui.rs` needs a way back too, because nobody looks at a hidden window.
 - `jarvis.exe` ends only its own Node processes. The owner's editor, opened through Jarvis, may run the same `node.exe`; `left()` in `keeper.rs` tells them apart.
 - Our own window is known by its program (`OWN_APP` in `server/screen/types.ts`), whatever its title says. Nothing is pressed in it.
@@ -33,7 +33,7 @@ Close the running Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`
 2. A race against Skydive on the same tasks. Only then say which is faster.
 3. A closed box around new code after the yes (today it runs with the owner's normal Windows rights).
 4. Microsoft sign-in for Outlook mail. A quoted older mail in replies.
-5. Not built: phone access, camera, coding helper, council, world map.
+5. Not built: phone access, coding helper, council, world map. Camera still is on `work/camera-still`: click, one photo, camera off. No live camera.
 
 ## MUST READ: `docs/research/challenge.md` overrides the older reports
 Its rulings are requirements for the app, and integration and attack work must check every one:

@@ -14,7 +14,7 @@ Page (web/)  --- HTTP /api/* + WebSocket /ws --->  server/core  (session, gate, 
 |---|---|
 | `keeper.rs` | Starts `scripts/start.mjs` hidden, writes its output to `logs/app.log` (2 MB, one old file), asks every 15 s whether it answers, starts it again after 1, 2, 5, 15, 30, 60, 120, 300 s |
 | `net.rs` | Asks for the sign-in link. First Windows must say that the port belongs to the process named in `run.json` |
-| `web.rs` | The page in WebView2. Only our own address; links go to the normal browser; microphone yes, everything else no |
+| `web.rs` | The page in WebView2. Only our own address; links go to the normal browser; microphone and camera yes for that page, everything else no |
 | `ui.rs` | Window, icon and menu next to the clock, Ctrl+Alt+J, sleep and shutdown |
 | `setup.rs`, `conf.rs`, `main.rs` | Start entries, settings (`app/settings.json`), one copy per data folder |
 

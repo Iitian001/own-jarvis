@@ -17,6 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
+- **Cloud, this branch:** `work/camera-still` (one photo after a click; camera off after).
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -33,7 +34,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 | **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
 
 ## 🟡 Half done, each on its own branch
-All three hold the newest `main` and pass the type check. None of them can be used yet.
+Each holds the newest `main` and passes the type check. None of them is proven on the laptop yet.
 
 ### 1. Protocols: one sentence starts many things. Branch `work/protocols`
 "When I say work mode, open Chrome, VS Code and Spotify ..."
@@ -60,6 +61,12 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] Screen control must not see it, press it, or count it as something in the way
 - [ ] Pictures and times on real Windows
 
+### 4. Camera still. Branch `work/camera-still`
+The owner clicks, one photo is taken, the camera turns off. The picture is treated like a pasted picture. No live camera, no background camera.
+- [x] Page: camera button, one still, tracks stopped, picture goes into the composer like a paste (`web/src/lib/camera.ts`, `web/src/parts/composer.tsx`)
+- [x] Windows window: camera allowed only for the Jarvis page (`native/windows-app/src/web.rs`)
+- [ ] Tried in `jarvis.exe` on real Windows, with the laptop camera
+
 ## ⬜ Faults that are known
 - [ ] **First: the new Notepad of Windows 11 loses words while Jarvis types** ("Milk and bread" becomes "Milk and"; lines can break in the wrong place). Jarvis notices and says "The field shows something else than I typed." See `native/windows-hands/src/input.rs` and `eyes.rs`; `tests/windows/typing-probe.ts` in the history of `work/programs` measures it. The laptop has this Notepad, so it is the best place to fix it
 - [ ] The Windows 11 check (`programs11`) is red: 6 of its 7 failures are this Notepad, the other is closing Task Manager. The other 12 regular Windows checks were green on 25 Dec
@@ -71,7 +78,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [ ] `tests/improve/slower.test.ts` fails now and then: the same code can measure more than 10% faster. The measurement needs more rounds
 
 ## ⬜ Not started
-Phone access · camera · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)
+Phone access · Outlook sign-in · world map · a race against Skydive (never claim "faster" before)
 
 ## Laptop: only the owner's laptop can prove these
 - [ ] `npm run app`: own window, icon next to the clock, still there after a restart of Windows
@@ -81,6 +88,7 @@ Phone access · camera · Outlook sign-in · world map · a race against Skydive
 - [ ] Move the mouse while Jarvis works: it pauses. Esc twice: it stops
 - [ ] Sleep and wake; a whole day without a stop
 - [ ] Voice with the real microphone
+- [ ] Camera still in the Jarvis window: click, one photo, camera light off, picture in the chat
 - The rest of the list is in `docs/TESTED.md`
 
 ## Tools on the laptop
