@@ -27,7 +27,7 @@ impl Web {
         if self.there() || self.making.replace(true) { return }
         let me = self.clone(); let t = tell.clone(); let o = CoreWebView2EnvironmentOptions::default();
         // The page may speak without a click first, and it keeps hearing "Hey Jarvis" while the window is closed. It never needs the internet, only our server: no other name is even looked up.
-        unsafe { o.set_additional_browser_arguments("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=IntensiveWakeUpThrottling,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1\"".into()); o.set_exclusive_user_data_folder_access(true); }
+        unsafe { o.set_additional_browser_arguments("--remote-debugging-port=9333 --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding --disable-features=IntensiveWakeUpThrottling,msSmartScreenProtection --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1\"".into()); o.set_exclusive_user_data_folder_access(true); }
         let r = unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &HSTRING::from(conf().data.join("app").join("window").as_path()), &ICoreWebView2EnvironmentOptions::from(o), &CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |r, env| {
             let env = match (r, env) { (Ok(()), Some(e)) => e, (r, _) => { me.making.set(false); t(Told::Failed(format!("{r:?}"))); return Ok(()) } };
             let (m, tt, e) = (me.clone(), t.clone(), env.clone());
