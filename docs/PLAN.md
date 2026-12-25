@@ -89,6 +89,8 @@ All of these are changed in the code. Nothing here was seen on Windows yet: a po
 - [x] Base: four groups (Developer, Designer, Security, Founder) as files of the code, a checker, loaded only when needed, parts one at a time, on and off by sentence and on the Skills page, one fitting guide for agents of missions, council and workshop. Tested on Linux with practice models only
 - [x] One skill in each group: `code-review`, `design-craft` (whole, 12 parts), `insecure-defaults`, `idea-check`
 - [ ] The other skills of the four groups
+- [x] Designer group: `design-review`, `accessibility-check`, `posters-and-pictures`, `small-design-system`, `interface-texts` next to `design-craft`. Finding them and loading two of them from the chat is tested with the practice AI; saving a poster as PNG from a page opened from a folder was tried once in Chrome on Linux
+- [ ] Designer group on the laptop: Windows fonts in a poster, the zoom keys and Tab steps of `design-review` and `accessibility-check`, the PowerShell line of `small-design-system`
 - [ ] With the real model: does it load the fitting guide by itself, and are the answers better with it?
 
 ## ⬜ Not started

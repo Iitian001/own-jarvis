@@ -3,7 +3,7 @@ name: design-craft
 title: Design craft
 description: Design, build, review or fix pages, sites, screens, components, motion and design systems that look award-worthy and work properly. The main design guide: one world, a signature interaction, then every state and a real check.
 gives: A page or design with one clear idea and every state done, or a critique with the reasons, and an honest list of what was and was not tried.
-words: build website, make website, create website, design website, website for my, new website, build web page, make web page, design web page, landing page, design home page, portfolio page, portfolio website, page design, app design, design system, design component, redesign, ui design, ux design, dashboard design, scroll animation, page animation, make it look better, looks boring, looks basic, review design, design critique, website banao, design accha karo, page sundar banao
+words: build website, make website, create website, design website, website for my, new website, build web page, make web page, design web page, landing page, design home page, portfolio page, portfolio website, page design, app design, design system, design component, redesign, ui design, ux design, dashboard design, scroll animation, page animation, make it look better, looks boring, looks basic, website banao, design accha karo, page sundar banao
 example: Use design craft to build a website for my ceramics studio
 agents: build, change
 tools: use_skill, build_project, change_project, look_at_project, open_project, project_status, web_search, read_page, open_url, screen_look, screen_do, run_command
