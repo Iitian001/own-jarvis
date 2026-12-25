@@ -142,7 +142,12 @@ export interface JournalService {
   /** The owner deletes this chat: its lines, the ideas from them and later reports go too. */
   forget(conversationId: string): void;
 }
+/** server/media: pictures and videos from the internet */
+export interface MediaService {
+  /** "Download 3 pictures of a burning sky", "open them" right after it: done without a model. Undefined = about something else. */
+  heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string } | undefined>;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; contacts: ContactsService; journal: JournalService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; contacts: ContactsService; journal: JournalService; media: MediaService;
 }

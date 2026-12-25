@@ -236,6 +236,15 @@ SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Lin
 - [ ] A chat answer that was wrong counts as "done" unless the owner says it again or corrects it. Speech that Jarvis did not take as meant for it is not written down
 - [ ] Deleted lines stay up to 7 days in the daily copies of the database (`<data>/backups`)
 
+### 22. Downloads of pictures and videos. Branch `work/media`
+"Download 3 doomsday pictures and a video." Free sources without a key: Wikimedia Commons, NASA, Openverse (`server/media`).
+- [x] Sentences in English and Hinglish, "2 more", "open them", "download this: <address>", and the tool `download_media` for the chat model
+- [x] Saved in Pictures/Jarvis and Videos/Jarvis with `Sources.txt` (title, author, licence, address). Only http(s), nothing from the home network, type checked by the first bytes, limits, never over another file, Stop leaves no half files
+- [x] Pictures proven on Windows 11; the choice for "doomsday" (own scenes such as burning sky, volcano, ruins) was looked at by eye
+- [x] Second look (Linux, the whole app and page, real internet): the owner's own long sentence works without an AI; "do not download https://..." and "... and email it" no longer download; the chat stays at the newest answer when pictures come late; "volcano" no longer brings Mars or leaves
+- [ ] **A video on real Windows**: run the job "media" (`node --import tsx tests/windows/media-live.ts`) once GitHub starts machines again, or say it on the laptop
+- [ ] A library that is busy is left alone for ten minutes; for videos then only NASA is left (space, sun, hurricanes)
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

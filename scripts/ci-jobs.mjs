@@ -18,6 +18,7 @@ const JOBS = [
   { name: 'hands', file: 'tests/windows/hands-selftest.ts', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
   { name: 'watch', file: 'tests/windows/hands-watch.ts', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
   { name: 'gaps', file: 'tests/windows/watch-gaps.ts', byHand: true, when: /^$/ }, // only measures
+  { name: 'media', file: 'tests/windows/media-live.ts', os: 'windows-11-arm', byHand: true, when: /^$/ }, // downloads for real from free services of others, so only when somebody asks for it
   { name: 'attack', file: 'tests/windows/hands-attack', when: /^(native|server\/screen)\/|^tests\/windows\/hands-/ },
   { name: 'screen', file: 'tests/windows/screen-live.ts', when: /^(native|server\/(screen|fastlane|brain|tools))\/|^tests\/windows\/screen-live/ },
   { name: 'uia', file: 'tests/windows/uia-wake-live.ts', when: /^(native|server\/screen)\// },

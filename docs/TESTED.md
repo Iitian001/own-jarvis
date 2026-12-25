@@ -41,6 +41,8 @@
 | Chat maps: WhatsApp Desktop, Telegram Desktop, Teams | 🟡 | Linux, 25 Dec: maps, send asks, history kept off the model, web lane unchanged. Real signed-in apps need the owner's Windows laptop |
 | Linux: open a program or a site from the live page | 🟡 | 25 Dec: the page says "Screen control works on Windows only." Real clicks were not faked |
 | Mail settings page, add a practice account | ❌ on this Linux VM | `tests/mail/page.e2e.ts`: `localhost` goes to IPv6, the practice server listens on 127.0.0.1 |
+| Downloads: 3 doomsday pictures, "doomsday ki 2 photo download karo", one address, "open them", small previews, Sources.txt, mark of the web, Stop, no YouTube, no home network, no page | ✅ | Windows 11, 25 Dec (`media-live.ts`), typed into the real page, with the real internet; the pictures were looked at |
+| Downloads: a video | 🟡 | The one run on Windows brought no video. Repaired since, then seen only on Linux with the real internet, in the whole app: a solar storm (read to the end) and a hurricane from NASA arrive. Videos of Wikimedia Commons (meteor, lightning, volcano) were refused there with "too many requests" for that shared address; whether the laptop gets them is not known. GitHub started no more machines (its spending limit) |
 | Email | 🟡 | Practice mail server |
 | Jarvis improves its own code, restarts, goes back | 🟡 | Windows and Linux, practice AI |
 | "Plan limit reached" message, and going on afterwards | 🟡 | Practice AI |
