@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { HandsApi, Msg } from '../../server/screen/hands.ts';
 
-export type Ctl = { id: number; /** ticked or chosen */ state?: string; /** the helper insists on a yes */ must?: string; role: string; name: string; value?: string; flags?: number; on?: (d: FakeDesk) => void; /** where it is; a column without it */ box?: [number, number, number, number]; /** after text was put in */ onSet?: (d: FakeDesk) => void; /** a press that leaves the screen as it was */ still?: boolean };
+export type Ctl = { id: number; /** ticked or chosen */ state?: string; /** the helper insists on a yes */ must?: string; role: string; name: string; /** AutomationId, when the pretend app gives one */ aid?: string; value?: string; flags?: number; on?: (d: FakeDesk) => void; /** where it is; a column without it */ box?: [number, number, number, number]; /** after text was put in */ onSet?: (d: FakeDesk) => void; /** a press that leaves the screen as it was */ still?: boolean };
 export type FakeWin = { /** fields the helper finds only when it reads the whole form for a question */ deep?: [string, string][]; hwnd: number; app: string; title: string; class?: string; min?: boolean; url?: string; ctl: Ctl[]; focus?: number; path?: string; pkg?: string; /** where the web page is inside the window */ page?: [number, number, number, number] };
 const TEXT = 64, PRESS = 16; /** The list of controls shortens long texts, as the real helper does. The question and the fields in a fact have them whole. */ const clip = (s: string, n: number): string => { const x = s.replace(/[\r\n\t]/g, ' '); return x.length > n ? x.slice(0, n) + '…' : x; };
 type Ticket = { show: string; secret: string; form?: string; asked: boolean; acts: number; until: number };
@@ -22,7 +22,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
     const plus = names === 'digits' ? '+' : names === 'none' ? '' : 'Plus', minus = names === 'digits' ? '-' : names === 'none' ? '' : 'Minus', times = names === 'digits' ? '*' : names === 'none' ? '' : 'Multiply by', div = names === 'digits' ? '/' : names === 'none' ? '' : 'Divide by', dot = names === 'digits' ? '.' : names === 'none' ? '' : 'Decimal separator', eq = names === 'digits' ? '=' : names === 'none' ? '' : 'Equals';
     const w = this.win(names === 'none' ? 'win32calc.exe' : 'CalculatorApp.exe', 'Calculator', [text, ...keys, sign(plus, '+'), sign(minus, '-'), sign(times, '*'), sign(div, '/'), this.btn(dot, () => { show(shown + '.'); fresh = false; }), this.btn(eq, () => { sum(); op = ''; fresh = true; }), this.btn(names === 'none' ? '' : 'Clear', () => { show('0'); op = ''; fresh = true; }), this.btn(names === 'none' ? '' : 'Send feedback')], { pkg: known && names !== 'none' ? 'Microsoft.WindowsCalculator_8wekyb3d8bbwe' : '', path: names === 'none' ? 'C:\\Windows\\System32\\win32calc.exe' : known ? 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_11\\CalculatorApp.exe' : undefined }); return w;
   }
-  btn(name: string, on?: (d: FakeDesk) => void, role = 'button', flags = PRESS): Ctl { return { id: ++this.seq, role, name, flags, on: on ?? ((d) => { d.effects.push(name); }) }; }
+  btn(name: string, on?: (d: FakeDesk) => void, role = 'button', flags = PRESS, aid?: string): Ctl { return { id: ++this.seq, role, name, flags, ...(aid ? { aid } : {}), on: on ?? ((d) => { d.effects.push(name); }) }; }
   edit(name: string, value = '', flags = TEXT): Ctl { return { id: ++this.seq, role: 'edit', name, value, flags }; }
   async ensure(): Promise<void> { if (!this.watching) { this.watching = true; this.emit('watching', {}); } }
   /** How often steady() was asked, and how long it tries. */ steadied = 0; /** lock screen, or a permission window of Windows */ locked = false; patience = 300;
@@ -34,11 +34,12 @@ export class FakeDesk extends EventEmitter implements HandsApi {
 
   private find(s: Msg): Ctl | Msg {
     const w = this.front; if (!w) return { err: 'no_window' }; if (s.id !== undefined) return w.ctl.find((c) => c.id === s.id) ?? { err: 'gone' };
+    if (s.aid !== undefined) { const m = w.ctl.filter((c) => c.aid === s.aid); return m.length === 1 ? m[0]! : { err: m.length ? 'ambiguous' : 'not_found' }; }
     if (s.name !== undefined) { const m = w.ctl.filter((c) => c.name === s.name); return m.length === 1 ? m[0]! : { err: m.length ? 'ambiguous' : 'not_found' }; }
     if (s.x !== undefined) { const i = Math.floor((s.y - 100) / 40); return w.ctl[i] ?? { err: 'not_found' }; } return { err: 'not_found' };
   }
   private target(s: Msg): Ctl | Msg | undefined { return s.do === 'key' || s.do === 'type' ? this.front?.ctl.find((c) => c.id === this.front!.focus) : s.do === 'win' ? undefined : this.find(s); }
-  private item(c: Ctl): unknown[] { const w = this.front!, i = w.ctl.indexOf(c); return [c.id, c.role, clip(c.name, 160), c.flags && c.flags & 4 ? '' : clip(c.value ?? '', 200), c.state ?? '', (c.flags ?? 0) | (w.focus === c.id ? 1 : 0), ...(c.box ?? [100, 100 + i * 40, 80, 30])]; }
+  private item(c: Ctl): unknown[] { const w = this.front!, i = w.ctl.indexOf(c); return [c.id, c.role, clip(c.name, 160), c.flags && c.flags & 4 ? '' : clip(c.value ?? '', 200), c.state ?? '', (c.flags ?? 0) | (w.focus === c.id ? 1 : 0), ...(c.box ?? [100, 100 + i * 40, 80, 30]), c.aid ?? '']; }
   private tickets = new Map<string, Ticket>(); private acts = 0; private batch = Number.MAX_SAFE_INTEGER;
   /** The helper's own list of words that always need a yes, as `grave` in tickets.rs. */
   private must(s: Msg, c?: Ctl): string | undefined {

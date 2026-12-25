@@ -17,7 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts` and `work/batch-steps`. More branches will join it later. `main` is unchanged.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps` and `work/automation-id`. More branches will join it later. `main` is unchanged.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
@@ -32,6 +32,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/overlay-bar` adds the command bar and glass display.
 - **Cloud:** `work/contacts` adds a contact list the owner edits.
 - **Cloud:** `work/batch-steps` sends steps that need no new question as one helper batch, with a check after each step.
+- **Cloud:** `work/automation-id` caches AutomationId on each control and finds by id. Office ribbon and Teams meeting buttons stay findable when the name changes.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -103,7 +104,7 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 
 ### 6. Integration. Branch `grok-research`
 - [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar` and `work/contacts` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Every feature from those branches is kept. Not joined into `main`.
-- [x] `work/batch-steps` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Not joined into `main`.
+- [x] `work/batch-steps` and `work/automation-id` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Batch steps still bind a name or an AutomationId before the helper list is sent. Not joined into `main`.
 - [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
@@ -151,6 +152,13 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [x] Helper keeps tickets for later steps of the same call, and fails a press that left the screen as it was (`hands.rs`, `tickets.rs`)
 - [x] Linux tests on a pretend desktop (`tests/screen/batch-steps.test.ts`): calculator batch, Send stays out, mouse pause, Esc twice, unchanged press, changed target, half-done type, one-use yes
 - [ ] Real Windows: a 6-step Calculator or Notepad task as one helper batch; pause mid-batch; a press that changes nothing; Send still asks once
+
+### 14. AutomationId: find a control when its name changes. Branch `work/automation-id`
+Office ribbon buttons and Teams meeting buttons keep a stable id. The visible name changes with language.
+- [x] The helper caches AutomationId on each control (`native/windows-hands/src/eyes.rs`) and finds by that id. Two controls with the same id are never guessed between
+- [x] A look carries the id. `screen_do` can press or type by `automationId`. English names such as Save, Hang up and Mute find the Office and Teams ids when the ribbon or the meeting bar is in another language
+- [x] Tests that run on Linux (`tests/screen/automation-id.test.ts`): German Office names, Teams meeting ids, no guess between two ids, hang-up and Send still ask
+- [ ] Real Windows: Word or Excel ribbon in English and one other UI language; Teams meeting Mute and Hang up by id. Approvals stay
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

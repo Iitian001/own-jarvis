@@ -5,7 +5,7 @@ import type { ModuleContext, ServiceMap } from '../core/module.ts';
 import type { HandsApi, Msg } from './hands.ts';
 import { Desktop, isOwnPage, type Strip, type Tab, type Win } from './desktop.ts';
 import { extras } from './extras.ts';
-import { findControl } from './find.ts';
+import { findPlace } from './find.ts';
 import { programId } from './programs.ts';
 import { block, BROWSERS, chord, describe, fileName, inFolder, gateAction, host, norm, offLimits, one, review, type Policy } from './review.ts';
 import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
@@ -233,11 +233,12 @@ export class ScreenControl {
     const c = lane === 'desktop' && s.into && 'ref' in s.into && s.replace !== false && /^save as$/i.test(title) ? s.into : undefined; if (!c) { await this.steady(s, lane, who); return; }
     await this.act({ do: 'press', at: c }, lane, who); await this.act({ do: 'keys', chord: 'ctrl+a' }, lane, who); const { into: _, ...typed } = s; await this.act(typed, lane, who);
   }
-  /** The control with this name, waited for while the window is still being drawn. Never a guess between two. */
-  async byName(lane: Lane, at: { name: string; role?: string }, type: boolean, signal: AbortSignal, ms = 4000): Promise<{ ref: string; title: string }> {
+  /** The control with this name or AutomationId, waited for while the window is still being drawn. Never a guess between two. */
+  async byName(lane: Lane, at: { name?: string; automationId?: string; role?: string }, type: boolean, signal: AbortSignal, ms = 4000): Promise<{ ref: string; title: string }> {
+    const asked = at.automationId ?? at.name ?? '';
     for (const end = Date.now() + ms; ; await sleep(60, signal)) {
-      const l = await this.look(lane, { signal }), { hit, many } = findControl(l, at.name, { type, role: at.role }); if (hit) return { ref: hit.ref, title: l.title };
-      if (many) throw new Replan(`More than one "${at.name}" is here${many.length > 1 ? `: ${many.slice(0, 4).join(', ')}` : ''}. Use its ref.`); if (Date.now() > end) throw new Replan(`I cannot find "${at.name}" on the screen.`);
+      const l = await this.look(lane, { signal }), { hit, many } = findPlace(l, at, { type }); if (hit) return { ref: hit.ref, title: l.title };
+      if (many) throw new Replan(`More than one "${asked}" is here${many.length > 1 ? `: ${many.slice(0, 4).join(', ')}` : ''}. Use its ref.`); if (Date.now() > end) throw new Replan(`I cannot find "${asked}" on the screen.`);
     }
   }
   async look(lane: Lane, o: { picture?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
@@ -334,7 +335,7 @@ export class ScreenControl {
     const l = await d.look({ signal }); this.labels(run, l); const list = [{ s, f: f0 }]; let asks = 1, last = 1, focus: Found | 'unknown' = f0.editable ? f0 : 'unknown';
     for (const raw of next.slice(0, 40)) {
       if (!['press', 'type', 'keys', 'scroll'].includes(raw.do)) break; const at = raw.do === 'press' ? raw.at : raw.do === 'type' ? raw.into : undefined; let t = raw, f: Found;
-      if (at && 'name' in at) { const c = findControl(l, at.name, { type: raw.do === 'type', role: at.role }).hit; if (!c) break; t = raw.do === 'press' ? { ...raw, at: { ref: c.ref } } : { ...(raw as Extract<Step, { do: 'type' }>), into: { ref: c.ref } }; }
+      if (at && ('name' in at || 'automationId' in at)) { const c = findPlace(l, at, { type: raw.do === 'type' }).hit; if (!c) break; t = raw.do === 'press' ? { ...raw, at: { ref: c.ref } } : { ...(raw as Extract<Step, { do: 'type' }>), into: { ref: c.ref } }; }
       if (!at && (t.do === 'type' || t.do === 'keys')) { if (focus === 'unknown') break; f = focus; } else try { f = await this.identify(await d.fact(t, signal)); } catch (e) { if (e instanceof Replan) break; throw e; }
       if (f.disabled || f.mustAsk || f.ticket.windowId !== f0.ticket.windowId || f.url !== f0.url || f.app !== f0.app) break;
       const v = review(t, f, p); if (v.level !== 'go' && !(v.level === 'ask' && v.group)) break; const say = this.x.gate.decide(gateAction(t, f, { level: 'go' }, p), run.labels).do; if (say === 'refuse' || (say === 'ask' && t.do !== 'type')) break; // the question shows the text and where it goes, so it can cover typing

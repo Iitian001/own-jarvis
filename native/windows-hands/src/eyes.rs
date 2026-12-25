@@ -24,7 +24,7 @@ unsafe impl Send for Uia {} unsafe impl Sync for Uia {}
 pub const P_INVOKE: u32 = 1; pub const P_VALUE: u32 = 2; pub const P_TOGGLE: u32 = 4; pub const P_SELECT: u32 = 8; pub const P_EXPAND: u32 = 16; pub const P_REVEAL: u32 = 32; pub const P_READONLY: u32 = 64;
 
 #[derive(Clone)]
-pub struct Item { pub id: u32, pub role: &'static str, pub name: String, pub value: String, /* the whole text, not the short form above */ pub full: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, /* drawn by Windows itself or a normal Windows toolkit. Web pages, and whoever does not say, are not: there a button can call itself a text field. */ pub native: bool, pub pid: u32, pub state: &'static str, pub el: El, pub gen: u64 }
+pub struct Item { pub id: u32, pub role: &'static str, pub name: String, /* UI Automation AutomationId. Stable when the visible name changes with language. Empty when the app gives none. */ pub aid: String, pub value: String, /* the whole text, not the short form above */ pub full: String, pub rect: RECT, pub pats: u32, pub enabled: bool, pub focus: bool, pub password: bool, pub off: bool, /* drawn by Windows itself or a normal Windows toolkit. Web pages, and whoever does not say, are not: there a button can call itself a text field. */ pub native: bool, pub pid: u32, pub state: &'static str, pub el: El, pub gen: u64 }
 #[derive(Default)]
 pub struct Model { pub hwnd: isize, pub title: String, pub app: String, pub items: Vec<Item>, pub gen: u64, pub base: u64, pub built: u64, pub build_us: u64, pub gone: Vec<(u64, u32)>, pub err: String }
 
@@ -68,7 +68,7 @@ fn make_uia() -> Result<Uia> { unsafe {
     if let Ok(a2) = a.cast::<IUIAutomation2>() { let _ = a2.SetConnectionTimeout(1000); let _ = a2.SetTransactionTimeout(2000); let _ = a2.SetAutoSetFocus(false); }
     if let Ok(a6) = a.cast::<IUIAutomation6>() { let _ = a6.SetCoalesceEvents(CoalesceEventsOptions_Enabled); let _ = a6.SetConnectionRecoveryBehavior(ConnectionRecoveryBehaviorOptions_Enabled); }
     let c = a.CreateCacheRequest()?;
-    for p in [UIA_RuntimeIdPropertyId, UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsOffscreenPropertyId, UIA_FrameworkIdPropertyId, UIA_ProcessIdPropertyId,
+    for p in [UIA_RuntimeIdPropertyId, UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsOffscreenPropertyId, UIA_FrameworkIdPropertyId, UIA_ProcessIdPropertyId,
         UIA_ValueValuePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ToggleToggleStatePropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
         UIA_IsInvokePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsScrollItemPatternAvailablePropertyId] { let _ = c.AddProperty(p); }
     let on = a.CreatePropertyCondition(UIA_IsControlElementPropertyId, &VARIANT::from(true))?;
@@ -130,7 +130,8 @@ pub unsafe fn item(e: IUIAutomationElement) -> Item {
     let rid = if rid.is_empty() { e.GetRuntimeId().map(|p| { let v = ints_sa(p); let _ = SafeArrayDestroy(p); v }).unwrap_or_default() } else { rid };
     let id = { let mut g = IDS.lock().unwrap(); let m = g.get_or_insert_with(HashMap::new); if m.len() > 50_000 { m.clear() }
         if rid.is_empty() { NEXT.fetch_add(1, Relaxed) as u32 } else { *m.entry(rid).or_insert_with(|| NEXT.fetch_add(1, Relaxed) as u32) } };
-    Item { id, role, name: clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160), value, full, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
+    let aid = clip(e.GetCachedPropertyValueEx(UIA_AutomationIdPropertyId, true).ok().and_then(|v| vstr(&v)).unwrap_or_default(), 160);
+    Item { id, role, name: clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160), aid, value, full, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
         focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, off: e.CachedIsOffscreen().map(|x| x.as_bool()).unwrap_or(false), native: e.GetCachedPropertyValueEx(UIA_FrameworkIdPropertyId, true).ok().and_then(|v| vstr(&v)).is_some_and(|f| matches!(f.as_str(), "Win32" | "WinForm" | "WPF" | "XAML" | "DirectUI")), pid: n(&e, UIA_ProcessIdPropertyId).max(0) as u32, state, el: El(e), gen: 0 }
 }
 fn useful(i: &Item) -> bool {
@@ -140,6 +141,7 @@ fn useful(i: &Item) -> bool {
 /// One line per control: short, and stable while nothing changes, which also helps the model's prompt cache.
 pub fn line(i: &Item) -> String {
     let mut s = format!("[{}] {} \"{}\"", i.id, i.role, i.name);
+    if !i.aid.is_empty() { s += &format!(" aid:{}", i.aid) }
     if !i.value.is_empty() && i.value != i.name { s += &format!(" ={:?}", i.value) } if !i.state.is_empty() { s += " "; s += i.state } if !i.enabled { s += " disabled" } if i.focus { s += " focus" } if i.pats & P_READONLY != 0 && i.role == "edit" { s += " readonly" }
     s + &format!(" @{},{}", (i.rect.left + i.rect.right) / 2, (i.rect.top + i.rect.bottom) / 2)
 }
@@ -223,7 +225,7 @@ pub fn start() {
                     if !focus_on { focus_on = u.0.AddFocusChangedEventHandler(None, &f).is_ok() }
                     if let Ok(el) = u.0.ElementFromHandle(HWND(fg as _)) {
                         let _ = u.0.AddStructureChangedEventHandler(&el, TreeScope_Subtree, None, &s);
-                        let _ = u.0.AddPropertyChangedEventHandlerNativeArray(&el, TreeScope_Subtree, None, &p, &[UIA_NamePropertyId, UIA_ValueValuePropertyId, UIA_ToggleToggleStatePropertyId, UIA_IsEnabledPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_IsOffscreenPropertyId]);
+                        let _ = u.0.AddPropertyChangedEventHandlerNativeArray(&el, TreeScope_Subtree, None, &p, &[UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ValueValuePropertyId, UIA_ToggleToggleStatePropertyId, UIA_IsEnabledPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_IsOffscreenPropertyId]);
                         let _ = u.0.AddAutomationEventHandler(UIA_Window_WindowOpenedEventId, &el, TreeScope_Subtree, None, &e);
                         let _ = u.0.AddAutomationEventHandler(UIA_Text_TextChangedEventId, &el, TreeScope_Subtree, None, &e);
                         sub = Some(el);
@@ -299,7 +301,14 @@ pub fn find(q: &Value) -> Option<(Item, bool)> { // the bool says whether anothe
     let g = MODEL.read().unwrap(); let m = g.as_ref()?;
     if let Some(id) = q["id"].as_u64() { return m.items.iter().find(|i| i.id == id as u32).map(|i| (i.clone(), false)) }
     if let Some(a) = q["app"].as_str() { if !m.app.eq_ignore_ascii_case(a) { return None } }
-    let (name, role) = (q["name"].as_str().map(norm), q["role"].as_str());
+    let role = q["role"].as_str();
+    // AutomationId is exact. Two controls with the same id are never guessed between. An empty id never matches.
+    if let Some(aid) = q["aid"].as_str().filter(|s| !s.is_empty()) {
+        let v: Vec<&Item> = m.items.iter().filter(|i| i.enabled && i.aid == aid && role.is_none_or(|r| r == i.role)).collect();
+        let k = q["nth"].as_u64().unwrap_or(0) as usize;
+        return v.get(k).map(|i| ((*i).clone(), q["nth"].is_null() && v.len() > 1));
+    }
+    let name = q["name"].as_str().map(norm);
     if name.is_none() && role.is_none() { return None }
     let hit = |f: &dyn Fn(&str) -> bool| -> Vec<&Item> { m.items.iter().filter(|i| i.enabled && role.is_none_or(|r| r == i.role) && f(&norm(&i.name))).collect() };
     let mut v = hit(&|n| name.as_ref().is_none_or(|x| n == x));
@@ -354,10 +363,10 @@ pub fn vstr(v: &VARIANT) -> Option<String> { unsafe {
     let mut o = VARIANT::default(); VariantChangeType(&mut o, v, VAR_CHANGE_FLAGS(0), VT_BSTR).ok()?; if o.Anonymous.Anonymous.vt == VT_BSTR { Some(o.Anonymous.Anonymous.Anonymous.bstrVal.to_string().trim_end_matches('\0').to_string()) } else { None }
 } }
 
-/// One control as data: [id, role, name, value, state, flags, x, y, w, h]. flags: 1 focus, 2 disabled, 4 password, 8 opens something, 16 can be pressed, 32 read-only, 64 takes text.
+/// One control as data: [id, role, name, value, state, flags, x, y, w, h, aid]. flags: 1 focus, 2 disabled, 4 password, 8 opens something, 16 can be pressed, 32 read-only, 64 takes text. aid is the AutomationId, empty when the app gives none.
 pub fn rec(i: &Item) -> Value {
     let f = i.focus as u32 | (!i.enabled as u32) << 1 | (i.password as u32) << 2 | ((i.pats & P_EXPAND != 0) as u32) << 3 | ((i.pats & (P_INVOKE | P_TOGGLE | P_SELECT) != 0) as u32) << 4 | ((i.pats & P_READONLY != 0) as u32) << 5 | ((i.pats & P_VALUE != 0) as u32) << 6;
-    json!([i.id, i.role, i.name, i.value, i.state, f, i.rect.left, i.rect.top, i.rect.right - i.rect.left, i.rect.bottom - i.rect.top])
+    json!([i.id, i.role, i.name, i.value, i.state, f, i.rect.left, i.rect.top, i.rect.right - i.rect.left, i.rect.bottom - i.rect.top, i.aid])
 }
 pub fn items(max: usize) -> Value {
     let g = MODEL.read().unwrap(); let Some(m) = g.as_ref() else { return json!({"gen":0,"items":[]}) };

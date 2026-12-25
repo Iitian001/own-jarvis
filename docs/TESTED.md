@@ -47,6 +47,7 @@
 | Smart home, calendar entries, tool servers (MCP) | 🟡 | Practice servers |
 | Outlook mail | ❌ not possible yet | Microsoft needs its own sign-in |
 | Chrome, Edge and Electron controls after the accessibility wake | 🟡 | Linux tests of the rules and the helper source. The real wake needs Windows: `tests/windows/uia-wake-live.ts`. Never on the laptop |
+| AutomationId on Office ribbon and Teams meeting buttons | 🟡 | Linux tests of find-by-id, German names, and that hang-up and Send still ask. Real Word, Excel and Teams need Windows |
 | Second monitor, several screen scales | ❌ | |
 | Jarvis for days without a break, laptop asleep in between | ❌ | Only with a made-up clock |
 | Faster than Skydive | ❌ | Never raced. Do not claim it |
