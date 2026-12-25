@@ -20,7 +20,7 @@ export function trouble(m: Msg): Error {
   if (never[code]) return new Refused('block', never[code]); if (code === 'must_ask') return new Refused('now', `This ${m.why ?? 'needs your yes'}, so I do it only after you say yes.`);
   if (fixed[code]) return new Refused('now', fixed[code]);
   if (code === 'value_differs') return new Refused('now', 'Not finished: the field shows something else than I typed.'); // half typed: never type it again
-  const soft: Record<string, string> = { not_found: 'I cannot find that on the screen.', gone: 'That is no longer on the screen.', ambiguous: `Two things match: ${m.line ?? ''}`, covered: `Something covers it: ${m.found ?? ''}`, disabled: 'That is switched off right now.', changed: 'The target changed.', needs_approval: 'The target changed.', form_changed: 'What is filled in changed after you said yes.', form_unreadable_and_something_was_done_since: 'I cannot read every field there, and something was done since you said yes.', ticket_unknown_or_spent: 'That yes was used already.', ticket_expired: 'That took too long, so the permission ran out.', not_in_start_menu: 'That program is not in the Start menu.', window_changed: 'Another window came to the front while I was typing.', focus_failed: 'The field did not take the cursor.', timeout: 'It took too long.', not_activated: 'Windows kept another window in front.', one_screen: 'There is only one screen.', no_window: 'That window is gone.' };
+  const soft: Record<string, string> = { not_found: 'I cannot find that on the screen.', gone: 'That is no longer on the screen.', ambiguous: `Two things match: ${m.line ?? ''}`, covered: `Something covers it: ${m.found ?? ''}`, disabled: 'That is switched off right now.', changed: 'The target changed.', unchanged: 'The screen did not change.', needs_approval: 'The target changed.', form_changed: 'What is filled in changed after you said yes.', form_unreadable_and_something_was_done_since: 'I cannot read every field there, and something was done since you said yes.', ticket_unknown_or_spent: 'That yes was used already.', ticket_expired: 'That took too long, so the permission ran out.', not_in_start_menu: 'That program is not in the Start menu.', window_changed: 'Another window came to the front while I was typing.', focus_failed: 'The field did not take the cursor.', timeout: 'It took too long.', not_activated: 'Windows kept another window in front.', one_screen: 'There is only one screen.', no_window: 'That window is gone.' };
   return new Replan(soft[code] ?? `It did not work (${code}${m.msg ? ': ' + m.msg : ''}).`);
 }
 
@@ -49,20 +49,23 @@ export class Desktop implements Driver {
   constructor(h: HandsApi) { this.h = h; }
   private bind(signal: AbortSignal): number | undefined { signal.throwIfAborted(); if (this.h.task === undefined) return; if (!this.owner.has(signal)) this.owner.set(signal, this.h.task); return this.owner.get(signal); }
   /** The only way from here to the mouse and keyboard. When the owner's hands got in between before anything was touched, it waits until they rest. The ticket still has to fit then. */
-  private async run(steps: Msg[], signal: AbortSignal): Promise<Msg> {
+  private async run(steps: Msg[], signal: AbortSignal, more: Msg = {}): Promise<Msg> {
     for (let n = 0; ; n++) {
-      const task = this.bind(signal), r = await this.h.do(steps, task === undefined ? {} : { task }); if (r.ok) return r;
+      const task = this.bind(signal), r = await this.h.do(steps, { ...(task === undefined ? {} : { task }), ...more }); if (r.ok) return r;
+      const ran = Number(r.done ?? r.fail?.at ?? 0), stop = (e: Error): never => { (e as Error & { done: number }).done = ran; throw e; };
       // Loose text that is already partly there. Whoever tries again would write it twice, so nobody does.
-      const loose = steps[0]!.do === 'type' || (steps[0]!.do === 'set' && steps[0]!.add === true), half = !loose ? undefined : r.err === 'timeout' ? r : r.fail && (r.fail.err === 'value_differs' || r.fail.typed > 0) && ['value_differs', 'window_changed', 'focus_failed'].includes(r.fail.err) ? r.fail as Msg : undefined;
+      const failed = steps[Number(r.fail?.at ?? 0)] ?? steps[0]!, loose = failed.do === 'type' || (failed.do === 'set' && failed.add === true), half = !loose ? undefined : r.err === 'timeout' ? r : r.fail && (r.fail.err === 'value_differs' || r.fail.typed > 0) && ['value_differs', 'window_changed', 'focus_failed'].includes(r.fail.err) ? r.fail as Msg : undefined;
       if (half && r.err === 'timeout') await this.h.ask('pause'); // it may still be typing
-      if (half) throw new Refused('now', `${trouble(half).message} I stopped there and do not type it again by myself. Please look at the field.`);
+      if (half) stop(new Refused('now', `${trouble(half).message} I stopped there and do not type it again by myself. Please look at the field.`));
+      // A later step of a batch already ran: never send the list again.
+      if (ran > 0) stop(trouble(r.fail ?? r));
       // Nobody was watching the owner's hands for a moment. "blind": the helper holds still only because the watcher was lost.
-      const first = steps[0]!, bare = !first.ticket && ['press', 'click', 'set', 'type', 'key'].includes(first.do), lost = r.err === 'paused' && !!this.h.blind;
+      const first = steps[0]!, bare = steps.every((s) => !s.ticket) && ['press', 'click', 'set', 'type', 'key'].includes(first.do), lost = r.err === 'paused' && !!this.h.blind;
       if (n < 3 && (lost || r.err === 'no_watcher' || r.fail?.err === 'no_watcher')) {
         await this.h.steady(signal).catch((e: Error) => { signal.throwIfAborted(); throw new Refused('now', e.message); }); const clean = !r.fail || (r.fail.clean && !r.fail.at);
         if (!clean) throw new OwnerMoved(HALF); if (bare || (r.fail && first.ticket)) throw new Moved(LOST); if (!this.h.blind) continue; // a used ticket is gone
       } else {
-        if (r.err !== 'paused' || r.why === 'asked' || n === 3) throw trouble(r.fail ?? r); if (bare) throw new Moved(); // no ticket that checks the place again
+        if (r.err !== 'paused' || r.why === 'asked' || n === 3) stop(trouble(r.fail ?? r)); if (bare) throw new Moved(); // no ticket that checks the place again
       }
       for (let seen = -1, still = Date.now(); Date.now() - still < REST; await sleep(60, signal)) { const t = await this.h.ask('status'); if (t.stopped) throw trouble({ err: 'stopped' }); if ((t.asked && !this.h.blind) || t.err) throw new OwnerMoved(); if (t.owner + t.foreign !== seen) { seen = t.owner + t.foreign; still = Date.now(); } }
       await this.h.ask('resume');
@@ -200,5 +203,19 @@ export class Desktop implements Driver {
     if (t.box) void this.h.ask('box', { rect: t.box });
     const stop = () => { void this.h.ask('pause'); }; o.signal.addEventListener('abort', stop, { once: true });
     try { await this.run(steps, o.signal); } finally { o.signal.removeEventListener('abort', stop); if (t.box) setTimeout(() => void this.h.ask('box'), 500).unref(); }
+  }
+  /** Several steps that need no new question, in one helper call, then a look. Stops at the first failure. Never retries a step that already ran. */
+  async emitMany(list: { s: Step; f: Found }[], signal: AbortSignal): Promise<Msg> {
+    const steps: Msg[] = [];
+    for (const { s, f } of list) {
+      if (f.mustAsk) throw trouble({ err: 'must_ask', why: f.mustAsk });
+      const t = f.ticket;
+      if (s.do === 'scroll') { const w = (await this.windows()).windows.find((x) => String(x.hwnd) === t.windowId), r = w?.rect; steps.push({ do: 'wheel', dy: -Math.round(s.dy / 100) * 120 || (s.dy > 0 ? -120 : 120), ...(r ? { x: Math.round(r[0]! + r[2]! / 2), y: Math.round(r[1]! + r[3]! / 2) } : {}) }); }
+      else steps.push(this.with(t.step!, t));
+      if (t.box) void this.h.ask('box', { rect: t.box });
+    }
+    const gen = (await this.mark()).gen ?? 0, stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });
+    try { return await this.run(steps, signal, { observe: gen, settle: 120 }); }
+    finally { signal.removeEventListener('abort', stop); setTimeout(() => void this.h.ask('box'), 500).unref(); }
   }
 }

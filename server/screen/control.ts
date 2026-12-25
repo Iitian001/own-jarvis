@@ -276,6 +276,39 @@ export class ScreenControl {
     } catch (e) { if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.'); throw e; }
     finally { if (!ok) this.cover = undefined; if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
   }
+  /** Steps that need no new question, sent as one helper call with a look at the end. Stops at the first pause, approval or changed target. A half-done step is never retried. */
+  async together(steps: Step[], who: Who): Promise<{ n: number; err?: Error }> {
+    const lane: Lane = 'desktop', d = this.desktop, signal = who.signal, run = who.run, ready: { s: Step; f: Found; a: GateAction }[] = [];
+    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run };
+    if (await this.clear(signal) === 'owner') { this.cover = undefined; throw new Moved(); }
+    if (this.stale.has(run)) throw new Replan('Other work used the screen in between, so I look again first.');
+    for (const raw of steps) {
+      if (!['press', 'type', 'keys', 'scroll'].includes(raw.do)) break;
+      const s = structuredClone(raw);
+      try {
+        if (['press', 'type', 'keys', 'scroll'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
+        const f = await this.identify(await d.fact(s, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
+        if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels).do !== 'run') break;
+        ready.push({ s, f, a });
+      } catch (e) { if (e instanceof Moved || e instanceof OwnerMoved || e instanceof Stopped || e instanceof Refused) throw e; if (!ready.length) throw e; break; }
+    }
+    if (ready.length < 2) return { n: 0 };
+    const t0 = performance.now(); let n = 0, ok = false;
+    try {
+      for (const x of ready) {
+        if (x.f.ticket.box && ['press', 'type', 'keys'].includes(x.s.do)) this.x.bus.emit({ type: 'screen.target', rect: x.f.ticket.box as [number, number, number, number], what: describe(x.s, x.f) });
+        await this.x.gate.execute(x.a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => { if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.'); });
+      }
+      if (ready.some((x) => (x.s.do === 'type' && !x.s.into) || (x.s.do === 'keys' && chord(x.s.chord) === 'ctrl+v'))) await this.cursor(who);
+      await d.emitMany(ready.map((x) => ({ s: x.s, f: x.f })), signal); n = ready.length; ok = true;
+      for (const x of ready) if (x.s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + x.s.text.length);
+      return { n };
+    } catch (e) {
+      n = Number((e as { done?: number }).done ?? 0); this.cover = undefined;
+      if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
+      return { n, err: e instanceof Error ? e : new Error(String(e)) };
+    } finally { const ms = performance.now() - t0; for (const [i, x] of ready.entries()) { const good = ok || i < n; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(x.s, x.f), ms: Math.round(ms / ready.length), ok: good }); this.time(`desktop.${x.s.do}`, who.by, ms / ready.length, good); } }
+  }
   /** After an answer: wait until the owner's hands rest, then bring back the window the question was about. */
   private async back(lane: Lane, f: Found, signal: AbortSignal): Promise<void> { await this.quiet(signal); if (lane === 'desktop' && f.ticket.windowId) await this.desktop.bring({ windowId: f.ticket.windowId, title: new RegExp('^' + pageTitle(f.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }, signal); }
   /** Which program it really is. Unknown stays unknown, and then nothing there counts as harmless. */

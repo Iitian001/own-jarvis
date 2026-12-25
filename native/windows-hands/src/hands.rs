@@ -180,6 +180,18 @@ fn pass(show: &Value, secret: &str, must: Option<&str>, asked: bool, form: Optio
     let mut v = json!({"free":false}); if let Some(m) = must { v["mustAsk"] = json!(m) } if asked || must.is_none() { v["ticket"] = json!(tickets::issue(show, secret, form, asked)); v["asked"] = json!(asked) } v
 }
 fn wait_focus(u: &Uia, i: &Item) -> R<()> { let t = Instant::now(); while t.elapsed().as_millis() < 300 { if eyes::focused(u).is_some_and(|f| f.id == i.id || (f.role == i.role && f.name == i.name)) { return Ok(()) } if !nap(3) { return Err(e(halt_reason())) } } Err(e("focus_failed")) }
+/// Where the front window stands, to see after a press whether anything happened.
+fn snap() -> (u64, isize, String) { let l = eyes::list(0, 0); (l["gen"].as_u64().unwrap_or(0), eyes::current().0, eyes::current().2) }
+/// A press or click that left the tree, the title and the window as they were did nothing, even if Invoke returned.
+fn landed(act: &str, was: (u64, isize, String)) -> R<()> {
+    if !matches!(act, "press" | "click") { return Ok(()) }
+    let q = eyes::change_seq(); eyes::wait_change(q, 80);
+    let now = snap(); if now != was { return Ok(()) }
+    let d = eyes::list(was.0, 1);
+    if d["stale"] == true { return Ok(()) }
+    if d["lines"].as_array().is_some_and(|a| !a.is_empty()) || d["gone"].as_array().is_some_and(|a| !a.is_empty()) { return Ok(()) }
+    Err(e("unchanged"))
+}
 /// {"gone":true} waits for it to disappear; "title" waits for a front window whose title contains the text.
 fn wait_for(s: &Value) -> R<Value> {
     let t = Instant::now(); let ms = s["ms"].as_u64().unwrap_or(5000); let gone = s["gone"] == true; let mut seq = 0;
@@ -202,14 +214,14 @@ pub fn run(u: &Uia, m: &Value) -> Value {
     // The owner's hand is on the mouse right now: wait until it rests instead of fighting it.
     let quiet = m["quiet"].as_u64().unwrap_or(150); let t = Instant::now();
     while OWNER_LAST.load(Relaxed) != 0 && now_ms().saturating_sub(OWNER_LAST.load(Relaxed)) < quiet { if t.elapsed().as_millis() > 3000 { return json!({"ok":false,"done":0,"err":"owner_busy"}) } std::thread::sleep(Duration::from_millis(5)) }
-    RUNNING.store(no, SeqCst); crate::guard::acting(true);
+    RUNNING.store(no, SeqCst); crate::guard::acting(true); tickets::BATCH.store(tickets::ACTS.load(SeqCst), SeqCst);
     let mut out = vec![]; let mut fail = Value::Null;
     for (k, s) in steps.iter().enumerate() {
         if halted() { fail = json!({"err":halt_reason(),"at":k}); break } if !watched() { fail = json!({"err":"no_watcher","at":k,"clean":true}); break }
-        let t = now_us(); let r = step(u, s, false); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
+        let was = snap(); let t = now_us(); let r = step(u, s, false).and_then(|v| landed(s["do"].as_str().unwrap_or(""), was).map(|_| v)); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
         match r { Ok(mut v) => { v["ms"] = json!(ms); out.push(v) } Err(mut v) => { v["at"] = json!(k); v["ms"] = json!(ms); fail = v; break } }
     }
-    crate::guard::acting(false); if halted() { input::release_all() } RUNNING.store(0, SeqCst);
+    tickets::BATCH.store(u64::MAX, SeqCst); crate::guard::acting(false); if halted() { input::release_all() } RUNNING.store(0, SeqCst);
     let mut r = json!({"ok":fail.is_null(),"done":out.len(),"steps":out});
     if !fail.is_null() { r["fail"] = fail }
     if let Some(since) = m["observe"].as_u64() { // act and look in one round trip
