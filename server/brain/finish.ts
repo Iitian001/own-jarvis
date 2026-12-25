@@ -1,12 +1,12 @@
 /** A short plan with a finish test. Done is allowed only when that test passed on what a tool or the screen showed. */
-import type { ToolResult } from '../../shared/index.ts';
+import { canon, type ToolResult } from '../../shared/index.ts';
 
 export type Plan = { goal: string; steps: string; finish: string };
-export type Seen = { name: string; ok: boolean; text: string; refused?: ToolResult['refused'] };
+export type Seen = { name: string; ok: boolean; text: string; refused?: ToolResult['refused']; /** what kind of action it was, and with which arguments */ kind?: string; input?: unknown };
 
 const ACTION = /\b(open|type|click|fill|send|write|play|save|press|close|delete|buy|mail|message)\b/i;
-const FAILED = /not finished|did not (?:load|open)|something else than I typed|middle of a step|it did not work/i;
-const HALF = /not finished: the field shows something else|middle of a step|value_differs|half[- ]done/i;
+const FAILED = /not finished|did not (?:load|open)|something else than I typed|middle of a step|it did not work|cannot see whether it (?:went|worked)|cannot read the Word document/i;
+const HALF = /not finished: the field shows something else|middle of a step|value_differs|half[- ]done|cannot see whether it (?:went|worked)|cannot read the Word document/i;
 const SEND_NAMES = new Set(['mail_send', 'mail_reply', 'mail_forward', 'screen_send']);
 const SEND_PRESS = /^(send|submit|pay|buy|purchase)$/i;
 
@@ -33,9 +33,19 @@ export function isSend(name: string, kind: string | undefined, input: unknown): 
   return steps.some((s) => s.do === 'press' && SEND_PRESS.test(s.name ?? ''));
 }
 
-export function finishPassed(plan: Plan, seen: Seen[]): { ok: boolean; why: string } {
-  const shown = seen.map((s) => s.text).join('\n');
-  const bad = seen.find((s) => FAILED.test(s.text) || (!s.ok && s.refused !== 'arguments'));
+const good = (s: Seen): boolean => s.ok && !FAILED.test(s.text);
+const values = (x: unknown): string[] => (x && typeof x === 'object' ? Object.values(x) : []).filter((v) => (typeof v === 'string' ? v.trim().length > 1 : v && typeof v === 'object')).map(canon);
+/** This failure was put right. A send only by the very same send. Something that changes things, by a later try that shares what it was about. A half-done step never. */
+function mended(s: Seen, i: number, all: Seen[]): boolean {
+  if (isSend(s.name, s.kind, s.input)) return all.some((o) => o.name === s.name && good(o) && canon(o.input) === canon(s.input));
+  if (halfDone(s.text)) return false; const loose = !s.kind || s.kind === 'read' || s.name.startsWith('screen_'), had = values(s.input);
+  return all.slice(i + 1).some((o) => o.name === s.name && good(o) && (loose || canon(o.input) === canon(s.input) || values(o.input).some((v) => had.includes(v))));
+}
+
+/** The plan itself is not proof of anything: its words are the test, not the result. */
+export function finishPassed(plan: Plan, all: Seen[]): { ok: boolean; why: string } {
+  const seen = all.filter((s) => s.name !== 'keep_plan'), shown = seen.map((s) => s.text).join('\n');
+  const bad = seen.find((s, i) => (FAILED.test(s.text) || (!s.ok && s.refused !== 'arguments')) && !mended(s, i, seen));
   if (bad) return { ok: false, why: (bad.text || 'A tool did not show the asked-for result.').slice(0, 280) };
   const quoted = [...plan.finish.matchAll(/"([^"]{2,80})"/g)].map((m) => m[1]!);
   if (quoted.length && !quoted.every((q) => shown.toLowerCase().includes(q.toLowerCase()))) {
@@ -56,18 +66,19 @@ export function planText(p: Plan): string {
   return `Plan: ${p.goal}\nSteps: ${p.steps}\nFinish test: ${p.finish}\nSay Done only when that finish test passed on what a tool or the screen actually showed.`;
 }
 
-/** One send, and one half-done screen step, per turn. A later call is refused in code. */
+/** The same send, and a half-done screen step, never twice per turn. A later call is refused in code. Another person or another text is another send, and the owner is asked for it like for the first. */
 export class Once {
   private sent = new Set<string>();
   private half = false;
+  private key(name: string, input: unknown): string { return `${name} ${canon(input ?? {})}`; }
   refuse(name: string, kind: string | undefined, input: unknown): string | undefined {
-    if (isSend(name, kind, input) && this.sent.has(name)) return 'A send is never tried again. Tell the owner what happened.';
+    if (isSend(name, kind, input) && this.sent.has(this.key(name, input))) return 'A send is never tried again. Tell the owner what happened.';
     if ((name === 'screen_do' || name === 'screen_task') && this.half) return 'A half-done screen step is never tried again.';
     return undefined;
   }
   saw(name: string, kind: string | undefined, input: unknown, result: ToolResult): void {
-    if (result.refused === 'arguments') return;
-    if (isSend(name, kind, input)) this.sent.add(name);
+    if (result.refused && result.refused !== 'stopped') return; // nothing ran: a no, a rule, wrong arguments or no answer. A stop can come in the middle
+    if (isSend(name, kind, input)) this.sent.add(this.key(name, input));
     if ((name === 'screen_do' || name === 'screen_task') && halfDone(textOf(result))) this.half = true;
   }
 }
