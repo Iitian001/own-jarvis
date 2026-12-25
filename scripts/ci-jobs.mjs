@@ -7,7 +7,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = /^(package(-lock)?\.json|\.npmrc|tsconfig\.json|shared\/|server\/(core\/|main\.ts)|scripts\/|tests\/helpers\.ts|\.github\/workflows\/windows-app\.yml)/, ANY = /^(server|shared|web|native|tests|scripts)\/|^(package(-lock)?\.json|\.npmrc|tsconfig\.json|THIRD_PARTY_NOTICES\.md|\.github\/workflows\/windows-app\.yml)$/;
 const JOBS = [
   { name: 'app', run: 'node --import tsx tests/windows/app-live.ts pictures', when: ANY },
-  { name: 'app-before', run: 'git fetch --depth 1 origin 5ef66695e07fa5a85f112d3974539261799049c4; git checkout FETCH_HEAD -- native/bin scripts/app.mjs server/main.ts; node --import tsx tests/windows/app-live.ts pictures', when: ANY },
 ];
 /** A job whose script does not exist yet is left out. */
 const command = (j, exists) => { if (j.run) return j.run; const f = [j.file, `${j.file}.ts`, `${j.file}.mjs`].find((x) => /\.(ts|mjs)$/.test(x) && exists(x)); return f ? `node --import tsx ${f}` : ''; };

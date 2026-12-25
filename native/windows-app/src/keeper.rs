@@ -73,7 +73,7 @@ impl Work {
             match net::run_file().filter(|r| me.is_none() || Some(r.starter) == me) {
                 Some(r) if net::answers(&r) => { if !ready || misses > 0 { log(&format!("answers on port {}, process {}", r.port, r.pid)) } ready = true; misses = 0; absent = Instant::now(); (self.set)(Phase::Ready(r)); next = Instant::now() + every }
                 None if me.is_none() => return Why::Fail("The other Jarvis was closed.".into()),
-                Some(_) if ready => { misses += 1; log(&format!("no answer ({misses} of {MISSES})")); if misses >= MISSES { return Why::Fail("Jarvis stopped answering.".into()) } next = Instant::now() + every.min(Duration::from_secs(5)) }
+                Some(_) if ready || me.is_none() => { misses += 1; log(&format!("no answer ({misses} of {MISSES})")); if misses >= MISSES { return Why::Fail("Jarvis stopped answering.".into()) } next = Instant::now() + every.min(Duration::from_secs(5)) }
                 // Nothing written yet, or it changes to another version right now.
                 _ => { if ready { ready = false; absent = Instant::now(); (self.set)(Phase::Starting) } if absent.elapsed() > PATIENCE { return Why::Fail("Jarvis did not start in ten minutes.".into()) } next = Instant::now() + Duration::from_millis(250) }
             }
