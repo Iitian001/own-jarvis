@@ -40,6 +40,7 @@ jobs:
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))
           fi
+          list='[{"name":"probe","run":"node --import tsx tests/windows/programs-probe.ts"},{"name":"probe11","run":"node --import tsx tests/windows/programs-probe.ts","os":"windows-11-arm"}]' # TEMPORARY
           echo "$list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
   types:
@@ -55,7 +56,7 @@ jobs:
   check:
     needs: pick
     if: needs.pick.outputs.list != '[]'
-    runs-on: windows-latest
+    runs-on: "${{ matrix.os || 'windows-latest' }}"
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -66,6 +67,6 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
-        with: { node-version: 24, cache: npm }
+        with: { node-version: 24, cache: npm, architecture: x64 }
       - run: npm ci --no-audit --no-fund
       - run: ${{ matrix.run }}
