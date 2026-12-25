@@ -28,7 +28,7 @@ fn direct(front: isize) -> Option<HWND> { unsafe {
 fn bad(front: isize) -> Result<(), String> { if halted() { return Err(halt_reason().into()) } if unsafe { GetForegroundWindow().0 as isize } != front { return Err("window_changed".into()) } if !watched() { return Err("no_watcher".into()) } Ok(()) }
 struct Hush; impl Drop for Hush { fn drop(&mut self) { eyes::hush(false) } }
 
-struct Job<'a> { u: &'a Uia, i: &'a Item, front: isize, base: String, want: String, text: String, /** the whole field as it was */ was: String }
+struct Job<'a> { u: &'a Uia, i: &'a Item, front: isize, base: String, want: String, /** the same letters as `want`, but with the round quotes and long dashes the owner asked for */ raw: String, text: String, /** the whole field as it was */ was: String }
 impl Job<'_> {
     fn whole(&self) -> String { even(&eyes::text(self.u, self.i, LONG * 2)) }
     /// Waits until the field shows what it should. It gets time as long as something still arrives.
@@ -43,6 +43,8 @@ impl Job<'_> {
         // A field can be wrong about its cursor. When the whole text stands there once more than before, nothing is missing.
         if { let t = even(&self.text); !t.trim().is_empty() && self.whole().matches(t.as_str()).count() > self.was.matches(t.as_str()).count() } { return Ok(Next::Done) } Ok(typed::next(&self.base, &self.want, &n))
     }
+    /// The last letters of what belongs here, as the owner wrote them.
+    fn tail(&self, n: usize) -> String { let l = self.raw.chars().count(); self.raw.chars().skip(l.saturating_sub(n)).collect() }
     fn keys(&self, s: &str) -> Result<(), String> { bad(self.front)?; input::type_text(s, self.front, &mut |_| {}).map(|_| ()).map_err(|e| e.1) }
     /// The keyboard must still be in this very field. Otherwise "nothing arrived" means that it went somewhere else.
     fn mine(&self) -> Result<(), String> { bad(self.front)?; if eyes::focused(self.u).is_some_and(|f| f.id == self.i.id) { Ok(()) } else { Err("focus_failed".into()) } }
@@ -53,12 +55,12 @@ impl Job<'_> {
             if at <= to { break } bad(self.front)?; for _ in 0..(at - to).min(8) { input::chord("shift+left")?; } if !nap(15) { return Err(halt_reason().into()) }
             let t = Instant::now(); loop { let k = before(self.i).ok_or("value_differs")?.chars().count(); if k < at { at = k; break } if t.elapsed().as_millis() > 400 { return Err("value_differs".into()) } if !nap(10) { return Err(halt_reason().into()) } }
         }
-        if !nap(40) { return Err(halt_reason().into()) } let (b, marked) = cursor(self.i).ok_or("value_differs")?; let b: Vec<char> = b.chars().collect(); if marked.chars().count() != now - b.len() /* the cursor moved, but nothing is marked */ || b.len() > to || b.len() < self.base.chars().count() || typed::shared(&b, &want) != b.len() { return Err("value_differs".into()) } Ok(want[b.len()..].iter().collect())
+        if !nap(40) { return Err(halt_reason().into()) } let (b, marked) = cursor(self.i).ok_or("value_differs")?; let b: Vec<char> = b.chars().collect(); if marked.chars().count() != now.saturating_sub(b.len()) /* the cursor moved, but nothing is marked */ || b.len() > to || b.len() < self.base.chars().count() || typed::shared(&b, &want) != b.len() { return Err("value_differs".into()) } Ok(self.tail(want.len() - b.len()))
     }
     /// One piece that did not arrive as it should. Every try starts from what the field shows now.
     fn mend(&self, mut now: Next, n: &mut u32) -> Result<(), String> {
         for k in 0..4 {
-            let rest = match now { Next::Done => return Ok(()), Next::Strange => return Err("value_differs".into()), Next::Add(ref t) => { self.mine()?; t.clone() } Next::Redo(n, _) => { self.mine()?; self.mark(n)? } }; *n += 1;
+            let rest = match now { Next::Done => return Ok(()), Next::Strange => return Err("value_differs".into()), Next::Add(ref t) => { self.mine()?; self.tail(t.chars().count()) } Next::Redo(n, _) => { self.mine()?; self.mark(n)? } }; *n += 1;
             let redo = matches!(now, Next::Redo(..)); let mut held = None;
             if rest.is_empty() { if redo { bad(self.front)?; input::chord("delete")? } }
             else if k < 2 { for p in typed::pieces(&rest, if k == 0 { 4 } else { 1 }, |_| false) { self.keys(&p)?; if !nap(if k == 0 { 30 } else { 45 }) { return Err(halt_reason().into()) } } }
@@ -68,22 +70,34 @@ impl Job<'_> {
         if now == Next::Done { Ok(()) } else { Err("value_differs".into()) }
     }
 }
-/// None: this field cannot be read well enough, so the caller types the plain way. `fresh`: everything in the field was marked just before, so nothing may stand before the cursor.
-pub fn type_sure(u: &Uia, i: &Item, s: &str, front: isize, fresh: bool) -> Option<Out> {
+/// What was pressed just before the text. A key waits in the queue of the program, but reading and the direct way overtake it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum At { /** nothing known */ Here, /** everything in the field was marked, so nothing may stand before the cursor */ Fresh, /** the cursor went to the end */ End }
+/// Where the text begins, read only when the cursor has come to rest.
+fn begin(u: &Uia, i: &Item, at: At) -> Option<Result<String, String>> {
+    let (t, mut b) = (Instant::now(), before(i)?);
+    loop {
+        if !nap(25) { return Some(Err(halt_reason().into())) } let now = before(i)?; let ms = t.elapsed().as_millis();
+        if now == b { match at { At::Here => return Some(Ok(b)), At::Fresh if b.is_empty() => return Some(Ok(b)), At::Fresh if ms > 800 => return Some(Err("value_differs".into())), At::End if ms > 600 || even(&eyes::text(u, i, LONG)).trim_end_matches('\n') == b.trim_end_matches('\n') => return Some(Ok(b)), _ => {} } }
+        else if ms > 2000 { return Some(Err("value_differs".into())) } b = now;
+    }
+}
+/// None: this field cannot be read well enough, so the caller types the plain way.
+pub fn type_sure(u: &Uia, i: &Item, s: &str, front: isize, at: At) -> Option<Out> {
     let paper = i.role == "document" && crate::win::info(front).app == "notepad.exe"; if s.contains('\t') && !paper { return None } // there Tab goes to the next field
-    let mut base = before(i)?; if fresh { let t = Instant::now(); while !base.is_empty() { if t.elapsed().as_millis() > 800 { return Some(Err((0, "value_differs".into()))) } if !nap(15) { return Some(Err((0, halt_reason().into()))) } base = before(i)? } }
-    eyes::hush(true); let _h = Hush; let mut box_ = direct(front);
-    let mut j = Job { u, i, front, want: base.clone(), base, text: String::new(), was: String::new() }; j.was = j.whole(); let begin = j.base.clone(); let (mut done, mut mended) = (0, 0u32);
+    let base = match begin(u, i, at)? { Ok(b) => b, Err(e) => return Some(Err((0, e))) };
+    eyes::hush(true); let _h = Hush; let mut box_ = if i.pats & eyes::P_READONLY == 0 { direct(front) } else { None };
+    let mut j = Job { u, i, front, want: base.clone(), raw: base.clone(), base, text: String::new(), was: String::new() }; j.was = j.whole(); let first = j.base.clone(); let (mut done, mut mended) = (0, 0u32);
     let list = if box_.is_some() { typed::pieces(s, 400, |_| false) } else { typed::pieces(s, 8, |c| !input::quick(c, front)) }; let mut todo: std::collections::VecDeque<String> = list.into();
     while let Some(p) = todo.pop_front() {
-        if let Err(e) = bad(front) { return Some(Err((done, e))) } let len = p.chars().count(); j.base = j.want.clone(); /* what was seen to be right is never touched again */ j.want.push_str(&even(&p)); j.text.push_str(&p); let last = todo.is_empty();
+        if let Err(e) = bad(front) { return Some(Err((done, e))) } let len = p.chars().count(); j.base = j.want.clone(); /* what was seen to be right is never touched again */ j.want.push_str(&even(&p)); j.raw.push_str(&p); j.text.push_str(&p); let last = todo.is_empty();
         let r = (|| -> Result<(), String> {
             if let Some(h) = box_ { if direct(front) != Some(h) { box_ = None } }
             if let Some(h) = box_ {
                 let w: Vec<u16> = p.replace('\n', "\r\n").encode_utf16().chain([0]).collect(); let mut o = 0usize;
                 let ok = unsafe { SendMessageTimeoutW(h, 0xC2, WPARAM(1), LPARAM(w.as_ptr() as isize), SMTO_ABORTIFHUNG, 4000, Some(&mut o)).0 != 0 }; // EM_REPLACESEL
                 let now = j.wait(if ok { 700 } else { 5000 })?; if now == Next::Done { return Ok(()) } if !ok { return Err("value_differs".into()) } // it may still come: never send it again
-                box_ = None; return j.mend(now, &mut mended);
+                box_ = None; if p == "\n" && !paper { return Err("value_differs".into()) } return j.mend(now, &mut mended);
             }
             if len > 8 { for q in typed::pieces(&p, 8, |c| !input::quick(c, front)) { j.keys(&q)?; if !nap(25) { return Err(halt_reason().into()) } } } else { j.keys(&p)? }
             if !nap(4 + len as u64) { return Err(halt_reason().into()) } let now = j.wait(if p == "\n" && last { 300 } else { 1500 })?;
@@ -94,6 +108,8 @@ pub fn type_sure(u: &Uia, i: &Item, s: &str, front: isize, fresh: bool) -> Optio
         if let Err(e) = r { return Some(Err((done, e))) } done += len;
     }
     // Keys that were only late, not lost, would now stand there twice.
-    if mended > 0 { j.base = begin; if !nap(500) { return Some(Err((done, halt_reason().into()))) } match j.wait(300).and_then(|n| j.mend(n, &mut mended)) { Ok(()) => {} Err(e) => return Some(Err((done, e))) } }
+    // Where Enter can send, nothing is mended across it: a message that has gone leaves an empty field, and that must not be filled and sent again.
+    let entered = !paper && j.text.contains('\n'); if entered && j.text.ends_with('\n') { return Some(Ok(done)) }
+    if mended > 0 { j.base = first; if !nap(500) { return Some(Err((done, halt_reason().into()))) } match j.wait(300).and_then(|n| if entered && n != Next::Done { Err("value_differs".into()) } else { j.mend(n, &mut mended) }) { Ok(()) => {} Err(e) => return Some(Err((done, e))) } }
     Some(Ok(done))
 }

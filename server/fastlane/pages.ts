@@ -21,10 +21,10 @@ export function broken(l: Look): string | undefined {
 }
 /** Waits until the page is there. Refused: it did not open. Text: it cannot be seen, which is not a "done" either. The owner may use the mouse meanwhile; nothing is touched here. */
 export async function loaded(c: ScreenControl, url: string, signal: AbortSignal): Promise<string | undefined> {
-  const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000); let good = 0, saw = false;
+  const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, saw = false, last = '';
   for (; Date.now() - t0 < ms; await sleep(90, signal)) {
     const l = await c.look('desktop', { signal }).catch((e: unknown) => { if (e instanceof Replan || (e instanceof Refused && !signal.aborted)) return undefined; throw e; }); if (!l || !BROWSERS.test(l.app)) { good = 0; continue; }
-    saw = true; const bad = broken(l); if (bad) throw new Refused('now', `${host} did not open: ${bad}.`); if (!l.url || page(l).all.length < 1) { good = 0; continue; } if (!good) good = Date.now(); if (Date.now() - good > 200) return undefined;
+    saw = true; const bad = broken(l); if (bad) throw new Refused('now', `${host} did not open: ${bad}.`); if (!l.url || page(l).all.length < 1) { good = 0; continue; } if (!good || l.url !== last) { good = Date.now(); last = l.url; } if (Date.now() - good > (there(l.url) ? 200 : 1500)) return undefined; // another address: the site sent the browser on, or this is still the page from before
   }
   return saw ? `I opened ${host}, but I cannot see yet that the page has loaded.` : `I asked your browser to open ${host}, but no browser window came to the front.`;
 }

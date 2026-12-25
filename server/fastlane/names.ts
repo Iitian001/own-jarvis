@@ -42,7 +42,7 @@ export function naming(raw: string, x: Around): Hit {
   const make = (what: string, name: string, sure: boolean): Hit => { const to = target(what, x); if (to === undefined) return null; const n = name.trim().replace(/^["“'](.+)["”']$/, '$1').replace(/^(?:as|it) /i, ''); if (!sure && !('url' in Object(to))) return null; const no = typeof to === 'string' ? to : nameProblem(n, x); if (no) return say(no); return { kind: 'do', lane: 'instant', acts: [{ do: 'name', name: n, ...(to as Pick<Own, 'url' | 'target'>) }], tag: 'names' }; };
   if ((m = /^(?:when|if|whenever) i say ["“']?(.+?)["”']?,? (?:then )?(?:open|i mean|start|use) (.+)$/i.exec(s))) return make(m[2]!, m[1]!, true);
   if ((m = /^(?:remember|save) (\S+(?: dot \S+)*) as (.+)$/i.exec(s))) return make(m[1]!, m[2]!, false);
-  if ((m = /^(my .+?) (?:is|means) (.+)$/i.exec(s))) return make(m[2]!, m[1]!, / (app|site|website|page|program|player|browser|editor)$/i.test(m[1]!));
+  if ((m = /^(my .+? (?:app|site|website|page|program|player|browser|editor|radio)) (?:is|means) (.+)$/i.exec(s))) return make(m[2]!, m[1]!, true); // "my company is acme.com" is something to remember, not a name
   if ((m = /^(?:call|name) (.+)$/i.exec(s))) { const w = m[1]!.split(/\s+/); for (let i = w.length - 1; i > 0; i--) { const name = w.slice(i).join(' '), what = w.slice(0, i).join(' '); if (/ dot$/i.test(what) || /^dot /i.test(name)) continue; const h = make(what, name, /^(my|mera|meri|mere)\b/i.test(name)); if (h) return h; } }
   return null;
 }
