@@ -18,6 +18,7 @@ type Host = {
   lock: [object, object]; sleep: [object, object]; brightness: [{ level?: number }, { level: number; before: number }];
   battery: [object, { has: boolean; percent?: number; plugged?: boolean; secondsLeft?: number }]; folders: [object, Folders];
   'bin.ok': [{ paths: string[] }, { bad: string[] }]; 'bin.restore': [{ paths: string[] }, { left: string[] }];
+  'files.search': [{ words: string[]; folders: string[]; max: number }, { hits: { path: string; size: number; changed: number }[] | { path: string; size: number; changed: number } }];
 };
 type Wait = { ok(v: unknown): void; no(e: Error): void };
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -80,6 +81,7 @@ export interface Laptop {
   lock(): Promise<void>; power(what: 'sleep' | 'restart' | 'shutdown' | 'sign_out' | 'cancel'): Promise<void>; brightness(level?: number): Promise<{ level: number; before: number }>;
   battery(): Promise<Host['battery'][1]>; folders(): Promise<Folders>;
   notInBin(paths: string[]): Promise<string[]>; restore(paths: string[]): Promise<string[]>;
+  searchFiles?(q: { words: string[]; folders: string[]; max: number }): Promise<{ path: string; size: number; changed: number }[]>;
   warm(): void; close(): void;
 }
 
@@ -97,6 +99,7 @@ function windows(host = new WindowsHost()): Laptop {
     power: async (w) => { if (w === 'sleep') { void host.ask('sleep').catch(() => {}); return; } await run(sys('shutdown.exe'), w === 'cancel' ? ['/a'] : w === 'sign_out' ? ['/l'] : [w === 'restart' ? '/r' : '/s', '/t', '30', '/c', 'Jarvis: you asked for this. Say "cancel" to stop it.']); },
     brightness: (level) => host.ask('brightness', { level }), battery: () => host.ask('battery'), folders: () => host.ask('folders'),
     notInBin: async (paths) => (await host.ask('bin.ok', { paths })).bad ?? [], restore: async (paths) => (await host.ask('bin.restore', { paths }, 60_000)).left ?? [],
+    searchFiles: async (q) => { const r = await host.ask('files.search', q, 8_000), h = r.hits; return !h ? [] : Array.isArray(h) ? h : [h]; },
     warm: () => host.warm(), close: () => host.close(),
   };
 }

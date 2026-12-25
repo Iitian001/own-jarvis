@@ -17,7 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (25 Dec 2026)
 - **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps`, `work/automation-id` and `work/chat-maps`. More branches will join it later. `main` is unchanged.
+- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps`, `work/automation-id`, `work/chat-maps` and `work/file-find`. This set of feature branches is joined. `main` is unchanged.
 - **Cloud:** Swarm names and the working core: `work/swarm-ui`.
 - **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
 - **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
@@ -34,6 +34,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 - **Cloud:** `work/batch-steps` sends steps that need no new question as one helper batch, with a check after each step.
 - **Cloud:** `work/automation-id` caches AutomationId on each control and finds by id. Office ribbon and Teams meeting buttons stay findable when the name changes.
 - **Cloud:** `work/chat-maps` adds control maps for WhatsApp Desktop, Telegram Desktop and Teams. Send still asks. Chat history is not given to the model. The web fast lane stays where it already works.
+- **Cloud:** `work/file-find` finds files by name faster, and can tidy Downloads after a yes.
 - **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
 
@@ -105,8 +106,8 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 
 ### 6. Integration. Branch `grok-research`
 - [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar` and `work/contacts` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Every feature from those branches is kept. Not joined into `main`.
-- [x] `work/batch-steps`, `work/automation-id` and `work/chat-maps` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. A look carries AutomationId as both `automationId` and `aid`, so find-by-id and the chat maps both work. Not joined into `main`.
-- [ ] Later branches join `grok-research` the same way. `main` stays as it is until typecheck, tests and Windows checks are green.
+- [x] `work/batch-steps`, `work/automation-id`, `work/chat-maps` and `work/file-find` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. A look carries AutomationId as both `automationId` and `aid`, so find-by-id and the chat maps both work. Not joined into `main`.
+- [x] This set of feature branches is joined on `grok-research`. `main` stays as it is until typecheck, tests and Windows checks are green.
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
 - [x] `mail_search` looks in the owner's own folders when the usual places found fewer than the limit, not only when they found nothing. At most 25 own folders; the time cap stays
@@ -168,6 +169,13 @@ WhatsApp Desktop is WinUI and WebView2. Telegram Desktop is Qt. Teams is WebView
 - [x] A look the model sees drops the messages of the open chat. A point click in these apps asks
 - [x] Linux tests of the maps and of writing on a pretend desktop. The web chat tests still pass
 - [ ] Owner's Windows laptop, signed-in WhatsApp Desktop, Telegram Desktop and Teams: tree after wake, open a chat by name, Send asks, a point click is not used
+
+### 16. Faster file find. Branch `work/file-find`
+Find a file by name in the usual folders. On Windows, Windows Search is tried first, then a name list, then a walk. A Downloads tidy moves files into type folders. It asks first, keeps Undo, never deletes, and outside text cannot start it.
+- [x] Name search in Desktop, Documents, Downloads, Pictures, Music and Videos (`server/tools/find.ts`). Secrets stay closed. The Files page can search by name
+- [x] Windows Search (`SystemIndex`) through the existing helper, then the name list, then the walk. Linux uses the name list and the walk
+- [x] Downloads tidy: preview, always asks, Undo, no delete, programs and folders stay, outside text refused, agents cannot start it
+- [ ] Owner tries a real Documents folder and Downloads on the laptop. Windows Search itself is unproven here
 
 ## ⬜ Faults that are known
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

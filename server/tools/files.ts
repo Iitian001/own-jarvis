@@ -7,10 +7,9 @@ import type { ModuleContext } from '../core/module.ts';
 import type { Heavy } from './heavy.ts';
 import { laptop } from './os/os.ts';
 import { canRunCode, inside, startsItself, type Places } from './places.ts';
+import { finderOf } from './find.ts';
+import { planTidy, runTidy, tidyPreview, undoTidy } from './tidy.ts';
 
-const SKIP = new Set(['node_modules', '.git', 'appdata', '$recycle.bin', 'system volume information', '.cache', '__pycache__', '.venv', 'venv']);
-const TEXT = /\.(txt|md|markdown|csv|tsv|log|json|jsonl|xml|ya?ml|toml|ini|cfg|conf|html?|css|scss|js|mjs|cjs|jsx|ts|tsx|py|rb|go|rs|java|kt|c|h|cpp|hpp|cs|php|sql|sh|ps1|bat|cmd|tex|srt|vtt|ics|vcf|rtf|svg|env\.example)$/i;
-const TYPES: Record<string, RegExp> = { document: /\.(pdf|docx?|odt|rtf|txt|md|epub)$/i, spreadsheet: /\.(xlsx?|xlsm|ods|csv)$/i, presentation: /\.(pptx?|odp)$/i, picture: /\.(jpe?g|png|gif|webp|bmp|heic|tiff?|svg)$/i, video: /\.(mp4|mkv|mov|avi|webm|wmv)$/i, music: /\.(mp3|wav|flac|m4a|ogg|aac|wma)$/i, archive: /\.(zip|7z|rar|tar|gz)$/i };
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`);
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
 /** What is on disk right now, so an OK never covers a file that changed meanwhile. */
@@ -25,30 +24,40 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
 
   reg.register(defineTool({
     name: 'find_files', title: 'Look for files', core: true, parallel: true, risk: 0, kind: 'read', reversible: true, flow: { readsPrivate: true, returnsUntrusted: true }, timeoutMs: 30_000,
-    description: 'Find files and folders on this laptop by name, type, age or words inside text files. Newest first. Without a folder it searches all allowed folders.',
+    description: 'Find files and folders on this laptop by name, type, age or words inside text files. Newest first. Without a folder it searches the usual folders: Desktop, Documents, Downloads, Pictures, Music, Videos. Name search uses the Windows index when it is there, then a name list, then a walk.',
     input: z.object({ name: z.string().max(200).optional().describe('words in the file name'), containing: z.string().max(200).optional().describe('words inside text files'), type: z.enum(['document', 'spreadsheet', 'presentation', 'picture', 'video', 'music', 'archive', 'folder']).optional(), folder: p.optional().describe('for example Downloads'), days: z.number().positive().max(36500).optional().describe('changed in the last N days'), max: z.number().int().min(1).max(100).default(20) }),
     preview: (a) => `Look in ${a.folder ?? 'your folders'} for ${[a.type, a.name && `"${a.name}"`, a.containing && `text "${a.containing}"`].filter(Boolean).join(', ') || 'recent files'}`,
     run: async (a, c) => {
-      const words = (a.name ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [], inText = a.containing?.toLowerCase(), since = a.days ? Date.now() - a.days * 864e5 : 0;
-      const hits: { path: string; size: number; changed: number; score: number }[] = []; let looked = 0, cut = false; const end = Date.now() + 20_000;
-      const all = a.folder ? [places.allow(a.folder)] : places.roots(), todo = all.filter((d) => !all.some((o) => o !== d && inside(d, o))).map((d) => ({ d, depth: 0 }));
-      while (todo.length) {
-        if (c.signal.aborted) throw new Error('Stopped.'); if (Date.now() > end || looked > 200_000) { cut = true; break; }
-        const { d, depth } = todo.shift()!; const list = await fs.promises.readdir(d, { withFileTypes: true }).catch(() => []);
-        for (const e of list) {
-          looked++; const full = path.join(d, e.name); if (e.isSymbolicLink() || places.hidden(e.name) || SKIP.has(e.name.toLowerCase())) continue; const isDir = e.isDirectory();
-          if (isDir && depth < 12 && !e.name.startsWith('.')) todo.push({ d: full, depth: depth + 1 });
-          if (a.type === 'folder' ? !isDir : isDir ? !!(a.type || inText || !words.length) : a.type && !TYPES[a.type]!.test(e.name)) continue;
-          const low = e.name.toLowerCase(), found = words.filter((w) => low.includes(w)).length; if (words.length && found < Math.ceil(words.length * 0.6)) continue;
-          let s: fs.Stats; try { s = await fs.promises.stat(full); } catch { continue; } if (s.mtimeMs < since) continue;
-          if (inText) { if (!TEXT.test(e.name) || s.size > 2e6) continue; const t = await fs.promises.readFile(full, 'utf8').catch(() => ''); if (!t.toLowerCase().includes(inText)) continue; }
-          hits.push({ path: full, size: s.size, changed: s.mtimeMs, score: found });
-        }
-      }
-      hits.sort((x, y) => y.score - x.score || y.changed - x.changed);
-      return hits.length ? { files: hits.slice(0, a.max).map((h) => ({ path: h.path, size: size(h.size), changed: day(h.changed) })), found: hits.length, ...(cut ? { note: 'I stopped early. A smaller folder gives a complete answer.' } : {}) } : `Nothing found in ${a.folder ?? places.roots().join(', ')}.${cut ? ' I stopped early.' : ''}`;
+      const r = await finderOf(places).find(a, c.signal);
+      return r.hits.length ? { files: r.hits.map((h) => ({ path: h.path, size: size(h.size), changed: day(h.changed) })), found: r.found, how: r.how, ms: r.ms, ...(r.cut ? { note: 'I stopped early. A smaller folder gives a complete answer.' } : {}) } : `Nothing found in ${a.folder ?? places.roots().join(', ')}.${r.cut ? ' I stopped early.' : ''}`;
     },
   }));
+  const tidyOk = (c: { runId: string }) => {
+    const run = ctx.runs.get(c.runId);
+    if (!run || (run.origin !== 'owner' && run.origin !== 'voice')) throw new Error('Only you can start a Downloads tidy.');
+    if (run.labels.untrusted) throw new Error('Outside text cannot start a Downloads tidy. Ask me yourself, with no page, mail or screen text in this chat.');
+  };
+  reg.register(defineTool({
+    name: 'tidy_downloads', title: 'Tidy Downloads?', risk: 3, kind: 'write', reversible: true, flow: { persists: true }, timeoutMs: 60_000,
+    description: 'Move files in Downloads into type folders (Documents, Pictures, Videos, Music, Spreadsheets, Presentations, Archives). Folders, programs and unknown files stay. Never deletes. Always asks first. Outside text cannot start this.',
+    input: z.object({}), preview: () => tidyPreview(planTidy(places)),
+    bind: () => { const plan = planTidy(places); return plan.moves.map((m) => `${m.from}>${m.to}:${print(m.from)}`).join('|') || plan.folder; },
+    run: async (_a, c) => {
+      tidyOk(c); const plan = planTidy(places); if (!plan.moves.length) return tidyPreview(plan);
+      const did = await runTidy(plan); c.undoable(did); return `Moved ${did.moves.length} ${did.moves.length === 1 ? 'file' : 'files'} in Downloads. Nothing was deleted. Undo puts them back.`;
+    },
+    undo: async (d) => { await undoTidy(d as { moves: { from: string; to: string; group: string }[]; made: string[] }); },
+  }));
+  ctx.http.route('GET /api/files/find', { query: z.object({ name: z.string().max(200).optional(), folder: z.string().max(1000).optional(), max: z.coerce.number().int().min(1).max(100).optional() }) }, async (r) => {
+    const a = { name: r.query.name, folder: r.query.folder, max: r.query.max ?? 30 };
+    const out = await finderOf(places).find(a, r.signal);
+    return { files: out.hits.map((h) => ({ path: h.path, size: size(h.size), changed: day(h.changed) })), found: out.found, how: out.how, ms: out.ms, ...(out.cut ? { note: 'I stopped early. A smaller folder gives a complete answer.' } : {}) };
+  });
+  ctx.http.route('GET /api/files/tidy', {}, () => {
+    try { const plan = planTidy(places); return { folder: plan.folder, moves: plan.moves, left: plan.left, note: 'This is only a look. Jarvis asks before it moves anything, and nothing is deleted. Outside text cannot start a tidy.' }; }
+    catch (e) { return { folder: '', moves: [], left: [], note: e instanceof Error ? e.message : String(e) }; }
+  });
+  finderOf(places);
   reg.register(defineTool({
     name: 'list_folder', title: 'Look in a folder', parallel: true, risk: 0, kind: 'read', reversible: true, flow: { readsPrivate: true, returnsUntrusted: true }, description: 'List what is in one folder, newest first.',
     input: z.object({ folder: p, max: z.number().int().min(1).max(300).default(100) }), preview: (a) => `Look in ${a.folder}`,

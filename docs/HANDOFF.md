@@ -37,7 +37,7 @@ Close the running Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`
 2. A race against Skydive on the same tasks. Only then say which is faster.
 3. A closed box around new code after the yes (today it runs with the owner's normal Windows rights).
 4. Microsoft sign-in for Outlook mail. A quoted older mail in replies.
-5. Not built: phone access, coding helper, world map. Workshop and council are joined on `grok-research`. Camera still: click, one photo, camera off. No live camera. The command bar and glass display are joined from `work/overlay-bar`; real Windows still has to prove them. Contacts are joined from `work/contacts`: a name is used only when exactly one person fits.
+5. Not built: phone access, coding helper, world map. Workshop and council are joined on `grok-research`. Camera still: click, one photo, camera off. No live camera. The command bar and glass display are joined from `work/overlay-bar`; real Windows still has to prove them. Contacts are joined from `work/contacts`: a name is used only when exactly one person fits. Helper batches, AutomationId, chat maps and file find are joined from `work/batch-steps`, `work/automation-id`, `work/chat-maps` and `work/file-find`.
 
 ## MUST READ: `docs/research/challenge.md` overrides the older reports
 Its rulings are requirements for the app, and integration and attack work must check every one:
