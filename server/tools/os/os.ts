@@ -19,6 +19,7 @@ type Host = {
   battery: [object, { has: boolean; percent?: number; plugged?: boolean; secondsLeft?: number }]; folders: [object, Folders];
   'bin.ok': [{ paths: string[] }, { bad: string[] }]; 'bin.restore': [{ paths: string[] }, { left: string[] }];
   'files.search': [{ words: string[]; folders: string[]; max: number }, { hits: { path: string; size: number; changed: number }[] | { path: string; size: number; changed: number } }];
+  'notes.read': [{ max: number; hours: number }, { access: string; notes: { id: string; app: string; title: string; body: string; at: number }[] | { id: string; app: string; title: string; body: string; at: number }; why?: string }];
 };
 type Wait = { ok(v: unknown): void; no(e: Error): void };
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -82,6 +83,8 @@ export interface Laptop {
   battery(): Promise<Host['battery'][1]>; folders(): Promise<Folders>;
   notInBin(paths: string[]): Promise<string[]>; restore(paths: string[]): Promise<string[]>;
   searchFiles?(q: { words: string[]; folders: string[]; max: number }): Promise<{ path: string; size: number; changed: number }[]>;
+  /** Windows Action Center only. Never Phone Link or Recall stores. */
+  readNotifications(q: { max: number; hours: number }): Promise<{ access: string; notes: { id: string; app: string; title: string; body: string; at: number }[] | { id: string; app: string; title: string; body: string; at: number }; why?: string }>;
   warm(): void; close(): void;
 }
 
@@ -100,6 +103,7 @@ function windows(host = new WindowsHost()): Laptop {
     brightness: (level) => host.ask('brightness', { level }), battery: () => host.ask('battery'), folders: () => host.ask('folders'),
     notInBin: async (paths) => (await host.ask('bin.ok', { paths })).bad ?? [], restore: async (paths) => (await host.ask('bin.restore', { paths }, 60_000)).left ?? [],
     searchFiles: async (q) => { const r = await host.ask('files.search', q, 8_000), h = r.hits; return !h ? [] : Array.isArray(h) ? h : [h]; },
+    readNotifications: (q) => host.ask('notes.read', q, 15_000),
     warm: () => host.warm(), close: () => host.close(),
   };
 }
@@ -123,6 +127,7 @@ function linux(): Laptop {
     brightness: async (level) => { const get = async () => Number((await run('brightnessctl', ['-m'])).split(',')[3]?.replace('%', '')); const before = await get(); if (level !== undefined) await run('brightnessctl', ['set', `${level}%`]); return { level: await get(), before }; },
     battery: async () => { const d = '/sys/class/power_supply'; for (const n of await fs.promises.readdir(d).catch(() => [])) if (n.startsWith('BAT')) { const r = (f: string) => fs.promises.readFile(path.join(d, n, f), 'utf8'); return { has: true, percent: Number(await r('capacity')), plugged: !(await r('status')).includes('Discharging') }; } return { has: false }; },
     folders: async () => ({ desktop: path.join(home, 'Desktop'), documents: path.join(home, 'Documents'), pictures: path.join(home, 'Pictures'), music: path.join(home, 'Music'), videos: path.join(home, 'Videos'), downloads: path.join(home, 'Downloads') }),
+    readNotifications: async () => { throw new Error('Windows notifications can only be read on Windows.'); },
     notInBin: async () => [],
     restore: async (paths) => {
       const bin = path.join(process.env.XDG_DATA_HOME ?? path.join(home, '.local/share'), 'Trash'), left: string[] = [], seen = await fs.promises.readdir(path.join(bin, 'info')).catch(() => [] as string[]);

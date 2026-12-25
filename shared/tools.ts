@@ -15,7 +15,7 @@ export const ALWAYS_ASK: ReadonlySet<ActionKind> = new Set(['send', 'buy', 'dele
 export type Flow = {
   /** Result holds the owner's private data (files, mail, clipboard, screen, memory search). */
   readsPrivate?: boolean;
-  /** Result holds text from outside (web, mail, screen, MCP, downloads). */
+  /** Result holds text from outside (web, mail, screen, notifications, MCP, downloads). */
   returnsUntrusted?: boolean;
   /** Arguments leave the laptop. */
   egress?: boolean;

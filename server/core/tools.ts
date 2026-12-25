@@ -5,7 +5,9 @@ type Entry = { tool: Tool; source: string; available: true | string; checked: nu
 const NAME = /^[a-zA-Z][a-zA-Z0-9_-]{1,63}$/;
 const MAIL_WORDS = new Set(['mail', 'email', 'emails', 'inbox', 'mailbox']);
 const MAIL_ALIAS: Record<string, string[]> = { mail: ['email', 'inbox', 'mailbox'], email: ['mail', 'inbox', 'mailbox'], emails: ['mail', 'email', 'inbox'], inbox: ['mail', 'email'], mailbox: ['mail', 'email', 'inbox'] };
-const expandWords = (words: string[]): string[] => [...new Set(words.flatMap((w) => [w, ...(MAIL_ALIAS[w] ?? [])]))];
+const NOTE_WORDS = new Set(['notification', 'notifications', 'toast', 'toasts', 'missed', 'miss']);
+const NOTE_ALIAS: Record<string, string[]> = { notification: ['notifications', 'toast', 'toasts'], notifications: ['notification', 'toast', 'toasts'], toast: ['notification', 'notifications'], toasts: ['notification', 'notifications'], missed: ['notification', 'notifications'], miss: ['notification', 'notifications'] };
+const expandWords = (words: string[]): string[] => [...new Set(words.flatMap((w) => [w, ...(MAIL_ALIAS[w] ?? []), ...(NOTE_ALIAS[w] ?? [])]))];
 
 export class ToolRegistry {
   private map = new Map<string, Entry>();
@@ -39,10 +41,17 @@ export class ToolRegistry {
     // An account that is connected makes mail tools available. If the words mention mail, keep those tools in the short list.
     const mentionsMail = words.some((w) => MAIL_WORDS.has(w));
     if (mentionsMail) for (const x of scored) if (x.e.tool.name.startsWith('mail_')) x.s += 20;
+    const mentionsNotes = words.some((w) => NOTE_WORDS.has(w));
+    if (mentionsNotes) for (const x of scored) if (x.e.tool.name === 'read_notifications') x.s += 20;
     const hits = scored.filter((x) => x.s > 0).sort((a, b) => b.s - a.s || (a.e.tool.name < b.e.tool.name ? -1 : 1));
     if (mentionsMail) {
       const have = new Set(hits.map((x) => x.e.tool.name));
       for (const e of [...this.map.values()].filter((e) => e.available === true && e.tool.name.startsWith('mail_'))) if (!have.has(e.tool.name)) hits.push({ e, s: 1 });
+      hits.sort((a, b) => b.s - a.s || (a.e.tool.name < b.e.tool.name ? -1 : 1));
+    }
+    if (mentionsNotes) {
+      const have = new Set(hits.map((x) => x.e.tool.name));
+      for (const e of [...this.map.values()].filter((e) => e.available === true && e.tool.name === 'read_notifications')) if (!have.has(e.tool.name)) hits.push({ e, s: 1 });
       hits.sort((a, b) => b.s - a.s || (a.e.tool.name < b.e.tool.name ? -1 : 1));
     }
     return hits.slice(0, max).map(({ e }) => ({ name: e.tool.name, description: e.tool.description, inputSchema: e.schema }));

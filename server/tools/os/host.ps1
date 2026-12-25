@@ -41,7 +41,8 @@ namespace JarvisOs {
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Runtime.WindowsRuntime
 $asTask = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); if (-not $t.Wait(4000)) { throw 'Windows did not answer in time.' }; $t.Result }
+function Await($op, $type) { AwaitFor $op $type 4000 }
+function AwaitFor($op, $type, $ms) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); if (-not $t.Wait($ms)) { throw 'Windows did not answer in time.' }; $t.Result }
 function MediaSession {
   $type = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
   (Await ($type::RequestAsync()) $type).GetCurrentSession()
@@ -61,6 +62,22 @@ function ToastXml($a) {
   if ($a.stay) { $stay = ' scenario="reminder"'; $button = '<actions><action activationType="system" arguments="dismiss" content="OK"/></actions>' }
   if ($a.silent) { $sound = '<audio silent="true"/>' }
   '<toast' + $stay + '><visual><binding template="ToastGeneric"><text>' + $title + '</text><text>' + $body + '</text></binding></visual>' + $sound + $button + '</toast>'
+}
+function NoteText($n) {
+  $title = ''; $body = ''; $app = 'Windows'; $at = 0; $id = ''
+  try { $id = [string]$n.Id } catch { }
+  try { $app = [string]$n.AppInfo.DisplayInfo.DisplayName } catch { }
+  if (-not $app) { $app = 'Windows' }
+  try {
+    $bind = $n.Notification.Visual.GetBinding([Windows.UI.Notifications.KnownNotificationBindings]::ToastGeneric)
+    if ($bind) {
+      $bits = @($bind.GetTextElements() | ForEach-Object { [string]$_.Text } | Where-Object { $_ })
+      if ($bits.Count -ge 1) { $title = $bits[0] }
+      if ($bits.Count -ge 2) { $body = ($bits[1..($bits.Count - 1)] -join ' ') }
+    }
+  } catch { }
+  try { $at = [int64]$n.CreationTime.ToUnixTimeMilliseconds() } catch { $at = 0 }
+  @{ id = $id; app = $app; title = $title; body = $body; at = $at }
 }
 function Folders {
   $f = [ordered]@{ desktop = [Environment]::GetFolderPath('Desktop'); documents = [Environment]::GetFolderPath('MyDocuments'); pictures = [Environment]::GetFolderPath('MyPictures'); music = [Environment]::GetFolderPath('MyMusic'); videos = [Environment]::GetFolderPath('MyVideos') }
@@ -124,6 +141,43 @@ $todo = @{
       if (-not (Test-Path -LiteralPath $p)) { $left += $p }
     }
     @{ left = $left } }
+  'notes.read' = { param($a)
+    # Official listener only. Never Phone Link, Recall, or the notification database files.
+    $max = 15; $hours = 24
+    if ($null -ne $a.max) { $max = [Math]::Max(1, [Math]::Min(40, [int]$a.max)) }
+    if ($null -ne $a.hours) { $hours = [Math]::Max(1, [Math]::Min(72, [int]$a.hours)) }
+    $deny = 'Windows did not allow Jarvis to read notifications. Open Settings > Privacy & security > Notifications and allow access.'
+    try {
+      [void][Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications, ContentType = WindowsRuntime]
+      [void][Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus, Windows.UI.Notifications, ContentType = WindowsRuntime]
+      [void][Windows.UI.Notifications.NotificationKinds, Windows.UI.Notifications, ContentType = WindowsRuntime]
+      [void][Windows.UI.Notifications.KnownNotificationBindings, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    } catch { throw 'This Windows cannot list notifications.' }
+    $listener = [Windows.UI.Notifications.Management.UserNotificationListener]::Current
+    $status = 'Unspecified'
+    try { $status = $listener.GetAccessStatus().ToString() } catch { }
+    if ($status -ne 'Allowed') {
+      try { $status = (AwaitFor ($listener.RequestAccessAsync()) ([Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus]) 8000).ToString() } catch { }
+    }
+    if ($status -ne 'Allowed') { return @{ access = $status; notes = @(); why = $deny } }
+    $kind = [Windows.UI.Notifications.NotificationKinds]::Toast
+    $raw = $null
+    try { $raw = AwaitFor ($listener.GetNotificationsAsync($kind)) ([System.Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]]) 8000 }
+    catch {
+      try { $raw = AwaitFor ($listener.GetNotificationsAsync($kind)) ([Windows.UI.Notifications.UserNotification[]]) 8000 }
+      catch { throw 'Windows did not give the notification list.' }
+    }
+    $cut = [DateTimeOffset]::UtcNow.AddHours(-$hours).ToUnixTimeMilliseconds()
+    $notes = @()
+    foreach ($n in @($raw)) {
+      $row = NoteText $n
+      if (-not $row.title -and -not $row.body) { continue }
+      if ($row.at -gt 0 -and $row.at -lt $cut) { continue }
+      $notes += $row
+      if ($notes.Count -ge $max) { break }
+    }
+    @{ access = 'Allowed'; notes = $notes }
+  }
   'files.search' = { param($a)
     $max = [Math]::Max(1, [Math]::Min(100, [int]$a.max))
     $words = @($a.words | ForEach-Object { [string]$_ } | Where-Object { $_ })
