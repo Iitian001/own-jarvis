@@ -73,12 +73,14 @@ impl Job<'_> {
 /// What was pressed just before the text. A key waits in the queue of the program, but reading and the direct way overtake it.
 #[derive(Clone, Copy, PartialEq)]
 pub enum At { /** nothing known */ Here, /** everything in the field was marked, so nothing may stand before the cursor */ Fresh, /** the cursor went to the end */ End }
+/// Is really everything in the field marked?
+fn all_marked(u: &Uia, i: &Item) -> bool { cursor(i).is_some_and(|(b, m)| b.is_empty() && m.trim_end_matches('\n') == even(&eyes::text(u, i, LONG)).trim_end_matches('\n')) }
 /// Where the text begins, read only when the cursor has come to rest.
 fn begin(u: &Uia, i: &Item, at: At) -> Option<Result<String, String>> {
     let (t, mut b) = (Instant::now(), before(i)?);
     loop {
         if !nap(25) { return Some(Err(halt_reason().into())) } let now = before(i)?; let ms = t.elapsed().as_millis();
-        if now == b { match at { At::Here => return Some(Ok(b)), At::Fresh if b.is_empty() => return Some(Ok(b)), At::Fresh if ms > 800 => return Some(Err("value_differs".into())), At::End if ms > 600 || even(&eyes::text(u, i, LONG)).trim_end_matches('\n') == b.trim_end_matches('\n') => return Some(Ok(b)), _ => {} } }
+        if now == b { match at { At::Here => return Some(Ok(b)), At::Fresh if b.is_empty() && (ms > 500 || all_marked(u, i)) => return Some(Ok(b)), At::Fresh if ms > 800 => return Some(Err("value_differs".into())), At::End if ms > 600 || even(&eyes::text(u, i, LONG)).trim_end_matches('\n') == b.trim_end_matches('\n') => return Some(Ok(b)), _ => {} } }
         else if ms > 2000 { return Some(Err("value_differs".into())) } b = now;
     }
 }
@@ -86,7 +88,7 @@ fn begin(u: &Uia, i: &Item, at: At) -> Option<Result<String, String>> {
 pub fn type_sure(u: &Uia, i: &Item, s: &str, front: isize, at: At) -> Option<Out> {
     let paper = i.role == "document" && crate::win::info(front).app == "notepad.exe"; if s.contains('\t') && !paper { return None } // there Tab goes to the next field
     let base = match begin(u, i, at)? { Ok(b) => b, Err(e) => return Some(Err((0, e))) };
-    eyes::hush(true); let _h = Hush; let mut box_ = if i.pats & eyes::P_READONLY == 0 { direct(front) } else { None };
+    eyes::hush(true); let _h = Hush; let mut box_ = if i.pats & eyes::P_READONLY == 0 && (at != At::Fresh || all_marked(u, i)) /* otherwise only real keys, which wait behind the marking */ { direct(front) } else { None };
     let mut j = Job { u, i, front, want: base.clone(), raw: base.clone(), base, text: String::new(), was: String::new() }; j.was = j.whole(); let first = j.base.clone(); let (mut done, mut mended) = (0, 0u32);
     let list = if box_.is_some() { typed::pieces(s, 400, |_| false) } else { typed::pieces(s, 8, |c| !input::quick(c, front)) }; let mut todo: std::collections::VecDeque<String> = list.into();
     while let Some(p) = todo.pop_front() {
