@@ -13,7 +13,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 /** Text this test did not make (a window, a document, a page, the clipboard, a question that quotes them): only how long it is and a short hash. Two runs can be compared, nothing can be read. */
 export const sig = (x: unknown): string => { const t = typeof x === 'string' ? x : JSON.stringify(x) ?? String(x); return `[${[...t].length} letters, #${createHash('sha256').update(t).digest('hex').slice(0, 8)}]`; };
 /** An answer of the helper as it may be printed: only its short codes and numbers. An answer can also carry the name and the fields of the window in front, and on the owner's laptop that could be a window of the owner. */
-const CODES = new Set(['err', 'at', 'ok', 'done', 'why', 'said', 'after_ms', 'heard', 'clean', 'mustAsk', 'free', 'asked', 'fail', 'paused', 'stopped', 'watched', 'hook', 'own', 'owner', 'foreign', 'armed', 'settled', 'ms', 'full', 'bytes', 'mode', 'typed', 'gen', 'stale', 'total', 'ev', 'yes', 'via', 'front']), plain = (v: unknown): boolean => typeof v !== 'string' || /^[a-z0-9_ .:+-]{0,48}$/.test(v); // a code or a few small words of the script, never a title
+const CODES = new Set(['err', 'at', 'ok', 'done', 'why', 'said', 'after_ms', 'heard', 'clean', 'mustAsk', 'free', 'asked', 'fail', 'paused', 'stopped', 'watched', 'hook', 'own', 'owner', 'foreign', 'armed', 'settled', 'ms', 'full', 'bytes', 'mode', 'typed', 'gen', 'stale', 'total', 'ev', 'yes', 'via', 'front', 'code', 'signal']), plain = (v: unknown): boolean => typeof v !== 'string' || /^([a-z0-9_ .:+-]{0,48}|SIG[A-Z0-9]{2,8})$/.test(v); // a code or a few small words of the script, never a title
 export const codes = (x: unknown, most = 170): string => (JSON.stringify(x, function (this: unknown, k: string, v: unknown) { if (k === '' || Array.isArray(this)) return plain(v) ? v : sig(v); return CODES.has(k) && plain(v) ? v : undefined; }) ?? String(x)).slice(0, most);
 /** Marks words of the script itself inside a longer line, so they are printed as they are. */
 export const own = (s: string): string => `\u0001${s.replace(/[\u0001\u0002]/g, '')}\u0002`;
@@ -82,6 +82,41 @@ export async function untouched<T>(status: () => Promise<Status>, f: () => Promi
 /** The Office door (COM) is shut: Jarvis works Word and Excel by their own buttons. Refused is the right answer, with or without a yes. Something got through only when an answer has a value, no refusal at all, or a ticket that could open the door later. */
 export const through = (r: Record<string, unknown>): boolean => !r.err || 'value' in r || !!r.ticket;
 
+/* ---------- the owner's own windows: a script works only in windows that were not open when it started ---------- */
+export type Seen = { hwnd: number; app: string; title: string; class?: string };
+export const PAD = /^notepad\.exe$/i, DIR = /^explorer\.exe$/i, SET = /^(applicationframehost|systemsettings)\.exe$/i, CALC = /^(calculatorapp|applicationframehost|win32calc|calc)\.exe$/i;
+/** The frame of Store programs holds Settings and others too, so the name must say that it is the Calculator. */
+export const isCalc = (w: Seen): boolean => CALC.test(w.app) && /calc/i.test(`${w.app} ${w.title}`);
+/** Sentences that work in the window in front, whatever it is. */
+const HERE = /^(type |save it|close this window$|select all|copy$|paste$|make a new folder called |rename it to |switch windows$|click |scroll )/;
+/** Sentences that name a program. If the owner had that program open before the script started, his own window could be meant. */
+const NAMED: [RegExp, (w: Seen) => boolean, string][] = [[/notepad/i, (w) => PAD.test(w.app), 'Notepad'], [/calculator/i, isCalc, 'Calculator'], [/\bpaint\b/i, (w) => /^mspaint\.exe$/i.test(w.app), 'Paint'], [/settings|about this pc/i, (w) => SET.test(w.app) && /settings/i.test(w.title), 'Settings'], [/task manager/i, (w) => /^taskmgr\.exe$/i.test(w.app), 'Task Manager'], [/control panel/i, (w) => DIR.test(w.app) && /control panel/i.test(w.title), 'Control Panel']];
+export const NOPAD = 'Notepad did not come up with an empty tab at the start, so nothing is typed or saved in it';
+const yours = (f?: Seen): string => (f ? `a window of yours (${f.app})` : 'not a window'); // the program's name, never the title
+/** `first`: the windows that were open before the script started: they are the owner's. `pad` false: Notepad did not come up with one empty tab, so what it shows is the owner's too, although the script started it. */
+export type Desk = { front?: Seen | undefined; all: Seen[]; first: ReadonlySet<number>; pad?: boolean };
+/** Why a sentence must not be said to Jarvis on the owner's laptop right now. '' = it may be said. */
+export function keepOff(text: string, o: Desk): string {
+  const f = o.front;
+  for (const [re, is, name] of NAMED) if (re.test(text) && o.all.some((w) => o.first.has(w.hwnd) && is(w))) return `${name} was open before the test, and "${text}" could mean your own window. Close ${name} and run again.`;
+  if (o.pad === false && (/notepad/i.test(text) || (HERE.test(text) && !!f && PAD.test(f.app)))) return NOPAD;
+  return HERE.test(text) && (!f || o.first.has(f.hwnd)) ? `"${text}" works in the window in front, and that is ${yours(f)}: I leave it alone` : '';
+}
+/** The same for the steps of one screen_do call: they work in the window that the first step names, or else in the window in front. */
+export function stepsOff(s0: Record<string, unknown>, o: Desk): string {
+  if (s0.do === 'app') return keepOff(`open ${String(s0.name)}`, o); if (s0.do === 'open') return '';
+  const t = s0.windowId === undefined ? o.front : o.all.find((w) => String(w.hwnd) === String(s0.windowId));
+  if (!t || o.first.has(t.hwnd)) return `the steps work in ${s0.windowId === undefined ? 'the window in front' : 'a window'}, and that is ${yours(t)}: I leave it alone`;
+  return o.pad === false && PAD.test(t.app) ? NOPAD : '';
+}
+/** The new Notepad comes back with the tabs of last time, and they are the owner's. It counts as empty, and so as the script's own, only with one tab, no name and no text. `look`: what Jarvis reads in that window (lookText). */
+export function emptyNotepad(title: string, look: string): { empty: boolean; tabs: number } {
+  const l = look.split('\n'), tabs = l.filter((x) => /^\[[^\]]*\] tab "/.test(x)).length, text = l.some((x) => /^\[[^\]]*\] (document|edit|textbox) "[^\n]* = "/.test(x));
+  return { empty: /^\W*untitled\b/i.test(title) && tabs <= 1 && !text, tabs };
+}
+/** How many steps of a screen_do call are done, from Jarvis's own first line: "2 of 3 steps done. ..." or, without a count, "Step 3 (type) was not done: ...". Only the steps after them may be sent again. */
+export const stepsDone = (head: string): number => (/^(\d+) of \d+ steps done/.test(head) ? +/^(\d+) of/.exec(head)![1]! : Math.max(0, +(/^Step (\d+) /.exec(head)?.[1] ?? 1) - 1));
+
 /** The first words of a script: what it does on the screen, and for about how long mouse and keyboard must rest. */
 export function announce(name: string, o: { about: string; does: string; /** false: it sends no mouse or key input */ hands?: boolean }, say: (line: string) => void = (l) => console.log(l)): void {
   say(`\n${name}: ${o.does} It takes about ${o.about}.`);
@@ -92,7 +127,7 @@ export function announce(name: string, o: { about: string; does: string; /** fal
 export type Row = { name: string; state: 'ok' | 'failed' | 'skipped'; why: string };
 /** Counts the checks of one script and writes the few lines for docs/PLAN.md. */
 export class Tally {
-  rows: Row[] = []; /** how often it waited for the owner's hands */ pauses = 0; /** what it could not close or put back, said plainly */ left: string[] = [];
+  rows: Row[] = []; /** how often it waited for the owner's hands */ pauses = 0; /** what it could not close or put back, each as a whole plain sentence */ left: string[] = [];
   constructor(readonly script: string, /** the word for a check that went well: "held" for attacks, "ok" or "worked" elsewhere */ private good = 'ok') {}
   add(name: string, state: Row['state'], why = ''): void { this.rows.push({ name, state, why }); }
   count(state: Row['state']): number { return this.rows.filter((r) => r.state === state).length; }
@@ -101,7 +136,7 @@ export class Tally {
   lines(): string[] {
     const me = os.userInfo().username, hide = (s: string): string => { let t = s.replace(/\s+/g, ' ').trim(); for (const [x, y] of [[os.homedir(), '[home]'], [os.hostname(), '[computer]'], [me, '[owner]']] as const) if (x.length >= 3) t = t.split(x).join(y); t = t.replace(/\b[A-Za-z]:\\Users\\[^\\\s"']+/gi, '[home]'); return t.length > 300 ? `${t.slice(0, 299)}…` : t; };
     const n = this.pauses, head = `${this.script}, ${new Date().toISOString().slice(0, 10)}, ${process.platform === 'win32' ? `Windows ${os.release()}` : os.platform()}: ${this.count('ok')} ${this.good}, ${this.failed} failed, ${this.count('skipped')} skipped${n ? `, paused ${n} time${n === 1 ? '' : 's'} for your mouse or keyboard` : ''}`;
-    return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left open: ${x}`), '---'].map(hide);
+    return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left for you: ${x}`), '---'].map(hide);
   }
   print(): void { console.log(`\n${this.lines().join('\n')}`); }
 }

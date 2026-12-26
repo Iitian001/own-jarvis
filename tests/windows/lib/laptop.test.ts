@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Hands } from '../../../server/screen/hands.ts';
 import { FakeDesk } from '../../screen/fake-desk.ts';
-import { announce, codes, Mine, MOVED, reason, rest, said, sig, Skip, Tally, through, untouched } from './laptop.ts';
+import { announce, codes, emptyNotepad, keepOff, Mine, MOVED, reason, rest, said, sig, Skip, stepsDone, stepsOff, Tally, through, untouched } from './laptop.ts';
 
 const ENV = 'API_KEY=sk-live-0123456789abcdef\nDB_PASSWORD=hunter2 for Sam at 14 Mill Lane';
 
@@ -67,9 +67,9 @@ test('a check during which the owner moved does not count: it is run again when 
 
 test('the lines for docs/PLAN.md: counts, the failed checks with one line each, nothing private', () => {
   const t = new Tally('programs-live.ts', 'worked'), me = os.userInfo().username, home = os.homedir(); t.add('Notepad: open and write (said)', 'ok'); t.add('Sound: volume', 'ok', 'works, 20');
-  t.add('Notepad: save (said)', 'failed', `no file in ${path.join(home, 'Documents', 'x.txt')} of ${me} on ${os.hostname()}\nsecond line ${'y'.repeat(400)}`); t.add('Windows: show the desktop (said)', 'skipped', 'it would minimise your own windows'); t.pauses = 2; t.left.push('Task Manager');
+  t.add('Notepad: save (said)', 'failed', `no file in ${path.join(home, 'Documents', 'x.txt')} of ${me} on ${os.hostname()}\nsecond line ${'y'.repeat(400)}`); t.add('Windows: show the desktop (said)', 'skipped', 'it would minimise your own windows'); t.pauses = 2; t.left.push('Task Manager is still open');
   const l = t.lines(), all = l.join('\n'); assert.match(l[1]!, /^programs-live\.ts, \d{4}-\d\d-\d\d, .*: 2 worked, 1 failed, 1 skipped, paused 2 times/);
-  assert.ok(l.some((x) => /^failed: Notepad: save \(said\): no file in /.test(x)) && l.some((x) => x === 'skipped: Windows: show the desktop (said): it would minimise your own windows') && l.some((x) => /^left open: Task Manager/.test(x)), all);
+  assert.ok(l.some((x) => /^failed: Notepad: save \(said\): no file in /.test(x)) && l.some((x) => x === 'skipped: Windows: show the desktop (said): it would minimise your own windows') && l.some((x) => x === 'left for you: Task Manager is still open'), all);
   assert.ok(!all.includes(home) && (me.length < 3 || !all.includes(me)) && (os.hostname().length < 3 || !all.includes(os.hostname())), all); assert.ok(l.every((x) => x.length <= 300 && !x.includes('\n'))); assert.equal(t.failed, 1);
   const none = new Tally('hands-attack.ts', 'held'); none.add('a yes works at all', 'ok'); assert.match(none.lines()[1]!, /: 1 held, 0 failed, 0 skipped$/); assert.equal(none.lines().length, 3);
 });
@@ -83,6 +83,55 @@ test('the Office door: refused is the right answer, and only a value got through
 test('the first words of a script say what it touches and how long the hands must rest', () => {
   const out: string[] = []; announce('x-live.ts', { about: 'three minutes', does: 'Opens Notepad and types in it.' }, (l) => out.push(l)); const a = out.join('\n'); assert.match(a, /x-live\.ts/); assert.match(a, /three minutes/); assert.match(a, /mouse and keyboard/); assert.match(a, /pause/);
   out.length = 0; announce('y.mjs', { about: 'a minute', does: 'Starts Jarvis.', hands: false }, (l) => out.push(l)); assert.match(out.join('\n'), /does not use the mouse or the keyboard/);
+});
+
+/* ---------- the owner's own windows ---------- */
+// The desk of the laptop on 26 Dec 2026: the owner's terminal in front, his Notepad with a file of keys, his folder. The test then opens windows of its own (hwnd 100 and up).
+const term = { hwnd: 1, app: 'WindowsTerminal.exe', title: 'PowerShell' }, env = { hwnd: 2, app: 'Notepad.exe', title: '.env - Notepad' }, docs = { hwnd: 3, app: 'explorer.exe', title: 'Documents', class: 'CabinetWClass' };
+const pad = { hwnd: 100, app: 'Notepad.exe', title: 'Untitled - Notepad' }, calc = { hwnd: 101, app: 'ApplicationFrameHost.exe', title: 'Calculator' }, taskmgr = { hwnd: 102, app: 'Taskmgr.exe', title: 'Task Manager' };
+test("a sentence that works in the window in front is not said while a window of the owner is in front", () => {
+  const first = new Set([1, 3]), o = { front: term, all: [term, docs, pad], first };
+  for (const t of ['type Milk and bread', 'type twice ', 'save it', 'save it as x one in documents', 'close this window', 'select all and copy', 'copy', 'paste', 'make a new folder called x bills', 'rename it to x old bills', 'switch windows', 'click Send', 'scroll down']) assert.match(keepOff(t, o), /window in front.*a window of yours \(WindowsTerminal\.exe\).*leave it alone/, t);
+  for (const t of ['type Milk and bread', 'save it', 'close this window', 'paste', 'click Send']) { assert.equal(keepOff(t, { ...o, front: pad }), '', t); assert.match(keepOff(t, { ...o, front: undefined }), /not a window/, t); }
+  // what needs no window in front, or opens its own, may always be said
+  for (const t of ['open my documents folder', 'make a folder called x tax in documents', 'rename the x tax folder to x tax 2026', 'set volume to 20 percent', 'open paint', 'open display settings', 'open task manager']) assert.equal(keepOff(t, o), '', t);
+  assert.ok(!keepOff('type Milk and bread', o).includes('PowerShell'), 'the title of the owner\'s window is not said');
+});
+test("a program the owner had open before the test is left alone, by whatever name the sentence calls it", () => {
+  const first = new Set([1, 2, 3]), o = { front: term, all: [term, env, docs], first };
+  for (const t of ['open notepad', 'open notepad and type Milk and bread', 'close notepad', 'switch to notepad', 'minimise notepad', 'notepad ko bada karo', 'put notepad and calculator side by side', 'paste it into notepad']) { const why = keepOff(t, o); assert.match(why, /Notepad was open before the test/, t); assert.ok(!why.includes('.env'), 'its title is not said'); }
+  assert.equal(keepOff('open calculator', o), ''); assert.match(keepOff('open calculator and work out 12 plus 30', { ...o, all: [...o.all, { ...calc, hwnd: 4 }], first: new Set([1, 2, 3, 4]) }), /Calculator was open before/);
+  // the frame of Store programs also holds Settings: a Settings window of the owner is no Calculator, and the other way round
+  const settings = { hwnd: 5, app: 'ApplicationFrameHost.exe', title: 'Settings' }, more = { ...o, all: [...o.all, settings], first: new Set([1, 2, 3, 5]) };
+  assert.equal(keepOff('open calculator', more), ''); assert.match(keepOff('storage settings kholo', more), /Settings was open before/); assert.match(keepOff('open about this pc', more), /Settings was open before/);
+  assert.match(keepOff('open task manager', { ...o, all: [...o.all, { ...taskmgr, hwnd: 6 }], first: new Set([1, 2, 3, 6]) }), /Task Manager was open before.*Close Task Manager and run again/);
+  assert.match(keepOff('open control panel', { ...o, all: [...o.all, { hwnd: 7, app: 'explorer.exe', title: 'Control Panel' }], first: new Set([1, 2, 3, 7]) }), /Control Panel was open before/); assert.equal(keepOff('open control panel', o), '', 'a folder window is no Control Panel');
+});
+test("Notepad that did not come up with one empty tab: nothing is typed, saved or closed in it, although the test started it", () => {
+  const first = new Set([1, 3]), mine = { ...pad, title: '.env - Notepad' }, o = { front: mine, all: [term, docs, mine], first, pad: false }; // the test started Notepad, and Notepad brought back the owner's tab
+  for (const t of ['type twice ', 'save it', 'close this window', 'select all and copy', 'paste', 'open notepad and type this may go', 'close notepad', 'switch to notepad', 'paste it into notepad']) assert.match(keepOff(t, o), /Notepad did not come up with an empty tab/, t);
+  assert.equal(keepOff('open calculator', o), ''); assert.equal(keepOff('copy', { ...o, front: calc, all: [...o.all, calc] }), '', 'the Calculator of the test may still be used');
+  for (const s of [{ do: 'keys', chord: 'ctrl+a' }, { do: 'type', text: 'Rice and dal' }, { do: 'window', what: 'close' }, { do: 'focus', windowId: '100' }, { do: 'window', what: 'close', windowId: 100 }, { do: 'app', name: 'Notepad' }, { do: 'press', name: "Don't save" }]) assert.match(stepsOff(s, o), /Notepad did not come up with an empty tab/, JSON.stringify(s));
+});
+test('steps of screen_do work in the window that the first one names, or in the window in front: only in windows of the test', () => {
+  const first = new Set([1, 2, 3]), o = { front: env, all: [term, env, docs, pad, calc], first };
+  for (const s of [{ do: 'keys', chord: 'ctrl+w' }, { do: 'type', text: 'x' }, { do: 'press', name: "Don't save" }, { do: 'drag', from: { x: 1, y: 1 }, to: { x: 9, y: 9 } }, { do: 'window', what: 'close' }]) assert.match(stepsOff(s, o), /the window in front.*a window of yours \(Notepad\.exe\)/, JSON.stringify(s));
+  for (const s of [{ do: 'focus', windowId: '2' }, { do: 'window', what: 'close', windowId: '3' }, { do: 'window', what: 'min', windowId: 1 }, { do: 'focus', windowId: '999' }]) assert.match(stepsOff(s, o), /a window, and that is (a window of yours|not a window)/, JSON.stringify(s));
+  for (const s of [{ do: 'focus', windowId: '101' }, { do: 'window', what: 'close', windowId: '100' }, { do: 'open', url: 'ms-settings:appsfeatures' }]) assert.equal(stepsOff(s, o), '', JSON.stringify(s));
+  assert.equal(stepsOff({ do: 'keys', chord: 'ctrl+a' }, { ...o, front: pad }), ''); assert.match(stepsOff({ do: 'app', name: 'Notepad' }, o), /Notepad was open before the test/); assert.equal(stepsOff({ do: 'app', name: 'Notepad' }, { ...o, all: [term, docs], first: new Set([1, 3]) }), '');
+});
+test('Notepad counts as empty only with one tab, no name and no text', () => {
+  const look = (...l: string[]): string => ['Window: x (Notepad.exe) [100]', ...l, 'Other open windows, for focus and window: [1] "PowerShell" (WindowsTerminal.exe)'].join('\n');
+  assert.deepEqual(emptyNotepad('Untitled - Notepad', look('[1] tab "Untitled"', '[2] button "Add New Tab"', '[3] document "Text editor"')), { empty: true, tabs: 1 });
+  assert.deepEqual(emptyNotepad('Untitled - Notepad', look('[1] document "Text Editor"', '[2] menuitem "File"')), { empty: true, tabs: 0 }, 'the Notepad of older Windows has no tabs');
+  assert.equal(emptyNotepad('.env - Notepad', look('[1] tab ".env"', '[3] document "Text editor" = "API_KEY=1"')).empty, false, 'a file of the owner');
+  assert.deepEqual(emptyNotepad('Untitled - Notepad', look('[1] tab "Untitled"', '[2] tab "shopping"', '[3] tab ".env"', '[4] document "Text editor"')), { empty: false, tabs: 3 }, 'an empty tab in front of two tabs of the owner');
+  assert.equal(emptyNotepad('Untitled - Notepad', look('[1] tab "Untitled"', '[3] document "Text editor" id:RichEdit = "a note not saved yet"')).empty, false, 'no name, but text');
+  assert.equal(emptyNotepad('*Untitled - Notepad', look('[1] tab "Untitled"', '[3] document "Text editor"')).empty, true); assert.equal(emptyNotepad('Milk and bread - Notepad', look('[1] tab "Milk and bread"')).empty, false);
+});
+test('after a pause the steps that are left are sent again, and never a step twice', () => {
+  assert.equal(stepsDone('2 of 3 steps done. Step 3 (type) was not done: You used the mouse or keyboard, so I look again first.'), 2); assert.equal(stepsDone('0 of 3 steps done. Step 1 (keys) was not done: You took over, so I paused.'), 0);
+  assert.equal(stepsDone('Step 3 (keys) was not done: You used the mouse or keyboard, so I look again first.'), 2, 'without a count: the steps before the one named are done'); assert.equal(stepsDone('Step 1 (keys) was not done: You took over, so I paused.'), 0); assert.equal(stepsDone(''), 0);
 });
 
 /* ---------- the scripts themselves: they cannot run here, so their text is read ---------- */
