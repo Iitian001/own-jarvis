@@ -1,6 +1,7 @@
 // Real Windows only. Starts stock Edge or Chrome with no debug port and no accessibility flags,
 // then asks the helper to read the window. Linux cannot run this.
 //   node --import tsx tests/windows/uia-wake-live.ts
+import '../home.mjs'; // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

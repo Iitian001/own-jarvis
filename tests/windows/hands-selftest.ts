@@ -1,6 +1,7 @@
 // One command from the repo root: node --import tsx tests/windows/hands-selftest.ts   (add --all to also open and close the Windows Settings page)
 // Tests the Windows helper alone, without the server. On Linux it runs under Wine when JARVIS_WINE names the wine program.
 // Clicks only inside its own practice window. Please keep your hands off the mouse for about 20 seconds: touching it pauses the test, as it should.
+import '../home.mjs' // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { cpus, release, tmpdir } from 'node:os'

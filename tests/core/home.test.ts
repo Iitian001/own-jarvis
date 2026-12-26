@@ -14,7 +14,7 @@ import { home, owners, real } from '../home.mjs';
 const GUARD = path.resolve(import.meta.dirname, '../home.mjs'), FOLDERS = ['Desktop', 'Documents', 'Downloads', 'Music', 'Pictures', 'Videos'];
 test('a test process has a home of its own in the temporary folder, and knows the real one', () => {
   assert.ok(home && inside(home, fs.realpathSync.native(os.tmpdir())), home); assert.equal(os.homedir(), home); assert.equal(process.env.JARVIS_PLAIN_FOLDERS, '1'); assert.notEqual(real.home, home);
-  for (const f of FOLDERS) assert.ok(fs.statSync(path.join(home, f)).isDirectory(), f); for (const k of ['APPDATA', 'LOCALAPPDATA', 'XDG_DATA_HOME'] as const) assert.ok(inside(process.env[k]!, home), k);
+  for (const f of FOLDERS) assert.ok(fs.statSync(path.join(home, f)).isDirectory(), f); for (const k of process.platform === 'win32' ? ['USERPROFILE', 'APPDATA', 'LOCALAPPDATA'] : ['HOME', 'XDG_DATA_HOME']) assert.ok(inside(process.env[k]!, home), k);
   assert.equal(process.env.OneDrive, undefined); assert.equal(process.env.JARVIS_KEYSTORE, 'file', 'never the key store of Windows');
   assert.equal(owners(path.join(real.home, 'Pictures', 'Jarvis', 'a.jpg')), real.home); assert.equal(owners(path.join(home, 'Pictures', 'a.jpg')), undefined); assert.equal(owners(path.join(import.meta.dirname, 'x.txt')), undefined, 'this copy of the code is fine');
 });

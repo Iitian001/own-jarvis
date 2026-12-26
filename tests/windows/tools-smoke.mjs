@@ -13,7 +13,7 @@ const must = async (what, f) => { try { const [ok, d] = await f(); line(ok, what
 /** Depends on the machine: a build server has no speaker or battery. It must work or say plainly why not. */
 const may = async (name, input, why) => { const r = await go(name, input); line(r.ok || why.test(r.text), name, `${r.ms} ms ${r.text}`); };
 
-await must('folders', async () => { const f = await laptop().folders(); return [Object.values(f).every((x) => path.isAbsolute(x)) && Object.keys(f).length === 6, JSON.stringify(f)]; });
+await must('folders', async () => { delete process.env.JARVIS_PLAIN_FOLDERS; let f; try { f = await laptop().folders(); } finally { process.env.JARVIS_PLAIN_FOLDERS = '1'; } /* the one place where Windows itself is asked: its answer is only read. Everything below works in the home of this test, in the temporary folder */ return [Object.values(f).every((x) => path.isAbsolute(x)) && Object.keys(f).length === 6, JSON.stringify(f)]; });
 await must('clipboard', async () => { const t = `Jarvis "tëst" ${Date.now()}\nzwei 你好`; const w = await go('write_clipboard', { text: t }), r = await go('read_clipboard'); return [w.ok && r.text.replace(/\r/g, '').includes(t), `${r.ms} ms ${r.text}`]; });
 await may('set_volume', { level: 30 }, /no speaker/i); await may('set_volume', {}, /no speaker/i); await may('now_playing', {}, /Nothing/i); await may('media_control', { do: 'pause' }, /Nothing is playing/i); await may('set_brightness', {}, /does not let Windows/i); await may('notify', { title: 'Jarvis & <test>', text: 'It "works"' }, /turned off/i);
 await may('read_notifications', {}, /allow|cannot list|did not give|Windows/i);

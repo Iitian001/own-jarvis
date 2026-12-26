@@ -17,7 +17,7 @@ import { testApp } from '../helpers.ts';
 import { FakePaint } from './fake-paint.ts';
 
 const ends: (() => unknown)[] = []; after(async () => { for (const f of ends) await f(); });
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'poster-home-')), was = process.env.HOME; process.env.HOME = home; ends.push(() => { process.env.HOME = was; fs.rmSync(home, { recursive: true, force: true }); });
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'poster-home-'))), was = [process.env.HOME, process.env.USERPROFILE]; process.env.HOME = process.env.USERPROFILE = home; /* Windows takes the home from USERPROFILE: with HOME alone the posters of this test went into the owner's real Pictures */ ends.push(() => { [process.env.HOME, process.env.USERPROFILE] = was; fs.rmSync(home, { recursive: true, force: true }); });
 async function rig(old: boolean) {
   const stop = new AbortController(), d = new FakePaint(old); let x!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { x = c; return d; } }), tools, fastlane, poster]); ends.push(() => app.close());
   x.bus.on('approval.request', (e) => { d.asks.push(e.approval.preview); stop.abort(); }); x.db.prepare("insert into conversations(id,title,created,updated) values('c','t',0,0)").run();

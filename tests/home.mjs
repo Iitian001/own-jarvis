@@ -90,9 +90,10 @@ export function activate() {
   // Browsers of the test tool live in the real home. Reading them there is fine.
   if (!e.PLAYWRIGHT_BROWSERS_PATH) { const d = win ? path.join(real.LOCALAPPDATA || path.join(real.home, 'AppData', 'Local'), 'ms-playwright') : process.platform === 'darwin' ? path.join(real.home, 'Library', 'Caches', 'ms-playwright') : path.join(e.XDG_CACHE_HOME ?? path.join(real.home, '.cache'), 'ms-playwright'); if (F.existsSync(d)) e.PLAYWRIGHT_BROWSERS_PATH = d; }
   // Other programs a test starts keep what they only read in the real home: git its settings, wine its Windows.
-  const keep = (k, ...d) => { if (!e[k]) { const p = path.join(real.home, ...d); if (F.existsSync(p)) e[k] = p; } }; keep('GIT_CONFIG_GLOBAL', '.gitconfig'); if (!win) keep('WINEPREFIX', '.wine');
-  Object.assign(e, { JARVIS_PLAIN_FOLDERS: '1', HOME: home, USERPROFILE: home, APPDATA: at('AppData', 'Roaming'), LOCALAPPDATA: at('AppData', 'Local'), XDG_DATA_HOME: at('.local', 'share') });
-  if (win) Object.assign(e, { HOMEDRIVE: home.slice(0, 2), HOMEPATH: home.slice(2) });
+  const keep = (k, ...d) => { if (!e[k]) { const p = path.join(real.home, ...d); if (F.existsSync(p)) e[k] = p; } }; keep('GIT_CONFIG_GLOBAL', '.gitconfig'); if (!win) e.WINEPREFIX ||= path.join(real.home, '.wine');
+  Object.assign(e, { JARVIS_PLAIN_FOLDERS: '1', HOME: home, XDG_DATA_HOME: at('.local', 'share') });
+  // The names Windows uses. Elsewhere they stay away: wine hands them on to the Windows programs it runs.
+  if (win) Object.assign(e, { USERPROFILE: home, APPDATA: at('AppData', 'Roaming'), LOCALAPPDATA: at('AppData', 'Local'), HOMEDRIVE: home.slice(0, 2), HOMEPATH: home.slice(2) });
   for (const k of ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial']) delete e[k];
   e.JARVIS_KEYSTORE ??= 'file'; // never the real key store of Windows
   guard(); watchDatabases();
