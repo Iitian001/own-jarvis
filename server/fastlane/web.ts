@@ -86,11 +86,21 @@ export function videos(l: Look): Video[] {
     // YouTube puts its own mix behind most songs: list=RD<this very video>. The song itself still plays first. A "Mix" tile or any other list is not one video.
     const rest = (m[2] ?? '').replace(/^mix\b/i.test(norm(c.name)) ? '' : `&list=RD${m[1]}`, '').replace('&start_radio=1', ''); return /[&?](list|start_radio|adurl|gclid|ad_\w+)=/.test(rest) ? undefined : m[1]; };
   for (const c of all) if (is(c, 'link')) { const i = id(c); if (i) found.set(i, [...(found.get(i) ?? []), c]); }
+  // The next video below, in the same column: the box at the right of the results has videos of its own, and must not cut off the "Sponsored" of one at the left.
+  const above = (a: Control[], b: Control[]): boolean => Math.min(...a.map((c) => box(c)[0])) < Math.max(...b.map(right)) && Math.min(...b.map((c) => box(c)[0])) < Math.max(...a.map(right));
   const top = (l: Control[]): number => Math.min(...l.map((c) => box(c)[1])), list = [...found].map(([id, l]) => ({ id, l, y: top(l) })).sort((a, b) => a.y - b.y), marks = all.filter((c) => AD.test(norm(c.name)) || (is(c, 'link') && /googleadservices|doubleclick|\/pagead\/|[?&]adurl=/i.test(c.value ?? '')));
   return list.flatMap((v, i) => {
-    const from = v.y - 48, to = list[i + 1]?.y ?? v.y + 420, name = v.l.filter((c) => !/[&?]t=/.test(c.value ?? '')).sort((a, b) => b.name.length - a.name.length)[0]; if (!name || norm(name.name).replace(/[\d:. ]/g, '').length < 2) return [];
+    const from = v.y - 48, to = list.slice(i + 1).find((o) => above(v.l, o.l))?.y ?? v.y + 420, name = v.l.filter((c) => !/[&?]t=/.test(c.value ?? '')).sort((a, b) => b.name.length - a.name.length)[0]; if (!name || norm(name.name).replace(/[\d:. ]/g, '').length < 2) return [];
     if (marks.some((m) => mid(m) > from && mid(m) < to && box(m)[0] < right(name) + 400) || /\b(sponsored|advertisement)\b/i.test(name.name.slice(-40))) return []; return [{ ref: name.ref, id: v.id, title: norm(name.name), is: { name: name.name, href: name.value! } }];
   });
+}
+
+/** The videos a person counts, in reading order: on the results page the list itself, not the box beside it; elsewhere row by row. What the bar at the top hides does not count. */
+export function counted(l: Look): Video[] {
+  const { all, at } = page(l), where = new Map(all.map((c) => [c.ref, box(c)])), bar = all.filter((c) => (is(c, 'edit') || is(c, 'combo') || is(c, 'combobox')) && /^search\b|खोज/i.test(norm(c.name)) && box(c)[1] < at[1] + 80).map((c) => box(c)[1] + box(c)[3])[0] ?? at[1];
+  const seen = videos(l).map((v) => ({ v, b: where.get(v.ref)! })).filter((x) => x.b[1] + x.b[3] / 2 > bar); let results = false; try { results = new URL(l.url!).pathname === '/results'; } catch { /* no address */ }
+  if (results) { const list = seen.filter((x) => x.b[0] < at[0] + at[2] * 0.6), left = Math.min(...list.map((x) => x.b[0])); return list.filter((x) => x.b[0] < left + 60).map((x) => x.v); }
+  const rows: (typeof seen)[] = []; for (const x of seen) { const r = rows.find((r) => Math.abs(r[0]!.b[1] - x.b[1]) < 40); if (r) r.push(x); else rows.push([x]); } return rows.flatMap((r) => r.sort((a, b) => a.b[0] - b.b[0]).map((x) => x.v));
 }
 
 export class Web {
@@ -129,13 +139,14 @@ export class Web {
   }
 
   /** On the results that were just opened: starts the first real video. Presses nothing but a result that leads to a video on youtube.com. */
-  async play(q: string, by: By, pause: () => Promise<unknown>): Promise<string> {
-    const { signal } = this.d.who(by), y = siteById('youtube')!, results = (l: Look): boolean => { try { const u = new URL(l.url!); return onSite(y, l.url) && u.pathname === '/results' && plain(u.searchParams.get('search_query') ?? '') === plain(q); } catch { return false; } }; let before = '', since = 0, rolled = 0;
-    const first = (l: Look): Video | string => { if (!results(l)) return 'I opened the YouTube search, but I cannot see its results, so nothing is playing yet.'; const v = videos(l)[0]; if (!v) return 'I opened the YouTube search, but found no video to start.'; if (v.id !== before) { before = v.id; since = Date.now(); } return Date.now() - since < 250 ? 'I opened the YouTube search, but the results keep moving. Press the one you want.' : v; }; // the page puts advertisements in late and moves everything down
+  async play(q: string, by: By, pause: () => Promise<unknown>, /** instead of the first result of `q`: this video of the YouTube page in front, counted from the top as the owner sees it, without advertisements */ nth = 0): Promise<string> {
+    const { signal } = this.d.who(by), y = siteById('youtube')!, page0 = nth ? (await this.look(by)).url : undefined; if (nth && !onSite(y, page0)) throw new Refused('now', 'YouTube is not in front any more, so I played nothing.');
+    const ORDER = ['first', 'second', 'third', 'fourth', 'fifth'][nth - 1] ?? `number ${nth}`, results = (l: Look): boolean => { if (nth) return l.url === page0; try { const u = new URL(l.url!); return onSite(y, l.url) && u.pathname === '/results' && plain(u.searchParams.get('search_query') ?? '') === plain(q); } catch { return false; } }; let before = '', since = 0, rolled = 0;
+    const first = (l: Look): Video | string => { if (!results(l)) return nth ? 'The YouTube page changed, so I played nothing.' : 'I opened the YouTube search, but I cannot see its results, so nothing is playing yet.'; const all = nth ? counted(l) : videos(l), v = all[nth ? nth - 1 : 0]; if (!v && nth) return all.length ? `I only see ${all.length} ${all.length === 1 ? 'video' : 'videos'} here without the advertisements, so I played nothing. Scroll down and ask me again.` : 'I see no video on this page, so I played nothing.'; if (!v) return 'I opened the YouTube search, but found no video to start.'; if (v.id !== before) { before = v.id; since = Date.now(); } return Date.now() - since < 250 ? 'The YouTube results keep moving. Press the one you want.' : v; }; // the page puts advertisements in late and moves everything down
     for (let n = 0; ; n++) {
       let v: Video; try { v = await this.until(by, first, n ? this.c.pageWaitMs : Math.min(this.c.pageWaitMs, 6000)); } catch (e) { if (!(e instanceof Refused) || !/found no video/.test(e.message) || rolled++ >= 2) throw e; await this.act({ do: 'scroll', dy: 500 }, by); continue; } // only advertisements so far
       try { if (!n) await pause(); await this.act({ do: 'press', at: { ref: v.ref }, shows: true, is: v.is }, by); } catch (e) { if (!(e instanceof Replan) || n >= 4) throw e; await sleep(80, signal); continue; }
-      const id = v.id; await this.until(by, (l) => (onSite(y, l.url) && new URL(l.url!).searchParams.get('v') === id ? l : 'I pressed the first video, but it did not open.')); // The address alone says nothing about sound: YouTube can put a wall in front of the video.
+      const id = v.id; await this.until(by, (l) => (onSite(y, l.url) && new URL(l.url!).searchParams.get('v') === id ? l : `I pressed the ${nth ? ORDER : 'first'} video, but it did not open.`)); // The address alone says nothing about sound: YouTube can put a wall in front of the video.
       const player = (l: Look): 'plays' | 'wall' | string => { const { all } = page(l); return all.some((c) => is(c, 'button') && /^pause\b/i.test(norm(c.name))) ? 'plays' : all.some((c) => /^sign in to confirm (you.re not a bot|your age)/i.test(norm(c.name))) ? 'wall' : ''; };
       let found = ''; for (const end = Date.now() + Math.min(this.c.pageWaitMs, 4000); !found && Date.now() < end; await sleep(100, signal)) found = player(await this.look(by).catch((e: unknown) => { if (e instanceof Replan) return { controls: [] } as unknown as Look; throw e; }));
       if (found === 'wall') throw new Refused('now', `I opened "${one(v.title, 90)}", but YouTube wants you to sign in before it plays. Sign in there yourself, then ask me again.`);

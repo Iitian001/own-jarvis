@@ -85,7 +85,7 @@ create table protocol_runs(id text primary key, protocol_id text not null, start
       if (d && ctx.gate.pending === 0) { if (isNo(o.text)) { drop(d.id); return { say: 'Okay, I did not save it.', ok: true }; } if (isYes(o.text)) { if (!wait.shown) { pending.set(o.conversationId, { id: d.id, shown: true }); return { say: show(d), ok: true }; } await own(o, 'protocol_save', { name: d.name, phrases: d.phrases, steps: d.steps.map((s) => s.text), starts: d.starts.map((s) => s.text) }, `Save ${d.name}`, () => { save(d); }); return { say: `Saved.${d.phrases.length ? ` Say "${d.phrases[0]}" to start it.` : d.starts.length ? ' It starts by itself.' : ' Start it on the Routines page.'}`, ok: true }; } }
       const go = async (p: Protocol): Promise<{ say: string; ok: boolean; labels?: Result['labels'] }> => { if (runner.running(p.id)) return { say: `${p.name} is running already.`, ok: false }; const r = await runner.go(p, { origin: origin(o), conversationId: o.conversationId, signal: o.signal }); return { say: r.run.summary ?? '', ok: r.run.state === 'done', ...(r.labels ? { labels: r.labels } : {}) }; };
       // Explicit web requests do not need the installed-program list. Saved phrases retain priority.
-      const web = webTasks(o.text);
+      const web = !!webTasks(o.text)?.length; // empty: a web job mixed with other jobs. Doing several things at once is exactly what this module is for
       if (web && !known().length) return undefined;
       const x = web ? await runner.around(false) : await around(o.signal, o.text);
       o.signal.throwIfAborted();

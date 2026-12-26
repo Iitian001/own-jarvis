@@ -93,6 +93,10 @@ export class Job {
       if (note) throw new Unsure(note);
       return 'Opened the YouTube search.';
     }
+    if (task.kind === 'result') {
+      this.page = undefined; this.filled = []; this.fromPage = true;
+      return this.web.play('', 'owner', () => this.d.tool('media', { do: 'pause' }), task.nth);
+    }
     if (task.kind === 'site') {
       await this.site(task.id, undefined, 'owner');
       const note = await this.confirm();
