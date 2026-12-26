@@ -42,7 +42,10 @@ export async function loaded(c: ScreenControl, url: string, signal: AbortSignal,
   if (arrived) return `I opened ${host}, but I cannot see yet that the page has loaded.`;
   if (saw) throw new Unsure(`Not finished: I asked to open ${host}, but the page did not load.`);
   if (c.kept) throw new Unsure(`Not finished: I asked your browser to open ${host}, but Windows kept another window in front of it. Please click your browser: the page should be there.`);
-  const w = await c.desktop?.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (f && BROWSERS.test(f.app)) throw new Unsure(blind ? `Not finished: I asked your browser to open ${host}, and it is in front, but I cannot read its window, so I cannot see the page.` : `Not finished: I asked to open ${host}, but the page did not load.`);
+  const w = await c.desktop?.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front);
+  // No look came back in time, but the browser is in front: its address alone still says whether the page was opened (a new tab with the title of the old one keeps a look waiting).
+  if (f && BROWSERS.test(f.app) && lane === 'desktop' && !blind) { const brief = AbortSignal.any([signal, AbortSignal.timeout(600)]), s = await c.desktop?.strip(brief).catch((e: unknown) => { if (e instanceof Replan || (brief.aborted && !signal.aborted)) return undefined; throw e; }); if (s?.url && there(s.url) && s.url !== before) return `I opened ${host}, but I cannot see yet that the page has loaded.`; }
+  if (f && BROWSERS.test(f.app)) throw new Unsure(blind ? `Not finished: I asked your browser to open ${host}, and it is in front, but I cannot read its window, so I cannot see the page.` : `Not finished: I asked to open ${host}, but the page did not load.`);
   throw new Unsure(`Not finished: I asked your browser to open ${host}, but no browser window came to the front. It may still be starting, or be on another desktop. If nothing opened, check which default browser is set in Windows.`);
 }
 

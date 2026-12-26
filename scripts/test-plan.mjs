@@ -28,17 +28,21 @@ const indent = (s, n = 12) => { const l = String(s).replace(/\s+$/, '').split('\
 export class Tally {
   /** `each`: also one line per test (the build server keeps them). */
   constructor(files, root = process.cwd(), each = false) { this.root = root; this.each = each; this.files = new Map(); for (const f of files) this.of(path.resolve(root, f)); this.problems = []; }
-  of(file) { const name = norm(path.relative(this.root, file)); let f = this.files.get(name); if (!f) this.files.set(name, (f = { name, state: 'waiting', ok: 0, bad: 0, skip: 0, fails: [], said: '', t0: 0, ms: 0 })); return f; }
+  /** `shared`: no test file of this run, but a file whose tests several test files run (Node reports a test under the file it is written in). It is counted, and never waited for. */
+  of(file, shared = false) { const name = norm(path.relative(this.root, file)); let f = this.files.get(name); if (!f) this.files.set(name, (f = { name, state: shared ? 'shared' : 'waiting', ok: 0, bad: 0, skip: 0, fails: [], said: '', t0: 0, ms: 0 })); return f; }
+  /** The test files of this run. */
+  get planned() { return this.all.filter((f) => f.state !== 'shared'); }
   get all() { return [...this.files.values()]; }
   get done() { return this.all.filter((f) => f.state === 'passed' || f.state === 'failed'); }
   get running() { return this.all.filter((f) => f.state === 'running'); }
   get failed() { return this.all.some((f) => f.state === 'failed' || f.bad > 0) || this.problems.length > 0; }
   /** Finished files whose tests Node has not reported yet (it does that in the order of the files). */
   get uncounted() { return this.done.filter((f) => !f.counted && !(f.ok + f.bad + f.skip)); }
-  sum(k) { return this.all.reduce((n, f) => n + f[k], 0); }
+  /** Over the test files only: Node counts a test of a shared file once more in the test file that ran it. */
+  sum(k) { return this.planned.reduce((n, f) => n + f[k], 0); }
   /** One step from scripts/test-progress.mjs. Gives back the lines to show for it. */
   take(e, now = Date.now()) {
-    if (!e || typeof e.file !== 'string' || !e.file) return []; const f = this.of(e.file), out = [];
+    if (!e || typeof e.file !== 'string' || !e.file) return []; const f = this.of(e.file, e.t !== 'start' && e.t !== 'done'), out = [];
     if (e.t === 'start') { f.state = 'running'; f.t0 = now; }
     else if (e.t === 'said') f.said = (f.said + e.text).slice(-6000);
     else if (e.t === 'test') {
@@ -51,7 +55,7 @@ export class Tally {
       if (f.state === 'passed' || f.state === 'failed') return []; f.ms = f.t0 ? now - f.t0 : 0; f.state = e.ok && !f.bad ? 'passed' : 'failed';
       // The file itself went wrong although its tests passed: it crashed at its end, or the guard of tests/home.mjs spoke.
       if (f.state === 'failed' && !e.tests && !f.bad) { f.whole = true; f.fails.push('(the file as a whole)'); if (e.why) out.push(`FAIL  ${f.name}`, ...indent(e.why, 6)); }
-      const n = f.ok + f.bad + f.skip; out.push(`${f.state === 'passed' ? 'ok  ' : 'FAIL'}  ${f.name}  ${n ? `${many(n, 'test')}${f.bad ? `, ${f.bad} failed` : ''}${f.skip ? `, ${f.skip} skipped` : ''}, ` : ''}${secs(f.ms)}  [${this.done.length}/${this.files.size}]${f.state === 'failed' && !f.fails.length ? '  (which tests: comes when the files before it are through)' : ''}`);
+      const n = f.ok + f.bad + f.skip; out.push(`${f.state === 'passed' ? 'ok  ' : 'FAIL'}  ${f.name}  ${n ? `${many(n, 'test')}${f.bad ? `, ${f.bad} failed` : ''}${f.skip ? `, ${f.skip} skipped` : ''}, ` : ''}${secs(f.ms)}  [${this.done.length}/${this.planned.length}]${f.state === 'failed' && !f.fails.length ? '  (which tests: comes when the files before it are through)' : ''}`);
     }
     // What a failed file wrote, once: often the reason is there.
     if (f.state === 'failed' && f.said.trim() && !f.told && (e.t === 'done' || e.t === 'counts')) { f.told = true; out.push(`      what ${f.name} wrote:`, ...indent(f.said.trim().split('\n').slice(-40).join('\n'), 40)); }
@@ -59,19 +63,19 @@ export class Tally {
   }
   /** One line about now, for a screen that is `width` letters wide. */
   line(now, t0, width = 120) {
-    const run = this.running.map((f) => `${f.name.replace(/^tests\//, '')} ${Math.round((now - f.t0) / 1000)}s`), bad = this.all.filter((f) => f.state === 'failed').length, s = `[${this.done.length}/${this.files.size} files, ${bad} failed] ${clock(now - t0)} | now: ${run.join(', ') || (this.done.length < this.files.size ? 'starting' : 'done')}`;
+    const run = this.running.map((f) => `${f.name.replace(/^tests\//, '')} ${Math.round((now - f.t0) / 1000)}s`), bad = this.all.filter((f) => f.state === 'failed').length, s = `[${this.done.length}/${this.planned.length} files, ${bad} failed] ${clock(now - t0)} | now: ${run.join(', ') || (this.done.length < this.planned.length ? 'starting' : 'done')}`;
     return s.length > width - 1 ? `${s.slice(0, Math.max(10, width - 4))}...` : s;
   }
   /** What is known at the end, or at the moment the run was stopped. */
   summary(now, t0, o = {}) {
     const done = this.done, bad = this.all.filter((f) => f.bad > 0 || f.state === 'failed'), run = this.running, wait = this.all.filter((f) => f.state === 'waiting'), list = (l) => [...l.slice(0, 12).map((f) => `  ${f.name}`), ...(l.length > 12 ? [`  and ${l.length - 12} more`] : [])];
     const out = ['', o.stopped ? `Stopped after ${clock(now - t0)}. This is what is known so far.` : `${o.quick ? 'Quick look' : 'Test run'} finished in ${clock(now - t0)}.`];
-    out.push(`Files: ${done.length} of ${this.files.size} finished, ${done.filter((f) => f.state === 'passed').length} passed, ${done.filter((f) => f.state === 'failed').length} failed.${run.length || wait.length ? ` Not finished: ${run.length} that ran, ${wait.length} that had not started.` : ''}`);
+    out.push(`Files: ${done.length} of ${this.planned.length} finished, ${done.filter((f) => f.state === 'passed').length} passed, ${done.filter((f) => f.state === 'failed').length} failed.${run.length || wait.length ? ` Not finished: ${run.length} that ran, ${wait.length} that had not started.` : ''}`);
     const dark = this.uncounted.length; out.push(`Tests: ${this.sum('ok')} passed, ${this.sum('bad')} failed, ${this.sum('skip')} skipped.${dark ? ` Without the tests of ${many(dark, 'finished file')}: their file passed or failed as said, the single tests were not reported yet.` : ''}`);
     if (bad.length) { out.push('Failed:'); for (const f of bad) for (const n of f.fails.length ? f.fails : [`(which tests was not reported yet. Run it alone: npm test ${f.name})`]) out.push(`  ${f.name} > ${n}`); }
     if (run.length) out.push('Was running when it stopped (no result):', ...list(run)); if (wait.length) out.push(o.quick && !o.stopped ? 'Left out, the time for a quick look was used up:' : 'Had not started:', ...list(wait));
     if (this.problems.length) out.push('', 'TESTS MUST NOT TOUCH THE REAL HOME OR A CLOSED DATABASE. This run did:', ...this.problems.flatMap((p) => indent(p, 12).map((l) => l.slice(6))));
-    if (o.quick && !o.stopped) out.push(`This was the quick look: ${this.files.size} of ${o.of} files. "npm test" runs all of them.`);
+    if (o.quick && !o.stopped) out.push(`This was the quick look: ${this.planned.length} of ${o.of} files. "npm test" runs all of them.`);
     out.push(this.failed ? 'RESULT: FAILED' : o.stopped || run.length || wait.length ? 'RESULT: nothing failed in the part that ran' : 'RESULT: all passed');
     return out;
   }
