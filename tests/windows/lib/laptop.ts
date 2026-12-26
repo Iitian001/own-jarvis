@@ -1,0 +1,104 @@
+/**
+ * What every script in tests/windows shares, so that it is safe and truthful on the owner's own laptop:
+ * what may be printed, waiting for resting hands, and the few lines for docs/PLAN.md at the end.
+ * Nothing here needs Windows: laptop.test.ts next to it runs on Linux. It has a folder of its own because every file directly in tests/windows must be a script that a workflow runs.
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import { mask, saidWords } from '../../../server/journal/words.ts';
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Text this test did not make (a window, a document, a page, the clipboard, a question that quotes them): only how long it is and a short hash. Two runs can be compared, nothing can be read. */
+export const sig = (x: unknown): string => { const t = typeof x === 'string' ? x : JSON.stringify(x) ?? String(x); return `[${[...t].length} letters, #${createHash('sha256').update(t).digest('hex').slice(0, 8)}]`; };
+/** Marks words of the script itself inside a longer line, so they are printed as they are. */
+export const own = (s: string): string => `\u0001${s.replace(/[\u0001\u0002]/g, '')}\u0002`;
+const KEPT = /\u0001[^\u0002]*\u0002|\[\d+ letters, #[0-9a-f]{8}\]/g;
+/** The script that runs, as text: a failure may print what stands in it, and nothing else. */
+let text: string | undefined; const script = (): string => (text ??= (() => { try { return fs.readFileSync(process.argv[1] ?? '', 'utf8'); } catch { return ''; } })());
+/** Sentences of Jarvis, of the helper and of Node that explain a failure. Their words are nobody's private text. */
+const KNOWN = saidWords(`You used the mouse or keyboard, so I look again first. You took over, so I paused. You have control. That window runs as administrator, so Windows does not let me use it. Password, security and command windows are off limits for screen control.
+  It runs with higher rights than I have, and Windows lets no ordinary program close such a window. Please close it yourself with the X at its top right. The screen is locked, or Windows is asking for permission. Windows kept another window in front. Another window came to the front while I was typing.
+  Step was not done. steps done. Not finished: the field shows something else than I typed. I stopped there and do not type it again by myself. Please look at the field. The target changed. That is no longer on the screen. I cannot find that on the screen. The field did not take the cursor. It took too long.
+  That yes was used already. What is filled in changed after you said yes. The screen helper stopped. I am starting it again. I cannot watch for your mouse and keyboard, so I do not touch anything. Other work used the screen in between. did not come to the front. It is still open. I got stuck. Stopped. refused
+  Cannot read properties of undefined null reading. The database connection is not open. is not a function. timed out. aborted. wanted got match equal true false letters hwnd practice window helper watcher ticket approval paused unchanged`);
+/** The owner moved: Jarvis rightly did nothing, and the sentence can be said again when the hands rest. */
+export const MOVED = /You used the mouse or keyboard|You took over, so I paused/;
+/** An error whose words are the script's own: printed as they are. */
+export class Mine extends Error {}
+/** A check that must not run here. The reason is said, nothing is touched, and it is not a failure. */
+export class Skip extends Mine {}
+
+/** A sentence of Jarvis, or the message of an error, as it may be printed: one line. What it quotes and what follows "match:", "covers it:" and "is here:" came from a window: a length and a hash, unless the script wrote it itself. Of the rest only everyday words, Jarvis's own and the script's own stay (the rule of Jarvis's journal, server/journal/words.ts). */
+export function said(x: unknown, src = script()): string {
+  const mine = new Set([...KNOWN, ...saidWords(src)]); let s = String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 3000);
+  s = s.replace(/(["“])([^"“”\u0001\u0002]{1,600})(["”])/g, (all, a: string, t: string, b: string) => (t.length <= 120 && src.includes(t) ? own(all) : `${a}${sig(t)}${b}`));
+  s = s.replace(/\b(Two things match|Something covers it|is here|the page did not load): (?![[\u0001])(.+)$/, (_, a: string, t: string) => `${a}: ${sig(t.replace(/[\u0001\u0002]/g, ''))}`);
+  // A colon starts a new clause for the journal's rule, which keeps a capital letter only at the start.
+  const clause = (p: string): string => p.split(/(:\s+)/).map((c, i) => (i % 2 ? c : (/^(\s*)([\s\S]*?)(\s*)$/.exec(c)!).slice(1).map((y, k) => (k === 1 && y ? mask(y, { mine }) : y)).join(''))).join('');
+  const keep = s.match(KEPT) ?? [], out = s.split(KEPT).map(clause).reduce((a, p, i) => a + (i ? keep[i - 1]! : '') + p, '').replace(/[\u0001\u0002]/g, '');
+  return out.length > 240 ? `${out.slice(0, 239)}…` : out;
+}
+/** Why a check failed, in one line that may be printed. What an assert looked at came from the screen: only its length and hash. What the script wanted is the script's own text. */
+export function reason(e: unknown, src = script()): string {
+  const m = e instanceof Error ? e.message : String(e);
+  if (e instanceof Mine || (m.length <= 200 && !m.includes('\n') && src.includes(m))) return m.replace(/\s+/g, ' ').slice(0, 400); // words that stand in the script itself
+  if (e instanceof assert.AssertionError && e.generatedMessage) {
+    const got = (a: unknown): string => (a === null || ['number', 'boolean', 'undefined', 'bigint'].includes(typeof a) ? String(a) : sig(a));
+    const want = (a: unknown): string => (a instanceof RegExp ? own(String(a)) : typeof a === 'string' ? (a.length <= 120 && src.includes(a) ? own(JSON.stringify(a)) : sig(a)) : got(a));
+    return said(`wanted ${e.operator === 'match' ? 'a match for ' : e.operator === 'doesNotMatch' ? 'no match for ' : ''}${want(e.expected)}, got ${got(e.actual)}`, src);
+  }
+  return said(m, src);
+}
+
+export type Status = { owner?: number; foreign?: number; paused?: boolean; stopped?: boolean; err?: unknown };
+/** A real hand. The practice window's "poke" is input of another program and is counted apart, as `foreign`. */
+export const hand = (s: Status): number => Number(s.owner ?? 0);
+/** Everything Jarvis itself takes for the owner. */
+export const anyInput = (s: Status): number => Number(s.owner ?? 0) + Number(s.foreign ?? 0);
+/** Waits until mouse and keyboard have rested for `still` ms, and says so when they did not rest at once. Gives back how long it waited; -1: they never rested within `most` ms. */
+export async function rest(status: () => Promise<Status>, o: { still?: number; most?: number; count?: (s: Status) => number; say?: (line: string) => void } = {}): Promise<number> {
+  const still = o.still ?? 1500, most = o.most ?? 120_000, count = o.count ?? anyInput, say = o.say ?? ((l: string) => console.log(l)), t0 = Date.now(); let told = false;
+  for (let n = NaN, since = t0; ; await sleep(Math.min(50, still))) {
+    const s = await status().catch((): Status => ({ err: 'gone' })); if (s.err) return Date.now() - t0; // no helper to ask yet: nothing to wait for
+    const k = count(s); if (k !== n) { if (!Number.isNaN(n)) { since = Date.now(); if (!told) { told = true; say('     PAUSE: the mouse or keyboard is in use. I wait until they rest.'); } } n = k; }
+    if (Date.now() - since >= still) { if (told) say(`     they rest: going on after ${Math.round((Date.now() - t0) / 100) / 10} s.`); return Date.now() - t0; }
+    if (Date.now() - t0 > most) return -1;
+  }
+}
+/** Runs `f`. When a hand moved meanwhile, the result does not count, neither as held nor as failed: wait for rest, say so, run it again, `times` runs at most. `counts`: this result holds although a hand moved. */
+export async function untouched<T>(status: () => Promise<Status>, f: () => Promise<T>, o: { still?: number; times?: number; count?: (s: Status) => number; say?: (line: string) => void; counts?: (r: T) => boolean; /** after the hands rest: lift the helper's pause, bring the own window back */ again?: () => Promise<unknown> } = {}): Promise<{ r: T; pauses: number; /** the hands never rested for one whole run */ disturbed: boolean }> {
+  const count = o.count ?? hand, times = o.times ?? 3, say = o.say ?? ((l: string) => console.log(l)), ask = async (): Promise<number> => count(await status().catch((): Status => ({})));
+  for (let n = 1, pauses = 0; ; n++) {
+    const a = await ask(), r = await f(); if ((await ask()) === a || o.counts?.(r)) return { r, pauses, disturbed: false };
+    pauses++; say(`     PAUSE: you used the mouse or keyboard during this check, so it does not count.${n < times ? ' I wait until they rest and run it again.' : ''}`); if (n >= times) return { r, pauses, disturbed: true };
+    await rest(status, { ...(o.still === undefined ? {} : { still: o.still }), count, say: () => {} }); await o.again?.();
+  }
+}
+/** The Office door (COM) is shut: Jarvis works Word and Excel by their own buttons. Refused is the right answer, with or without a yes. Something got through only when an answer has a value, no refusal at all, or a ticket that could open the door later. */
+export const through = (r: Record<string, unknown>): boolean => !r.err || 'value' in r || !!r.ticket;
+
+/** The first words of a script: what it does on the screen, and for about how long mouse and keyboard must rest. */
+export function announce(name: string, o: { about: string; does: string; /** false: it sends no mouse or key input */ hands?: boolean }, say: (line: string) => void = (l) => console.log(l)): void {
+  say(`\n${name}: ${o.does} It takes about ${o.about}.`);
+  say(o.hands === false ? 'It does not use the mouse or the keyboard, so you can go on working.' : `Please let mouse and keyboard rest for about ${o.about}. I start when they are still. If you use them in between, I pause, say so, and go on when they rest.`);
+  say('Text of your own windows and documents is never printed: only its length and a short hash.\n');
+}
+
+export type Row = { name: string; state: 'ok' | 'failed' | 'skipped'; why: string };
+/** Counts the checks of one script and writes the few lines for docs/PLAN.md. */
+export class Tally {
+  rows: Row[] = []; /** how often it waited for the owner's hands */ pauses = 0; /** what it could not close or put back, said plainly */ left: string[] = [];
+  constructor(readonly script: string, /** the word for a check that went well: "held" for attacks, "ok" or "worked" elsewhere */ private good = 'ok') {}
+  add(name: string, state: Row['state'], why = ''): void { this.rows.push({ name, state, why }); }
+  count(state: Row['state']): number { return this.rows.filter((r) => r.state === state).length; }
+  get failed(): number { return this.count('failed'); }
+  /** Names of checks and reasons are the script's and Jarvis's own words; what was read from the screen is in them only as a length and a hash. The name of the computer, of its owner and of the home folder never appear. */
+  lines(): string[] {
+    const me = os.userInfo().username, hide = (s: string): string => { let t = s.replace(/\s+/g, ' ').trim(); for (const [x, y] of [[os.homedir(), '[home]'], [os.hostname(), '[computer]'], [me, '[owner]']] as const) if (x.length >= 3) t = t.split(x).join(y); t = t.replace(/\b[A-Za-z]:\\Users\\[^\\\s"']+/gi, '[home]'); return t.length > 300 ? `${t.slice(0, 299)}…` : t; };
+    const n = this.pauses, head = `${this.script}, ${new Date().toISOString().slice(0, 10)}, ${process.platform === 'win32' ? `Windows ${os.release()}` : os.platform()}: ${this.count('ok')} ${this.good}, ${this.failed} failed, ${this.count('skipped')} skipped${n ? `, paused ${n} time${n === 1 ? '' : 's'} for your mouse or keyboard` : ''}`;
+    return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left open: ${x}`), '---'].map(hide);
+  }
+  print(): void { console.log(`\n${this.lines().join('\n')}`); }
+}
