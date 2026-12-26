@@ -14,7 +14,7 @@ export const SIGNED_OUT = 4401;
 export class WsHub {
   private wss = new WebSocketServer({ noServer: true, maxPayload: 24 << 20 }); private conns = new Map<Conn, WebSocket>(); private handlers = new Map<string, Handler>();
   private binary = new Map<number, Set<(data: Uint8Array, tag: number, c: Conn) => void>>(); private ring: { seq: number; json: string }[] = []; private held = 0; private seq = 0; private n = 0; private beat: NodeJS.Timeout;
-  private closers = new Set<(c: Conn) => void>(); private strangers = new Set<WebSocket>(); private asides = new Set<Conn>(); private valid: (key: string) => boolean; private onError: (e: unknown, where: string) => void;
+  private closers = new Set<(c: Conn) => void>(); private strangers = new Set<WebSocket>(); private asides = new Set<Conn>(); private valid: (key: string) => boolean; private onError: (e: unknown, where: string) => void; private closed = false;
   constructor(d: { bus: Bus; http: HttpServer; valid: (key: string) => boolean; onError: (e: unknown, where: string) => void; hello: (stale: boolean, seq: number) => Extract<ServerEvent, { type: 'hello' }> }) {
     this.onError = d.onError; this.valid = d.valid;
     for (const [type, schema] of Object.entries(ClientMessages)) this.handlers.set(type, { schema, fns: new Set() });
@@ -38,8 +38,9 @@ export class WsHub {
   private open(ws: WebSocket): void {
     const c: Conn = { id: ++this.n, send: (e) => { if (ws.readyState === 1) ws.send(JSON.stringify({ ...e, seq: this.seq })); }, sendBinary: (ch, tag, data) => { if (ws.readyState === 1 && ws.bufferedAmount < MAX_BUFFER) ws.send(packBinary(ch, tag, data)); } };
     this.conns.set(c, ws); ws.on('pong', () => { (ws as WebSocket & { alive?: boolean }).alive = true; });
-    ws.on('close', () => { this.conns.delete(c); this.asides.delete(c); for (const f of this.closers) f(c); });
+    ws.on('close', () => this.gone(c));
     ws.on('message', (raw, isBinary) => {
+      if (this.closed) return; // was on its way when Jarvis closed
       (ws as WebSocket & { alive?: boolean }).alive = true; const buf = Array.isArray(raw) ? Buffer.concat(raw) : Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
       if (isBinary) { const f = unpackBinary(buf); if (f) for (const h of this.binary.get(f.channel) ?? []) { try { h(f.data, f.tag, c); } catch (e) { this.onError(e, `ws binary ${f.channel}`); } } return; }
       let m: { type?: unknown }; try { m = JSON.parse(buf.toString()) as { type?: unknown }; } catch { return c.send({ type: 'error', message: 'That message was not valid.' }); }
@@ -60,6 +61,9 @@ export class WsHub {
   /** Only to the command bar. */
   toAsides(e: ServerEvent): void { for (const c of this.asides) c.send(e); }
   get pages(): number { return this.conns.size - this.asides.size; }
-  close(): void { clearInterval(this.beat); for (const ws of this.wss.clients) ws.terminate(); this.wss.close(); }
+  /** Says once that a page is gone. */
+  private gone(c: Conn): void { if (!this.conns.delete(c)) return; this.asides.delete(c); for (const f of this.closers) { try { f(c); } catch (e) { this.onError(e, 'ws close'); } } }
+  /** The sockets themselves end a moment later, when the database is closed already. So the parts hear now that their pages are gone, and nothing after that. */
+  close(): void { clearInterval(this.beat); this.closed = true; for (const ws of this.wss.clients) ws.terminate(); this.wss.close(); for (const c of [...this.conns.keys()]) this.gone(c); }
 }
 export type WsApi = Pick<WsHub, 'on' | 'onCustom' | 'onBinary' | 'onClose' | 'aside' | 'toAsides' | 'broadcastBinary' | 'pages'>;

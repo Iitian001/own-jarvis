@@ -1,5 +1,6 @@
 // Runs from the repo root on a real machine: "node tests/windows/voice-smoke.mjs". Downloads the light voice (about 125 MB, checksums checked) into a
 // folder with a space and an accent, loads the native speech engines, says a sentence and hears it back. Exits non-zero on failure.
+import '../home.mjs'; // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 if (!process.execArgv.includes('tsx')) { const r = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(import.meta.url)], { stdio: 'inherit' }); process.exit(r.status ?? 1); }

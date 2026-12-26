@@ -1,3 +1,4 @@
+import './home.mjs'; // first: a home in the temporary folder for this test process, and the guard in front of the owner's real one
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
