@@ -274,7 +274,7 @@ export class Job {
     const aliases = KEY_ALIASES[k] ?? [k];
     for (const end = Date.now() + 6000; ; ) {
       const l = await this.see1(), hit = calcHit(l, k);
-      if (hit) { try { await this.step({ do: 'press', at: { ref: hit.ref } }, by); return; } catch (e) { if (!(e instanceof Moved)) throw e; } }
+      if (hit) { try { await this.step({ do: 'press', at: { ref: hit.ref } }, by); return; } catch (e) { if (await this.cameLate(e, l)) return; if (!(e instanceof Moved)) throw e; } }
       const many = aliases.flatMap((a) => l.controls.filter((c) => /^button\b/.test(c.role) && sameName(c.name, a)).map((c) => c.name));
       if (many.length > 1) throw new Unsure(`I see more than one "${aliases[0]}" on the calculator. I stopped.`);
       const named = l.controls.filter((c) => /^button\b/.test(c.role) && c.name.trim()).length;
@@ -282,6 +282,12 @@ export class Job {
       if (Date.now() > end) throw new Refused('now', named ? `I cannot work this out: this calculator has no button called ${aliases[0]}. I stopped.` : `I cannot work this out: this calculator's buttons have no names I can press. I stopped.`);
       await sleep(40, this.signal); await this.d.control.clear(this.signal);
     }
+  }
+
+  /** The helper waits 80 ms after a press and then says that the screen did not change. On a busy laptop the Calculator's new figure came later than that (26 Dec 2026), and the sum ended after its first key. The key was pressed, so it is never pressed again: when a fresh look shows something else than before the press, the sum goes on. The answer is read from the Calculator at the end as always, so a key that did not land cannot give a wrong "= 42". */
+  private async cameLate(e: unknown, was: Look): Promise<boolean> {
+    if ((e as { code?: string }).code !== 'unchanged') return false; const shown = (l: Look): string => l.controls.map((c) => `${c.role}\u0000${c.name}`).join('\n');
+    for (const end = Date.now() + 700; ; await sleep(50, this.signal)) { if (shown(await this.see1()) !== shown(was)) return true; if (Date.now() > end) return false; }
   }
 
   private async oldCalculator(): Promise<boolean> { const w = await this.d.control.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front) as { path?: string; pkg?: string } | undefined; return harmlessProgram(f)?.file === 'win32calc.exe'; }
