@@ -6,7 +6,7 @@ import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { norm, one } from '../screen/review.ts';
 import type { Tab } from '../screen/desktop.ts';
-import { Pressed, Refused, Replan, sleep, Stopped, type By, type Found, type Step, type Who } from '../screen/types.ts';
+import { BROWSERS, Pressed, Refused, Replan, sleep, Stopped, type By, type Found, type Step, type Who } from '../screen/types.ts';
 import type { Service } from './grammar.ts';
 import { onSite, siteById, titled, type Site } from './sites.ts';
 import { sim } from './text.ts';
@@ -112,10 +112,12 @@ export class Web {
   /** Reads the page again and again until `f` finds what it needs. Text means: not yet, and this is why. */
   async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
     const { signal } = this.d.who(by); for (const end = Date.now() + ms; ; ) {
-      let why: string; try { const r = f(await this.look(by)); if (typeof r !== 'string') return r; why = r; } catch (e) { if (!(e instanceof Replan)) throw e; why = e.message; }
-      if (Date.now() > end) throw new Refused('now', why); await sleep(90, signal); await this.c.clear(signal);
+      let why: string; try { const r = f(await this.look(by)); if (typeof r !== 'string') return r; why = r; } catch (e) { if (e instanceof Refused && e.level === 'block') await this.behind(); if (!(e instanceof Replan)) throw e; why = e.message; }
+      await this.behind(); if (Date.now() > end) throw new Refused('now', why); await sleep(90, signal); await this.c.clear(signal);
     }
   }
+  /** The page is in the browser, but Windows kept another window in front of it (the laptop, 26 Dec 2026). Waiting does not help then: the owner hears it at once, and what to do. */
+  private async behind(): Promise<void> { if (!this.c.kept) return; const w = await this.c.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (!(f && BROWSERS.test(f.app))) throw new Refused('now', 'Windows kept another window in front of your browser, so I cannot go on there. Please click your browser, then ask me again.'); }
   /** Does a step on something that was just found. When the owner moved or the page changed under it, it is looked for again. */
   async on<T extends object>(by: By, f: (l: Look) => T | string, step: (x: T) => Step): Promise<T> {
     return this.tries(by, async () => { const x = await this.until(by, f); await this.act(step(x), by); return x; });

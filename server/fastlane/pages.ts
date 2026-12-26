@@ -32,12 +32,18 @@ export function sorry(l: Look): string | undefined {
 export async function loaded(c: ScreenControl, url: string, signal: AbortSignal, lane: Lane = 'desktop', before?: string, quick = false): Promise<string | undefined> {
   const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, saw = false, arrived = false, last = '';
   for (; Date.now() - t0 < ms; await sleep(90, signal)) {
-    const l = await c.look(lane, { signal }).catch((e: unknown) => { if (e instanceof Replan || (e instanceof Refused && !signal.aborted)) return undefined; throw e; }); if (!l || !inBrowser(l)) { good = 0; continue; }
+    const limit = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, ms - (Date.now() - t0)))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
+    const l = await c.look(lane, { signal: limit }).catch((e: unknown) => { if (e instanceof Replan || (e instanceof Refused && !signal.aborted) || (limit.aborted && !signal.aborted)) return undefined; throw e; });
+    // A browser our list of names does not know counts when it shows the asked-for site and has an address field of its own with that site in it.
+    if (!l || !(inBrowser(l) || (!!l.url && there(l.url) && (await c.desktop?.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }))?.bar))) { good = 0; if (c.kept) break; continue; }
     saw = true; const bad = broken(l) ?? sorry(l); if (bad) throw new Unsure(`Not finished: ${host} did not open: ${bad}.`); const here = arrived = !!l.url && there(l.url); if (!l.url || (seen(l).length < 1 && !(quick && here)) || (!here && l.url === before)) { good = 0; continue; } // the page from before
     if (!good || l.url !== last) { good = Date.now(); last = l.url; } if (Date.now() - good > (here ? 200 : 1500)) return here || before ? undefined : `I asked your browser for ${host}, but it shows another address.`; // another address: the site sent the browser on
   }
   if (arrived) return `I opened ${host}, but I cannot see yet that the page has loaded.`;
-  throw new Unsure(saw ? `Not finished: I asked to open ${host}, but the page did not load.` : `Not finished: I asked your browser to open ${host}, but no browser window came to the front.`);
+  if (saw) throw new Unsure(`Not finished: I asked to open ${host}, but the page did not load.`);
+  if (c.kept) throw new Unsure(`Not finished: I asked your browser to open ${host}, but Windows kept another window in front of it. Please click your browser: the page should be there.`);
+  const w = await c.desktop?.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (f && BROWSERS.test(f.app)) throw new Unsure(`Not finished: I asked your browser to open ${host}, and it is in front, but I cannot read its window, so I cannot see the page.`);
+  throw new Unsure(`Not finished: I asked your browser to open ${host}, but no browser window came to the front. It may still be starting, or be on another desktop. If nothing opened, check which default browser is set in Windows.`);
 }
 
 export type Filled = { name?: string; text: string; replace: boolean };

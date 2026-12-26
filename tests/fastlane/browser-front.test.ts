@@ -30,13 +30,19 @@ test('two browsers: the one that got the tab comes forward, the other one is lef
 }));
 
 test('no title tells which window got the tab: the one used last is tried first, and only the real address counts', () => run(async (r) => {
-  const two = new FakeBrowser(r.d, 'msedge.exe', ' - Personal - Microsoft\u200b Edge'); two.add('https://evil.example/', 'kesariya - YouTube'); r.b.sites = () => ({ name: 'News' }); busy(r.d); r.c.pageWaitMs = 8000; // the new tab is called like the one before it; the other browser shows a page that only calls itself YouTube
-  const x = await r.say('search kesariya on youtube'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(r.d.front, r.b.w); assert.equal(hostOf(r.b.tab!.url), 'youtube.com'); assert.deepEqual(raised(r.d), ['front msedge.exe', 'front chrome.exe']);
+  const two = new FakeBrowser(r.d, 'msedge.exe', ' - Personal - Microsoft\u200b Edge'); two.add('https://evil.example/', 'kesariya - YouTube'); r.b.sites = () => ({ name: 'News', draw: youtube(r.d, CLIPS, () => r.b.tab) }); busy(r.d); r.c.pageWaitMs = 8000; // the new tab is called like the one before it; the other browser shows a page that only calls itself YouTube
+  const { x, all } = await timed(r, 'search kesariya on youtube', r.b.w); assert.ok(x.ok, JSON.stringify(x)); assert.equal(r.d.front, r.b.w); assert.equal(hostOf(r.b.tab!.url), 'youtube.com'); assert.deepEqual(raised(r.d), ['front msedge.exe', 'front chrome.exe']); assert.ok(all < 4000, `${all} ms`);
+}));
+
+test('the laptop itself: a terminal is in front, which Jarvis may not read, and the browser with other tabs is behind it', () => run(async (r) => {
+  tube(r); r.d.shy = true; r.d.win('WindowsTerminal.exe', 'node --import tsx tests/windows/screen-live.ts', [r.d.edit('Terminal')]);
+  for (const say of ['open youtube', 'play kesariya on youtube']) { const { x, all } = await timed(r, say, r.b.w); assert.ok(x.ok, `${say}: ${JSON.stringify(x)}`); assert.equal(r.d.front, r.b.w, say); assert.ok(all < 1500, `${say}: ${all} ms`); r.d.wins = [r.d.wins.find((w) => w.app === 'WindowsTerminal.exe')!, r.b.w]; }
+  assert.deepEqual(watched(r.d), ['watch realreal001']); assert.deepEqual(r.d.effects, []);
 }));
 
 test('a browser whose program name is not in the list is known by its own address field', () => run(async (r) => {
-  r.d.wins = []; r.d.web = undefined; const u = new FakeBrowser(r.d, 'surfer.exe', ' - Surfer'); u.add('https://news.example/', 'News');
-  const { x, all } = await timed(r, 'open youtube', u.w); assert.ok(x.ok, JSON.stringify(x)); assert.equal(hostOf(u.tab!.url), 'youtube.com'); assert.ok(all < 1400, `${all} ms`);
+  r.d.wins = []; r.d.web = undefined; const u = new FakeBrowser(r.d, 'surfer.exe', ' - Surfer'); u.add('https://news.example/', 'News'); tube(r, u);
+  const { x, all } = await timed(r, 'open youtube', u.w); assert.ok(x.ok, JSON.stringify(x)); assert.equal(hostOf(u.tab!.url), 'youtube.com'); assert.doesNotMatch(x.say ?? '', /cannot see/); assert.ok(all < 1400, `${all} ms`);
 }));
 
 test('the same unknown browser behind another window: it is new since the address was opened, so it is fetched', () => run(async (r) => {
@@ -60,8 +66,9 @@ test('the window in front cannot be read, as in the laptop run that took 16 s: t
 }));
 
 test('Windows refuses to bring the browser forward: that is said at once, with what the owner can do', () => run(async (r) => {
-  tube(r); busy(r.d); r.d.stuck = true; r.c.pageWaitMs = 8000; const { x, all } = await timed(r, 'play kesariya on youtube', r.b.w);
-  assert.ok(!x.ok, JSON.stringify(x)); assert.match(x.say ?? '', /Not finished: .*youtube\.com.*Windows kept another window in front/); assert.match(x.say ?? '', /click/i); assert.deepEqual(watched(r.d), []); assert.ok(all < 4500, `${all} ms`);
+  tube(r); busy(r.d); r.d.stuck = true; r.c.pageWaitMs = 8000;
+  for (const say of ['search kesariya on youtube', 'play kesariya on youtube', 'open youtube']) { const { x, all } = await timed(r, say, r.b.w); assert.ok(!x.ok, `${say}: ${JSON.stringify(x)}`); assert.match(x.say ?? '', /Windows kept another window in front/, say); assert.match(x.say ?? '', /click your browser/i, say); assert.ok(all < 3000, `${say}: ${all} ms`); }
+  assert.deepEqual(watched(r.d), []); assert.equal(r.d.front!.app, 'notepad.exe');
 }));
 
 test('a browser window that runs as administrator, or shows Jarvis itself, is never fetched', async () => {
