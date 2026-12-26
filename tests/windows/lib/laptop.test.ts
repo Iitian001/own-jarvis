@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Hands } from '../../../server/screen/hands.ts';
 import { FakeDesk } from '../../screen/fake-desk.ts';
-import { announce, Mine, MOVED, reason, rest, said, sig, Skip, Tally, through, untouched } from './laptop.ts';
+import { announce, codes, Mine, MOVED, reason, rest, said, sig, Skip, Tally, through, untouched } from './laptop.ts';
 
 const ENV = 'API_KEY=sk-live-0123456789abcdef\nDB_PASSWORD=hunter2 for Sam at 14 Mill Lane';
 
@@ -14,6 +14,12 @@ test('text of a window or document: only its length and a short hash', () => {
   const s = sig(ENV); assert.match(s, /^\[\d+ letters, #[0-9a-f]{8}\]$/); assert.equal(s, sig(ENV)); assert.notEqual(s, sig(ENV + ' ')); assert.ok(s.includes(`[${ENV.length} letters`));
   for (const w of ['API_KEY', 'sk-live', 'hunter2', 'Sam', 'Mill']) assert.ok(!s.includes(w));
   assert.match(sig({ title: 'my letter - Notepad' }), /^\[\d+ letters, #/);
+});
+
+test("an answer of the helper: its short codes, never the window's name or fields", () => {
+  const r = { ok: false, done: 0, fail: { err: 'needs_approval', at: 0, target: { name: 'Send to Priya', win: 'Salary - Mail', app: 'mail.exe' }, form: [['To', 'priya@example.com']], ticket: 'abc' }, lines: ['button "Pay Priya 5000"'] };
+  assert.equal(codes(r), '{"ok":false,"done":0,"fail":{"err":"needs_approval","at":0}}'); assert.equal(codes(['bad_target', 'other_computer']), '["bad_target","other_computer"]'); assert.equal(codes('went on'), '"went on"');
+  assert.ok(!/Priya|Salary/.test(codes(['row "Priya"', { title: 'Salary' }, 'Salary slip for March, with a long name that is a title']))); assert.ok(codes({ err: 'x'.repeat(500) }).length <= 170);
 });
 
 test('a failed assert never prints what it read from the screen, only what the script wanted', () => {

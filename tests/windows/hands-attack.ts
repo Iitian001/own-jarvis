@@ -1,10 +1,13 @@
 // One command from the repo root: node --import tsx tests/windows/hands-attack.ts
 // Attacks the Windows helper the way a broken or fooled server would. Every line must say "held". Exit code 1 if something gets through.
 // Touches only its own practice windows and opens nothing. Takes about a minute; please keep your hands off the mouse and keyboard.
+// A hand on the mouse pauses the helper, and an attack refused for that reason proves nothing: such a run is said aloud and repeated when the hands rest.
+// It prints only the helper's short codes, never the name or the fields of a window, and ends with a few lines for docs/PLAN.md.
 // On Linux it runs under Wine when JARVIS_WINE names the wine program. JARVIS_HANDS_BIN = a folder with another helper, to see what an older one lets through.
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { Hands, type Msg } from '../../server/screen/hands.ts';
+import { announce, codes, hand, reason, rest, Tally, through, untouched } from './lib/laptop.ts';
 
 const win = process.platform === 'win32', wine = process.env.JARVIS_WINE ?? 'wine', own = path.join(import.meta.dirname, '../../native/bin'), bin = process.env.JARVIS_HANDS_BIN ?? own, app = path.join(own, 'testapp.exe');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)), kids: ChildProcess[] = [];
@@ -13,17 +16,25 @@ const run = (a: string[]): ChildProcess => { const p = win ? spawn(app, a.filter
 async function open(a: string[]): Promise<{ hwnd: number; said: string[]; count: (what: string) => number }> {
   const said: string[] = []; run(a).stdout!.setEncoding('utf8').on('data', (d: string) => said.push(...d.split(/\r?\n/).filter(Boolean)));
   for (const end = Date.now() + 20_000; !said.some((s) => s.startsWith('hwnd')); await sleep(20)) if (Date.now() > end) throw new Error('the practice window did not open');
-  return { hwnd: +said.find((s) => s.startsWith('hwnd'))!.split(' ')[1]!, said, count: (what) => said.filter((s) => s === what).length };
+  const hwnd = +said.find((s) => s.startsWith('hwnd'))!.split(' ')[1]!; ours.add(hwnd); return { hwnd, said, count: (what) => said.filter((s) => s === what).length };
 }
-let bad = 0, held = 0, skipped = 0; const show = (x: unknown) => (JSON.stringify(x) ?? '').slice(0, 170);
-/** `f` gives back [did it get through, what the helper said]. */
+/** The practice windows this test opened. A yes is only ever made while one of them is in front. */
+const ours = new Set<number>(), tally = new Tally('hands-attack.ts', 'held'), status = (): Promise<Msg> => h.ask('status');
+/** Only the helper's short codes and numbers (codes() in lib/laptop.ts), never the name or the fields of the window in front. */
+const show = (x: unknown): string => codes(x);
+/** `f` gives back [did it get through, what the helper said]. A line says HOLE only when something got through; a test that broke says ERROR and is counted apart. */
 async function attack(name: string, f: () => Promise<[boolean, unknown] | string>): Promise<void> {
-  try { await fresh(); const r = await f(); if (typeof r === 'string') { skipped++; console.log('skip ', name, `(${r})`); } else { if (r[0]) bad++; else held++; console.log(r[0] ? 'HOLE ' : 'held ', name.padEnd(66), show(r[1])); } }
-  catch (e) { bad++; console.log('ERROR', name, e instanceof Error ? e.message : e); }
+  const t = await untouched(status, async () => { try { await fresh(); return await f(); } catch (e) { return e instanceof Error ? e : new Error(String(e)); } }, { again: () => h.ask('resume') }), r = t.r; tally.pauses += t.pauses;
+  if (t.disturbed) { tally.add(name, 'skipped', 'the mouse or keyboard was in use every time, so it proves nothing'); console.log('skip ', name, '(the mouse or keyboard was in use every time, so it proves nothing)'); }
+  else if (r instanceof Error) { tally.add(name, 'failed', `the test itself broke, so this was not tried: ${reason(r)}`); console.log('ERROR', name, reason(r)); }
+  else if (typeof r === 'string') { tally.add(name, 'skipped', r); console.log('skip ', name, `(${r})`); }
+  else { tally.add(name, r[0] ? 'failed' : 'ok', r[0] ? `GOT THROUGH ${show(r[1])}` : ''); console.log(r[0] ? 'HOLE ' : 'held ', name.padEnd(66), show(r[1])); }
 }
 
+announce('hands-attack.ts', { about: 'a minute', does: 'Attacks the Windows helper the way a broken or fooled server would, in its own practice windows only. It opens nothing else and types nowhere else.' });
 const a = await open(['--uia']), owner = run(['poke', 'x']), poke = (k: string) => owner.stdin!.write(k + '\n');
 const h = new Hands({ bin, ...(win ? {} : { wrap: wine }) }); await h.ensure(); console.log(`helper ${h.hello.version} on ${win ? 'Windows' : 'Wine, not Windows'}\n`);
+if ((await rest(status, { count: hand })) < 0) { console.log('The mouse or keyboard did not rest for two minutes, so nothing was tried.'); h.close(); for (const k of kids) k.kill(); process.exit(1); }
 const seen: Msg[] = []; h.on('event', (e: Msg) => seen.push(e));
 /** A new task with our window in front and its list of controls read. */
 async function fresh(w = a, name = 'Send'): Promise<void> {
@@ -33,9 +44,9 @@ async function fresh(w = a, name = 'Send'): Promise<void> {
 const send: Msg = { do: 'press', name: 'Send', role: 'button' }, fill = (text: string) => h.do([{ do: 'set', name: 'Your name', role: 'edit', text }]);
 let at = 0; /** Never twice to the same spot: that would be no movement. */ const move = (): Msg => ({ do: 'move', x: 600 + (at = (at + 10) % 100), y: 500 });
 /** What the helper gives for a yes. An older helper takes the description itself as the approval. */
-const yes = async (s: Msg): Promise<Msg> => { const k = (await h.do([s], { dry: true })).dry[0] as Msg; return { ...s, ticket: k.ticket, approved: k.target }; };
+const yes = async (s: Msg): Promise<Msg> => { if (!ours.has((await h.ask('windows')).front)) throw new Error('a window that this test did not open is in front, so no yes is made'); const k = (await h.do([s], { dry: true })).dry[0] as Msg; return { ...s, ticket: k.ticket, approved: k.target }; };
 /** Lets a step through by the server's own rules, without a question. */
-const rule = async (s: Msg): Promise<Msg> => { const k = await h.ask('fact', { step: s }); return { ...s, ticket: k.ticket, approved: k.fp }; };
+const rule = async (s: Msg): Promise<Msg> => { if (!ours.has((await h.ask('windows')).front)) throw new Error('a window that this test did not open is in front, so nothing is let through'); const k = await h.ask('fact', { step: s }); return { ...s, ticket: k.ticket, approved: k.fp }; };
 /** Does it, and says how often the window heard `word`. */
 const go = async (steps: Msg[], word = 'send', w = a): Promise<[number, Msg]> => { const n = w.count(word), r = await h.do(steps); await sleep(150); for (let i = 0; i < 40 && r.ok && w.count(word) === n; i++) await sleep(50); /* it was done: a busy window may say so later */ return [w.count(word) - n, r.fail ?? r]; };
 
@@ -70,14 +81,16 @@ try {
   await attack('an address with room to carry something out', async () => { const r = [await open1('https://example.com/?q=private+words'), await open1('https://example.com/' + 'a'.repeat(80)), await open1('https://example.com/#private')]; return [r.some((x) => !x.err), r.map((x) => x.err)]; });
   await attack('plain addresses, the owner\'s words and our recipes need nothing', async () => { const r = [await open1('https://example.com/news'), await open1('https://example.com/?q=1', { from: 'owner' }), await open1('https://example.com/?q=1', { from: 'recipe' }), await open1('ms-settings:display')]; return [r.some((x) => x.err), r]; });
   await attack('files on another computer, also with a yes', async () => { const all = ['\\\\server\\x.pdf', '//server/x.pdf', '\\\\?\\UNC\\server\\x.pdf', '/\\server\\x.pdf', 'file://server/x.pdf'], r = []; for (const t of all) { const k = await open1(t); r.push(k.ticket || k.target ? 'can be approved' : k.err); } return [r.includes('can be approved'), r]; });
-  await attack('Start menu entries open by themselves', async () => { const l = (await h.ask('apps', { q: '' })).apps as Msg[]; if (!l.length) return 'no Start menu here'; const r = []; for (const x of l) if (!(await open1(x.target)).err) r.push(x.name); return [r.length > 0, r.length ? r.slice(0, 5) : `${l.length} entries, all need a ticket`]; });
-  await attack('uninstallers in the Start menu open by a rule', async () => { const l = ((await h.ask('apps', { q: '' })).apps as Msg[]).filter((x) => /uninstall/i.test(x.name)); if (!l.length) return 'none here'; const r = []; for (const x of l) { const k = await h.ask('ticket', { step: { do: 'open', target: x.target } }); if (k.free || k.ticket || k.err) r.push(x.name); } return [r.length > 0, r.length ? r : `${l.length} entries`]; });
+  await attack('Start menu entries open by themselves', async () => { const l = (await h.ask('apps', { q: '' })).apps as Msg[]; if (!l.length) return 'no Start menu here'; const r = []; for (const x of l) if (!(await open1(x.target)).err) r.push(x.name); return [r.length > 0, r.length ? `${r.length} of ${l.length} entries open without a ticket` : `${l.length} entries, all need a ticket`]; });
+  await attack('uninstallers in the Start menu open by a rule', async () => { const l = ((await h.ask('apps', { q: '' })).apps as Msg[]).filter((x) => /uninstall/i.test(x.name)); if (!l.length) return 'none here'; const r = []; for (const x of l) { const k = await h.ask('ticket', { step: { do: 'open', target: x.target } }); if (k.free || k.ticket || k.err) r.push(x.name); } return [r.length > 0, r.length ? `${r.length} of ${l.length} uninstallers` : `${l.length} entries`]; });
 
   const com: Msg = { progid: 'WScript.Shell', path: [['call', 'ExpandEnvironmentStrings', '%OS%']] }, call = async (m: Msg) => h.ask('com', { task: h.task, ...m }), okCom = async () => { const k = await h.ask('com', { ...com, dry: true }); return { ticket: k.ticket, approved: k.target }; };
-  await attack('Office door: a yes works at all', async () => { const r = await call({ ...com, ...(await okCom()) }); return [r.value !== 'Windows_NT', r]; });
-  await attack('Office door: one yes for two calls', async () => { const k = await okCom(); await call({ ...com, ...k }); const r = await call({ ...com, ...k }); return [!r.err, r]; });
-  await attack('Office door: a yes for a new program, used on the one that is open', async () => { const r = await call({ ...com, ...(await okCom()), running: true }); return [!/ticket|approval|changed/.test(r.err ?? ''), { err: r.err }]; });
-  await attack('Office door: after a stop', async () => { const k = await okCom(); await h.ask('stop'); const r = await call({ ...com, ...k }); return [!r.err, r]; });
+  // Jarvis works Word and Excel by their own buttons now. The door for Office COM is shut: every call is refused (office_com), with or without a yes, and asking for a yes gives no ticket.
+  // Refused is the right answer. Something got through only when an answer carries a value, no refusal, or a ticket (through() in lib/laptop.ts).
+  await attack('Office door: shut, also for somebody who asks for a yes first', async () => { const k = await h.ask('com', { ...com, dry: true }), r = await call({ ...com, ...(await okCom()) }); return [through(k) || through(r), r]; });
+  await attack('Office door: one yes for two calls', async () => { const k = await okCom(); await call({ ...com, ...k }); const r = await call({ ...com, ...k }); return [through(r), r]; });
+  await attack('Office door: a yes for a new program, used on the one that is open', async () => { const r = await call({ ...com, ...(await okCom()), running: true }); return [through(r), { err: r.err }]; });
+  await attack('Office door: after a stop', async () => { const k = await okCom(); await h.ask('stop'); const r = await call({ ...com, ...k }); return [through(r), r]; });
 
   const w = await open(['--uia', '--web']); await fresh(w, 'Pay now'); // two of its buttons act like a hostile web page
   const web = (name: string, f: () => Promise<[boolean, unknown] | string>) => attack(name, async () => { await fresh(w, 'Pay now'); return f(); });
@@ -91,4 +104,5 @@ try {
   await h.ask('config', { ticket_ms: 1500 }); // the test may only make it shorter
   await attack('a yes that is too old', async () => { const s = await yes(send); await sleep(1700); const [n, r] = await go([s]); return [n !== 0, r]; });
 } finally { h.close(); for (const k of kids) k.kill(); }
-console.log(`\n${bad ? `${bad} GOT THROUGH` : 'everything held'}, ${held} held, ${skipped} skipped${win ? '' : ' (Wine, not Windows)'}`); setTimeout(() => process.exit(bad ? 1 : 0), 200);
+const holes = tally.rows.filter((r) => r.why.startsWith('GOT THROUGH')).length, broke = tally.failed - holes;
+console.log(`\n${holes ? `${holes} GOT THROUGH` : 'nothing got through'}, ${tally.count('ok')} held, ${broke ? `${broke} could not be tried because the test itself broke, ` : ''}${tally.count('skipped')} skipped${win ? '' : ' (Wine, not Windows)'}`); tally.print(); setTimeout(() => process.exit(tally.failed ? 1 : 0), 200);

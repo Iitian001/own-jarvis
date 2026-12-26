@@ -12,6 +12,9 @@ import { mask, saidWords } from '../../../server/journal/words.ts';
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** Text this test did not make (a window, a document, a page, the clipboard, a question that quotes them): only how long it is and a short hash. Two runs can be compared, nothing can be read. */
 export const sig = (x: unknown): string => { const t = typeof x === 'string' ? x : JSON.stringify(x) ?? String(x); return `[${[...t].length} letters, #${createHash('sha256').update(t).digest('hex').slice(0, 8)}]`; };
+/** An answer of the helper as it may be printed: only its short codes and numbers. An answer can also carry the name and the fields of the window in front, and on the owner's laptop that could be a window of the owner. */
+const CODES = new Set(['err', 'at', 'ok', 'done', 'why', 'said', 'after_ms', 'heard', 'clean', 'mustAsk', 'free', 'asked', 'fail', 'paused', 'stopped', 'watched', 'hook', 'own', 'owner', 'foreign', 'armed', 'settled', 'ms', 'full', 'bytes', 'mode', 'typed', 'gen', 'stale', 'total', 'ev', 'yes', 'via', 'front']), plain = (v: unknown): boolean => typeof v !== 'string' || /^[a-z0-9_ .:+-]{0,48}$/.test(v); // a code or a few small words of the script, never a title
+export const codes = (x: unknown, most = 170): string => (JSON.stringify(x, function (this: unknown, k: string, v: unknown) { if (k === '' || Array.isArray(this)) return plain(v) ? v : sig(v); return CODES.has(k) && plain(v) ? v : undefined; }) ?? String(x)).slice(0, most);
 /** Marks words of the script itself inside a longer line, so they are printed as they are. */
 export const own = (s: string): string => `\u0001${s.replace(/[\u0001\u0002]/g, '')}\u0002`;
 const KEPT = /\u0001[^\u0002]*\u0002|\[\d+ letters, #[0-9a-f]{8}\]/g;
