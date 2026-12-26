@@ -303,4 +303,21 @@ Linux cannot open these. Practice pages and a pretend desktop are not the real t
 Node 24 and Git are enough for everything except `native/`. For Rust parts also: Rust (https://rustup.rs) and "Desktop development with C++" from the Visual Studio Build Tools. Without them, push the branch: the cloud can build `native/`.
 
 ## Found on the laptop
-(nothing yet)
+26 Dec 2026, Windows 11 Home 10.0.26300, Node 24.15, one screen at 125%. Code: `origin/main` (`baed03d`) plus the laptop's own commit "Starting Jarvis twice ...", which was put on top (one conflict in `tests/core/db.test.ts`, both tests kept).
+
+**Ran and what came out**
+- `npm run typecheck`: clean. `npm run doctor`: everything that was tested works (nobody moved the mouse, so that line was not tested).
+- `npm test`: stopped by the owner after a few minutes, so there is **no result**.
+- `tests/windows/hands-selftest.ts`: 45 ok, 3 failed, 1 skipped. `tests/windows/hands-attack.ts`: 34 held, 2 marked "got through". `tests/windows/screen-live.ts`: 18 ok, 4 failed, then a crash. `tests/windows/programs-live.ts`: 14 failed, but the run does not count (see the first two points).
+
+**Faults**
+- [ ] **Jarvis works in the owner's own Notepad tabs.** The new Notepad opens with the tabs of last time. "open notepad and type ..." then has a file of the owner in front (here a `.env` with keys), and the failure print of `programs-live.ts` wrote its whole text to the terminal. The file on disk was not changed (date still 4 Dec), but later sentences may have typed into that tab. Jarvis needs a new, empty tab before it types, and the test must never print a document it did not make
+- [ ] `programs-live.ts` hides a Windows Terminal that is in front (`calm()`, made for GitHub's machines) and never shows it again. On the laptop that is the owner's own terminal
+- [ ] `programs-live.ts`, first check: "You used the mouse or keyboard, so I look again first." Most later failures follow from that and from the foreign tab. Seen there and to try again on a clean run: "type twice": "the field shows something else than I typed"; "open calculator and work out 12 plus 30": "The screen did not change" (the same sentence worked in `screen-live.ts`, 891 ms, = 42); Task Manager: `screen_do` says "Step 1 (keys) was not ..." and not "off limits"
+- [ ] `npm test` writes into the owner's real Pictures: `Pictures\Jarvis` ("Burning sky.jpg", "Burning sky (2).jpg", `Sources.txt`) and `Pictures\Jarvis Posters` (five PNG files) appeared during the run and are still there
+- [ ] `screen-live.ts`: Telegram message by name: "I cannot read this window yet." "play kesariya on youtube" and "open youtube": "no browser window came to the front" (after 16 s and 28 s). "signed out is said": `Cannot read properties of undefined (reading 'tell')`. The WhatsApp message check passed but took 58.7 s (2.4 s inside Jarvis)
+- [ ] `screen-live.ts` ends with a crash: `The database connection is not open` in `Gate.open` (`server/core/gate.ts:163`), called from `approval-keys.ts:28` when the helper ends after the database was closed
+- [ ] `hands-selftest.ts`: "server: a step allowed by a rule, and one after a yes": "The screen did not change."
+- [ ] Tests that still expect Office COM to work, while the helper now refuses it (`office_com`): `hands-selftest.ts` "password field, Enter, risky targets refused" and "COM call after approval"; `hands-attack.ts` "Office door: a yes works at all" and "a yes for a new program ..." are printed as HOLE although the helper refused. The tests are old, nothing got through
+
+**Not tried yet:** `npm run app` (own window, icon, start with Windows), a chain of sentences to the real Jarvis with the ChatGPT plan, voice, YouTube with a real song, posters and downloads by sentence, sleep and wake.
