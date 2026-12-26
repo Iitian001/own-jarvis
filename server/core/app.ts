@@ -69,7 +69,7 @@ async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, un
   const port = await http.listen(), url = `http://127.0.0.1:${port}`;
   for (const g of good) { if (g.mod.start) void Promise.resolve().then(() => g.mod.start!(g.ctx)).catch((e: unknown) => broken(g.mod.id, e)); }
   // A real key the helper saw. The page cannot claim this: HTTP and the socket only accept click or voice.
-  if (keys || display) answerByKey(gate, bus, { keys, display });
+  const keysOff = keys || display ? answerByKey(gate, bus, { keys, display }) : undefined;
   stops.push(startTelemetry(bus, config.dataDir, () => ws.pages > 0));
   const backup = () => { backupDaily(db, config.dataDir).catch((e: unknown) => { onError(e, 'backup'); health.set({ part: 'storage', label: 'Memory and settings', status: 'broken', detail: `The daily copy did not work: ${e instanceof Error ? e.message : String(e)}` }); }); };
   const t1 = setTimeout(backup, 60_000), t2 = setInterval(backup, 6 * 3600e3); t1.unref(); t2.unref();
@@ -78,7 +78,8 @@ async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, un
   const stop = () => (stopping ??= (async () => {
     clearTimeout(t1); clearInterval(t2); for (const r of runs.active()) r.stop('Jarvis is closing'); gate.closeAll();
     for (const s of stops) { try { await Promise.race([Promise.resolve(s()), new Promise((r) => setTimeout(r, 3000).unref())]); } catch (e) { onError(e, 'stop'); } }
-    safety.dispose(); ws.close(); await http.close(); await new Promise((r) => setTimeout(r, 20)); db.close(); logs.close(); unlock();
+    // What comes after this comes late: a helper that says it has ended, a socket that closes, a step that finishes. None of it may find a way to the database.
+    keysOff?.(); safety.dispose(); ws.close(); bus.close(); await http.close(); await new Promise((r) => setTimeout(r, 20)); db.close(); logs.close(); unlock();
   })());
   return { config, db, ctx: ctxFor('core'), port, url, launchKey, link: () => `${url}/#ticket=${sessions.ticket()}`, stop, core: { gate, runs, safety, audit, settings, secrets, sessions, tools, bus, health, ws } };
 }

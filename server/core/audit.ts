@@ -18,6 +18,7 @@ export class Audit {
   private head(seq: number, mac: string): string { return createHmac('sha256', this.key).update(`head:${seq}:${mac}`).digest('hex'); }
 
   add(actor: string, kind: string, body: unknown, ref: { runId?: string; tool?: string } = {}): number {
+    if (!this.db.open) return this.seq; // Jarvis has closed. The gate lets nothing new run then; work that ends this late has no line.
     let text = cleanJson(body, this.redact);
     if (text.length > MAX) text = JSON.stringify({ cut: true, start: text.slice(0, MAX) });
     const r = { seq: this.seq + 1, ts: Date.now(), actor, kind, run_id: ref.runId ?? null, tool: ref.tool ?? null, body: text, prev: this.last };

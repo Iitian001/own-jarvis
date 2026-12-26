@@ -5,6 +5,10 @@ import path from 'node:path';
 
 export type Folders = Partial<Record<'desktop' | 'documents' | 'pictures' | 'music' | 'videos' | 'downloads', string>>;
 export type AppEntry = { name: string; id: string };
+/** The six usual folders, plainly inside a home. */
+export const usualIn = (home: string): Required<Folders> => ({ desktop: path.join(home, 'Desktop'), documents: path.join(home, 'Documents'), pictures: path.join(home, 'Pictures'), music: path.join(home, 'Music'), videos: path.join(home, 'Videos'), downloads: path.join(home, 'Downloads') });
+/** Tests only (tests/home.mjs sets JARVIS_PLAIN_FOLDERS): the home is a temporary folder, and Windows is not asked where the owner really keeps Pictures or Documents, so nothing a test makes lands there. */
+export const plainHome = (): string | undefined => (process.env.JARVIS_PLAIN_FOLDERS ? os.homedir() : undefined);
 type Host = {
   ping: [object, { ps: string; apartment: string }];
   volume: [{ level?: number; change?: number; mute?: boolean }, { level: number; muted: boolean; before: { level: number; muted: boolean } }];
@@ -100,7 +104,7 @@ function windows(host = new WindowsHost()): Laptop {
     windows: async () => (await host.ask('windows')).windows, closeWindow: async (w) => (await host.ask('close', { pid: w.pid, name: w.name })).closed,
     lock: async () => { await host.ask('lock'); },
     power: async (w) => { if (w === 'sleep') { void host.ask('sleep').catch(() => {}); return; } await run(sys('shutdown.exe'), w === 'cancel' ? ['/a'] : w === 'sign_out' ? ['/l'] : [w === 'restart' ? '/r' : '/s', '/t', '30', '/c', 'Jarvis: you asked for this. Say "cancel" to stop it.']); },
-    brightness: (level) => host.ask('brightness', { level }), battery: () => host.ask('battery'), folders: () => host.ask('folders'),
+    brightness: (level) => host.ask('brightness', { level }), battery: () => host.ask('battery'), folders: async () => { const h = plainHome(); return h ? usualIn(h) : host.ask('folders'); },
     notInBin: async (paths) => (await host.ask('bin.ok', { paths })).bad ?? [], restore: async (paths) => (await host.ask('bin.restore', { paths }, 60_000)).left ?? [],
     searchFiles: async (q) => { const r = await host.ask('files.search', q, 8_000), h = r.hits; return !h ? [] : Array.isArray(h) ? h : [h]; },
     readNotifications: (q) => host.ask('notes.read', q, 15_000),
@@ -126,7 +130,7 @@ function linux(): Laptop {
     windows: no('This works on Windows only.'), closeWindow: no('This works on Windows only.'), lock: async () => { await run('loginctl', ['lock-session']); }, power: no('This works on Windows only.'),
     brightness: async (level) => { const get = async () => Number((await run('brightnessctl', ['-m'])).split(',')[3]?.replace('%', '')); const before = await get(); if (level !== undefined) await run('brightnessctl', ['set', `${level}%`]); return { level: await get(), before }; },
     battery: async () => { const d = '/sys/class/power_supply'; for (const n of await fs.promises.readdir(d).catch(() => [])) if (n.startsWith('BAT')) { const r = (f: string) => fs.promises.readFile(path.join(d, n, f), 'utf8'); return { has: true, percent: Number(await r('capacity')), plugged: !(await r('status')).includes('Discharging') }; } return { has: false }; },
-    folders: async () => ({ desktop: path.join(home, 'Desktop'), documents: path.join(home, 'Documents'), pictures: path.join(home, 'Pictures'), music: path.join(home, 'Music'), videos: path.join(home, 'Videos'), downloads: path.join(home, 'Downloads') }),
+    folders: async () => usualIn(plainHome() ?? home),
     readNotifications: async () => { throw new Error('Windows notifications can only be read on Windows.'); },
     notInBin: async () => [],
     restore: async (paths) => {

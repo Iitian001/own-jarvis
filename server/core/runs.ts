@@ -86,7 +86,8 @@ class Run implements RunHandle {
   finish(status: 'done' | 'failed' | 'stopped', note?: string): void {
     if (this.finished) return; this.finished = true; for (const c of this.clocks) c.end();
     this.o.parent?.mark(this.l);
-    this.d.db.prepare('update runs set status=?, labels=?, tool_calls=?, ended=?, note=? where id=?').run(status, JSON.stringify({ untrusted: this.l.untrusted, private: this.l.private, sites: this.l.sites, ...(this.quiet ? { quiet: true } : {}) }), this.calls, Date.now(), note ?? null, this.id);
+    // After the close the next start marks it as interrupted.
+    if (this.d.db.open) this.d.db.prepare('update runs set status=?, labels=?, tool_calls=?, ended=?, note=? where id=?').run(status, JSON.stringify({ untrusted: this.l.untrusted, private: this.l.private, sites: this.l.sites, ...(this.quiet ? { quiet: true } : {}) }), this.calls, Date.now(), note ?? null, this.id);
     this.ctl.abort(new Error('finished')); this.onEnd();
   }
   private may(name: string): boolean { return !this.allowed || this.allowed.has(name); }
@@ -129,7 +130,7 @@ class Run implements RunHandle {
     const started = performance.now(); let begun = false, undo: Json | undefined;
     const end = (ok: boolean, summary: string, refused?: string) => {
       const ms = Math.round(performance.now() - started), s = isShort(this.d.redact(summary));
-      if (begun) this.d.db.prepare('update tool_calls set state=?, ended=?, summary=?, undo=? where id=?').run(ok ? 'done' : 'failed', Date.now(), this.quiet ? '' : s, ok && undo !== undefined && t.undo ? JSON.stringify(undo) : null, call.callId);
+      if (begun && this.d.db.open) this.d.db.prepare('update tool_calls set state=?, ended=?, summary=?, undo=? where id=?').run(ok ? 'done' : 'failed', Date.now(), this.quiet ? '' : s, ok && undo !== undefined && t.undo ? JSON.stringify(undo) : null, call.callId);
       this.d.bus.emit({ type: 'tool.end', callId: call.callId, runId: this.id, ok, ms, summary: s, undoable: ok && undo !== undefined && !!t.undo, ...(refused ? { refused } : {}) });
     };
     this.d.bus.emit({ type: 'tool.start', runId: this.id, callId: call.callId, name: t.name, title: t.title, preview: visible(this.d.redact(action.preview)), kind: action.kind, risk: action.risk, conversationId: this.conversationId, missionId: this.missionId, agentId: this.agentId });
