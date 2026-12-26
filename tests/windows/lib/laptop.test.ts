@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Hands } from '../../../server/screen/hands.ts';
 import { FakeDesk } from '../../screen/fake-desk.ts';
-import { announce, codes, emptyNotepad, keepOff, Mine, MOVED, reason, rest, said, sig, Skip, stepsDone, stepsOff, Tally, through, untouched } from './laptop.ts';
+import { announce, codes, crashLine, emptyNotepad, keepOff, Mine, MOVED, mover, reason, rest, said, sig, Skip, stepsDone, stepsOff, Tally, through, untouched } from './laptop.ts';
 
 const ENV = 'API_KEY=sk-live-0123456789abcdef\nDB_PASSWORD=hunter2 for Sam at 14 Mill Lane';
 
@@ -83,6 +83,17 @@ test('the Office door: refused is the right answer, and only a value got through
 test('the first words of a script say what it touches and how long the hands must rest', () => {
   const out: string[] = []; announce('x-live.ts', { about: 'three minutes', does: 'Opens Notepad and types in it.' }, (l) => out.push(l)); const a = out.join('\n'); assert.match(a, /x-live\.ts/); assert.match(a, /three minutes/); assert.match(a, /mouse and keyboard/); assert.match(a, /pause/);
   out.length = 0; announce('y.mjs', { about: 'a minute', does: 'Starts Jarvis.', hands: false }, (l) => out.push(l)); assert.match(out.join('\n'), /does not use the mouse or the keyboard/);
+});
+
+test('who moved: the hand, another program, or nobody the helper counted', () => {
+  assert.equal(mover({ owner: 3, foreign: 1 }, { owner: 5, foreign: 1 }), 'hand'); assert.equal(mover({ owner: 3, foreign: 1 }, { owner: 3, foreign: 4 }), 'program'); assert.equal(mover({ owner: 3, foreign: 1 }, { owner: 3, foreign: 1 }), 'nothing');
+  assert.equal(mover({}, {}), 'nothing'); assert.equal(mover({ owner: 1 }, { owner: 2, foreign: 9 }), 'hand'); assert.equal(mover({ owner: 1 }, { err: 'helper_gone' }), 'nothing', 'no helper to ask: nothing is known');
+});
+test('a fault outside every check still ends with the summary, and its message is filtered like every other', () => {
+  const e = new Error('Two things match: button "Pay Priya 5000"'); e.stack = 'Error: Two things match: button "Pay Priya 5000"\n    at Gate.open (C:\\Users\\Sam\\jarvis\\server\\core\\gate.ts:120:15)\n    at async Object.run (file:///C:/Users/Sam/jarvis/tests/windows/screen-live.ts:95:3)\n    at node:internal/process/task_queues:105:5';
+  const line = crashLine(e, ''); /* '': this test file is the running script here, and it holds the message itself */ assert.ok(!/Priya|Sam|Users|5000/.test(line), line); assert.match(line, /server\/core\/gate\.ts:120/); assert.match(line, /tests\/windows\/screen-live\.ts:95/); assert.match(line, /^Two things match: \[\d+ letters/); assert.ok(!line.includes('node:internal'));
+  assert.equal(crashLine(new Error('The database connection is not open'), '').split(' (at ')[0], 'The database connection is not open.'.slice(0, -1)); assert.equal(typeof crashLine('plain words'), 'string'); assert.equal(typeof crashLine(undefined), 'string');
+  const t = new Tally('x-live.ts'); t.add('one', 'ok'); t.notes.push('2 of the pauses came without a movement of your hand'); assert.ok(t.lines().includes('note: 2 of the pauses came without a movement of your hand'));
 });
 
 /* ---------- the owner's own windows ---------- */

@@ -60,6 +60,8 @@ export type Status = { owner?: number; foreign?: number; paused?: boolean; stopp
 export const hand = (s: Status): number => Number(s.owner ?? 0);
 /** Everything Jarvis itself takes for the owner. */
 export const anyInput = (s: Status): number => Number(s.owner ?? 0) + Number(s.foreign ?? 0);
+/** Who gave input between two answers of the helper: the owner's hand, another program that sends mouse or key input, or nobody the helper counted. Jarvis looks again after any of them; the summary says which it was. */
+export const mover = (was: Status, now: Status): 'hand' | 'program' | 'nothing' => (now.err || was.err ? 'nothing' : hand(now) !== hand(was) ? 'hand' : anyInput(now) !== anyInput(was) ? 'program' : 'nothing');
 /** Waits until mouse and keyboard have rested for `still` ms, and says so when they did not rest at once. Gives back how long it waited; -1: they never rested within `most` ms. */
 export async function rest(status: () => Promise<Status>, o: { still?: number; most?: number; count?: (s: Status) => number; say?: (line: string) => void } = {}): Promise<number> {
   const still = o.still ?? 1500, most = o.most ?? 120_000, count = o.count ?? anyInput, say = o.say ?? ((l: string) => console.log(l)), t0 = Date.now(); let told = false;
@@ -127,7 +129,7 @@ export function announce(name: string, o: { about: string; does: string; /** fal
 export type Row = { name: string; state: 'ok' | 'failed' | 'skipped'; why: string };
 /** Counts the checks of one script and writes the few lines for docs/PLAN.md. */
 export class Tally {
-  rows: Row[] = []; /** how often it waited for the owner's hands */ pauses = 0; /** what it could not close or put back, each as a whole plain sentence */ left: string[] = [];
+  rows: Row[] = []; /** how often it waited for the owner's hands */ pauses = 0; /** what it could not close or put back, each as a whole plain sentence */ left: string[] = []; /** what else the owner should know about this run */ notes: string[] = [];
   constructor(readonly script: string, /** the word for a check that went well: "held" for attacks, "ok" or "worked" elsewhere */ private good = 'ok') {}
   add(name: string, state: Row['state'], why = ''): void { this.rows.push({ name, state, why }); }
   count(state: Row['state']): number { return this.rows.filter((r) => r.state === state).length; }
@@ -136,7 +138,17 @@ export class Tally {
   lines(): string[] {
     const me = os.userInfo().username, hide = (s: string): string => { let t = s.replace(/\s+/g, ' ').trim(); for (const [x, y] of [[os.homedir(), '[home]'], [os.hostname(), '[computer]'], [me, '[owner]']] as const) if (x.length >= 3) t = t.split(x).join(y); t = t.replace(/\b[A-Za-z]:\\Users\\[^\\\s"']+/gi, '[home]'); return t.length > 300 ? `${t.slice(0, 299)}…` : t; };
     const n = this.pauses, head = `${this.script}, ${new Date().toISOString().slice(0, 10)}, ${process.platform === 'win32' ? `Windows ${os.release()}` : os.platform()}: ${this.count('ok')} ${this.good}, ${this.failed} failed, ${this.count('skipped')} skipped${n ? `, paused ${n} time${n === 1 ? '' : 's'} for your mouse or keyboard` : ''}`;
-    return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left for you: ${x}`), '---'].map(hide);
+    return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left for you: ${x}`), ...this.notes.map((x) => `note: ${x}`), '---'].map(hide);
   }
   print(): void { console.log(`\n${this.lines().join('\n')}`); }
+}
+
+/** A fault outside every check, in one line: its message filtered like every other (an error can quote the window in front), and where in Jarvis's own files it came from. No folder of the owner is in it. */
+export function crashLine(e: unknown, src = script()): string {
+  const at = (e instanceof Error ? e.stack ?? '' : '').split('\n').filter((l) => /^\s+at /.test(l)).map((l) => /((?:server|tests|shared|scripts|native|ui)[\\/][^\s():]+):(\d+)/.exec(l)).filter((m) => m !== null).slice(0, 3).map((m) => `${m[1]!.replace(/\\/g, '/')}:${m[2]}`);
+  return `${reason(e, src)}${at.length ? ` (at ${at.join(' < ')})` : ''}`;
+}
+/** Such a fault must not end a script without its summary: on the laptop screen-live.ts broke at its very end (26 Dec 2026), and nothing was left to paste into the plan. */
+export function lastWords(tally: Tally): void {
+  for (const ev of ['uncaughtException', 'unhandledRejection'] as const) process.on(ev, (e: unknown) => { tally.add('the script itself', 'failed', `it broke outside a check: ${crashLine(e)}`); tally.print(); process.exit(1); });
 }
