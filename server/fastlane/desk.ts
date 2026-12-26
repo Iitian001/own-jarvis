@@ -17,6 +17,8 @@ type Deps = { control: ScreenControl; who(by: By): Who; prefer?(id: string): 'ap
 const inBox = (c: Control): string => { const v = norm(c.value ?? ''); return v === norm(c.name) || /^(type a message|message|write a message|broadcast)$/i.test(v) ? '' : v; };
 const holds = (v: string, text: string): boolean => { if (v === text) return true; const cut = v.replace(/(…|\.\.\.)$/, ''); return cut !== v && cut.length > 180 && text.length > cut.length && text.startsWith(cut.trimEnd()); };
 
+/** The program is in front, but it tells Windows nothing about its fields and chats: it paints everything itself, as Telegram Desktop did on the laptop (26 Dec 2026). Nothing is pressed or typed in a window like that. */
+export class Unreadable extends Refused { constructor(readonly program: string) { super('now', `I cannot read the ${program} program: it shows me no text field and no chats, so I typed nothing there. Say "always use the web version of ${program}" and I write in your browser instead.`); this.name = 'Unreadable'; } }
 /** True when this chat should go through the desktop map, not the web fast lane. Teams has no web chat lane, so Teams always uses the map. */
 export async function useDesktopChat(c: ScreenControl, id: ChatApp, prefer?: (id: string) => 'app' | 'web' | undefined): Promise<boolean> {
   if (id === 'teams') return true;
@@ -41,25 +43,36 @@ export class DeskChat {
     return this.tries(by, async () => { const x = await this.until(by, f); await this.act(step(x), by); return x; });
   }
 
-  /** Bring the desktop app (or Teams on the web, when that is what is open) to the front. */
-  async open(id: ChatApp, by: By): Promise<void> {
+  /** The first wait for the program's chats. A window that stays without any text field is not waited for to the end and never guessed in: see Unreadable. A program that was only just started gets more time before that is said. */
+  private async first(s: ChatApp, by: By, ready: (l: Look) => Control | string, fresh: boolean): Promise<Control> {
+    const { signal } = this.d.who(by), patience = Math.min(fresh ? 8000 : 2500, this.c.pageWaitMs / 2); let blind = 0;
+    for (const end = Date.now() + this.c.pageWaitMs; ; ) {
+      let why: string; try { const l = await this.look(by), r = ready(l); if (typeof r !== 'string') return r; why = r; blind = s !== 'teams' && chatApp(l) === s && !l.controls.some((c) => /^(edit|document)\b/.test(c.role)) ? blind || Date.now() : 0; }
+      catch (e) { if (!(e instanceof Replan)) throw e; why = e.message; const w = await this.c.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); blind = s !== 'teams' && f && chatApp({ app: f.app, title: f.title }) === s ? blind || Date.now() : 0; } // its window cannot be read at all
+      if (blind && Date.now() - blind > patience) throw new Unreadable(mapOf(s).name);
+      if (Date.now() > end) throw new Refused('now', why); await sleep(90, signal); await this.c.clear(signal);
+    }
+  }
+
+  /** Bring the desktop app (or Teams on the web, when that is what is open) to the front. True: it was started just now. */
+  async open(id: ChatApp, by: By): Promise<boolean> {
     const x = siteById(id)!, apps = await this.c.desktop.apps(), w = await this.c.desktop.windows();
     const open = w.windows.filter((o) => !o.admin).map((o) => ({ app: o.app, names: windowNames(o.app, o.title), hwnd: o.hwnd }));
     const hit = open.find((o) => chatApp({ app: o.app, title: o.names[0] ?? '' }) === id || x.names.some((n) => o.names.some((m) => m.toLowerCase() === n)));
-    if (hit) { await this.act({ do: 'focus', windowId: String(hit.hwnd) }, by); return; }
-    const app = apps.find((a) => isApp(x, a.name)); if (app) { await this.act({ do: 'app', name: app.name }, by); return; }
-    if (id === 'teams') { await this.act({ do: 'open', url: x.url, built: true }, by); return; }
+    if (hit) { await this.act({ do: 'focus', windowId: String(hit.hwnd) }, by); return false; }
+    const app = apps.find((a) => isApp(x, a.name)); if (app) { await this.act({ do: 'app', name: app.name }, by); return true; }
+    if (id === 'teams') { await this.act({ do: 'open', url: x.url, built: true }, by); return true; }
     throw new Refused('now', `${mapOf(id).name} is not installed as a program here.`);
   }
 
   async chat(a: { service: ChatApp; name: string; text: string }, by: By): Promise<string> {
     const s = a.service, m = mapOf(s), who = this.d.who(by), { signal } = who, said = plain(a.name), text = norm(a.text);
     if (!said) throw new Unsure('Who should I write to?'); if (!text) throw new Unsure('What should I write?');
-    await this.open(s, by);
+    const fresh = await this.open(s, by);
     const here = (l: Look): string | undefined => { if (chatApp(l) !== s) return `${m.name} did not come to the front.`; const out = signedOutApp(s, l); if (out) throw new Refused('now', out); return undefined; };
     const ready = (l: Look): Control | string => { const no = here(l); if (no) return no; const f = searchBox(s, l); return f && (chatRows(s, l).length || composer(s, l)) ? f : `I cannot see your chats in ${m.name}. It may still be loading, or it wants you to sign in.`; };
     const its = (c: { name: string; line: string }): boolean => plain(c.name) === said && !stranger(c.line); // "~Rahul" only calls himself Rahul
-    let f = await this.until(by, ready);
+    let f = await this.first(s, by, ready, fresh);
     if (inBox(f) && plain(f.value ?? '') !== said) await this.on(by, ready, (c) => ({ do: 'type', into: { ref: c.ref }, text: '' }));
     if (plain((await this.until(by, ready)).value ?? '') !== said) await this.on(by, ready, (c) => ({ do: 'type', into: { ref: c.ref }, text: a.name, replace: false }));
     let seen = '', since = Date.now(); const t0 = Date.now();

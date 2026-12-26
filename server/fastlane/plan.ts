@@ -4,7 +4,7 @@
  */
 import type { BrainService, Lane, Look, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
-import { Moved, OWN_APP, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
+import { BROWSERS, Moved, OWN_APP, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
 import { findPlace } from '../screen/find.ts';
 import { lookText } from '../screen/module.ts';
 import { appNames, type Act, type Contact } from './grammar.ts';
@@ -16,7 +16,7 @@ import type { Own } from './names.ts';
 import { fieldsMatch, loaded, playHere, type Filled } from './pages.ts';
 import { repositoryPath, type WebTask } from './web-tasks.ts';
 import { page, signedOut, Unsure, Web } from './web.ts';
-import { DeskChat, useDesktopChat } from './desk.ts';
+import { DeskChat, Unreadable, useDesktopChat } from './desk.ts';
 import { Office, officeRefuse, type OfficeAct } from './office.ts';
 import type { ChatApp } from './maps.ts';
 
@@ -62,7 +62,7 @@ export class Job {
   private sure(s: Step): void { const doubt = this.doubt; this.doubt = undefined; if (doubt && ['press', 'type', 'keys', 'scroll', 'drag'].includes(s.do)) throw new Replan(`Not finished: ${doubt}`); }
   private async step(s: Step, by: By): Promise<unknown> {
     if (s.do !== 'type') this.filled = []; // a later step can empty a field; only the typing itself is checked again at the end
-    this.sure(s); this.page = undefined; if (s.do === 'open') this.before = (await this.see1().catch(() => undefined))?.url;
+    this.sure(s); this.page = undefined; if (s.do === 'open') this.before = await this.was();
     const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && /^https?:/i.test(s.url)) this.page = s.url; return f;
   }
   /** Loose typing and keys: see ScreenControl.calm. */
@@ -169,7 +169,11 @@ export class Job {
       case 'closeEmpty': this.page = undefined; this.saidBack = await this.web.closeEmpty(by); return;
       case 'closeSite': this.page = undefined; this.saidBack = await this.web.close(a.id, by); return;
       case 'play': this.page = undefined; this.filled = []; this.saidBack = await this.web.play(a.q, by, () => this.d.tool('media', { do: 'pause' })); this.fromPage = true; return;
-      case 'chat': this.filled = []; this.saidBack = (a.service === 'teams' || await useDesktopChat(this.d.control, a.service as ChatApp, this.d.prefer)) ? await this.desk.chat(a, by) : await this.web.chat(a as { service: 'whatsapp' | 'telegram'; name: string; text: string }, by); return;
+      case 'chat': { this.filled = []; const web = (): Promise<string> => this.web.chat(a as { service: 'whatsapp' | 'telegram'; name: string; text: string }, by);
+        if (a.service !== 'teams' && !(await useDesktopChat(this.d.control, a.service as ChatApp, this.d.prefer))) { this.saidBack = await web(); return; }
+        // Its program shows nothing that can be read: the web version of the same service does. Not when the owner asked for the program itself, now or as their standing choice: then they hear why it does not work there.
+        try { this.saidBack = await this.desk.chat(a, by); } catch (e) { if (!(e instanceof Unreadable) || a.service === 'teams' || this.d.prefer?.(a.service) === 'app' || new RegExp(`\\b${a.service}(?: desktop)? (?:app|application|program)\\b|\\b${a.service} desktop\\b`, 'i').test(this.ownerText)) throw e; this.saidBack = `The ${e.program} program shows me nothing I can read, so I am using ${e.program} in your browser. ${await web()}`; }
+        return; }
       case 'office': { const no = officeRefuse(this.ownerText); if (no) throw new Refused('block', no); this.filled = []; this.saidBack = await this.office.run(a as OfficeAct, by); return; }
       case 'officeBan': throw new Refused('block', a.why);
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
@@ -189,7 +193,7 @@ export class Job {
   }
   private async site(id: string, q: string | undefined, by: By): Promise<void> {
     const x = this.d.own?.site(id) ?? siteById(id); if (!x) throw new Replan(`I do not know the site "${id}".`); const url = q ? searchUrl(x, q) : x.url; if (!url) throw new Replan(`${x.name} has no address for a search. Open it and use its search box.`);
-    if (q || this.lane !== 'desktop') await this.step({ do: 'open', url, built: true }, by); else { this.filled = []; this.page = undefined; this.before = (await this.see1().catch(() => undefined))?.url; await this.web.open(id, by); this.page = this.web.opened; }
+    if (q || this.lane !== 'desktop') await this.step({ do: 'open', url, built: true }, by); else { this.filled = []; this.page = undefined; this.before = await this.was(); await this.web.open(id, by); this.page = this.web.opened; }
   }
   private async start(name: string, by: By): Promise<void> {
     const mine = this.d.own?.find(name); if (mine?.url) return this.site(`own:${mine.key}`, undefined, by); if (mine?.target) name = mine.target;
@@ -216,6 +220,8 @@ export class Job {
     }
   }
   private see1(): Promise<Look> { return this.d.control.look(this.lane, { signal: this.signal }); }
+  /** The address in front before a page is opened. Only a browser has one, so no other window is looked at for it: one that cannot be read held this up for 4 s on the laptop. */
+  private async was(): Promise<string | undefined> { if (this.lane === 'desktop') { const w = await this.d.control.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (w && !(f && BROWSERS.test(f.app))) return undefined; } return (await this.see1().catch(() => undefined))?.url; }
   /** Waits until the look fits, or gives undefined. Only a yes or no of it is used. */
   private async when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined> { for (const end = Date.now() + ms; ; await sleep(80, this.signal)) { const l = await this.see1().catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); if (l && ok(l)) return l; if (Date.now() > end) return undefined; await this.d.control.clear(this.signal); } }
   /** Closing is asked of the program. It may want to know what to do with unsaved work, and then nothing is closed yet. */

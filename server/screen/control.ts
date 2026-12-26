@@ -11,6 +11,8 @@ import { block, BROWSERS, chord, describe, fileName, goes, inFolder, gateAction,
 import { Moved, OwnerMoved, Pressed, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
 
 const SETTINGS = /^(applicationframehost|systemsettings)\.exe$/i;
+/** The same site: the name that was asked for, with or without "www." or another name in front of it. */
+const sameSite = (a?: string, b?: string): boolean => { const x = host(a).replace(/^www\./, ''), y = host(b).replace(/^www\./, ''); return !!x && !!y && (x === y || x.endsWith('.' + y) || y.endsWith('.' + x)); };
 export type BrowserLane = Driver & { close(): Promise<void>; readonly open: boolean };
 type Task = { run: RunHandle; label: string; ctl: AbortController };
 const REST = 1200;
@@ -61,7 +63,9 @@ export class ScreenControl {
   /** How long the owner has to answer a question about the screen, and how long a yes for several steps lasts. */ askMs = 2 * 60_000;
   private cover?: Cover;
   /** Something was just opened from this window. Until the new window is in front, nothing may be pressed or typed: it would land in the old one. */
-  private opening?: { what: string; web: boolean; /** a page of Windows Settings */ settings: boolean; path: boolean; hwnd: number; title: string; /** the windows that were there before */ had: Set<number>; /** how often and when we fetched its window from behind another */ tries: number; next: number; /** the conversation that started a program by its name */ talk?: string }; /** when something last came to the front because of us */ private came = 0; /** the run that just opened the name of a file or folder for writing, and did nothing but type since */ private naming?: RunHandle;
+  private opening?: { what: string; web: boolean; /** the address that was asked for */ url?: string; /** a page of Windows Settings */ settings: boolean; path: boolean; hwnd: number; title: string; /** the windows that were there before, with their titles */ had: Map<number, string>; /** how often and when we fetched its window from behind another */ tries: number; next: number; /** when it was opened */ at: number; /** the browser windows that were there before were gone through once */ swept?: boolean; /** the conversation that started a program by its name */ talk?: string }; /** when something last came to the front because of us */ private came = 0;
+  /** A page that did not come while one look waited: its browser may need longer, so each later look tries once more. */ private late?: ScreenControl['opening'];
+  /** Windows kept another window in front of the browser that got the page opened last. Whoever tells the owner says so. */ kept = false; /** the run that just opened the name of a file or folder for writing, and did nothing but type since */ private naming?: RunHandle;
   /** when our own last step was done, and the window in which our own last key marked text */ private acted = 0; private marked?: string;
   /** How long Jarvis's own document stays its own after its last step there, and how long an editor it fetched still owes a new document. */ paperMs = 10 * 60_000;
   /** Jarvis's own document: all its text as it stood after Jarvis's last step there. A window that shows other text shows somebody else's document, also when it is the same window. */ private paper?: { talk: string; hwnd: string; text: string; until: number };
@@ -143,7 +147,7 @@ export class ScreenControl {
       if (this.stoppedRuns.has(run)) throw new Stopped('You stopped this. Ask again to start over.');
       if (!this.x.settings.get().screen.enabled) throw new Refused('now', 'Screen control is switched off in Settings.');
       const ctl = new AbortController(); if (!this.hands.watching) { this.waiting = { run, label, ctl }; try { if (!(await this.start())) { await this.sight(AbortSignal.any([signal, ctl.signal])); ctl.signal.throwIfAborted(); this.broken = undefined; this.set('ready'); } ctl.signal.throwIfAborted(); } finally { this.waiting = undefined; } }
-      clearTimeout(this.linger); this.task = { run, label, ctl }; this.held = false; if (this.lately !== run) this.opening = this.cover = undefined;
+      clearTimeout(this.linger); this.task = { run, label, ctl }; this.held = false; if (this.lately !== run) { this.opening = this.late = this.cover = undefined; this.kept = false; }
       if (this.lately && this.lately !== run) this.stale.add(this.lately); if (!this.used.has(run)) { this.used.add(run); run.signal.addEventListener('abort', () => { if (this.lately === run) this.lately = undefined; }, { once: true }); } this.lately = run;
       await this.hands.ask('task', { on: true }); const now = await this.hands.ask('status'); this.inputs = (now.owner ?? 0) + (now.foreign ?? 0); this.warm(); this.set('running');
       try { return await fn(AbortSignal.any([signal, ctl.signal, run.signal])); }
@@ -242,19 +246,43 @@ export class ScreenControl {
   }
   /** Waits until what was just opened is really in front. False: it did not come. */
   private async arrived(signal: AbortSignal, ms: number, /** only something new counts, not what was in front before */ sure = false): Promise<boolean> {
-    const t0 = Date.now(), o = this.opening, name = o?.what.toLowerCase() ?? '';
+    const t0 = Date.now(), o = this.opening, name = o?.what.toLowerCase() ?? ''; let peek = 0;
     for (const end = t0 + ms; o && this.opening === o; await sleep(25, signal)) {
       const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front && x.title && !(o.web && isOwnPage(x))); // our own page changes its title when it asks something
-      if (f && (o.web ? BROWSERS.test(f.app) && (f.hwnd !== o.hwnd || f.title !== o.title) : f.hwnd !== o.hwnd || (o.path && f.title !== o.title))) { this.opening = undefined; this.came = Date.now(); this.fetch(o.talk, f); return true; }
+      // For an address, a window that was not there before counts whatever its program is called: a browser we do not know, or something that asks the owner first.
+      if (f && (o.web ? (BROWSERS.test(f.app) ? f.hwnd !== o.hwnd || f.title !== o.title : !o.had.has(f.hwnd)) : f.hwnd !== o.hwnd || (o.path && f.title !== o.title))) { this.opening = undefined; this.came = Date.now(); this.fetch(o.talk, f); return true; }
+      // A browser whose program name is not in our list took the address in a window it had already: its own address field with that site in it says so.
+      if (o.web && f && !BROWSERS.test(f.app) && (f.hwnd !== o.hwnd || f.title !== o.title) && Date.now() > peek && !offLimits({ ...f, program: f as Program })) { peek = Date.now() + 150; const s = await this.glance(signal); if (s?.hwnd === f.hwnd && s.bar && sameSite(s.url, o.url)) { this.opening = undefined; this.came = Date.now(); return true; } }
+      const fits = (x: Win): boolean => !!x.title && !x.admin && !isOwnPage(x) && x.hwnd !== w.front && !offLimits({ ...x, program: x as Program }), called = (x: Win): boolean => (o.web ? BROWSERS.test(x.app) : o.settings ? SETTINGS.test(x.app) : !o.path && (x.title.toLowerCase().endsWith(name) || x.app.toLowerCase() === name + '.exe'));
       // Windows sometimes keeps the old window in front and opens the new one behind it. Then we fetch it. A window that is still starting may not listen the first time.
-      if (o.tries < 5 && Date.now() > o.next) { const fits = (x: Win): boolean => !!x.title && !x.admin && !isOwnPage(x) && x.hwnd !== w.front && !offLimits({ ...x, program: x as Program }), called = (x: Win): boolean => (o.web ? BROWSERS.test(x.app) : o.settings ? SETTINGS.test(x.app) : !o.path && (x.title.toLowerCase().endsWith(name) || x.app.toLowerCase() === name + '.exe'));
-        const fresh = w.windows.filter((x) => fits(x) && !o.had.has(x.hwnd)), back = fresh.find(called) ?? (fresh.length === 1 && !o.web ? fresh[0] : undefined) ?? (o.web || o.path || Date.now() - t0 < 2000 ? undefined : w.windows.find((x) => fits(x) && called(x))); if (back) { o.tries++; o.next = Date.now() + 1000; await this.desktop.raise(back.hwnd, signal).catch((e: unknown) => { if (!(e instanceof Replan)) throw e; }); continue; } }
+      if (o.tries < 5 && Date.now() > o.next) {
+        const fresh = w.windows.filter((x) => fits(x) && !o.had.has(x.hwnd)), back = fresh.find(called) ?? (fresh.length === 1 ? fresh[0] : undefined) ?? (o.web || o.path || Date.now() - t0 < 2000 ? undefined : w.windows.find((x) => fits(x) && called(x))); if (back) { o.tries++; o.next = Date.now() + 1000; await this.desktop.raise(back.hwnd, signal).catch((e: unknown) => { if (!(e instanceof Replan)) throw e; }); continue; } }
+      // A browser that runs already takes the address as a new tab, and Windows does not always let its window come forward: on the laptop it stayed behind (26 Dec 2026). Then we fetch the window that got the tab.
+      // A title that changed since says which one, and that at once. Without one, the browser windows are gone through once, the one used last first. Only the real address proves it; a title never does.
+      if (o.web && o.tries < 5) {
+        const old = w.windows.filter((x) => fits(x) && called(x) && o.had.has(x.hwnd)), told = old.filter((x) => x.title !== o.had.get(x.hwnd)).slice(0, 1); let sweep = !told.length && old.length > 0 && !o.swept && Date.now() > o.next && !(f && BROWSERS.test(f.app)) && !w.windows.some((x) => fits(x) && !o.had.has(x.hwnd));
+        if (sweep && f && !offLimits({ ...f, program: f as Program })) { const s = await this.glance(signal); if (s?.hwnd === f.hwnd && s.bar) { o.swept = true; sweep = false; } } // the window in front is a browser itself, under a name we do not know: nothing is fetched from behind it
+        const list = sweep ? old.slice(0, 3) : told;
+        if (list.length) {
+          o.tries++; if (sweep) o.swept = true;
+          for (const b of list) { const ok = await this.shown(b, o.url, signal); if (ok) { this.opening = undefined; this.came = Date.now(); return true; } if (ok === undefined) { this.kept = true; this.opening = undefined; return false; } }
+          if (list.length > 1) await this.desktop.raise(list[0]!.hwnd, signal).catch((e: unknown) => { if (!(e instanceof Replan)) throw e; }); // none of them shows it: they stand as they stood
+          const now = await this.desktop.windows(); for (const x of now.windows) if (list.some((b) => b.hwnd === x.hwnd)) o.had.set(x.hwnd, x.title); o.hwnd = now.front; o.title = o.had.get(now.front) ?? o.title; continue; // from here on only a change counts
+        }
+      }
       // It was in front already (the same program, or a page with the same title), so nothing changes.
       if (f && !sure && Date.now() - t0 > (o.web ? 3000 : 700) && (o.web ? BROWSERS.test(f.app) : !o.path && ((o.settings && SETTINGS.test(f.app)) || f.title.toLowerCase().endsWith(name) || f.app.toLowerCase() === name + '.exe'))) { this.opening = undefined; this.came = Date.now(); this.fetch(o.talk, f); return true; }
-      if (Date.now() > end) { this.opening = undefined; return false; }
+      if (Date.now() > end) { this.opening = undefined; if (o.web && Date.now() - o.at < this.openWaitMs) this.late = o; return false; }
     }
     return true;
   }
+  /** Brings a browser window that was open before to the front and waits a moment for its address. True: it shows the site that was asked for. False: it shows something else. undefined: Windows kept another window in front. */
+  private async shown(b: Win, url: string | undefined, signal: AbortSignal): Promise<boolean | undefined> {
+    for (let n = 0; ; n++) try { await this.desktop.raise(b.hwnd, signal); break; } catch (e) { if (!(e instanceof Replan)) throw e; if ((e as { code?: string }).code !== 'not_activated') return false; if (n) return undefined; await sleep(300, signal); }
+    for (const end = Date.now() + 1200; ; await sleep(30, signal)) { const s = await this.glance(signal, Math.max(1, end - Date.now())); if (s && s.hwnd !== b.hwnd) return false; if (s?.url && sameSite(s.url, url)) return true; if (Date.now() > end) return false; }
+  }
+  /** The tabs and the address of the window in front, when they can be read within a moment. A window that cannot be read holds a plain read up for seconds. */
+  private async glance(signal: AbortSignal, ms = 300): Promise<Strip | undefined> { const limit = AbortSignal.any([signal, AbortSignal.timeout(ms)]); return this.desktop.strip(limit).catch((e: unknown) => { if (e instanceof Replan || (limit.aborted && !signal.aborted)) return undefined; throw e; }); }
 
   /** Waits for a program, file or folder that was just started, so nobody is told "done" before its window is there. Pages are not waited for. What did not come, or undefined. */
   async landed(signal: AbortSignal): Promise<string | undefined> { const o = this.opening; return o && !o.web && !(await this.arrived(signal, this.openWaitMs)) ? o.what : undefined; }
@@ -291,7 +319,9 @@ export class ScreenControl {
   async look(lane: Lane, o: { picture?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
     const blocked = lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && offLimits({ ...w, program: w as Program }));
     if (o.picture && blocked) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
-    if (lane === 'desktop') await this.arrived(o.signal, Math.min(2500, this.openWaitMs)); // still not there: then the look shows what is
+    if (lane === 'desktop' && this.opening) await this.arrived(o.signal, Math.min(2500, this.openWaitMs)); // still not there: then the look shows what is
+    else if (lane === 'desktop' && this.late) { const late = this.late; this.late = undefined; if (Date.now() - late.at < this.openWaitMs) { this.opening = late; await this.arrived(o.signal, 0); } }
+    if (blocked) { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (f && offLimits({ ...f, program: f as Program })) throw new Refused('block', `${f.app} is off limits.`); } // said before its controls are read: nothing of it is needed, and reading can take seconds
     const l = await this.driver(lane).look({ ...o, picturesOk: !blocked }); if (lane === 'desktop' && offLimits(l)) throw new Refused('block', `${l.app} is off limits.`); this.labels(o.run, l); if (o.run) this.stale.delete(o.run);
     if (l.jpeg) this.x.ws.broadcastBinary(3, l.epoch, Buffer.from(l.jpeg.data, 'base64'));
     return l;
@@ -382,7 +412,7 @@ export class ScreenControl {
       if (lane === 'desktop' && f.ticket.box && ['press', 'type', 'keys', 'drag'].includes(s.do)) this.x.bus.emit({ type: 'screen.target', rect: f.ticket.box as [number, number, number, number], what: describe(s, f) });
       await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
-        if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(), was = this.opening, now = w.windows.find((x) => x.hwnd === w.front); if (was?.talk && now && !was.had.has(now.hwnd)) this.fetch(was.talk, now); /* the program started just before this one has come meanwhile */ this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Set(w.windows.map((x) => x.hwnd)), tries: 0, next: Date.now() + 900, ...(s.do === 'app' ? { talk: talk(run) } : {}) }; } else if (s.do === 'focus') { this.opening = undefined; this.came = Date.now(); this.fetch(talk(run), { hwnd: f.ticket.windowId ?? '', app: f.app }); }
+        if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(), was = this.opening, now = w.windows.find((x) => x.hwnd === w.front); if (was?.talk && now && !was.had.has(now.hwnd)) this.fetch(was.talk, now); /* the program started just before this one has come meanwhile */ this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Map(w.windows.map((x) => [x.hwnd, x.title])), tries: 0, next: Date.now() + 900, at: Date.now(), ...(s.do === 'open' ? { url: s.url } : {}), ...(s.do === 'app' ? { talk: talk(run) } : {}) }; this.late = undefined; this.kept = false; } else if (s.do === 'focus') { this.opening = this.late = undefined; this.came = Date.now(); this.fetch(talk(run), { hwnd: f.ticket.windowId ?? '', app: f.app }); }
         await d.emit(s, f, { approved: asked, signal, handed: () => { handed = true; } });
       }, { title: describe(s, f), ttlMs: this.askMs, ...(asked ? { recheck: async () => { await this.back(lane, f, signal); f = await fact(true); return build(f, true); } } : {}) });
       if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; if (lane === 'desktop') { this.did(s, f); await this.keep(s, f, policy.paper, run, signal).catch(() => {}); } this.naming = lane !== 'desktop' ? this.naming : s.do === 'keys' && !f.editable && inFolder(f) && /^(ctrl\+shift\+n|f2)$/.test(chord(s.chord)) ? run : s.do === 'type' && !s.into && this.naming === run && fileName(s.text) ? run : undefined; return f;

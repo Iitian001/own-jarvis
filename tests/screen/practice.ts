@@ -8,11 +8,11 @@ type Draw = (put: (key: string, role: string, name: string, box: Box, more?: Par
 export type FakeTab = { name: string; url: string; /** the address is not told, as in a sleeping tab */ mute?: boolean; draw: Draw; kept: Map<string, Ctl> };
 /** A browser window. Its controls are drawn anew each time they are read, but a control keeps its number for as long as it is the same one. */
 export class FakeBrowser {
-  tabs: FakeTab[] = []; on = 0; readonly w: FakeWin; private d: FakeDesk; private top = new Map<string, Ctl>(); /** what an address shows */ sites: (url: string) => { name: string; draw?: Draw } = (url) => ({ name: new URL(url).hostname }); opened: string[] = []; /** this browser hides its tabs */ hidden = false;
+  tabs: FakeTab[] = []; on = 0; readonly w: FakeWin; private d: FakeDesk; private top = new Map<string, Ctl>(); /** what an address shows */ sites: (url: string) => { name: string; draw?: Draw } = (url) => ({ name: new URL(url).hostname }); opened: string[] = []; /** this browser hides its tabs */ hidden = false; /** ms it needs before a new tab is there */ slow = 0;
   constructor(d: FakeDesk, app = 'chrome.exe', private suffix = ' - Google Chrome') {
     this.d = d; const self = this; this.w = d.win(app, '', [], { page: PAGE });
     Object.defineProperties(this.w, { title: { get: () => (self.tab?.name ?? 'New Tab') + self.suffix, set() {} }, url: { get: () => (self.tab?.mute ? undefined : self.tab?.url) }, ctl: { get: () => self.draw() } });
-    d.web ??= { open: (u) => { self.opened.push(u); d.wins = [self.w, ...d.wins.filter((x) => x !== self.w)]; self.add(u); }, key: (k) => { const b = all.get(d)!.find((x) => x.w === d.front); if (!b) return false; if (k === 'ctrl+t') { b.add('about:newtab', 'New Tab'); return true; } if (k === 'ctrl+w') { b.shut(b.on); return true; } return false; } };
+    d.web ??= { open: (u) => { self.opened.push(u); const go = (): void => { if (!d.shy) d.wins = [self.w, ...d.wins.filter((x) => x !== self.w)]; self.add(u); }; if (self.slow) setTimeout(go, self.slow); else go(); }, key: (k) => { const b = all.get(d)!.find((x) => x.w === d.front); if (!b) return false; if (k === 'ctrl+t') { b.add('about:newtab', 'New Tab'); return true; } if (k === 'ctrl+w') { b.shut(b.on); return true; } return false; } };
     all.set(d, [...(all.get(d) ?? []), this]);
   }
   get tab(): FakeTab | undefined { return this.tabs[this.on]; }
