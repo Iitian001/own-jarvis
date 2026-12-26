@@ -11,7 +11,7 @@ const got = (s: string, x: Ctx): string => { const h = instant(s, x); return !h 
 const all = (x: Ctx, want: string, ...say: string[]): void => assert.deepEqual(say.map((s) => `${s} -> ${got(s, x)}`), say.map((s) => `${s} -> ${want}`));
 
 test('text goes into the program that was named, word for word', () => {
-  all(at(PAD), 'to 1, type Buy milk', 'open notepad and type Buy milk', 'notepad kholo aur likho Buy milk', 'notepad me Buy milk likho', 'type Buy milk in notepad', 'Jarvis, open Notepad and write "Buy milk"'); all(at(WEB), 'start Notepad, blank, type Buy milk', 'open notepad and type Buy milk', 'notepad me Buy milk likho'); all(at(PAD), 'type kal aana', 'yahan kal aana likho');
+  all(at(PAD), 'to 1, blank, type Buy milk', 'open notepad and type Buy milk', 'notepad kholo aur likho Buy milk', 'notepad me Buy milk likho', 'type Buy milk in notepad', 'Jarvis, open Notepad and write "Buy milk"'); all(at(WEB), 'start Notepad, blank, type Buy milk', 'open notepad and type Buy milk', 'notepad me Buy milk likho'); all(at(PAD), 'type kal aana', 'yahan kal aana likho');
   all(at(PAD), 'model', 'open notepad and write a letter to my boss', 'open notepad and type hello and send it', 'open notepad and write something about dogs');
 });
 test('saving: only for a document in front, and only under an ordinary name', () => {
