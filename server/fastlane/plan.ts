@@ -135,7 +135,9 @@ export class Job {
   }
 
   /** The final owner action is immediately checked by confirm(). Only intermediate steps need an extra wait. */
-  async ownerActions(acts: Act[]): Promise<void> {
+  /** Gives what did not work, when only the video failed and the rest of the sentence has nothing to do with it. */
+  async ownerActions(acts: Act[]): Promise<string | undefined> {
+    let missed: string | undefined;
     for (const [index, act] of acts.entries()) {
       this.signal.throwIfAborted();
       const next = acts[index + 1];
@@ -144,9 +146,11 @@ export class Job {
       } else if (!next && act.do === 'site') {
         await this.site(act.id, act.q, 'owner');
       } else {
-        await this.act(act, 'owner');
+        const apart = act.do === 'play' && next && acts.slice(index + 1).every((a) => ['app', 'front', 'site', 'path', 'folder', 'volume'].includes(a.do));
+        await this.act(act, 'owner').catch((e: unknown) => { if (!apart || !(e instanceof Refused) || e.level !== 'now') throw e; missed = e.message; this.fromPage = true; });
       }
     }
+    return missed;
   }
 
   async act(a: Act, by: By): Promise<void> {
@@ -162,6 +166,7 @@ export class Job {
       case 'name': case 'unname': if (by !== 'owner' || !this.d.own) throw new Refused('block', 'Only you can give names.'); this.saidBack = await this.d.own.change(a, this.run); return;
       case 'tell': this.saidBack = a.text; return;
       case 'playHere': this.filled = []; this.saidBack = await playHere(this.web, this.d.control, { name: a.name, host: a.host, q: a.q, ...(a.id ? { site: this.d.own?.site(a.id) ?? siteById(a.id) } : {}) }, by); this.fromPage = true; this.page = undefined; return;
+      case 'closeEmpty': this.page = undefined; this.saidBack = await this.web.closeEmpty(by); return;
       case 'closeSite': this.page = undefined; this.saidBack = await this.web.close(a.id, by); return;
       case 'play': this.page = undefined; this.filled = []; this.saidBack = await this.web.play(a.q, by, () => this.d.tool('media', { do: 'pause' })); this.fromPage = true; return;
       case 'chat': this.filled = []; this.saidBack = (a.service === 'teams' || await useDesktopChat(this.d.control, a.service as ChatApp, this.d.prefer)) ? await this.desk.chat(a, by) : await this.web.chat(a as { service: 'whatsapp' | 'telegram'; name: string; text: string }, by); return;
@@ -227,8 +232,8 @@ export class Job {
   }
   private async saveAs(a: Extract<Act, { do: 'saveAs' }>, by: By): Promise<void> {
     let l = await this.see1(), app = l.app.toLowerCase(), folder = a.folder; if (!folder && /^\W*(untitled|document ?\d*|book ?\d*|presentation ?\d*)( - |$)/i.test(l.title)) folder = 'Documents'; // a new one has no place yet
+    const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`); // asked first, so that no window for saving is left open
     if (!Job.saving(l)) { await this.calm({ do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
-    const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`);
     await this.named({ do: 'type', into: { name: 'File name:' }, text: dir + a.name, replace: true }, by, 5000); await this.named({ do: 'press', at: { name: 'Save', role: 'button' } }, by, 3000);
     const after = await this.when((l) => !Job.saving(l) || l.controls.some((c) => /already exists/i.test(c.name)), 5000); if (!after) throw new Unsure('The window for saving is still open. Please look at what it says.');
     if (/^confirm save as$/i.test(after.title) || after.controls.some((c) => /already exists/i.test(c.name))) {

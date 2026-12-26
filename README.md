@@ -52,6 +52,7 @@ In this folder run `claude`, then say: **Read docs/HANDOFF.md and continue.**
 | `node --import tsx tests/windows/app-live.ts` | The Jarvis program: window, crash, hang, quit, start with Windows. Only where it is not set up |
 | `node tests/windows/tools-smoke.mjs` | Volume, clipboard, apps and other laptop tools |
 | `node tests/windows/voice-smoke.mjs` | Voice (downloads about 125 MB) |
+| `npx tsx tests/stage/chain.ts short --models=<voice files> --out=<folder>` | Linux only: speaks a chain of instructions to the real Jarvis, one after the other, in a visible Chromium on real websites, and records it (film, log, pictures). The Windows helper and Notepad are stand-ins, and the voice is a made one. Without a name it lists the chains; own ones: `--say="open youtube / search for lofi / scroll down"`, with `--typed` to write them instead of saying them |
 
 ## Where things are
 `server/` the program, `web/` the page, `shared/` what both agree on, `native/` the Windows programs and their source, `tests/`, `docs/`. `prototypes/` holds old experiments; the app does not use them.

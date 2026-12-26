@@ -153,8 +153,8 @@ export class Providers {
   /** OpenAI's hosted search exists on the plan and on OpenAI's own address. */
   searchChain(): Route[] { return this.chain('fast').filter((x) => x.plan || (this.row(x.provider).kind === 'openai-responses' && new URL(this.row(x.provider).base_url!).hostname === 'api.openai.com')).filter((x) => !this.limits.has(x.provider)).filter((x) => !this.quirks.get(x.by)?.has('no-search')); }
 
-  /** Lowest reasoning effort this live model accepts. Spoken turns use this. */
-  spokenEffort(x: Route): Effort { return lowestEffort(x.efforts, this.quirks.get(x.by)); }
+  /** Lowest reasoning effort this live model accepts. Spoken turns use this. Without a model there is nothing to ask; the turn then says that none is connected. */
+  spokenEffort(x: Route | undefined): Effort { return lowestEffort(x?.efforts, x && this.quirks.get(x.by)); }
   error(e: unknown, x: Route, aborted = false): BrainError { return toBrainError(e, { id: x.provider, label: x.label, plan: x.plan }, this.redact, aborted); }
   failed(x: Route, e: BrainError): void {
     if (['aborted', 'bad-request', 'context-too-long', 'unsupported', 'unknown', 'budget'].includes(e.kind)) return;

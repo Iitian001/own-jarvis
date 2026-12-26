@@ -77,11 +77,14 @@ export function nthVideo(key: string): number | undefined {
   const w = (pickEnglish.exec(key) ?? pickHindi.exec(key))?.[1]; return w && Object.hasOwn(NTH, w) ? NTH[w] : undefined;
 }
 
+/** The tab in front. "tabby" is how the speech engine often writes a clearly spoken "tab". */
+export const shutsTab = (key: string): boolean => /^close (?:the |this |that |current )*tab(?:by)?$|^(?:ye |yeh |is )?tab band (?:karo|kar do)$/.test(key);
+
 const LANGUAGE = / in (?:hindi|english|tamil|telugu|punjabi|marathi|bengali|bangla|gujarati|kannada|malayalam|urdu|bhojpuri)$/;
 /** A search or a song said right after YouTube was opened. Anything that names another place or holds a second order is left alone. */
 export function followUp(key: string): WebTask | undefined {
-  const m = /^(search for|play) (.+)$/.exec(key.replace(/ instead$/, '')); if (!m) return;
-  const query = m[2]!; if (/\b(?:on|in|and|then|aur|if|unless)\b/.test(query.replace(LANGUAGE, '')) || unsafe.test(query) || /^(?:it|this|that|these|those|them|(?:the |that |this )?(?:next|previous|last|same|other|video|song|music|one)(?: one| video| song)?|a song|music|it again|that again)$/.test(query)) return;
+  const hindi = /^(.+?) (?:search karo|search kar do|dhundo|dhoondo|khojo)$/.exec(key), m = hindi ? ['', 'search for', hindi[1]!] : /^(search for|play) (.+)$/.exec(key.replace(/ instead$/, '')); if (!m) return;
+  const query = m[2]!; if (/\b(?:on|in|and|then|aur|if|unless|pe|par|me|mein)\b/.test(query.replace(LANGUAGE, '')) || unsafe.test(query) || /^(?:it|this|that|these|those|them|(?:the |that |this )?(?:next|previous|last|same|other|video|song|music|one)(?: one| video| song)?|a song|music|it again|that again)$/.test(query)) return;
   return { kind: 'youtube', query, play: m[1] === 'play' };
 }
 
@@ -110,7 +113,7 @@ export async function runWebTasks(tasks: WebTask[], signal: AbortSignal, execute
       result = e.message;
     }
     signal.throwIfAborted();
-    report(`${i + 1}. ${result}`);
+    report(tasks.length > 1 ? `${i + 1}. ${result}` : result);
   }
   return complete;
 }
