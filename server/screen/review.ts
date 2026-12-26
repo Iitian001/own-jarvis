@@ -4,7 +4,7 @@ import { appNames } from '../fastlane/grammar.ts';
 import { harmlessProgram, programId } from './programs.ts';
 import { BROWSERS, OWN_APP, type By, type Easel, type Program, type Step } from './types.ts';
 
-export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel; /** our own last key marked text in this window (Ctrl+A, Shift+End), so the next letter or Delete takes it away */ marked?: boolean };
+export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel; /** our own last key marked text in this window (Ctrl+A, Shift+End), so the next letter or Delete takes it away */ marked?: boolean; /** An editor (Notepad, WordPad) is in front. whose: the document is Jarvis's own (begun in this conversation, and nothing in it changed since its last step there), empty, or the owner's (everything else, also what cannot be read). here: this step goes into that document. fresh: empty and, by the window's title, new */ paper?: { whose: 'mine' | 'empty' | 'other'; here: boolean; fresh?: boolean } };
 /** Programs Jarvis never operates: password stores, permission prompts, security tools, other computers, shells. */
 export const BLOCKED = /^(windowsterminal|wt|conhost|openconsole|cmd|powershell|pwsh|bash|wsl|mintty|putty|kitty|alacritty|wezterm(-gui)?|ghostty|hyper|tabby|warp|powershell_ise|conemu\w*|cmder|mobaxterm\w*|securecrt|xshell|termius|git-(bash|cmd)|mstsc|msrdc|anydesk|teamviewer|1password|bitwarden|keepass(xc)?|lastpass|dashlane|nordpass|protonpass|credentialuibroker|consent|securityhealth\w*|sechealthui|regedit|mmc|taskmgr|gpedit|secpol|diskpart|lockapp|logonui)(\.exe)?$/i;
 /** Off limits, also when Windows shows the program inside its frame for Store apps. */
@@ -46,7 +46,7 @@ type Red = 'buy' | 'delete' | 'send' | 'system';
 // Extra words only sharpen the question and its risk. Missing a word means "unclear", which also asks.
 const RED: [Red, RegExp][] = [
   ['buy', /\b(buy|pay|purchase|order|check ?out|subscribe|donate|transfer|withdraw|bid|book|swap|stake|sell|trade)\b|bezahl|kaufen|zahlen|pagar|comprar|acheter|payer|भुगतान|खरीद|支付|购买/i],
-  ['delete', /\b(delete|remove|erase|discard|trash|bin|wipe|reset|uninstall|deactivate|format(?! (painter|cells|as table|shape|picture|text))|revoke|unsubscribe|cancel \w+|leave|block)\b|lösch|entfern|eliminar|borrar|supprimer|हटा|删除/i],
+  ['delete', /\b(delete|remove|erase|discard|don[’']?t save|trash|bin|wipe|reset|uninstall|deactivate|format(?! (painter|cells|as table|shape|picture|text))|revoke|unsubscribe|cancel \w+|leave|block)\b|lösch|entfern|eliminar|borrar|supprimer|हटा|删除/i],
   ['send', /\b(send|post|publish|share|tweet|retweet|invite|submit|apply|sign|accept|agree|upload|merge(?! (cells|across|shapes|(&|and) center))|deploy|approve|authori[sz]e|allow|grant|forward|call|go live|rsvp|confirm|vote)\b|senden|enviar|envoyer|भेज|发送/i],
   ['system', /\b(install|restart|shut ?down|log ?out|sign ?out|turn off|disable|update and)\b/i]];
 /** The whole label must match. Everything here only looks, moves around, or edits something not yet submitted. "Cancel" is not here: it may cancel a booking. */
@@ -82,6 +82,8 @@ export const secretText = (s: string): boolean => {
   return /\bsk-[\w-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_\w{20,}|\bAKIA[0-9A-Z]{16}\b/.test(s);
 };
 /** Tab, arrows, copy, find, undo and moving between tabs. Everything else asks. */
+/** Keys that write into a text, or take something out of it. */
+const WRITES = /^(ctrl\+[vx]|(ctrl\+)?(backspace|delete)|(shift\+)?enter|tab|space)$/;
 const KEYS = /^(tab|shift\+tab|esc|f5|f11|(shift\+)?(up|down|left|right|home|end|pageup|pagedown)|ctrl\+(shift\+)?(home|end)|ctrl\+[acfz]|ctrl\+t|ctrl\+tab|ctrl\+shift\+tab|alt\+(left|right)|ctrl\+(plus|minus|0))$/;
 const ALIAS: Record<string, string> = { control: 'ctrl', cmd: 'win', command: 'win', meta: 'win', super: 'win', option: 'alt', return: 'enter', escape: 'esc', ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 export const chord = (s: string): string => { const k = s.trim().toLowerCase().replace(/(^|\+)\+$/, '$1plus').split('+').map((x) => x.trim() || 'plus').map((x) => ALIAS[x] ?? x); const mods = ['ctrl', 'alt', 'shift', 'win']; return [...mods.filter((m) => k.includes(m)), ...k.filter((x) => !mods.includes(x))].join('+'); };
@@ -180,6 +182,8 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (secretText(a.text)) return { level: 'handoff', why: 'This looks like a card number or key. Please type it yourself.' };
     if (/[\n\t\r]/.test(a.text) && !f.multiline) return { level: 'block', why: 'Enter and Tab must be separate steps here.' };
     const who = a.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|https?:\/\/[^\s"')]+|\+?\d[\d ()-]{7,}\d/g)?.find((v) => !said(p.ownerText, v)); if (who) return ask('send', `"${who}" did not come from you`);
+    // Notepad and WordPad: a document Jarvis did not begin is the owner's. Their own words still go to the cursor. Nothing of theirs is replaced, and nobody else writes there, without a yes. The question never repeats what stands there.
+    if (p.paper?.here && p.paper.whose === 'other') { if (a.into ? a.replace !== false : p.marked) return ask('unclear', 'this would replace text in a document of yours that I did not write'); if (p.by !== 'owner') return ask('unclear', 'this writes into a document of yours that I did not begin'); }
     // Word and Excel: replacing what is already in the document or a cell asks, tied to that exact overwrite.
     if (desk && OFFICE.test(app) && !goes(f)) {
       const now = (f.value ?? '').trim(), over = a.into ? a.replace !== false : p.marked || (a.replace !== false && !f.deep); // words that go to the cursor take nothing away, unless text is marked
@@ -198,6 +202,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (a.do === 'press') {
     if (desk && (MACRO.test(f.name) || /^(Macros|MacroRecord|VisualBasic|RunMacro)$/i.test(f.automationId ?? ''))) return { level: 'block', why: 'I do not run macros.' };
     if (desk && OFFICE.test(app) && (f.automationId === 'FileClose' || /^(close|close workbook)$/i.test(norm(f.name)))) return ask('unclear', `closing "${f.name || 'this workbook'}" can lose unsaved work`);
+    if (p.paper?.whose === 'other' && f.role === 'button' && /^replace( all)?$/i.test(norm(f.name))) return ask('unclear', 'this replaces text in a document of yours that I did not write'); // asked every time: no "always allow" for it
     // A click by pixel, including one chosen from a window picture, is never shown to be safe. The yes is tied to that exact point.
     if ('x' in a.at) return ask('unclear', desk && /^(whatsapp(\.root)?|telegram|ms-teams|msteams|teams)(\.exe)?$/i.test(f.app) ? 'a point click in this chat app is not shown to be safe' : 'a click from a picture is not shown to be safe');
     if (desk && !a.button && a.count !== 2 && LOCAL.test(app) && f.class === '#32770' && /^save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'Save' && wants(SAVE, p.ownerText) && plainSave(f.saveAs)) return GO;
@@ -209,6 +214,11 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   }
   const k = chord(a.chord);
   if (desk && CODE.test(app) && !CODE_KEYS.test(k)) return k === 'space' && f.editable ? GO : ask('shell', `${k} here may run something`);
+  if (p.paper?.whose === 'other') { // see typing: saving over it, taking the marked text away, and anybody else marking all of it or changing it
+    if (k === 'ctrl+s') return ask('unclear', 'this saves over a document of yours that I did not write');
+    if (p.paper.here && p.marked && WRITES.test(k)) return ask(/^(ctrl\+x|(ctrl\+)?(backspace|delete))$/.test(k) ? 'delete' : 'unclear', 'this takes away the marked text of a document of yours that I did not write');
+    if (p.paper.here && p.by !== 'owner' && (k === 'ctrl+a' || WRITES.test(k) || /^ctrl\+[zy]$/.test(k))) return ask('unclear', k === 'ctrl+a' ? 'this marks all the text of a document of yours that I did not write' : 'this changes a document of yours that I did not begin');
+  }
   if (calm?.keys?.test(k) && (k === 'enter' || k === 'space' || k === 'delete' ? f.role === 'none' : true)) return GO;
   if (KEYS.test(k)) return GO;
   if (desk && !f.url && !BROWSERS.test(app)) { // the owner said "save", "copy" or "paste", and this is what those words mean
@@ -237,6 +247,8 @@ const PLACE: Record<string, string> = { left: 'to the left half', right: 'to the
 export const describe = title;
 /** The gate's view of one step. Everything here comes from code and from what is really on screen. */
 const named = (words: string, f: Fact): boolean => { const app = f.app.replace(/\.exe$/i, ''), tail = f.title.split(/ [-–—|] /).pop()!.trim(); return [app, tail, ...appNames(tail)].some((n) => n.length > 2 && said(words, n)) || /\b(this|that|the) (app|window|form|page|field|box|document|note|chat)\b/i.test(words); };
+/** The window shows a document of the owner in an editor. What stands in it is not repeated in a question: questions are kept, and the owner has it before their eyes. The yes is still tied to it. */
+export const theirs = (p: Policy): boolean => !!p.paper && p.paper.whose !== 'mine';
 export function gateAction(a: Step, f: Seen, v: Extract<Verdict, { level: 'go' | 'ask' }>, p: Policy): GateAction {
   const place = [f.url ?? one(f.title), one(f.app)].filter(Boolean).join(' · '), kind: ActionKind = v.level === 'ask' ? v.kind : a.do === 'open' ? 'external' : 'local';
   const web = host(f.url), mine = p.by === 'owner' || (a.do === 'type' && ownWords(p.ownerText, a.text) && a.text.length <= (p.ownLeft ?? Infinity));
@@ -244,7 +256,7 @@ export function gateAction(a: Step, f: Seen, v: Extract<Verdict, { level: 'go' |
   const other = a.do === 'press' ? [...new Set(f.labels.slice(1).map((l) => one(l)))].filter((l) => /\p{L}/u.test(l) && !norm(f.name).toLowerCase().includes(norm(l).toLowerCase())) : [];
   const g: GateAction = {
     tool: 'screen', args: { step: a, lane: f.lane, app: f.app, on: f.name }, risk: v.level === 'go' ? 1 : (RISK[kind] ?? 2), kind, reversible: v.level === 'go',
-    preview: [title(a, f), v.level === 'ask' && other.length > 0 && `It also says: ${other.map((l) => `"${l}"`).join(', ')}`, place && `In: ${place}`, a.do === 'type' && `Text: ${block(a.text)}`, v.level === 'ask' && `Why I ask: ${one(v.why, 400)}`, v.level === 'ask' && f.content && `Filled in now:\n${f.content}`].filter(Boolean).join('\n'),
+    preview: [title(a, f), v.level === 'ask' && other.length > 0 && `It also says: ${other.map((l) => `"${l}"`).join(', ')}`, place && `In: ${place}`, a.do === 'type' && `Text: ${block(a.text)}`, v.level === 'ask' && `Why I ask: ${one(v.why, 400)}`, v.level === 'ask' && f.content && !theirs(p) && `Filled in now:\n${f.content}`].filter(Boolean).join('\n'),
     // Same control, same page, same filled-in content, or the yes does not count.
     binding: JSON.stringify([f.app, f.url ?? '', f.title.replace(/^[*•]?\s*(\(\d+\+?\)\s*)?/, ''), f.id, f.role, f.labels, f.href ?? '', f.program?.pkg ?? '', f.program?.path ?? '', v.level === 'ask' ? (f.content ?? '') : '']),
   };

@@ -174,7 +174,7 @@ export class Job {
       case 'tool': { const r = await this.d.tool(a.name, a.input); if (!r.ok) throw new Refused('now', r.text); this.saidBack = r.text; return; }
       case 'brightness': { const r = await this.d.tool('set_brightness', {}), n = r.ok ? /\d+/.exec(r.text)?.[0] : undefined; if (!n) throw new Refused('now', r.text); return this.act({ do: 'tool', name: 'set_brightness', input: { level: Math.max(0, Math.min(100, +n + a.by)) } }, by); }
       case 'save': return this.save(by);
-      case 'blank': { await this.d.control.landed(this.signal); const l = await this.see1(); if (/\.exe$/i.test(l.app) && /^notepad/i.test(l.app) && !/^\W*untitled/i.test(l.title)) { await this.step({ do: 'keys', chord: 'ctrl+t' }, by); await this.when((n) => /^\W*untitled/i.test(n.title), 3000); } return; }
+      case 'blank': this.filled = []; this.sure({ do: 'keys', chord: 'ctrl+t' }); this.page = undefined; if (this.lane === 'desktop') await this.d.control.blank(this.who(by)); return; // sure of a new, empty document, or nothing is typed
       case 'saveAs': return this.saveAs(a, by);
       case 'newFolder': case 'rename': return this.naming(a, by);
       case 'window': if (a.what === 'close') return this.shut(a, by); await this.step(a, by); return;
