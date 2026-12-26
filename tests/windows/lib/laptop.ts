@@ -149,7 +149,8 @@ export class Tally {
     const n = this.pauses, head = `${this.script}, ${new Date().toISOString().slice(0, 10)}, ${process.platform === 'win32' ? `Windows ${os.release()}` : os.platform()}: ${this.count('ok')} ${this.good}, ${this.failed} failed, ${this.count('skipped')} skipped${n ? `, paused ${n} time${n === 1 ? '' : 's'} for your mouse or keyboard` : ''}`;
     return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left for you: ${x}`), ...this.notes.map((x) => `note: ${x}`), '---'].map(line);
   }
-  print(): void { console.log(`\n${this.lines().join('\n')}`); }
+  /** The lines went out: no second copy at the very end. */ printed = false;
+  print(): void { this.printed = true; console.log(`\n${this.lines().join('\n')}`); }
 }
 
 /** A fault outside every check, in one line: its message filtered like every other (an error can quote the window in front), and where in Jarvis's own files it came from. No folder of the owner is in it. */
@@ -157,12 +158,14 @@ export function crashLine(e: unknown, src = script()): string {
   const at = (e instanceof Error ? e.stack ?? '' : '').split('\n').filter((l) => /^\s+at /.test(l)).map((l) => /((?:server|tests|shared|scripts|native|ui)[\\/][^\s():]+):(\d+)/.exec(l)).filter((m) => m !== null).slice(0, 3).map((m) => `${m[1]!.replace(/\\/g, '/')}:${m[2]}`);
   return `${reason(e, src)}${at.length ? ` (at ${at.join(' < ')})` : ''}`;
 }
-/** Such a fault must not end a script without its summary: on the laptop screen-live.ts broke at its very end (26 Dec 2026), and nothing was left to paste into the plan. `tidy` ends what the script itself started (its own programs by their process id, its own folder) and puts back what it changed; it gets `wait` ms. Ctrl+C is the owner's own stop: the same tidying and the same lines, so a run that was stopped says what it left behind. */
+/** Such a fault must not end a script without its summary: on the laptop screen-live.ts broke at its very end (26 Dec 2026), and nothing was left to paste into the plan. `tidy` ends what the script itself started (its own programs by their process id, its own folder) and puts back what it changed; it gets `wait` ms. Ctrl+C is the owner's own stop: the same tidying and the same lines, so a run that was stopped says what it left behind. Call it once, before the first check. */
 export function lastWords(tally: Tally, tidy?: () => unknown, wait = 8000): void {
   let over = false; // a second fault while tidying must not print the lines twice, and must not end the script before they are printed
   const end = (code: number): void => { if (over) return; over = true; void Promise.race([Promise.resolve().then(tidy).catch(() => {}), sleep(wait)]).then(() => { tally.print(); process.exit(code); }); };
   for (const ev of ['uncaughtException', 'unhandledRejection'] as const) process.on(ev, (e: unknown) => { if (!over) tally.add('the script itself', 'failed', `it broke outside a check: ${crashLine(e)}`); end(1); });
   process.on('SIGINT', () => { if (!over) tally.notes.push('stopped with Ctrl+C before its end: the checks that are not counted above did not run'); end(130); });
+  // The last net: a script that ends some other way (a wait that nothing answers any more, an early exit) still leaves its lines. Only plain printing is possible this late.
+  process.on('exit', (code) => { if (tally.printed) return; tally.notes.push(`the script ended before its last line${code ? ` (exit code ${code})` : ''}: the checks that are not counted above did not run`); tally.print(); });
 }
 
 /* ---------- programs: what ran before a script started is the owner's ---------- */

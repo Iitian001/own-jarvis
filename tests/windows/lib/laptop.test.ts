@@ -154,9 +154,9 @@ test('after a pause the steps that are left are sent again, and never a step twi
 });
 
 /** A small script of its own that breaks or is stopped in the middle, as a script in tests/windows could. */
-async function broken(how: 'throw' | 'reject' | 'ctrl-c' | 'slow'): Promise<{ code: number | null; out: string }> {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-last-')), f = path.join(d, 'broken.ts'), lib = pathToFileURL(path.join(import.meta.dirname, 'laptop.ts')).href;
-  fs.writeFileSync(f, `import { lastWords, Tally } from ${JSON.stringify(lib)};\nconst t = new Tally('broken.ts'); t.add('first', 'ok'); t.left.push('Notepad is still open: close it yourself.');\nlastWords(t, async () => { await new Promise((r) => setTimeout(r, ${how === 'slow' ? 60_000 : 40})); console.log('TIDY'); throw new Error('tidying broke too'); }, ${how === 'slow' ? 300 : 8000});\nconst how = process.argv[2];\nif (how === 'throw' || how === 'slow') setTimeout(() => { throw new Error('The database connection is not open'); }, 10); else if (how === 'reject') void Promise.reject(new Error('The database connection is not open')); else console.log('READY');\nsetInterval(() => {}, 1000);\n`);
+async function broken(how: 'throw' | 'reject' | 'ctrl-c' | 'slow' | 'hang' | 'exit'): Promise<{ code: number | null; out: string }> {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-last-')), f = path.join(d, 'broken.mts'), lib = pathToFileURL(path.join(import.meta.dirname, 'laptop.ts')).href;
+  fs.writeFileSync(f, `import { lastWords, Tally } from ${JSON.stringify(lib)};\nconst t = new Tally('broken.ts'); t.add('first', 'ok'); t.left.push('Notepad is still open: close it yourself.');\nlastWords(t, async () => { await new Promise((r) => setTimeout(r, ${how === 'slow' ? 60_000 : 40})); console.log('TIDY'); throw new Error('tidying broke too'); }, ${how === 'slow' ? 300 : 8000});\nconst how = process.argv[2];\nif (how === 'throw' || how === 'slow') setTimeout(() => { throw new Error('The database connection is not open'); }, 10); else if (how === 'reject') void Promise.reject(new Error('The database connection is not open')); else console.log('READY');\nif (how === 'exit') process.exit(3); if (how === 'hang') await new Promise(() => {}); /* nothing will ever answer */\nsetInterval(() => {}, 1000);\n`);
   try {
     return await new Promise((done, fail) => { const c = spawn(process.execPath, ['--import', 'tsx', f, how], { cwd: path.join(import.meta.dirname, '../../..'), stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; const t = setTimeout(() => { c.kill('SIGKILL'); fail(new Error(`the small script did not end: ${out}`)); }, 30_000);
       c.stdout.on('data', (b: Buffer) => { out += String(b); if (how === 'ctrl-c' && /READY/.test(out) && !/SENT/.test(out)) { out += 'SENT'; c.kill('SIGINT'); } }); c.stderr.on('data', (b: Buffer) => { out += String(b); }); c.on('error', fail); c.on('exit', (code) => { clearTimeout(t); done({ code, out }); }); });
@@ -168,6 +168,10 @@ test('a script that breaks in the middle still tidies up and prints its lines', 
 test('Ctrl+C: the same tidying and the same lines, and a tidying that hangs does not hold them back', async () => {
   const c = await broken('ctrl-c'); assert.equal(c.code, 130, c.out); assert.match(c.out, /TIDY[\s\S]*1 ok, 0 failed, 0 skipped\n[\s\S]*note: stopped with Ctrl\+C before its end/, c.out);
   const s = await broken('slow'); assert.equal(s.code, 1, s.out); assert.ok(!s.out.includes('TIDY')); assert.match(s.out, /1 ok, 1 failed/);
+});
+test('a script that ends some other way before its last line leaves its lines too', async () => {
+  const h = await broken('hang'); assert.equal(h.code, 13, h.out); assert.match(h.out, /1 ok, 0 failed, 0 skipped\n[\s\S]*note: the script ended before its last line \(exit code 13\)/, h.out); assert.equal(h.out.split('for docs/PLAN.md').length, 2);
+  const e = await broken('exit'); assert.equal(e.code, 3, e.out); assert.match(e.out, /note: the script ended before its last line \(exit code 3\)/, e.out); assert.equal(e.out.split('for docs/PLAN.md').length, 2);
 });
 test('what ran before the script started is the owner\'s: only what came after is the script\'s own', () => {
   assert.deepEqual(pidsIn('"Notepad.exe","4312","Console","1","41,220 K"\r\n"Notepad.exe","9120","Console","1","38,004 K"\r\n'), [4312, 9120]); assert.deepEqual(pidsIn('INFO: No tasks are running which match the specified criteria.\r\n'), []); assert.deepEqual(pidsIn(''), []);
