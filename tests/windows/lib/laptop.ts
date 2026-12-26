@@ -4,6 +4,7 @@
  * Nothing here needs Windows: laptop.test.ts next to it runs on Linux. It has a folder of its own because every file directly in tests/windows must be a script that a workflow runs.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -156,7 +157,24 @@ export function crashLine(e: unknown, src = script()): string {
   const at = (e instanceof Error ? e.stack ?? '' : '').split('\n').filter((l) => /^\s+at /.test(l)).map((l) => /((?:server|tests|shared|scripts|native|ui)[\\/][^\s():]+):(\d+)/.exec(l)).filter((m) => m !== null).slice(0, 3).map((m) => `${m[1]!.replace(/\\/g, '/')}:${m[2]}`);
   return `${reason(e, src)}${at.length ? ` (at ${at.join(' < ')})` : ''}`;
 }
-/** Such a fault must not end a script without its summary: on the laptop screen-live.ts broke at its very end (26 Dec 2026), and nothing was left to paste into the plan. */
-export function lastWords(tally: Tally): void {
-  for (const ev of ['uncaughtException', 'unhandledRejection'] as const) process.on(ev, (e: unknown) => { tally.add('the script itself', 'failed', `it broke outside a check: ${crashLine(e)}`); tally.print(); process.exit(1); });
+/** Such a fault must not end a script without its summary: on the laptop screen-live.ts broke at its very end (26 Dec 2026), and nothing was left to paste into the plan. `tidy` ends what the script itself started (its own programs by their process id, its own folder) and puts back what it changed; it gets `wait` ms. Ctrl+C is the owner's own stop: the same tidying and the same lines, so a run that was stopped says what it left behind. */
+export function lastWords(tally: Tally, tidy?: () => unknown, wait = 8000): void {
+  let over = false; // a second fault while tidying must not print the lines twice, and must not end the script before they are printed
+  const end = (code: number): void => { if (over) return; over = true; void Promise.race([Promise.resolve().then(tidy).catch(() => {}), sleep(wait)]).then(() => { tally.print(); process.exit(code); }); };
+  for (const ev of ['uncaughtException', 'unhandledRejection'] as const) process.on(ev, (e: unknown) => { if (!over) tally.add('the script itself', 'failed', `it broke outside a check: ${crashLine(e)}`); end(1); });
+  process.on('SIGINT', () => { if (!over) tally.notes.push('stopped with Ctrl+C before its end: the checks that are not counted above did not run'); end(130); });
+}
+
+/* ---------- programs: what ran before a script started is the owner's ---------- */
+/** The process ids in an answer of Windows' own `tasklist /fo csv /nh`. A line that is no row of it (the sentence "no tasks are running", in any language) counts as nothing. */
+export const pidsIn = (csv: string): number[] => csv.split('\n').map((l) => +(/^"[^"]*","(\d+)"/.exec(l.trim())?.[1] ?? 0)).filter((n) => n > 0);
+const tasklist = (image: string): number[] => pidsIn(execFileSync('tasklist', ['/fi', `imagename eq ${image}`, '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true, timeout: 20_000 }));
+/** Remembers which programs of some names ran when the script started. A script ends, by its process id, only what came after. When Windows cannot say what ran before, nothing counts as the script's own. */
+export class Before {
+  private had: Set<number> | undefined;
+  constructor(private images: readonly string[], private list: (image: string) => number[] = tasklist) { try { this.had = new Set(images.flatMap((i) => list(i))); } catch { this.had = undefined; } }
+  /** One of them ran before, or Windows could not say: the owner may be using it. */
+  get ran(): boolean { return !this.had || this.had.size > 0; }
+  /** The process ids that came after the start. */
+  mine(): number[] { if (!this.had) return []; try { return this.images.flatMap((i) => this.list(i)).filter((p) => !this.had!.has(p)); } catch { return []; } }
 }

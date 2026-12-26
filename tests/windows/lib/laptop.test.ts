@@ -1,12 +1,14 @@
 // What the scripts in tests/windows may print and how they wait for the owner's hands, tried on Linux. The scripts themselves need Windows; the last tests read their text for the faults found on the owner's laptop on 26 Dec 2026.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { Hands } from '../../../server/screen/hands.ts';
 import { FakeDesk } from '../../screen/fake-desk.ts';
-import { announce, codes, crashLine, emptyNotepad, hide, keepOff, Mine, MOVED, mover, reason, rest, said, sig, Skip, stepsDone, stepsOff, Tally, through, untouched, wins } from './laptop.ts';
+import { announce, Before, codes, crashLine, emptyNotepad, hide, keepOff, Mine, MOVED, mover, pidsIn, reason, rest, said, sig, Skip, stepsDone, stepsOff, Tally, through, untouched, wins } from './laptop.ts';
 
 const ENV = 'API_KEY=sk-live-0123456789abcdef\nDB_PASSWORD=hunter2 for Sam at 14 Mill Lane';
 
@@ -149,6 +151,31 @@ test('Notepad counts as empty only with one tab, no name and no text', () => {
 test('after a pause the steps that are left are sent again, and never a step twice', () => {
   assert.equal(stepsDone('2 of 3 steps done. Step 3 (type) was not done: You used the mouse or keyboard, so I look again first.'), 2); assert.equal(stepsDone('0 of 3 steps done. Step 1 (keys) was not done: You took over, so I paused.'), 0);
   assert.equal(stepsDone('Step 3 (keys) was not done: You used the mouse or keyboard, so I look again first.'), 2, 'without a count: the steps before the one named are done'); assert.equal(stepsDone('Step 1 (keys) was not done: You took over, so I paused.'), 0); assert.equal(stepsDone(''), 0);
+});
+
+/** A small script of its own that breaks or is stopped in the middle, as a script in tests/windows could. */
+async function broken(how: 'throw' | 'reject' | 'ctrl-c' | 'slow'): Promise<{ code: number | null; out: string }> {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-last-')), f = path.join(d, 'broken.ts'), lib = pathToFileURL(path.join(import.meta.dirname, 'laptop.ts')).href;
+  fs.writeFileSync(f, `import { lastWords, Tally } from ${JSON.stringify(lib)};\nconst t = new Tally('broken.ts'); t.add('first', 'ok'); t.left.push('Notepad is still open: close it yourself.');\nlastWords(t, async () => { await new Promise((r) => setTimeout(r, ${how === 'slow' ? 60_000 : 40})); console.log('TIDY'); throw new Error('tidying broke too'); }, ${how === 'slow' ? 300 : 8000});\nconst how = process.argv[2];\nif (how === 'throw' || how === 'slow') setTimeout(() => { throw new Error('The database connection is not open'); }, 10); else if (how === 'reject') void Promise.reject(new Error('The database connection is not open')); else console.log('READY');\nsetInterval(() => {}, 1000);\n`);
+  try {
+    return await new Promise((done, fail) => { const c = spawn(process.execPath, ['--import', 'tsx', f, how], { cwd: path.join(import.meta.dirname, '../../..'), stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; const t = setTimeout(() => { c.kill('SIGKILL'); fail(new Error(`the small script did not end: ${out}`)); }, 30_000);
+      c.stdout.on('data', (b: Buffer) => { out += String(b); if (how === 'ctrl-c' && /READY/.test(out) && !/SENT/.test(out)) { out += 'SENT'; c.kill('SIGINT'); } }); c.stderr.on('data', (b: Buffer) => { out += String(b); }); c.on('error', fail); c.on('exit', (code) => { clearTimeout(t); done({ code, out }); }); });
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+}
+test('a script that breaks in the middle still tidies up and prints its lines', async () => {
+  for (const how of ['throw', 'reject'] as const) { const r = await broken(how); assert.equal(r.code, 1, r.out); assert.match(r.out, /TIDY[\s\S]*--- for docs\/PLAN\.md[\s\S]*broken\.ts, [\s\S]*1 ok, 1 failed, 0 skipped\nfailed: the script itself: it broke outside a check: The database connection is not open/, r.out); assert.match(r.out, /left for you: Notepad is still open/); assert.equal(r.out.split('for docs/PLAN.md').length, 2, 'the lines are printed once, also when tidying breaks too'); }
+});
+test('Ctrl+C: the same tidying and the same lines, and a tidying that hangs does not hold them back', async () => {
+  const c = await broken('ctrl-c'); assert.equal(c.code, 130, c.out); assert.match(c.out, /TIDY[\s\S]*1 ok, 0 failed, 0 skipped\n[\s\S]*note: stopped with Ctrl\+C before its end/, c.out);
+  const s = await broken('slow'); assert.equal(s.code, 1, s.out); assert.ok(!s.out.includes('TIDY')); assert.match(s.out, /1 ok, 1 failed/);
+});
+test('what ran before the script started is the owner\'s: only what came after is the script\'s own', () => {
+  assert.deepEqual(pidsIn('"Notepad.exe","4312","Console","1","41,220 K"\r\n"Notepad.exe","9120","Console","1","38,004 K"\r\n'), [4312, 9120]); assert.deepEqual(pidsIn('INFO: No tasks are running which match the specified criteria.\r\n'), []); assert.deepEqual(pidsIn(''), []);
+  let now: Record<string, number[]> = { 'mspaint.exe': [10], 'vlc.exe': [] }; const b = new Before(['mspaint.exe', 'vlc.exe'], (i) => now[i] ?? []); assert.equal(b.ran, true); assert.deepEqual(b.mine(), []);
+  now = { 'mspaint.exe': [10, 22], 'vlc.exe': [31] }; assert.deepEqual(b.mine(), [22, 31], 'the Paint that was open before is not in it');
+  assert.equal(new Before(['vlc.exe'], () => []).ran, false);
+  const blind = new Before(['mspaint.exe'], () => { throw new Error('tasklist is not here'); }); assert.equal(blind.ran, true, 'Windows could not say: it may be the owner\'s'); assert.deepEqual(blind.mine(), [], 'and nothing is the script\'s own');
+  let n = 0; const later = new Before(['mspaint.exe'], () => { if (n++) throw new Error('gone'); return [1]; }); assert.deepEqual(later.mine(), []);
 });
 
 /* ---------- the scripts themselves: they cannot run here, so their text is read ---------- */
