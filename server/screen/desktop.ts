@@ -33,7 +33,7 @@ export const isOwnPage = (w: { title: string; app: string; class?: string }): bo
 /** One tab of one browser window. The number stays the same for as long as the tab lives. */
 export type Tab = { hwnd: number; id: number };
 /** The browser window in front: its own tabs, and the address of the page it shows. */
-export type Strip = { hwnd: number; app: string; title: string; tabs: { id: number; name: string; on: boolean }[]; url?: string };
+export type Strip = { hwnd: number; app: string; title: string; tabs: { id: number; name: string; on: boolean }[]; url?: string; /** the browser's own start page is on show */ empty?: true };
 const area = (i: Item): number => i[8] * i[9];
 /** The page itself. Frames inside it are documents too, but never larger. */
 const pageOf = (items: Item[]): Item | undefined => items.filter((i) => i[1] === 'document').sort((a, b) => area(b) - area(a))[0];
@@ -42,6 +42,8 @@ const addressOf = (items: Item[]): string | undefined => {
   const p = pageOf(items); if (!p || !/^https?:/.test(p[3])) return undefined; const mid = (a: Item, b: Item): boolean => { const x = a[6] + a[8] / 2, y = a[7] + a[9] / 2; return x > b[6] && x < b[6] + b[8] && y > b[7] && y < b[7] + b[9]; }, within = (a: Item, b: Item): boolean => a[6] >= b[6] - 2 && a[7] >= b[7] - 2 && a[6] + a[8] <= b[6] + b[8] + 2 && a[7] + a[9] <= b[7] + b[9] + 2;
   return items.some((o) => o !== p && o[1] === 'document' && /^https?:/.test(o[3]) && !within(o, p) && (mid(o, p) || mid(p, o))) ? undefined : p[3];
 };
+/** A new tab with nothing in it. Only the browser itself can have such an address. about:blank is not one of them: a page can open that and write into it. */
+const EMPTY = /^(chrome|edge|brave|about):(\/\/)?(newtab|new-tab-page)\/?$/;
 /** The browser's own tabs. A page can call anything a tab, but it can only draw inside itself. */
 const ownTabs = (items: Item[]): Item[] => { const p = pageOf(items); return items.filter((i) => { if (i[1] !== 'tab') return false; const x = i[6] + i[8] / 2, y = i[7] + i[9] / 2; return !p || x < p[6] || x > p[6] + p[8] || y < p[7] || y > p[7] + p[9]; }); };
 export type AppEntry = { name: string; target: string };
@@ -117,7 +119,7 @@ export class Desktop implements Driver {
   async tab(signal: AbortSignal): Promise<Tab | undefined> { const r = await this.strip(signal), t = r.tabs.find((i) => i.on); return t && { hwnd: r.hwnd, id: t.id }; }
   async strip(signal: AbortSignal): Promise<Strip> {
     const r = await this.items(signal, MANY), url = addressOf(r.items);
-    return { hwnd: r.hwnd as number, app: r.app as string, title: r.title as string, tabs: ownTabs(r.items).map((i) => ({ id: i[0], name: i[2], on: /selected|chosen/.test(i[4]) })), ...(url ? { url } : {}) };
+    return { hwnd: r.hwnd as number, app: r.app as string, title: r.title as string, tabs: ownTabs(r.items).map((i) => ({ id: i[0], name: i[2], on: /selected|chosen/.test(i[4]) })), ...(url ? { url } : EMPTY.test(pageOf(r.items)?.[3] ?? '') ? { empty: true as const } : {}) };
   }
   async raise(hwnd: number, signal: AbortSignal): Promise<void> { if ((await this.windows()).front !== hwnd) await this.run([{ do: 'front', hwnd }], signal); }
   /** Goes to a tab and waits until its page tells its address. While the page changes, the old address can still be there, so one that does not fit has to stay for a moment before it counts. */

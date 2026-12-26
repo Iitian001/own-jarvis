@@ -15,7 +15,7 @@ import { Macros } from './macros.ts';
 import { nameProblem, Names, target } from './names.ts';
 import { Job, planLines, Unsure } from './plan.ts';
 import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
-import { followUp, nthVideo, runWebTasks, webTasks } from './web-tasks.ts';
+import { followUp, nthVideo, runWebTasks, shutsTab, webTasks } from './web-tasks.ts';
 import { command } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
@@ -77,7 +77,8 @@ export default defineModule({
       const old = a.do === 'unname' ? names.all().find((o) => o.key === a.key) : names.find(a.name), what = a.do === 'name' ? a.url ?? a.target! : ''; if (a.do === 'unname' && !old) return 'I do not have that name.'; const say = a.do === 'unname' ? `Okay. "${old!.name}" is forgotten.` : `Okay. "${a.name}" is ${what} from now on${old ? `, no longer ${old.url ?? old.target}` : ''}. Say "open ${a.name}".`;
       await ctx.gate.execute({ tool: 'own_name', args: a, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: say }, { runId: run.id, origin: run.origin, labels: run.labels, signal: run.signal }, () => (a.do === 'unname' ? names.remove(a.key) : names.add({ name: a.name, ...(a.url ? { url: a.url } : { target: a.target! }) }))); return say; } };
     // Bounded, ephemeral context. A follow-up must also match the foreground site.
-    let youtube: { conversation: string; until: number } | undefined;
+    /** Until when a sentence like "search for ..." belongs to the site that was opened last. Whether that site is still in front is looked at each time. */
+    let web: { conversation: string; until: number } | undefined;
     let wins: Ctx['open'] = [], winsAt = 0;
     const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
@@ -106,18 +107,19 @@ export default defineModule({
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
-      let queue = webTasks(o.text), leave: string | undefined; // leave: the site whose tab "close the tab" means
+      let queue = webTasks(o.text), here: { act: Extract<Act, { do: 'closeSite' | 'closeEmpty' | 'site' }>; tag: 'close' | 'search' } | undefined; // what "close the tab" or "search for ..." means on the page in front
       // A web job with something else behind it, which the queue cannot take apart. The rules for whole sentences and the planner come first, as for every other sentence.
       const mixed = queue?.length === 0; if (mixed) queue = undefined;
-      const prior = youtube?.conversation === o.conversationId && youtube.until > Date.now() ? youtube : undefined;
-      youtube = undefined; // kept again below when this step works: a scroll or a pause between two searches does not end the chain
-      const nth = nthVideo(key), next = prior && !notPlan(key) ? followUp(key) : undefined, shut = /^close (?:the |this |that |current )*tab$|^(?:ye |yeh |is )?tab band (?:karo|kar do)$/.test(key);
+      const prior = web?.conversation === o.conversationId && web.until > Date.now() ? web : undefined;
+      if (!prior) web = undefined; // A step that works starts the time again below. One that fails, or that nobody here knows, does not end the chain: the site is still in front, and that is looked at first.
+      const nth = nthVideo(key), next = prior && !notPlan(key) ? followUp(key) : undefined, shut = shutsTab(key);
       if (!queue && !mixed && (nth || next || shut) && ready()) {
-        const front = await c!.look('desktop', { signal: o.signal }).catch(() => undefined);
-        if (shut) leave = SITES.find((s) => onSite(s, front?.url))?.id;
-        else if (onSite(siteById('youtube')!, front?.url)) queue = [nth ? { kind: 'result', nth } : next!];
+        const url = (await c!.look('desktop', { signal: o.signal }).catch(() => undefined))?.url; // also puts Jarvis's own window aside, when this was typed there
+        if (shut) { const id = SITES.find((s) => onSite(s, url))?.id; if (id) here = { act: { do: 'closeSite', id }, tag: 'close' }; else if (!url && (await c!.desktop.strip(o.signal).catch(() => undefined))?.empty) here = { act: { do: 'closeEmpty' }, tag: 'close' }; }
+        else if (onSite(siteById('youtube')!, url)) queue = [nth ? { kind: 'result', nth } : next!];
+        else if (next?.kind === 'youtube' && !next.play) { const s = SITES.find((s) => s.search && onSite(s, url)); if (s) here = { act: { do: 'site', id: s.id, q: next.query }, tag: 'search' }; }
       }
-      if (queue || leave) drop();
+      if (queue || here) drop();
       if (!queue && c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
       o.signal.throwIfAborted(); if (!ready()) {
         drop();
@@ -130,7 +132,7 @@ export default defineModule({
         return no;
       }
       if (!queue && Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
-      const hit: Hit = queue ? null : leave ? { kind: 'do', lane: 'instant', acts: [{ do: 'closeSite', id: leave }], tag: 'close' } : instant(o.text, context()), mac = queue || hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
+      const hit: Hit = queue ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context()), mac = queue || hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       const planned = !queue && !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!queue && !hit && !mac && !planned) { drop(); return mixed ? apart() : no; }
       if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, why: 'unclear', ms: ms() }; }
       const lane: 'instant' | 'recipe' | 'macro' | 'plan' = queue ? 'recipe' : hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
@@ -156,7 +158,7 @@ export default defineModule({
         }
         const job = makeJob();
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again: ${e.message}`); await plan(); } return; }
+        if (hit?.kind === 'do') { try { const missed = await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; if (missed) throw new Refused('now', `${missed} The rest is done.`); } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again: ${e.message}`); await plan(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
@@ -169,8 +171,8 @@ export default defineModule({
         if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
         else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }
       }
-      if (ok && (prior || ['youtube', 'result'].includes(queue?.at(-1)?.kind ?? '') || (hit?.kind === 'do' && hit.acts.length === 1 && hit.acts[0].do === 'site' && hit.acts[0].id === 'youtube'))) {
-        youtube = { conversation: o.conversationId, until: Date.now() + 90_000 };
+      if (ok && (prior || ['youtube', 'result'].includes(queue?.at(-1)?.kind ?? '') || (hit?.kind === 'do' && hit.acts.length === 1 && hit.acts[0].do === 'site' && siteById(hit.acts[0].id)?.search))) {
+        web = { conversation: o.conversationId, until: Date.now() + 90_000 };
       }
       if (queue && !ok && say && say !== reports.join('\n')) {
         say = [...reports, say].join('\n');

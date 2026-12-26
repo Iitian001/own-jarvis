@@ -249,14 +249,33 @@ SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Lin
 - [ ] The copy of the owner's picture (Windows' own drawing part cuts it) was never run
 
 ### 24. A stage for spoken chains. Branch `work/chain-stage`
-The real Jarvis (server, page, voice, rules, gate) is spoken to, one instruction after the other, on a virtual Linux screen with a visible Chromium on the real internet (`tests/stage`). A stand-in replaces only the Windows helper; it clicks and types through X11 and asks for the same tickets. Right or wrong is read from the real page, never from what Jarvis says.
-- [x] Chains `short`, `youtube`, `websites`, `editor`, each with a film with sound, a log and pictures. New ones are a list of steps in `tests/stage/chain.ts`
+The real Jarvis (server, page, voice, rules, gate) is spoken to, one instruction after the other, on a virtual Linux screen with a visible Chromium on the real internet (`tests/stage`). A stand-in replaces the Windows helper; it clicks and types through X11 and asks for the same tickets. Notepad is a small stand-in too, and the owner's voice is a made one. Right or wrong is read from the real page, never from what Jarvis says.
+- [x] Chains `short`, `owner`, `youtube`, `websites`, `editor`, `windows`, `hinglish`, `together`, each with a film with sound, a log and pictures. New ones are a list of steps in `tests/stage/chain.ts`
 - [x] The limits of the stand-in are tested against a real window: nothing is pressed or typed without a ticket, one use, a changed form is refused, pause and stop (`npm test stage.test`)
+- [x] 26 Dec: the owner's own chain (open YouTube, search, scroll, top, first video, back, second video, back, search for something else, close the tab), Wikipedia and GitHub with tabs, the editor, and two tasks in one sentence, all by voice; Hinglish typed. The times are in `docs/TESTED.md`
 - [ ] It says nothing about speed or the owner's mouse on Windows. A look at a very long page takes about a second here
-- [ ] Found: "play the first video" leaves out the first real video, or all of them, when an advertisement with a "Buy now" button stands right above it (`videos` in `server/fastlane/web.ts`)
-- [ ] Found: after a step on YouTube that failed, "search for ..." is no longer understood as a search there, although YouTube is still in front
-- [ ] Found: without a connected model a spoken sentence that the rules do not know ends with "Cannot read properties of undefined (reading 'efforts')" instead of a plain sentence (`spokenEffort`, called in `server/brain/chat.ts`)
-- [ ] Found: short lines without the name are often heard with something added: "go to the top here", "close the tabby", "open a new tabby", "switched to Notepad". Seen with a made voice and `moonshine-base`; with "Hey Jarvis" in front most are right
+
+Found with it and repaired, each with a test that failed before (`tests/fastlane/chain.test.ts`, `tests/brain/chat.test.ts`):
+- [x] "Play the first video" left out the first real video, or all of them, when an advertisement with a "Buy now" button stood right above or below. What belongs to another tile no longer counts against a video; everything that marks the video itself still does (`videos` in `server/fastlane/web.ts`)
+- [x] After a step that failed, or that no rule knew, "search for ..." was no longer understood as a search on YouTube, although YouTube was still in front
+- [x] "Search for ..." right after opening Wikipedia, GitHub, Amazon and other services with a search page is now a search there, without a model. Only for 90 seconds, and only while that site is in front
+- [x] Without a connected model a spoken sentence that the rules do not know ended with "Cannot read properties of undefined (reading 'efforts')". Now it says that no model is connected
+- [x] The sign-in wall of YouTube in British English ("confirm that you're not a bot") was not recognised, and Jarvis said "Press Play there" instead
+- [x] "Play storm sounds on YouTube and open Notepad": when a wall in front of the video was recognised, Notepad was not opened at all (seen in the practice test). Now it is, and both are told. And "and open", often heard as "an open", is understood
+- [x] "Close the tab" on a new, empty tab went to the model. It now closes that tab, never the last one of a window. A tab a page opened for itself (`about:blank`) is not an empty one
+- [x] "Open the second one" played nothing when only the first video fitted on the screen. Jarvis now goes down the page, at most twice, and counts on. If the page jumps by more than a screen, it says that it lost count and plays nothing
+- [x] The menu button of an advertisement at the lower edge of the screen, with its title cut off, took the video above it out of the count
+- [x] A video that stands in the list and in the big box at the right was taken for one, and the one in the list was not counted. Each place now counts for itself
+- [x] YouTube leaves the sign-in wall of the video before on the page for a moment. Jarvis then said "sign in" although the next video played. The wall now has to stay for a second before Jarvis tells of it
+- [x] "Save it as chain test" stopped with "The screen did not change" when the window for saving had the cursor in the name already. And without a Documents folder it left that window open
+- [x] "Wapas jao" and "... search karo" (Hinglish) are understood; "go to the top here", "close the tabby", "open a new tabby", as the speech engine writes them, too
+- [x] The length of a video is no longer read aloud as part of its title, and a single job is answered without "1."
+- [ ] **Hinglish cannot be spoken yet.** Both speech engines here (`moonshine-base`, `parakeet-v3`) write English only: "youtube kholo" becomes "YouTube colo", "wapas jao" becomes "Whopper's Joe". Eight made voices, not one sentence right. It needs an engine that knows Hindi. Typed it works
+- [ ] "Open the editor" (the word, not "Notepad") and "close the tab" on a page Jarvis does not know need the model
+- [ ] Seen once in more than thirty videos: YouTube opened the page of the video and then took its own player away (no picture, no wall, only the comments). Jarvis said truthfully that it cannot see it play. A person would load the page again; Jarvis does not yet
+- [ ] The empty tab was closed in Chromium. The start page of Edge has an address of its own as far as I know; "close the tab" there still has to be tried on Windows
+- [ ] From some made voices short words get one more syllable or a wrong end: "GitHub" as "git harbour", "switch to" as "switched to". Those two still go to the model. The voice in the film (Kokoro `bm_fable`) was chosen because the speech engine hears it well: only "and open" came once as "an open". Never tried with a real person
+- [ ] The judge of the stage counts only videos of which at least 40 pixels are on the screen. With two advertisements on top the second real video shows 34, and then "open the second one" is marked wrong although the right video opened (three times, proven with the pictures). The judge was left as it is; it should know the whole list of the page
 
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.

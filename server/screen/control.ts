@@ -199,6 +199,16 @@ export class ScreenControl {
     });
   }
 
+  /** Closes the tab in front when it is the browser's own empty page, and only when it still is at the last moment. Never the last tab of a window. */
+  async closeEmpty(who: Who): Promise<'closed' | 'open' | 'last' | 'other'> {
+    if (who.by !== 'owner') throw new Refused('block', 'Only you can ask me to close a tab.'); const { run, signal } = who, d = this.desktop;
+    return this.x.gate.execute({ tool: 'screen', args: { step: { do: 'close tab', name: 'empty' }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview: 'Close the empty tab' }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
+      await this.clear(signal); const s: Step = { do: 'keys', chord: 'ctrl+w' }, f = await d.fact(s, signal), now = await d.strip(signal), on = now.tabs.find((t) => t.on);
+      if (!now.empty || !on || !BROWSERS.test(now.app) || f.ticket.windowId !== String(now.hwnd)) return 'other'; if (now.tabs.length < 2) return 'last'; await d.emit(s, f, { approved: false, signal });
+      for (const end = Date.now() + 2000; Date.now() < end; await sleep(40, signal)) { const t = await d.strip(signal).catch(() => undefined); if (t && !t.tabs.some((x) => x.id === on.id)) return 'closed'; } return 'open';
+    });
+  }
+
   private offered?: Tab & { until: number };
   /** Does something in one tab and then gives the owner back the tab and window they were in. */
   async inTab<T>(tab: Tab, who: Who, fn: () => Promise<T>): Promise<T> {
@@ -237,7 +247,9 @@ export class ScreenControl {
   /** Puts text into a named field. A window for saving believes only real keys: text that is simply set there can be overlooked. */
   async write(s: Extract<Step, { do: 'type' }>, title: string, lane: Lane, who: Who): Promise<void> {
     const c = lane === 'desktop' && s.into && 'ref' in s.into && s.replace !== false && /^save as$/i.test(title) ? s.into : undefined; if (!c) { await this.steady(s, lane, who); return; }
-    await this.act({ do: 'press', at: c }, lane, who); await this.act({ do: 'keys', chord: 'ctrl+a' }, lane, who); const { into: _, ...typed } = s; await this.act(typed, lane, who);
+    // The click only has to put the cursor there. In a window that was just opened it often is there already; then nothing changes, and that is fine as long as it really is.
+    await this.act({ do: 'press', at: c }, lane, who).catch(async (e: unknown) => { if ((e as { code?: string }).code !== 'unchanged' || !(await this.desktop.look({ picturesOk: false, signal: who.signal })).controls.some((x) => x.ref === c.ref && x.focused)) throw e; });
+    await this.act({ do: 'keys', chord: 'ctrl+a' }, lane, who); const { into: _, ...typed } = s; await this.act(typed, lane, who);
   }
   /** Typing and keys right after a program opened. The owner's last key press (Enter in the command bar) can arrive a moment later and count as "you have control". Nothing was typed then, so it is tried again, but only while the same window is still in front. */
   async calm<T>(s: Step, lane: Lane, f: () => Promise<T>): Promise<T> {

@@ -31,9 +31,9 @@ export class Sound implements Speaker {
   }
 }
 
-/** The owner's voice. Lines are kept in a folder, so a chain starts at once the second time. */
+/** The owner's voice. Lines are kept in a folder, so a chain starts at once the second time. Fable, because the speech engine hears each line of the chains right from it; from Emma, Daniel and George a last "p" or "b" often comes out as one more syllable ("close the tabby"). */
 export class Owner {
-  private dir: string; private models: string; readonly voice: string; constructor(dir: string, models: string, voice = 'bf_emma') { this.dir = dir; this.models = models; this.voice = voice; fs.mkdirSync(dir, { recursive: true }); }
+  private dir: string; private models: string; readonly voice: string; constructor(dir: string, models: string, voice = 'bm_fable') { this.dir = dir; this.models = models; this.voice = voice; fs.mkdirSync(dir, { recursive: true }); }
   private file(text: string): string { return path.join(this.dir, `${this.voice}-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.f32`); }
   async learn(lines: string[]): Promise<void> {
     const want = [...new Set(lines)].filter((l) => !fs.existsSync(this.file(l))); if (!want.length) return; const root = path.resolve(import.meta.dirname, '../..'), c = fork(path.join(root, 'server/voice/engine-child.ts'), { cwd: root, execArgv: ['--import', 'tsx'], serialization: 'advanced' });

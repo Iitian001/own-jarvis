@@ -81,7 +81,7 @@ export class Chat implements BrainService {
       const parts: Msg['parts'] = [...pasted.map((x) => ({ type: 'text' as const, text: wrapOutside(x, 'pasted by the owner') })), ...(text ? [{ type: 'text' as const, text }] : []), ...images.map((x) => ({ type: 'image' as const, ...x }))];
       const kit = this.kit(run, conversationId), g = loop(this.p, {
         chain: this.p.chain(images.length ? 'vision' : spoken ? 'fast' : 'chat'), instructions: instructions({ mode: this.mode, settings: settings.get(), skills: services.tryGet('skills')?.summary(), groups: services.tryGet('skills')?.groups(), finder: kit.finder }),
-        before: (full) => [...past.msgs, factsOf(full)], private: () => secret, input: { role: 'user', parts }, tools: kit.tools, exec: act, afterTools: guard, signal: run.signal, effort: spoken ? this.p.spokenEffort(this.p.chain(images.length ? 'vision' : 'fast')[0] ?? this.p.chain('chat')[0]!) : settings.get().brain.effort, maxSteps: red ? 80 : 30, cacheKey: conversationId,
+        before: (full) => [...past.msgs, factsOf(full)], private: () => secret, input: { role: 'user', parts }, tools: kit.tools, exec: act, afterTools: guard, signal: run.signal, effort: spoken ? this.p.spokenEffort(this.p.chain(images.length ? 'vision' : 'fast')[0] ?? this.p.chain('chat')[0]) : settings.get().brain.effort, maxSteps: red ? 80 : 30, cacheKey: conversationId,
       });
       for (;;) {
         const n = await g.next(); if (n.done) { res = n.value; break; } const e = n.value;
