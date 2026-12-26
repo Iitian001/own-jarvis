@@ -7,13 +7,15 @@ import { Desktop, isOwnPage, maybeDone, type Strip, type Tab, type Win } from '.
 import { extras, fields } from './extras.ts';
 import { findPlace } from './find.ts';
 import { programId } from './programs.ts';
-import { block, BROWSERS, chord, describe, fileName, inFolder, gateAction, host, norm, offLimits, one, review, type Policy } from './review.ts';
+import { block, BROWSERS, chord, describe, fileName, goes, inFolder, gateAction, host, norm, OFFICE, offLimits, one, review, type Policy } from './review.ts';
 import { Moved, OwnerMoved, Pressed, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
 
 const SETTINGS = /^(applicationframehost|systemsettings)\.exe$/i;
 export type BrowserLane = Driver & { close(): Promise<void>; readonly open: boolean };
 type Task = { run: RunHandle; label: string; ctl: AbortController };
 const REST = 1200;
+/** How long Excel may take after a jump until the formula bar shows the new cell. */
+const LATE = 500;
 /** A tab shows the page title without the browser's name. */
 const pageTitle = (t: string): string => t.replace(/ [-–—] (Google Chrome|Mozilla Firefox|Brave|Opera|Vivaldi|(\w+ [-–—] )?Microsoft\S* Edge)$/, '').replace(/ and \d+ more pages?$/, '');
 /** The window's title without a number of new messages or a "changed" star in front. */
@@ -28,6 +30,7 @@ type Cover = { run: RunHandle; list: { s: Step; f: Found }[]; i: number; until: 
 
 /** Goes to whatever has the cursor. */
 export const loose = (s: Step): boolean => s.do === 'keys' || (s.do === 'type' && !s.into);
+const office = (f: Found): boolean => f.lane === 'desktop' && OFFICE.test(f.app.replace(/\.exe$/i, ''));
 export class ScreenControl {
   readonly desktop: Desktop; readonly browser: BrowserLane; readonly hands: HandsApi; private x: ModuleContext;
   private task?: Task; /** work that holds still because nobody watches yet; Stop ends it too */ private waiting?: Task; private queue: Promise<unknown> = Promise.resolve(); private state: ScreenState = 'off'; private note?: string; private broken?: string; private held = false; private stoppedRuns = new WeakSet<RunHandle>();
@@ -38,6 +41,7 @@ export class ScreenControl {
   private cover?: Cover;
   /** Something was just opened from this window. Until the new window is in front, nothing may be pressed or typed: it would land in the old one. */
   private opening?: { what: string; web: boolean; /** a page of Windows Settings */ settings: boolean; path: boolean; hwnd: number; title: string; /** the windows that were there before */ had: Set<number>; /** how often and when we fetched its window from behind another */ tries: number; next: number }; /** when something last came to the front because of us */ private came = 0; /** the run that just opened the name of a file or folder for writing, and did nothing but type since */ private naming?: RunHandle;
+  /** when our own last step was done, and the window in which our own last key marked text */ private acted = 0; private marked?: string;
   private linger?: NodeJS.Timeout; private watchOff?: NodeJS.Timeout; private frontWin?: { app: string; title: string }; private asked = new Map<string, string>(); private halts = 0; /** letters of the owner's own words a run has typed */ private typed = new WeakMap<RunHandle, number>();
   /** The run that used the hands last, until it ends; and runs whose picture of the screen is out of date because other work came in between. */
   private lately?: RunHandle; private stale = new WeakSet<RunHandle>(); private used = new WeakSet<RunHandle>(); private fronts = 0;
@@ -265,6 +269,14 @@ export class ScreenControl {
   /** Whatever is on screen is private, and it is outside text. */
   labels(run: RunHandle | undefined, l: Pick<Look, 'url'>): void { run?.mark({ private: true, untrusted: true, sites: [host(l.url) || 'laptop'] }); }
 
+  /** What a step would touch. In Word and Excel the text that stands there now must be known, not guessed: Word's list of controls shows none, and Excel's formula bar follows a jump a moment later. */
+  private async known(s: Step, lane: Lane, signal: AbortSignal, fresh = false): Promise<Found> {
+    const d = this.driver(lane), f = await d.fact(s, signal, fresh); if ((s.do !== 'type' && !(s.do === 'keys' && /^(backspace|delete)$/.test(chord(s.chord)))) || !office(f) || !f.editable || f.secret || goes(f) || (f.value ?? '').trim()) return f;
+    const read = (x: Found): Found => { const l = fields(x.content).filter(([n]) => n === norm(f.name) || n === 'field'), t = l.find(([, v]) => v.trim())?.[1]; return !l.length || t === '(cannot read)' ? { ...x, unread: true } : t ? { ...x, value: t, deep: true } : x; };
+    if (f.role === 'document') { if (fresh) return read(f); const all = read(await d.fact(s, signal, true)), now = await d.fact(s, signal); /* last, so the ticket is the newest */ return (now.value ?? '').trim() ? now : { ...now, ...(all.unread ? { unread: true } : {}), ...(all.deep ? { value: all.value, deep: true } : {}) }; }
+    const wait = this.acted + LATE - Date.now(); if (wait <= 0) return f; await sleep(wait, signal); return d.fact(s, signal, fresh);
+  }
+  private did(s: Step, f: Found): void { this.acted = Date.now(); this.marked = s.do === 'keys' && /^(ctrl\+a|(ctrl\+)?shift\+(up|down|left|right|home|end|pageup|pagedown))$/.test(chord(s.chord)) ? f.ticket.windowId : s.do === 'press' && s.count === 2 && f.editable ? f.ticket.windowId : s.do === 'scroll' ? this.marked : undefined; }
   /** One step, start to finish. Every caller (grammar, plan, macro, model tool) comes through here. */
   async act(s: Step, lane: Lane, who: Who): Promise<Found> {
     const t0 = performance.now(), d = this.driver(lane), signal = who.signal, run = who.run; s = structuredClone(s);
@@ -274,7 +286,7 @@ export class ScreenControl {
     if (this.stale.has(run)) { if (['press', 'type', 'keys', 'drag'].includes(s.do)) throw new Replan('Other work used the screen in between, so I look again first.'); this.stale.delete(run); }
     if (lane === 'desktop' && ['press', 'type', 'keys', 'scroll', 'window', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); }
     const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run, ...(who.easel ? { easel: who.easel } : {}) };
-    const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await d.fact(s, signal, fresh)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
+    const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await this.known(s, lane, signal, fresh)); policy.marked = !!this.marked && this.marked === f.ticket.windowId; if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
     let f = await fact().catch((e: unknown) => { this.cover = undefined; throw e; }), covered = this.covers(run, s, f); const build = (f: Found, again = false): GateAction => this.judge(s, f, policy, run, covered, again);
     let ok = false, asked = false, handed = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels).do === 'ask';
     try {
@@ -287,7 +299,7 @@ export class ScreenControl {
         if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(); this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Set(w.windows.map((x) => x.hwnd)), tries: 0, next: Date.now() + 900 }; } else if (s.do === 'focus') { this.opening = undefined; this.came = Date.now(); }
         await d.emit(s, f, { approved: asked, signal, handed: () => { handed = true; } });
       }, { title: describe(s, f), ttlMs: this.askMs, ...(asked ? { recheck: async () => { await this.back(lane, f, signal); f = await fact(true); return build(f, true); } } : {}) });
-      if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; this.naming = lane !== 'desktop' ? this.naming : s.do === 'keys' && !f.editable && inFolder(f) && /^(ctrl\+shift\+n|f2)$/.test(chord(s.chord)) ? run : s.do === 'type' && !s.into && this.naming === run && fileName(s.text) ? run : undefined; return f;
+      if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; if (lane === 'desktop') this.did(s, f); this.naming = lane !== 'desktop' ? this.naming : s.do === 'keys' && !f.editable && inFolder(f) && /^(ctrl\+shift\+n|f2)$/.test(chord(s.chord)) ? run : s.do === 'type' && !s.into && this.naming === run && fileName(s.text) ? run : undefined; return f;
     } catch (e) { if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
       if (asked && handed && (s.do === 'press' || s.do === 'keys') && maybeDone(e)) throw new Pressed(s.do === 'keys' ? s.chord : `"${one(f.name, 60)}"`); throw e; } // one yes is one press: nobody plans or tries it again
     finally { if (!ok) this.cover = undefined; if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
@@ -299,12 +311,13 @@ export class ScreenControl {
     if (await this.clear(signal) === 'owner') { this.cover = undefined; throw new Moved(); }
     if (this.stale.has(run)) throw new Replan('Other work used the screen in between, so I look again first.');
     for (const raw of steps) {
+      if (raw.do === 'type' && ready.some((x) => office(x.f))) break; // a step before it can bring another cell or sheet, so what stands there is read after that step
       if (!['press', 'type', 'keys', 'scroll'].includes(raw.do) || (ready.length && loose(raw))) break; // where the cursor is after the steps before it, nobody knows yet
       const s = structuredClone(raw);
       try {
         if (['press', 'type', 'keys', 'scroll'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
         if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); // before the field is judged, never after
-        const f = await this.identify(await d.fact(s, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
+        const f = await this.identify(await this.known(s, lane, signal)); policy.marked = !!this.marked && this.marked === f.ticket.windowId; if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
         if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels).do !== 'run') break;
         ready.push({ s, f, a }); if (s.do === 'type' && who.by !== 'owner') policy.ownLeft! -= s.text.length;
       } catch (e) { if (e instanceof Moved || e instanceof OwnerMoved || e instanceof Stopped || e instanceof Refused) throw e; if (!ready.length) throw e; break; }
@@ -323,7 +336,7 @@ export class ScreenControl {
     try {
       try { await from(0); } catch (e) { if (!sent) throw e; }
       for (const x of ready.slice(0, n)) if (x.s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + x.s.text.length);
-      if (bad) throw bad; ok = true; return { n };
+      for (const x of ready.slice(0, n)) this.did(x.s, x.f); if (bad) throw bad; ok = true; return { n };
     } catch (e) {
       this.cover = undefined;
       if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
@@ -355,6 +368,7 @@ export class ScreenControl {
     const l = await d.look({ signal }); this.labels(run, l); const list = [{ s, f: f0 }]; let asks = 1, last = 1, focus: Found | 'unknown' = f0.editable ? f0 : 'unknown';
     for (const raw of next.slice(0, 40)) {
       if (!['press', 'type', 'keys', 'scroll'].includes(raw.do)) break; const at = raw.do === 'press' ? raw.at : raw.do === 'type' ? raw.into : undefined; let t = raw, f: Found;
+      if (raw.do === 'type' && office(f0)) break; // see together()
       if (at && ('name' in at || 'automationId' in at)) { const c = findPlace(l, at, { type: raw.do === 'type' }).hit; if (!c) break; t = raw.do === 'press' ? { ...raw, at: { ref: c.ref } } : { ...(raw as Extract<Step, { do: 'type' }>), into: { ref: c.ref } }; }
       if (!at && (t.do === 'type' || t.do === 'keys')) { if (focus === 'unknown') break; f = focus; } else try { f = await this.identify(await d.fact(t, signal)); } catch (e) { if (e instanceof Replan) break; throw e; }
       if (f.disabled || f.mustAsk || f.ticket.windowId !== f0.ticket.windowId || f.url !== f0.url || f.app !== f0.app) break;

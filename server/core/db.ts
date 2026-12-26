@@ -41,11 +41,19 @@ export function lockFolder(dir: string): () => void {
   return () => { l.close(); };
 }
 
+const begun = new WeakSet<Db>(), copied = new WeakSet<Db>();
+/** A new version is about to change the owner's database. The daily copy comes a minute after the start, so this one is made first: the newest 3 stay. */
+function beforeUpdate(db: Db): void {
+  if (copied.has(db) || db.memory) return; copied.add(db); const dir = path.join(path.dirname(db.name), 'backups'); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = path.join(dir, `before-update-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`), part = `${file}.part`; db.prepare('vacuum into ?').run(part); fs.renameSync(part, file);
+  for (const f of fs.readdirSync(dir).filter((f) => /^before-update-.*\.sqlite$/.test(f)).sort().slice(0, -3)) fs.rmSync(path.join(dir, f), { force: true });
+}
 /** Each migration runs once, whole or not at all. */
 export function migrate(db: Db, list: Migration[]): string[] {
   db.exec('create table if not exists migrations(id text primary key, at int not null) without rowid');
   const done = new Set(db.prepare('select id from migrations').pluck().all() as string[]);
-  const ran: string[] = [];
+  const ran: string[] = []; if (!done.size) begun.add(db); // a new database: there is nothing to keep
+  if (!begun.has(db) && list.some((m) => !done.has(m.id))) beforeUpdate(db);
   for (const m of list) {
     if (done.has(m.id)) continue;
     db.transaction(() => { db.exec(m.sql); db.prepare('insert into migrations values(?,?)').run(m.id, Date.now()); }).immediate();

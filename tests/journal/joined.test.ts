@@ -50,6 +50,11 @@ test('sentences for Word, Excel, desktop chats, posters and contacts: what was w
   for (const s of ['go to B4 in excel', 'set the font size to 14 in word', 'make it bold in word', 'set the volume to 40', 'put Chrome on the left', 'add milk to the list', 'watch a video about excel macros', 'make 3 doomsday posters in paint', 'make a poster in paint from my picture burning sky', 'download 3 pictures of a burning sky', 'open them', 'tidy my downloads', 'what arrived', 'open teams and mute my microphone', 'paint me ek poster banao', 'poster banao paint me']) assert.equal(asked(s), s);
 });
 
+test('more ways to say a text: none of them is kept', () => {
+  for (const s of ['teams Alex the layoffs begin marzipan', 'teams: Alex, Marzipan', 'teams Alex Marzipan', 'B4 mein Marzipan daalo', 'B4 me Marzipan bharo', 'B4 mein 98765 daalo', 'excel B4 mein Marzipan daalo', 'excel mein B4 mein Marzipan daalo', 'excel me B4 me Marzipan likho', 'excel cell B4: Marzipan', 'cell B4: Marzipan', 'in b4 of excel Marzipan', 'put Marzipan into excel', 'append Marzipan to the document', 'append Marzipan to this file', 'replace the text with Marzipan', 'replace everything with Marzipan', 'fill name = Marzipan', 'teams par Alex ko Marzipan bhejo', 'Rahul ko Marzipan bhejo', 'reply Marzipan to Rahul', 'make a poster Marzipan', 'paint a poster Marzipan in paint']) assert.doesNotMatch(asked(s), /marzipan|98765/i, `${s} -> ${asked(s)}`);
+  assert.equal(asked('B4 mein 90000 daalo'), 'B4 mein […] daalo'); assert.equal(asked('Rahul ko Marzipan bhejo'), 'Rahul ko […] bhejo');
+  for (const s of ['teams kholo', 'teams par jao', 'teams call mute karo', 'teams meeting settings', 'replace the battery icon', 'B4 pe jao', 'append it to the list']) assert.equal(asked(s), s);
+});
 test('Word and Excel: a line for each, without the text, also when it did not work', async () => {
   const r = await rig(); try {
     const { d } = r, doc: Ctl = { ...d.edit('Document', ''), role: 'document', aid: 'Document' }; d.win('winword.exe', 'Quokka plans - Word', [doc]);

@@ -19,6 +19,9 @@ import { command } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
 const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|create|put|copy|paste|likho|calculator|calc|kholo|kholna|khol do|chalu karo|dikhao)\b/, LIST_WAIT = 4000;
+/** These need no hands. */
+const needless = (acts: Act[]): boolean => acts.every((a) => ['volume', 'media', 'prefer', 'tool', 'brightness', 'name', 'unname', 'tell'].includes(a.do));
+const USUAL = ['Google Chrome', 'Microsoft Edge', 'Notepad', 'Calculator', 'WhatsApp', 'Word', 'Excel', 'PowerPoint', 'File Explorer', 'Paint', 'Settings', 'Photos', 'Spotify', 'Microsoft Teams', 'VLC media player'];
 const DOCS = /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|mp4|mp3|epub)$/i;
 /** Names of documents in the usual folders, so "open my resume" needs no search. Names only; nothing is read. */
 class Files {
@@ -89,6 +92,8 @@ export default defineModule({
 
     /** With a mail account connected, the mail tools write and send, not the web page of Gmail. */
     const mails = (key: string) => /^(?:(?:send|write|draft|compose) (?:an? |the )?)?(?:e-?mail|mail) (?!kholo|khol|band)\S/.test(key) && !!ctx.services.tryGet('mail')?.accounts().length;
+    /** Without the screen, is this still clearly an order for it? The list of programs may be missing then, so the usual names stand in. */
+    const handsOnly = (text: string, key: string): boolean => { if (notPlan(key)) return false; const x = context(), h = instant(text, x.apps.length ? x : { ...x, apps: USUAL }); return h?.kind === 'do' ? !needless(h.acts) && !(h.tag === 'click' && /^select /.test(key)) : h?.kind === 'which' || !!macros.match(text); };
     const handle = async (o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }; clearTimeout(timer); const key = command(o.text);
       const c = control();
@@ -102,7 +107,8 @@ export default defineModule({
       o.signal.throwIfAborted(); if (!ready()) {
         drop();
         // A screen job with no hands must say so. Passing it to the chat would look like Jarvis tried and then answered about something else.
-        if (PLANISH.test(key) && !notPlan(key)) {
+        // Only a sentence that is really understood as one: "mujhe kal 7 baje remind karo" ends like a screen order and is none.
+        if (handsOnly(o.text, key)) {
           const why = c?.status().note ?? (process.platform === 'win32' ? 'Screen control is not ready, so I cannot open or use programs here.' : 'Screen control works on Windows only.');
           return { handled: true, lane: 'instant', say: why, ok: false, ms: ms() };
         }
@@ -123,10 +129,10 @@ export default defineModule({
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
       try {
-        const quick = hit?.kind === 'do' && hit.acts.every((a) => a.do === 'volume' || a.do === 'media' || a.do === 'prefer' || a.do === 'tool' || a.do === 'brightness' || a.do === 'name' || a.do === 'unname' || a.do === 'tell'); // these need no hands
+        const quick = hit?.kind === 'do' && needless(hit.acts);
         if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
       } catch (e) {
-        if (e instanceof Unsure || e instanceof Replan) saw = run.labels.untrusted;
+        if (e instanceof Unsure || e instanceof Replan || e instanceof Refused) saw = run.labels.untrusted;
         why = e instanceof Stopped || e instanceof OwnerMoved || run.signal.aborted ? 'stopped' : e instanceof GateRefused ? (e.code === 'owner' ? 'no' : e.code === 'rule' ? 'refused' : undefined) : e instanceof Refused && e.level !== 'now' ? 'refused' : e instanceof Unsure && (lane === 'plan' ? /\?|do not know|did not understand/ : /\?|do not know/).test(e.message) ? 'unclear' : undefined;
         if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
         else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }

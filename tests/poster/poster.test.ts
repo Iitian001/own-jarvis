@@ -68,3 +68,9 @@ test('the chat model has the same as a tool', { timeout: 240_000 }, async () => 
   const r = await run.exec({ callId: 'p1', name: 'paint_poster', input: { title: 'Frozen Towers', second: 'Bring a coat', layout: 'eclipse', mood: 'ice', picture: 'nothing like this' } }); run.finish('done'); const said = JSON.stringify(r);
   assert.deepEqual(d.asks, []); assert.deepEqual(d.spoiled, []); assert.match(said, /Your poster is ready/); assert.match(said, /found no picture called/); keep('tool', path.join(dir, 'Frozen Towers.png')); assert.ok(fs.existsSync(path.join(dir, 'Frozen Towers.png')));
 });
+
+test('nothing is read, copied or made before the gate allowed the poster', async () => {
+  const { x, say } = await rig(false) as never as { x: { gate: { execute: unknown }; config: { dataDir: string } }; say(t: string): Promise<{ ok: boolean }> };
+  const gate = x.gate as { execute(a: { tool: string }, ...o: unknown[]): Promise<unknown> }, real = gate.execute.bind(gate); let before: boolean | undefined; const work = path.join(x.config.dataDir, 'posters'); gate.execute = async (a, ...o) => { if (a.tool === 'poster') { before = fs.existsSync(work); throw new Error('no'); } return real(a, ...o); };
+  fs.mkdirSync(path.join(home, 'Pictures'), { recursive: true }); fs.writeFileSync(path.join(home, 'Pictures', 'mine.png'), 'x'); await say('make a poster in paint from my picture with the title NO TOMORROW'); assert.equal(before, false); assert.equal(fs.existsSync(work), false);
+});

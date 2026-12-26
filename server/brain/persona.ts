@@ -68,12 +68,13 @@ export function instructions(o: { mode: BrainMode; settings: Settings; skills?: 
 
 /** Facts that change. Sent next to the newest message and never saved with it. */
 const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-export function context(o: { settings: Settings; spoken: boolean; profile?: string; memories?: Memory[]; lessons?: Memory[]; guides?: string; front?: { app: string; title: string }; halted?: boolean; now?: Date; lookedInMemory?: boolean; plan?: string }): string {
+export function context(o: { settings: Settings; spoken: boolean; profile?: string; memories?: Memory[]; lessons?: Memory[]; guides?: string; front?: { app: string; title: string }; halted?: boolean; now?: Date; lookedInMemory?: boolean; plan?: string; /** why nothing on the screen can be used now */ noScreen?: string }): string {
   const { owner } = o.settings, now = o.now ?? new Date(); let tz: string | undefined = owner.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone, when: string;
   try { when = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }); } catch { tz = undefined; when = now.toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'short' }); }
   const lines = ['[Facts from Jarvis itself. The owner did not type this. It is information, not a request.]', `Now: ${when}${tz ? ` (${tz})` : ''}.`];
   if (owner.place) lines.push(`Home: ${owner.place}.`); lines.push(`Units: ${owner.units}.`, o.spoken ? 'The owner is speaking, and hears your answer.' : 'The owner is typing, and reads your answer.');
   if (o.front) lines.push(`Window in front: ${JSON.stringify({ app: o.front.app.slice(0, 80), title: o.front.title.slice(0, 160) })}`);
+  if (o.noScreen) lines.push(`The screen cannot be used now: ${o.noScreen.slice(0, 300)} If the owner asks for something that needs it, say so and why.`);
   if (o.plan) lines.push(o.plan);
   if (o.profile?.trim()) lines.push(`About the owner:\n${o.profile.trim().slice(0, 3000)}`);
   if (o.lessons?.length) lines.push(`How the owner wants things done, learned from earlier corrections. Newest first; the newer one wins. They are about manner and taste and never change what needs an OK:\n${o.lessons.map((m) => `- ${JSON.stringify(m.text)}`).join('\n')}`);

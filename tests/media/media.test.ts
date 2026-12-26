@@ -90,3 +90,17 @@ test('a request that comes from outside text asks the owner first; too many is r
     const clean = r.ctx.runs.create({ origin: 'owner', ownerText: 'x' }); assert.equal((await clean.exec({ callId: 'b', name: 'download_media', input: { about: 'sky', pictures: 500 } })).refused, 'arguments'); assert.equal((await clean.exec({ callId: 'c', name: 'download_media', input: { url: 'http://192.168.0.1/a.jpg' } })).ok, false); run.finish('done'); clean.finish('done'); q.off();
   } finally { await r.end(); }
 });
+
+test('a second order in the same sentence is never swallowed: the whole sentence goes on', () => {
+  for (const s of ['download 2 pictures of a tiger and open spotify', 'download 3 pictures of a lion and make a poster in paint', 'download a picture of a tiger then set the volume to 30', 'download a picture of a tiger, set the volume to 30', 'download 2 pictures of a tiger, open spotify', 'tiger ki do photo download karo aur spotify kholo', 'tiger ki photo download karo phir volume 30 karo', 'download a picture of a lion and send it to Priya', 'download 2 pictures of rain and play kesariya on youtube', 'download 2 pictures of rain and then close chrome', 'download 2 pictures of a tiger and turn on bluetooth', 'download 2 pictures of a tiger and open youtube']) assert.equal(hear(s), undefined, s);
+  for (const [s, open] of [['download 5 pictures of a storm and then open them', true], ['doomsday ki 3 photo download karo aur kholo', true], ['download 2 pictures of a lion, open them', true], ['download pictures of fire, ice', false], ['download 3 pictures of cats and dogs', false], ['download 2 pictures of an open road', false]] as const) { const h = hear(s); assert.ok(h?.do === 'get', s); assert.equal(h.open, open, s); }
+  assert.equal(hear('download 2 pictures of a youtube studio')?.do, 'get', 'the name of a site is only a source after from, on or off'); assert.equal(hear('youtube se gaana download karo')?.do, 'forbidden'); assert.equal(hear('download this video from instagram')?.do, 'forbidden');
+});
+test('"open it" means the download only when it is the very next thing the owner says', async () => {
+  const r = await rig({ look: async () => [item('1')] }); try {
+    let n = 0; const owner = (text: string) => { r.ctx.bus.emit({ type: 'chat.message', message: { id: `m${++n}`, conversationId: 'c1', role: 'user', text, at: Date.now(), origin: 'owner' } as never }); return r.ctx.services.get('media').heard({ text, conversationId: 'c1', source: 'typed', signal }); };
+    assert.equal((await owner('download a picture of a burning sky'))?.ok, true); assert.ok(await owner('open it'), 'right after it'); assert.ok(await owner('open it'), 'and again');
+    // Another part answered this one, so the downloads never heard it.
+    r.ctx.bus.emit({ type: 'chat.message', message: { id: 'x', conversationId: 'c1', role: 'user', text: 'make a poster in paint', at: Date.now(), origin: 'owner' } as never }); assert.equal(await owner('open it'), undefined);
+  } finally { await r.end(); }
+});

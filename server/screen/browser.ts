@@ -15,7 +15,7 @@ export type BrowserOptions = { profile: string; channel(): 'auto' | 'chrome' | '
 const VK: Record<string, [string, string, number, string?]> = { enter: ['Enter', 'Enter', 13, '\r'], tab: ['Tab', 'Tab', 9], esc: ['Escape', 'Escape', 27], space: [' ', 'Space', 32, ' '], backspace: ['Backspace', 'Backspace', 8], delete: ['Delete', 'Delete', 46], down: ['ArrowDown', 'ArrowDown', 40], up: ['ArrowUp', 'ArrowUp', 38], left: ['ArrowLeft', 'ArrowLeft', 37], right: ['ArrowRight', 'ArrowRight', 39], home: ['Home', 'Home', 36], end: ['End', 'End', 35], pageup: ['PageUp', 'PageUp', 33], pagedown: ['PageDown', 'PageDown', 34], f5: ['F5', 'F5', 116] };
 
 export class Browser implements BrowserLane {
-  readonly lane = 'browser' as const; private o: BrowserOptions; private ctx?: BrowserContext; private starting?: Promise<void>; private page?: Page; private links = new WeakMap<Page, Promise<{ cdp: CDPSession; world?: number }>>(); private epoch = 0; private posts = 0; private app = 'Jarvis browser';
+  readonly lane = 'browser' as const; private o: BrowserOptions; private ctx?: BrowserContext; private starting?: Promise<void>; private shut?: NodeJS.Timeout; private page?: Page; private links = new WeakMap<Page, Promise<{ cdp: CDPSession; world?: number }>>(); private epoch = 0; private posts = 0; private app = 'Jarvis browser';
   constructor(o: BrowserOptions) { this.o = o; }
   get open(): boolean { return !!this.ctx; }
 
@@ -91,21 +91,22 @@ export class Browser implements BrowserLane {
   }
   async emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal; handed?: () => void }): Promise<void> {
     const { page, cdp } = await this.current(), { signal } = o; signal.throwIfAborted();
-    if (o.approved && s.do !== 'open') { this.posts = 1; setTimeout(() => { this.posts = 0; }, 3000).unref(); }
+    // What an earlier yes allowed ends here. A yes to put the cursor in a field, or a press that did not happen, lets no form out.
+    clearTimeout(this.shut); this.posts = 0; const open = (): void => { if (!o.approved) return; this.posts = 1; this.shut = setTimeout(() => { this.posts = 0; }, 3000); this.shut.unref(); };
     if (s.do === 'open') { await this.goto(page, s.url, signal); return; }
     if (s.do === 'press') {
       const button = s.button ?? 'left'; const at = await this.hover(f, signal);
       // A link to another site is opened as an address, which the gate has checked. Its click scripts do not run.
       if (button === 'left' && f.href && /^https?:/.test(f.href) && host(f.href) !== host(f.url)) { await this.goto(page, f.href, signal); return; }
-      o.handed?.(); await this.click(at.x, at.y, button, s.count ?? 1); return;
+      if (!f.editable) open(); o.handed?.(); await this.click(at.x, at.y, button, s.count ?? 1); return;
     }
     if (s.do === 'scroll') { const m = await cdp.send('Page.getLayoutMetrics'); await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: m.cssVisualViewport.clientWidth / 2, y: m.cssVisualViewport.clientHeight / 2, deltaX: 0, deltaY: s.dy }); return; }
-    if (s.do === 'keys') { await this.key(cdp, chord(s.chord)); return; }
+    if (s.do === 'keys') { open(); await this.key(cdp, chord(s.chord)); return; }
     if (s.do === 'type') {
       if (s.into) { const at = await this.hover(f, signal); await this.click(at.x, at.y); for (let n = 0; ; n++) { const g = await this.read(undefined, signal); if (g.id === f.id) break; if (n > 40) throw new Replan('The field did not take the cursor.'); await sleep(8, signal); } }
       const now = await this.read(undefined, signal); if (!now.editable || now.secret) throw new Refused('handoff', 'Only you type passwords and codes.');
       if (s.replace !== false && now.value) await this.run('__jarvis.selectAll()', signal); else if (s.into) await this.key(cdp, 'ctrl+end');
-      await cdp.send('Input.insertText', { text: s.text }); // no key events, so a line break is only a line break
+      open(); await cdp.send('Input.insertText', { text: s.text }); // no key events, so a line break is only a line break
       const flat = (x = '') => x.replace(/\s+/g, ' ').trim(); for (let n = 0; ; n++) { const v = (await this.read(undefined, signal)).value; if (v !== undefined && (s.replace !== false ? flat(v) === flat(s.text) : flat(v).includes(flat(s.text)))) return; if (n > 25) throw new Refused('now', 'Not finished: the field shows something else than I typed.'); await sleep(10, signal); }
     }
   }

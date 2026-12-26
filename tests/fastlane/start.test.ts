@@ -47,3 +47,11 @@ test('sums: only two plain numbers; everything longer goes to the planner', () =
   for (const [s, w] of Object.entries({ 'thirty five': '35', 'two hundred and six': '206', 'three thousand four hundred': '3400', 'one two': undefined, 'twenty twelve': undefined, 'five hundred apples': undefined, '1.2.3': undefined })) assert.equal(figure(s), w, s); assert.equal(instant('open calculator and work out 1 plus 2', { ...x, apps: [] }), null);
 });
 test('"volume up" said once runs once, although the words are seen early', async () => { const r = await fresh(0); try { await r.c.desktop.apps(); for (const p of ['volume', 'volume up']) { r.fast.preview!(p); await new Promise((y) => setTimeout(y, 200)); } assert.equal(r.d.volume, 40, 'seeing the words does nothing'); await r.say('volume up'); assert.equal(r.d.volume, 50); } finally { await r.app.close(); } });
+
+const HANDLESS = ['mujhe kal 7 baje remind karo', 'ek joke likho', '2400 ka 15 percent calculate karo', 'mere reminders dikhao', 'aaj ki news dikhao', 'play a quiz with me', 'type of diabetes and their signs', 'email me ideas for a birthday party', 'Mail her', 'write a poem on google docs history', 'close friends gift ideas'];
+test('without screen hands, or with them switched off, everyday sentences still reach the chat', async () => {
+  const none = process.platform === 'win32' ? undefined : await testApp([screenModule(), fastlane]), off = await fresh(0); try {
+    await off.c.start(); await off.c.desktop.apps(); off.app.core.settings.ownerPatch({ screen: { enabled: false } }); off.c.switched(false); for (let i = 0; i < 100 && off.c.able; i++) await new Promise((y) => setTimeout(y, 10)); assert.equal(off.c.able, false);
+    for (const [app, name] of [[none, 'none'], [off.app, 'off']] as const) { if (!app) continue; const say = (text: string) => app.ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c', source: 'typed', signal: new AbortController().signal }); for (const s of HANDLESS) assert.equal((await say(s)).handled, false, `${name}: ${s}`); for (const s of ['open whatsapp', 'open notepad', 'notepad kholo', 'scroll down', 'type hello']) { const x = await say(s); assert.ok(x.handled && !x.ok, `${name}: ${s} ${JSON.stringify(x)}`); assert.match(x.say!, /Windows only|switched off/); } }
+  } finally { await none?.close(); await off.app.close(); }
+});

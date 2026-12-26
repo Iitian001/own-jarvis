@@ -37,6 +37,8 @@ const right = (c: Control): number => box(c)[0] + box(c)[2];
 export const plain = (s: string): string => norm(s).toLowerCase().replace(/[\ufe00-\ufe0f]/g, '').replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 const DAY = 'today|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|tue|wed|thu|fri|sat|sun)';
 const TIME = `(?:\\d{1,2}[:.]\\d{2}(?:\\s?[ap]\\.?m\\.?)?|\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|${DAY})`;
+/** WhatsApp puts "~" in front of the name somebody gave himself. He is not in the owner's contacts, so he is never "Rahul". */
+export const stranger = (s: string): boolean => /^\s*[~∼˜～]/.test(s.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, ''));
 /** The name of a chat line, without the time or the last message stuck on the end. */
 export const chatName = (s: string): string => {
   const n = norm(s).replace(new RegExp(`\\s+${TIME}(?:\\s+.*)?$`, 'iu'), '').replace(/\s+\d+\s+unread.*$/i, '').trim();
@@ -95,7 +97,7 @@ export function sendButton(id: ChatApp, l: Look, write?: Control): Control | und
 const STATUS = new RegExp(`^(?:\\s*[,;·•|(\\n]\\s*(?:online|available|away|busy|typing(?:…|\\.{3})?)\\)?|\\s*[,;·•|(]?\\s*(?:typing(?:…|\\.{3})|last seen (?:recently|just now|within a (?:week|month)|a long time ago|(?:on |at )?${TIME}(?: at ${TIME})?|\\d+ (?:minutes?|hours?) ago))\\)?)$`, 'iu');
 /** True when a header line is exactly this name, or this name and its status. A longer name is another person. */
 export function sameChat(line: string, want: string): boolean {
-  const l = norm(line), w = norm(want); if (!plain(w)) return false; if (plain(l) === plain(w)) return true;
+  const l = norm(line), w = norm(want); if (!plain(w) || stranger(line) !== stranger(want)) return false; if (plain(l) === plain(w)) return true;
   return l.toLowerCase().startsWith(w.toLowerCase()) && STATUS.test(l.slice(w.length));
 }
 

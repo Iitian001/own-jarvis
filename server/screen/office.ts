@@ -65,6 +65,14 @@ const holds = (got: string, want: string): boolean => {
   const cut = v.replace(/(…|\.\.\.)$/, ''); return cut !== v && cut.length > 20 && t.startsWith(cut.trimEnd());
 };
 
+const figure = (s: string): string | undefined => { const x = s.replace(/[\s\u00a0,₹$€£]/g, ''); return /^[+-]?(\d+\.?\d*|\.\d+)%?$/.test(x) ? x : undefined; };
+/** The whole value of a cell: "112" is not "12". Excel shows a number in its own way ("1,200.00") and may round it. */
+const same = (got: string, want: string): boolean => {
+  const v = flat(got), t = flat(want), a = figure(v), b = figure(t); if (v === t) return true;
+  if (a && b) return a.endsWith('%') === b.endsWith('%') && (parseFloat(a) === parseFloat(b) || parseFloat(parseFloat(b).toFixed((a.split('.')[1] ?? '').replace('%', '').length)) === parseFloat(a));
+  const cut = v.replace(/(…|\.\.\.)$/, ''); return cut !== v && cut.length > 20 && t.startsWith(cut.trimEnd());
+};
+
 /** What Word shows in the document, or Excel in the formula bar / named cell. */
 export function readBack(l: Look, o: { cell?: string } = {}): string | undefined {
   const app = officeApp(l); if (!app) return undefined;
@@ -78,7 +86,7 @@ export function readBack(l: Look, o: { cell?: string } = {}): string | undefined
 /** True when a fresh look shows the asked-for text. */
 export function matches(l: Look, want: string, o: { cell?: string; font?: boolean } = {}): boolean {
   if (o.font) { const f = fontSize(l); return !!f && holds(f.value ?? f.name, want); }
-  const got = readBack(l, o); return got !== undefined && holds(got, want);
+  const got = readBack(l, o); return got !== undefined && (o.cell ? same : holds)(got, want);
 }
 
 export const cellAddr = (s: string): string | undefined => { const a = s.trim().toUpperCase(); return CELL_ID.test(a) ? a : undefined; };

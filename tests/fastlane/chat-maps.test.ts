@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Look } from '../../shared/index.ts';
 import { instant, type Ctx } from '../../server/fastlane/grammar.ts';
-import { chatApp, chatRows, composer, meetingButton, refusesPoint, searchBox, sendButton, withoutHistory } from '../../server/fastlane/maps.ts';
+import { chatApp, chatRows, composer, meetingButton, refusesPoint, sameChat, searchBox, sendButton, withoutHistory } from '../../server/fastlane/maps.ts';
 import { lookText } from '../../server/screen/module.ts';
 import { review } from '../../server/screen/review.ts';
 import { nothing } from '../../server/screen/types.ts';
@@ -153,3 +153,12 @@ test('the web fast lane still writes on WhatsApp Web when the desktop app is not
   const a = chats(r, 'whatsapp'), q = autoAnswer(r.app, true), x = await r.say('message Rohan saying hi');
   assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.deepEqual(a.sent, [{ to: 'Rohan', text: 'hi' }]); assert.equal(q.length, 1); q.off();
 }));
+
+test('WhatsApp Desktop: "~Rahul" is a stranger who only calls himself that, never the owner\'s Rahul', async () => {
+  assert.equal(sameChat('~Rahul', 'Rahul'), false); assert.equal(sameChat('～ Rahul, online', 'Rahul'), false); assert.equal(sameChat('Rahul', 'Rahul'), true);
+  const names = { search: 'Search', composer: 'Type a message', row: 'row' };
+  for (const n of ['~Rahul', '~ Rahul', '～Rahul']) { const r = await rig(['WhatsApp']); try { const a = deskApp(r.d, 'WhatsApp.exe', 'WhatsApp', [n], names), q = autoAnswer(r.app, true), x = await r.say('message Rahul saying hi'); q.off(); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.deepEqual(a.sent, []); assert.equal(q.length, 0); assert.match(x.say!, /not in your contacts.*sent nothing/i); } finally { await r.close(); } }
+  const r = await rig(['WhatsApp']); try { // the stranger's chat is open, and the real one stands in the list too
+    const a = deskApp(r.d, 'WhatsApp.exe', 'WhatsApp', ['~Rahul', 'Rahul'], names); a.win.ctl.find((c) => c.name === '~Rahul')!.on!(r.d); const q = autoAnswer(r.app, true), x = await r.say('message Rahul saying hi'); q.off(); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.deepEqual(a.sent, [{ to: 'Rahul', text: 'hi' }]);
+  } finally { await r.close(); }
+});

@@ -6,7 +6,7 @@
 import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { windowNames } from './grammar.ts';
-import { chatApp, chatRows, composer, mapOf, openChat, plain, searchBox, sendButton, signedOutApp, type ChatApp } from './maps.ts';
+import { chatApp, chatRows, composer, mapOf, openChat, plain, searchBox, sendButton, signedOutApp, stranger, type ChatApp } from './maps.ts';
 import { choose, isApp, siteById } from './sites.ts';
 import { sim } from './text.ts';
 import { Unsure } from './web.ts';
@@ -58,6 +58,7 @@ export class DeskChat {
     await this.open(s, by);
     const here = (l: Look): string | undefined => { if (chatApp(l) !== s) return `${m.name} did not come to the front.`; const out = signedOutApp(s, l); if (out) throw new Refused('now', out); return undefined; };
     const ready = (l: Look): Control | string => { const no = here(l); if (no) return no; const f = searchBox(s, l); return f && (chatRows(s, l).length || composer(s, l)) ? f : `I cannot see your chats in ${m.name}. It may still be loading, or it wants you to sign in.`; };
+    const its = (c: { name: string; line: string }): boolean => plain(c.name) === said && !stranger(c.line); // "~Rahul" only calls himself Rahul
     let f = await this.until(by, ready);
     if (inBox(f) && plain(f.value ?? '') !== said) await this.on(by, ready, (c) => ({ do: 'type', into: { ref: c.ref }, text: '' }));
     if (plain((await this.until(by, ready)).value ?? '') !== said) await this.on(by, ready, (c) => ({ do: 'type', into: { ref: c.ref }, text: a.name, replace: false }));
@@ -68,18 +69,19 @@ export class DeskChat {
       if (!typed || (inBox(typed) && plain(typed.value ?? '') !== said)) return `The search box in ${m.name} shows something else than I typed.`;
       return Date.now() - since > 350 && Date.now() - t0 > 400 ? r : `${m.name} did not finish searching.`;
     };
-    const all = await this.until(by, done), hits = all.filter((c) => plain(c.name) === said), like = [...new Set(all.filter((c) => !hits.includes(c) && (` ${plain(c.name)} `.includes(` ${said} `) || sim(c.name, a.name) >= 0.8)).map((c) => one(c.name, 50)))];
+    const all = await this.until(by, done), hits = all.filter((c) => its(c)), like = [...new Set(all.filter((c) => !hits.includes(c) && (` ${plain(c.name)} `.includes(` ${said} `) || sim(c.name, a.name) >= 0.8)).map((c) => one(c.name, 50)))];
     const twins = (n: number): Unsure => new Unsure(`There are ${n} chats called "${a.name}" in ${m.name}, and I cannot tell them apart. Open the right one yourself. I sent nothing.`);
     if (hits.length > 1) throw twins(hits.length);
+    if (!hits.length && all.some((c) => plain(c.name) === said)) throw new Unsure(`Somebody in ${m.name} calls himself "${a.name}", but he is not in your contacts, so it can be anybody. Open that chat yourself if you mean him. I sent nothing.`);
     if (!hits.length) throw new Unsure(like.length > 1 ? `Which one do you mean: ${like.slice(0, 5).join(', ')}? Say the message again with the full name. I sent nothing.` : like.length ? `There is no chat called exactly "${a.name}" in ${m.name}, only ${like[0]}. Say the message again with that name if you mean it. I sent nothing.` : `I see no chat called "${a.name}" in ${m.name}. Say the name exactly as it stands in your chat list. I sent nothing.`);
     const hit = hits[0]!;
-    const mine = (l: Look): { box: Control } | string => { const no = here(l); if (no) return no; const box = composer(s, l); if (!box) return `The chat with ${one(hit.name, 60)} did not open.`; if (!openChat(s, l, hit.name) && plain(l.title) !== said) return `The open chat is not the one with ${one(hit.name, 60)}.`; return { box }; };
-    const line = (l: Look): { ref: string; line: string } | string => { const n = chatRows(s, l).filter((c) => plain(c.name) === said); return n.length === 1 ? n[0]! : `The list in ${m.name} changed while I looked. I sent nothing.`; };
+    const mine = (l: Look): { box: Control } | string => { const no = here(l); if (no) return no; const box = composer(s, l); if (!box) return `The chat with ${one(hit.name, 60)} did not open.`; if (!openChat(s, l, hit.name) && (plain(l.title) !== said || stranger(l.title))) return `The open chat is not the one with ${one(hit.name, 60)}.`; return { box }; };
+    const line = (l: Look): { ref: string; line: string } | string => { const n = chatRows(s, l).filter((c) => its(c)); return n.length === 1 ? n[0]! : `The list in ${m.name} changed while I looked. I sent nothing.`; };
     if (typeof mine(await this.look(by)) === 'string') await this.on(by, line, (c) => ({ do: 'press', at: { ref: c.ref }, shows: true }));
     const chat = await this.until(by, mine); let old = inBox(chat.box);
     if (old && !holds(old, text)) throw new Refused('now', `There is already unfinished text in the message box for ${one(hit.name, 60)}. Send it or clear it, then ask me again.`);
     const name = one(hit.name, 80);
-    const check = (l: Look): string | undefined => { const n = chatRows(s, l).filter((c) => plain(c.name) === said).length; if (n > 1) throw twins(n); const o = mine(l); return typeof o === 'string' ? o : !holds(inBox(o.box), text) ? 'The text in the message box is not the one you said yes to.' : undefined; };
+    const check = (l: Look): string | undefined => { const n = chatRows(s, l).filter((c) => its(c)).length; if (n > 1) throw twins(n); const o = mine(l); return typeof o === 'string' ? o : !holds(inBox(o.box), text) ? 'The text in the message box is not the one you said yes to.' : undefined; };
     try {
       await this.tries(by, async () => { const b = (await this.until(by, mine)).box, v = inBox(b); if (holds(v, text)) return; if (v) throw new Refused('now', 'The message box changed while I was writing. I sent nothing.'); await this.act({ do: 'type', into: { ref: b.ref }, text, replace: false }, by); });
       await this.until(by, (l) => check(l) ?? l, Math.min(this.c.pageWaitMs, 4000));

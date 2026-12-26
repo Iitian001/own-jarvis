@@ -29,3 +29,5 @@ test('Hindi names stay whole; line ends stay as they were; a damaged record or t
   const db = new Database(':memory:'); db.exec("create table projects(id text primary key, updated integer, data text); insert into projects values('bad',2,'{oh'),('good',1,'{\"id\":\"good\"}')"); const l = new Records<{ id: string }>(db as never, 'projects'); assert.deepEqual([l.all().map((x) => x.id), l.get('bad')], [['good'], undefined]);
   const v = new Versions(tempDir()), h = v.keep({ a: 'hello' }).a!, f = path.join((v as unknown as { dir: string }).dir, h.slice(0, 2), h); fs.writeFileSync(f, ''); assert.throws(() => v.text(h), /missing or damaged/); v.keep({ a: 'hello' }); assert.equal(v.text(h), 'hello');
 });
+
+test('something for Paint is a picture, not a project', () => { for (const t of ['make a poster for my web page in paint', 'create a website banner in MS Paint', 'design a landing page picture with Microsoft Paint', 'make a game poster in paint']) assert.equal(hear(t), undefined, t); assert.equal(hear('build me a website for my paint shop')?.do, 'build'); });

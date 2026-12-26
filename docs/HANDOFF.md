@@ -5,7 +5,7 @@
 **State: all planned parts are built and joined.** Chat, voice, memory, reminders, agents, screen control, web versions, email, Jarvis improving its own code, routines, workshop, command bar, contacts, desktop chats, Word and Excel, skill packs, the journal, downloads and posters. All of it is on `work/join`; `main` does not have it yet. `docs/TESTED.md` says exactly what was tested, how, and what the owner still has to try on the laptop. `docs/ARCHITECTURE.md` says how it fits together. `docs/BUILD-REPORTS.md` holds the first reports of each part; where they disagree with this page, this page is newer.
 
 ## What the owner must do after updating
-Close the running Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window and stays next to the clock. Later updates: `npm run update`.
+Close the running Jarvis (Ctrl+C), then `git checkout -- package-lock.json` (an older `npm install` can have changed that file, and then git refuses to pull), `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window and stays next to the clock. Later updates: `npm run update`.
 
 ## Rules that are easy to break
 - **The program (`native/windows-app`, `scripts/app.mjs`)** is copied to `<data>/app`, so `git pull` can replace the file in `native/bin`. It runs `scripts/start.mjs` with `JARVIS_APP=1` and holds its input open: when that input closes, the server leaves by itself. Never give the server's child processes that input.

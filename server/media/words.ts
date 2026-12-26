@@ -32,8 +32,15 @@ export const FILM = /(?<![\p{L}])(?:films?|movies?|avengers|marvel|mcu|dc|traile
 const HINGLISH: [RegExp, string][] = [[/jalt[aei] h?u?[aei]? ?(?:aasman|asman|aasmaan)|jalt[aei] (?:aasman|asman|aasmaan)/g, 'burning sky'], [/\b(?:aasman|asman|aasmaan)\b/g, 'sky'], [/\b(?:toofan|tufan|tufaan|aandhi)\b/g, 'storm'], [/\bbijli\b/g, 'lightning'], [/\b(?:baarish|barish)\b/g, 'rain'], [/\b(?:pahad|pahaad|pahado)\b/g, 'mountains'], [/\b(?:samundar|samudra)\b/g, 'ocean'], [/\b(?:suraj|surya)\b/g, 'sun'], [/\b(?:chaand|chand)\b/g, 'moon'], [/\b(?:sitare|taare)\b/g, 'stars'], [/\baag\b/g, 'fire'], [/\bbarf\b/g, 'snow'], [/\bjwalamukhi\b/g, 'volcano'], [/\b(?:ulka|ulkapind)\b/g, 'meteor'], [/\bphool\b/g, 'flowers'], [/\b(?:kutta|kutte)\b/g, 'dog'], [/\bbilli\b/g, 'cat'], [/\bsher\b/g, 'lion'], [/\b(?:jangal|jungle)\b/g, 'jungle'], [/\b(?:nadi)\b/g, 'river'], [/\b(?:gaon)\b/g, 'village'], [/जलत[ाेी] (?:हुआ |हुए |हुई )?आसमान/g, 'burning sky'], [/आसमान/g, 'sky'], [/तू[फ]़?ान/g, 'storm'], [/बिजली/g, 'lightning'], [/ज्वालामुखी/g, 'volcano'], [/उल्का(?:पिंड)?/g, 'meteor']];
 export const english = (s: string): string => HINGLISH.reduce((t, [r, w]) => t.replace(r, w), s);
 
-const SEE = '(?:open|show|play)(?: me)?(?: them| it| those| the (?:files|pictures|photos|images|videos?|results?))?(?: to me)?', TAIL_SEE = new RegExp(`(?: and(?: then)?|,)? ${SEE}$| (?:aur|phir)(?: unhe| use| mujhe)? (?:kholo|khol do|dikhao|dikha do)$`, 'u');
+const SEE = '(?:open|show|play)(?: me)?(?: them| it| those| the (?:files|pictures|photos|images|videos?|results?))?(?: to me)?', TAIL_SEE = new RegExp(`(?: and(?: then)?|,)? ${SEE}$| (?:aur|phir)(?: unhe| use| mujhe)? (?:kholo|khol do|open karo|open kar do|dikhao|dikha do)$`, 'u');
 const FROM = /(?:^| )(?:from|on|off|via|through) (?:the )?(?:internet|web|net|google|online|world wide web)(?= |$)|(?:^| )(?:internet|net|google|web) (?:se|par se)(?= |$)|(?:^| )online(?= |$)|(?:^| )(?:mere liye|mujhe|for me)(?= |$)/gu;
+/** A second order behind "and", "then" or a comma: "... and open Spotify", "... aur volume 30 karo". Then the sentence is about more than a download, and nothing of it may be lost. */
+const ORDER = /(?:[,;]\s*|[.!]\s+|(?<![\p{L}\p{N}])(?:and|then|also|aur|phir|fir)\s+)(?=(?:(?:and|then|also|please|aur|phir|fir)\s+)*(?:open|start|launch|run|close|quit|exit|play|pause|resume|mute|unmute|set|turn|switch|make|create|draw|design|paint|build|write|type|send|e-?mail|mail|message|whatsapp|text|share|post|tweet|call|remind|tell|say|ask|search|google|look|find|go|put|keep|save|move|copy|paste|delete|remove|rename|print|upload|use|add|lock|take|show|see|check|read|edit|increase|decrease|raise|lower|minimi[sz]e|maximi[sz]e|restart|shut)(?![\p{L}\p{N}]))/giu;
+const HINDI_ORDER = /(?<![\p{L}])(?:kholo|khol do|chalao|chala do|chalu karo|band karo|band kar do|bajao|baja do|bhejo|bhej do|banao|bana do|likho|likh do|lagao|laga do|yaad dilao|खोलो|खोल दो|चलाओ|बजाओ|भेजो|बनाओ|लिखो|बंद करो)(?![\p{L}])/u;
+const FOLDER = '(?:save|keep|put) (?:them|it|those)?(?: all)? ?(?:in|into|to) (?:my |the )?(?:pictures?|videos?|photos?|images?) folder', DONE = new RegExp(`^(?:(?:and|then|also|please|aur|phir|fir) )*(?:${FOLDER}|(?:${FOLDER} (?:and |then )+)?${SEE})$`, 'u');
+const another = (raw: string): boolean => { const l = raw.normalize('NFKC'); return [...l.matchAll(ORDER)].some((m) => !DONE.test(command(l.slice(m.index).replace(/^[\s,;.!]+/, '')))); };
+/** The name of a site says where from only after "from" or "on", before "se", or right before the thing: "from YouTube", "YouTube se", "a YouTube video". */
+const source = (s: string, w: RegExp): boolean => new RegExp(`(?:^| )(?:from|on|off|via|through) (?:the |my )?(?:${w.source})|(?:${w.source}) (?:se|par|pe|ka|ki|ke|(?:${PIC}|${VID}|songs?|music|reels?|shorts?|movies?|films?|gaan[ae]))(?= |$)`, 'u').test(s);
 const tidy = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /** One part of the sentence with exactly one noun: how many, of what. */
@@ -62,11 +69,12 @@ export function hear(raw: string): Wish | undefined {
   if (new RegExp(`^${SEE.replace('open|show', 'open|show|see|view|play')}$|^(?:unhe |use |mujhe )?(?:kholo|khol do|dikhao|dikha do)$`, 'u').test(t) && !/^(?:open|show|see|view|play|show me)$/.test(t)) return { do: 'open', what: 'files' };
   if (/^(?:open|show)(?: me)? (?:the |my )?(?:downloads?|download(?:ed)? (?:pictures?|photos?|images?|videos?)|pictures?|jarvis)? ?folder$|^(?:folder|woh folder) (?:kholo|dikhao)$/.test(t) && !/downloads folder|pictures folder/.test(t)) return { do: 'open', what: 'folder' };
   let s = '';
-  const front = /^(?:(?:i want|i would like|id like) (?:you )?to |go (?:and |ahead and )?|try (?:jarvis )?to |find and |search (?:for )?and |look for and )?(?:download|get me|fetch(?: me)?|bring me) (.+)$/u.exec(t), back = new RegExp(`^(.+?)(?: ko)? ${HINDI}(?: (?:aur|phir) .*)?$`, 'u').exec(t);
-  if (front) s = front[1]!; else if (back) s = back[1]!; else return undefined;
+  const front = /^(?:(?:i want|i would like|id like) (?:you )?to |go (?:and |ahead and )?|try (?:jarvis )?to |find and |search (?:for )?and |look for and )?(?:download|get me|fetch(?: me)?|bring me) (.+)$/u.exec(t), back = new RegExp(`^(.+?)(?: ko)? ${HINDI}((?: (?:aur|phir) .*)?)$`, 'u').exec(t);
+  if (front) s = front[1]!; else if (back) { if (back[2] && !TAIL_SEE.test(back[2])) return undefined; s = back[1]!; } else return undefined;
+  if (another(raw) || HINDI_ORDER.test(s.replace(TAIL_SEE, ''))) return undefined;
   const open = TAIL_SEE.test(front ? s : t); s = tidy(s.replace(front ? TAIL_SEE : /$^/, '').replace(/^me /, ''));
   if (!asks && !/ of | about /.test(s)) return undefined; // "get me ..." alone is too little
-  const shut = asks ? CLOSED.find(([, , w]) => w.test(s)) : undefined; if (shut) return { do: 'forbidden', site: shut[1] };
+  const shut = asks ? CLOSED.find(([, , w]) => source(s, w)) : undefined; if (shut) return { do: 'forbidden', site: shut[1] };
   s = tidy(s.replace(FROM, ' ').replace(/^(?:(?:few|some|a few|kuch) )?(?:things?|stuff)(?: like)? /, ''));
   // "in hd", "into my pictures folder": that is what happens anyway. Two nouns without "and" between them, as in "images, videos": the comma is gone by now.
   s = tidy(s.replace(/(?: and (?:save|keep|put) (?:them|it))? (?:in|into|to) (?:my |the )?(?:pictures?|videos?|photos?|images?) folder$/, '').replace(/ in (?:full )?(?:hd|4k|(?:high|good|best) (?:quality|resolution))$/, '')).replace(new RegExp(`(?<=(?:^| )(?:${PIC}|${VID})) (?=(?:any |(?:${PIC}|${VID})(?: |$)))`, 'gu'), ' , ');

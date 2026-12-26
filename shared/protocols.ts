@@ -40,6 +40,6 @@ export type ProtocolDraft = {
 export type ProtocolRow = { text: string; state: 'waiting' | 'running' | 'done' | 'failed' | 'skipped'; ms?: number; note?: string; /** for Undo */ callId?: string };
 export type ProtocolRun = {
   id: string; protocolId: string; name: string; /** what started it, when it was not the owner */ because?: string; started: number; ms?: number;
-  state: 'running' | 'done' | 'failed' | 'stopped'; /** waits until the owner's hands rest */ holds?: string; rows: ProtocolRow[]; summary?: string; /** what was to be told, when no chat shows it. Not kept. */ said?: string;
+  state: 'running' | 'done' | 'failed' | 'stopped'; rows: ProtocolRow[]; summary?: string; /** what was to be told, when no chat shows it. Not kept. */ said?: string;
 };
 export type ProtocolTry = { rows: { text: string; note: string; ok: boolean }[] };

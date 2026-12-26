@@ -37,7 +37,7 @@ class Pause extends Error { unsure?: string; /** a usage limit is the reason */ 
 
 const CLOSING = 'Jarvis is closing', NO_LABELS: Labels = { untrusted: false, private: false, urls: [], sites: [] };
 /** Never given to an agent: tools that start more agents, change skills, or talk to the owner directly. */
-export const NOT_FOR_AGENTS = new Set(['ask_council', 'project_status', 'build_project', 'change_project', 'look_at_project', 'open_project', 'start_project', 'undo_project', 'start_mission', 'stop_mission', 'continue_mission', 'mission_status', 'mission_report', 'make_skill', 'enable_skill', 'use_skill', 'find_tools', 'ask_owner', 'show_card', 'read_artifact', 'read_clipboard', 'tidy_downloads']);
+export const NOT_FOR_AGENTS = new Set(['ask_council', 'project_status', 'build_project', 'change_project', 'look_at_project', 'open_project', 'start_project', 'undo_project', 'start_mission', 'stop_mission', 'continue_mission', 'mission_status', 'mission_report', 'make_skill', 'enable_skill', 'use_skill', 'find_tools', 'ask_owner', 'show_card', 'read_artifact', 'read_clipboard', 'tidy_downloads', 'sort_downloads']);
 const today = (): string => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const cut = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 /** Re-read cached text costs about a tenth, so it counts as a tenth. */

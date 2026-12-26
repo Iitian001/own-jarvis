@@ -11,6 +11,8 @@
 | Start, stop, sign-in link, keys kept by Windows | ✅ | Windows, every push; laptop on 24 Dec |
 | Jarvis in its own window: set up, page shown, nothing opened in a browser, crash, hang, second start, close, quit, start with Windows on and off, remove | ✅ | Windows (`app-live.ts`, with pictures). Not yet on the laptop |
 | The window lets no other page in; links open in the normal browser; microphone only for our page | ✅ | Windows, with a page that tries to get out and a pretend microphone |
+| Word and Excel: asks before it replaces, deletes or adds to what is there, before a formula you did not say, and when it cannot read a cell | 🟡 | Linux, pretend desktop (`tests/screen/office-safety.test.ts`). Never in a real Word or Excel |
+| A copy of the database before a new version changes it | 🟡 | Linux, `tests/core/db.test.ts`. Not yet in a real update |
 | Camera still: click, one photo, camera off, picture like a paste | 🟡 | Linux page with Chromium's fake camera. The Windows window allowing the camera is built, not run here |
 | The window after trouble: no link at first, a page that breaks off, another program on our port, a frozen server, six starts at once, Quit right after a start, damaged settings, an old Jarvis in a terminal | ✅ | Windows (`app-live.ts`) |
 | The page keeps running and gets sound while the window is closed | ✅ | Windows, 15 seconds with a pretend microphone. "Hey Jarvis" itself was not said |
@@ -67,7 +69,7 @@
 | Windows notification read | 🟡 | Linux tests with a pretend list (`tests/tools/notify-read.test.ts`). Real Windows notifications were not read here |
 
 ## Try these on the laptop, in this order
-1. **Update:** close Jarvis (Ctrl+C), then `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
+1. **Update:** close Jarvis (Ctrl+C), then `git checkout -- package-lock.json`, `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
    Then `npm run doctor`, and move the mouse when it asks. It says what works on this laptop. If "open youtube and play ..." says again that it cannot watch your mouse and keyboard, run it once more and send its text.
 2. **Calculator:** "open the calculator and work out 12 plus 30". It should not ask anything. The six buttons should go as one helper batch.
 3. **Stop:** start something longer, press Esc twice. Try again with your own mouse: Jarvis must pause. During a batch, later steps must not run.

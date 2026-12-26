@@ -88,13 +88,14 @@ function opening(what: string, x: Ctx, sites = true): Hit {
   const mine = ownOf(what, x); if (mine) return mine.url ? one([{ do: 'site', id: `own:${mine.key}` }], 'open') : opening(mine.target!, { ...x, own: [] }, sites);
   const web = sites && service(what, x); if (web) return web;
   const own = [...x.apps, ...x.files.flatMap((f) => [...f.names, f.path.split(/[\\/]/).pop()!])].some((n) => flat(n) === flat(what)), at = sites && !own ? address(what) : undefined; if (at) return one([ 'site' in at ? { do: 'site', id: at.site.id } : { do: 'open', url: `https://${at.host}/` }], 'open');
-  what = what.replace(/^(the|my|a|an) (?!document|new)/, ''); type Row = Named & { act?: Act; hit?: Hit };
+  what = what.replace(/^(the|my|a|an|mera|meri|mere) (?!document|new)/, ''); type Row = Named & { act?: Act; hit?: Hit };
   const open = x.open.map((w): Row => ({ names: w.names, act: { do: 'front', app: w.app, name: w.names[0]! } })), seen = new Set(open.flatMap((o) => o.names.map((n) => n.toLowerCase())));
   const apps = x.apps.map((a): Row => ({ names: appNames(a), act: { do: 'app', name: a } })).filter((a) => !a.names.some((n) => seen.has(n.toLowerCase())));
   const uniq = open.filter((o, i) => open.findIndex((p) => p.names[0] === o.names[0]) === i);
   const taken = new Set([...uniq, ...apps].flatMap((r) => r.names.map((n) => n.toLowerCase())));
   const places = PLACES.map((p): Row => ({ names: p.names.filter((n) => !taken.has(n)), hit: rec(p.r, p.a ?? {}) })).filter((p) => p.names.length);
-  const files = x.files.map((f): Row => ({ names: f.names, act: { do: 'path', path: f.path } })).filter((f) => !f.names.some((n) => taken.has(n.toLowerCase())));
+  const files = x.files.map((f): Row => ({ names: [...f.names, ...f.names.flatMap((n) => (/^(the|my|mera|meri|mere) \S/i.test(n) ? [n.replace(/^\S+ /, '')] : []))], // "my resume" is also "My Resume.pdf"
+    act: { do: 'path', path: f.path } })).filter((f) => !f.names.some((n) => taken.has(n.toLowerCase())));
   const m = pick(what, [...uniq, ...apps, ...places, ...files]);
   if (m.kind === 'none') { const short = what.replace(/ (app|application|website|site|window|file|folder)$/, ''); return short !== what ? opening(short, x, sites && !/ (window|file|folder)$/.test(what)) : null; }
   if (m.kind === 'many') return { kind: 'which', choices: [...new Set(m.items.map((i) => i.names[0]!))].slice(0, 5) };
@@ -144,6 +145,11 @@ function choice(t: string): Hit {
   m = /^(?:open|use|start) (.+?) automatically$/.exec(t) ?? /^(?:choose|decide|pick) (?:by yourself|yourself|automatically) (?:for|with) (.+)$/.exec(t) ?? /^(?:forget|reset|clear) (?:my |the )?(?:choice|preference|setting) (?:for|of|about) (.+)$/.exec(t); const s = m && siteNamed(asked(m[1]!).name, true); return s ? one([{ do: 'prefer', id: s.id, how: 'auto' }], 'choice') : null;
 }
 
+/** "google chrome kholo" opens something; only without this ending is "google ..." a search. */
+const OPEN_END = / (?:kholo|kholna|khol do|khol|khol dena|open karo|open kar|open kar do|open kardo|open karna|start karo|chalao|chala do|chalu karo|chalu kar do)$/;
+const CELL_AT = '(?:cell )?([a-z]{1,3}[1-9]\\d{0,6})', IN = '(?:me|mein|main|par|pe)', PUT_HI = new RegExp(`^(?:(in )?(?:microsoft )?excel (?:sheet )?(?:${IN} |ke )?)?${CELL_AT} ${IN} (.+) (?:likho|likh do|likh|daalo|dalo|daal do|dal do|bharo|bhar do|rakho|rakh do|(?:type|enter|put|write) (?:karo|kar do))$`);
+/** Another cell in the words: two orders, and never one text. */
+const TWO_CELLS = /\b(?:in|into|aur|and|then|phir) (?:cell )?[a-z]{1,3}[1-9]\d{0,6}\b/;
 function single(t: string, raw: string, x: Ctx): Hit {
   let m!: RegExpMatchArray; const R = (re: RegExp): boolean => { const k = t.match(re); if (k) m = k; return !!k; };
   const banned = officeRefuse(t); if (banned) return one([{ do: 'officeBan', why: banned }], 'office');
@@ -169,6 +175,8 @@ function single(t: string, raw: string, x: Ctx): Hit {
     const said = m[1]!.replace(/^the /, ''), w = asked(said), wins = x.open.map((o) => ({ ...o, names: BROWSERS.test(o.app) ? windowNames(o.app, '') : o.names })), shut = (id: string): Hit => one([{ do: 'window', what: 'close', windowId: id }], 'close');
     const s = siteNamed(w.name, true) ?? (w.how ? siteNamed(w.name) : undefined), c = s && choose(s, x, w.how).act; if (c?.do === 'front') return shut(x.open.find((o) => o.app === c.app)!.hwnd);
     const p = pick(said, s ? wins.filter((o) => !/^explorer\.exe$/i.test(o.app)) : wins); if (s && !(p.kind === 'one' && p.exact && w.how !== 'web')) return wins.some((o) => BROWSERS.test(o.app)) ? one([{ do: 'closeSite', id: s.id }], 'close') : null;
+    // Several windows of one program: the front one, and that is said. The window that shows Jarvis itself is never meant.
+    const others = p.kind === 'many' ? p.items.filter((i) => !i.mine) : []; if (others.length && others.every((i) => i.app === others[0]!.app)) return one([{ do: 'window', what: 'close', windowId: others[0]!.hwnd }], 'close', 'instant', others.length > 1 ? `That was the one in front. ${others.length - 1} more of ${others[0]!.names[0]} ${others.length > 2 ? 'are' : 'is'} still open.` : undefined);
     if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; return p.kind === 'one' && p.score >= 0.85 ? shut(p.item.hwnd) : null; }
   if (R(/^(?:switch|change|go)(?: back)? to (?!(?:the )?(?:previous|last|other|next) window$)(.+)$/) || (R(/^(?:wapas )?(.+?) (?:pe|par) (?:wapas )?(?:jao|chalo|wapas jao)$/) && !!siteNamed(asked(m[1]!).name, true))) { const p = pick(m[1]!, x.open), web = p.kind === 'one' && p.exact && !asked(m[1]!).how ? null : service(m[1]!, x); if (web) return web; if (p.kind === 'one') return one([{ do: 'focus', windowId: p.item.hwnd }], 'switch'); const same = p.kind === 'many' && p.items.every((i) => i.app === p.items[0]!.app); return same ? one([{ do: 'focus', windowId: (p as { items: { hwnd: string }[] }).items[0]!.hwnd }], 'switch') : opening(m[1]!, x); }
   const p = programs(t, raw, x, opening); if (p !== undefined) return p;
@@ -181,14 +189,14 @@ function single(t: string, raw: string, x: Ctx): Hit {
   const on = playOn(t, raw, x); if (on !== undefined) return on;
   const f = seek(t, raw, x); if (f !== undefined) return f;
   const always = choice(t); if (always) return always;
-  if (R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });
+  if (!OPEN_END.test(t) && R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });
   if (R(/^(?:directions|navigate|route|rasta) (?:to )?(.+?)(?: from (.+))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]!, ...(m[2] ? { from: m[2] } : {}) });
   if (R(/^(?:click|press|tap)(?: on)? (?:the )?(enter|escape|tab)(?: key)?$/)) return one([{ do: 'keys', chord: m[1]! }], 'key');
   if (R(/^(?:click|press|tap|select)(?: on)? (.+)$/)) return JOIN.test(m[1]!) || / and /.test(m[1]!) ? null : one([{ do: 'press', at: { name: m[1]!.replace(/^the /, '').replace(/ (button|link|tab|icon|menu|option)$/, '') } }], 'click');
   if (R(/^type (.+) in(?:to)? (?:the )?(?:cell |field |box )?(.+?)(?: field| box)?$/) && !JOIN.test(t)) { const i = raw.toLowerCase().indexOf('type ') + 5; return one([{ do: 'type', into: { name: m[2]! }, text: raw.slice(i, i + m[1]!.length) }], 'type'); }
-  if (R(/^type (.+)$/)) return JOIN.test(m[1]!) ? null : one([{ do: 'type', text: raw.slice(raw.toLowerCase().indexOf('type ') + 5).trim() }], 'type');
+  if (R(/^type (?!of\b)(.+)$/)) return JOIN.test(m[1]!) ? null : one([{ do: 'type', text: raw.slice(raw.toLowerCase().indexOf('type ') + 5).trim() }], 'type');
   if (R(/^(?:i want to |i need to )?(?:open|launch|start|run|bring|fire|take me to) (?:up )?(.+)$/) || R(/^(.+?) (?:kholo|kholna|khol do|khol|khol dena|open karo|open kar|open kar do|open kardo|open karna|start karo|dikhao|dikha do|chalu karo|chalu kar do)$/)) return opening(m[1]!, x);
-  if (R(/^(.+?) (?:chalao|chala do|lagao|laga do)$/)) { const s = siteNamed(asked(m[1]!).name, true); return s && s.id !== 'gaana' ? service(m[1]!, x) : null; } // "gaana chalao" asks for a song
+  if (R(/^(.+?) (?:chalao|chala do|lagao|laga do)$/)) { const s = siteNamed(asked(m[1]!).name, true); return s && s.id !== 'gaana' ? service(m[1]!, x) : /^google /.test(m[1]!) ? opening(m[1]!, x) : null; } // "gaana chalao" asks for a song
   if (R(/^(?:create|show(?: me)?) (.+)$/)) { const h = opening(m[1]!, x); return h?.kind === 'do' ? h : null; }
   return null;
 }
@@ -199,7 +207,8 @@ function officeWords(t: string, raw: string, x: Ctx): Hit {
   if (R(/^(?:in |into )?(?:microsoft )?word[,:]? (?:type|write) (.+)$/) || R(/^(?:type|write) (.+) (?:in|into) (?:microsoft )?word$/) || (wordOn && R(/^(?:type|write) (.+) (?:in|into) (?:the |this )?(?:document|word)$/))) {
     const text = asSaid(raw, m[1]!); return text ? one([{ do: 'office', app: 'word', act: 'type', text }], 'office') : null; }
   if (R(/^(?:put|type|write|enter) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6}) (?:in|of|on) (?:microsoft )?excel$/) || (excelOn && R(/^(?:put|type|write|enter) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:put|type|write) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)) {
-    const text = asSaid(raw, m[1]!), cell = m[2]!.toUpperCase(); return text ? one([{ do: 'office', app: 'excel', act: 'cell', cell, text }], 'office') : null; }
+    if (TWO_CELLS.test(m[1]!)) return null; const text = asSaid(raw, m[1]!), cell = m[2]!.toUpperCase(); return text ? one([{ do: 'office', app: 'excel', act: 'cell', cell, text }], 'office') : null; }
+  if ((excelOn || /\bexcel\b/.test(t)) && R(PUT_HI)) { if (TWO_CELLS.test(m[3]!)) return null; const text = asSaid(raw, m[3]!); return text ? one([{ do: 'office', app: 'excel', act: 'cell', cell: m[2]!.toUpperCase(), text }], 'office') : null; }
   if ((excelOn || /\bexcel\b/.test(t)) && (R(/^(?:go to|select|jump to) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})(?: (?:in|on) (?:microsoft )?excel)?$/) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:go to|select) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)))
     return one([{ do: 'office', app: 'excel', act: 'goto', cell: m[1]!.toUpperCase() }], 'office');
   if (R(/^(?:set |change )?(?:the )?font size (?:to |at )?(\d{1,2}(?:\.\d)?)(?: (?:in|on) (?:microsoft )?(word|excel))?$/) && (m[2] || wordOn || excelOn))

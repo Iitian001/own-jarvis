@@ -23,6 +23,9 @@ test('agents: one body per running agent, named, each with its own Stop', async 
 test('commands: Ctrl+K opens, words that match nothing are sent to Jarvis', async () => {
   await page.keyboard.press('Control+k'); await page.keyboard.type('memory'); await page.keyboard.press('Enter'); await page.getByRole('heading', { name: 'Memory' }).waitFor(); await page.keyboard.press('Control+k'); await page.keyboard.type('zqx what is this'); await page.keyboard.press('Enter'); await page.locator('.you', { hasText: 'zqx what is this' }).waitFor();
 });
+test('Memory: the box to write in stays wide enough, also on a laptop at 125 or 150 percent', async () => {
+  for (const width of [1440, 1229, 1024, 800, 390]) { await page.setViewportSize({ width, height: 700 }); await page.evaluate(() => { location.hash = '#/memory'; }); const box = page.getByLabel('New memory'); await box.waitFor(); await page.waitForTimeout(400); const w = (await box.boundingBox())!.width; assert.ok(w >= 230, `${width}: ${Math.round(w)}px`); }
+});
 test('phone size: nothing is wider than the screen on any view', async () => {
   await page.setViewportSize({ width: 390, height: 844 }); for (const v of ['talk', 'swarm', 'briefing', 'missions', 'memory', 'reminders', 'activity', 'journal', 'improve', 'settings/accounts', 'settings/mail', 'settings/safety', 'settings/connections']) { await page.evaluate((x) => { location.hash = '#/' + x; }, v); await page.waitForTimeout(120); const over = await page.evaluate(() => { const s = document.querySelector('.scroll')!; return Math.max(document.documentElement.scrollWidth - innerWidth, s.scrollWidth - s.clientWidth); }); assert.ok(over <= 1, `${v} is ${over}px too wide`); }
   await page.setViewportSize({ width: 1440, height: 900 }); assert.deepEqual(errors.filter((e) => !/ERR_CONNECTION|WebSocket/.test(e)), []);

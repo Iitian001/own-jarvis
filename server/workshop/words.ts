@@ -9,13 +9,15 @@ const CODE = /\b(?:program|script|tool|app) (?:that|which) \w/;
 const MAYBE = /\b(?:web ?sites?|web ?pages?|landing pages?|game|app|apps|program|script|code|calculator|dashboard|tool|project)\b/;
 /** It is about a thing that is there already, or about a file, a message, a search. */
 const OTHER = /\b(?:folder|shortcut|bookmark|reminder|note|mail|email|message|list of|screenshot|copy of|report|summary|presentation|search|existing|my (?:web ?site|page|game|program|script|app))\b/;
+/** Something to be drawn in Paint is a picture, never a project. */
+const PAINT = /\b(?:in|on|with|using|inside|into) (?:the )?(?:(?:ms|microsoft|windows) )*paint\b(?! (?:shop|store|brand|company|business|colou?rs?))|\bpaint (?:me|mein|mai|main|par|pe)\b/;
 const COUNCIL = /^(?:please )?(?:(?:ask|call|convene|gather|get)(?: me)? (?:the |your |a )?council(?: together)?|let (?:the|your) council (?:decide|discuss|debate|think about|talk about))\b[\s,:]*(?:to (?:decide|discuss|debate) )?(?:about |on )?/i;
 
 export type Heard = { do: 'build'; words: string } | { do: 'council'; question: string };
 export function hear(text: string): Heard | undefined {
   const said = text.trim().replace(/^(?:hey |ok(?:ay)? )?jarvis[,.!:]?\s+/i, '').replace(/^please[, ]+/i, ''), c = COUNCIL.exec(said);
   if (c) { const q = said.slice(c[0].length).trim(); return q.split(/\s+/).length >= 3 ? { do: 'council', question: q.replace(/^if\b/i, 'Whether').replace(/^whether\b/, 'Whether') } : undefined; }
-  const key = command(said); if (said.length > 4000 || !MAKE.test(key)) return undefined; const what = key.replace(MAKE, '');
+  const key = command(said); if (said.length > 4000 || !MAKE.test(key) || PAINT.test(key)) return undefined; const what = key.replace(MAKE, '');
   if (/^(?:the|my|this|that|it|sure|two|three|some)\b/.test(what) || OTHER.test(what.split(/\b(?:for|about|with|that|which|where)\b/)[0]!)) return undefined;
   // The thing itself comes first: "a website for my shop", never "a list of websites".
   const head = what.split(/\b(?:for|about|with|where|like|on|in|from|to)\b/)[0]!; return CLEAR.test(head) || CODE.test(what) ? { do: 'build', words: said } : undefined;

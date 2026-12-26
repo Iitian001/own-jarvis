@@ -73,18 +73,23 @@ export class Office {
     }
   }
 
-  private async goto(addr: string, by: By): Promise<string> {
+  /** `settle`: also waits until the formula bar shows this cell. It follows the jump a moment later, and until then it holds the text of the cell before. */
+  private async goto(addr: string, by: By, settle = false): Promise<string> {
     const a = cellAddr(addr); if (!a) throw new Unsure('Say the cell as A1 or B4.');
     await this.front('excel', by);
-    const box = await this.until(by, (l) => { const no = this.ready('excel', l); if (no) return no; const n = nameBox(l); return n ? { n } : 'I cannot find the Excel Name Box by its control id.'; });
+    const box = await this.until(by, (l) => { const no = this.ready('excel', l); if (no) return no; const n = nameBox(l); return n ? { n, was: formulaBar(l)?.value ?? '' } : 'I cannot find the Excel Name Box by its control id.'; });
     await this.act({ do: 'type', into: place(box.n), text: a, replace: true }, by);
     await this.act({ do: 'keys', chord: 'enter' }, by);
     await this.until(by, (l) => { const n = nameBox(l); const v = (n?.value ?? '').toUpperCase(); return v === a || v.startsWith(a) || cell(l, a)?.focused ? { ok: true as const } : `Excel did not go to ${a}.`; });
+    let last: string | undefined; const t0 = Date.now(); if (settle) await this.until(by, (l) => {
+      const bar = formulaBar(l), v = bar?.value ?? '', own = (cell(l, a)?.value ?? '').trim(), again = last === v; last = v; if (!bar) return 'I cannot find the Excel formula bar by its control id.';
+      if (own && !v.trim()) return `I cannot read what stands in ${a}, so I wrote nothing.`; return (own && matches(l, v, { cell: a })) || (again && v !== box.was) || (again && Date.now() - t0 > 500) ? { ok: true as const } : `Excel did not show what stands in ${a}, so I wrote nothing.`;
+    });
     return `Done. ${a}`;
   }
 
   private async putCell(addr: string, text: string, by: By): Promise<string> {
-    await this.goto(addr, by);
+    await this.goto(addr, by, true);
     const a = cellAddr(addr)!;
     const bar = await this.until(by, (l) => { const no = this.ready('excel', l); if (no) return no; const f = formulaBar(l); return f ? { f } : 'I cannot find the Excel formula bar by its control id.'; });
     await this.act({ do: 'type', into: place(bar.f), text, replace: true }, by);

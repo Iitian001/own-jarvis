@@ -104,6 +104,17 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
   - Word and Excel (`server/fastlane/office.ts`): Word adds at the end and never replaces; cells are Excel jobs only with Excel
 - [x] The journal sees the newer ways too: Word and Excel, desktop chats, posters, downloads, contacts. What was wanted and how it went stays; the text for Word or a cell, the message, the words on a poster, addresses and the names of macros do not (`tests/journal/joined.test.ts`). "Stopped" and "not allowed" are no longer counted as "failed" there, and a poster or a download is not called slow for the minutes it needs
 - [x] All four Windows programs rebuilt from the joined source, without the practice feature, and compared with a second build: only the time stamp differs. Linux: type check, page build, all unit test folders
+- [x] Last reviews before `main`, repaired with a failing test first (Linux, pretend desktop and practice pages):
+  - Word and Excel ask before they replace, delete or add to what is there, before a formula the owner did not say, and when a cell cannot be read
+  - A yes in the Jarvis browser that only puts the cursor in a field lets no form out any more; the next step ends what a yes allowed
+  - "~Rahul" in WhatsApp Desktop (somebody who only calls himself that) is never the owner's Rahul
+  - Sorting downloads asks; agents cannot do it. "Open it" after a list of downloads counts only for the next sentence
+  - A poster reads no picture before the gate said yes. Words of a page in an error sentence count as outside text
+  - The journal leaves out the text in many more ways to say it (Hinglish cells, "teams Alex ...", "append ... to the document")
+  - When the screen cannot be used, only real screen orders are refused; reminders, jokes and sums reach the chat, which is told why the screen is off
+  - "google chrome kholo", "excel me B4 me 500 likho", "close chrome" with two windows (the front one, and it says so), "open my resume"
+  - The database is copied before a new version changes it (`backups/before-update-...`, the newest 3). `npm run update` first puts back `package-lock.json`, which an older `npm install` can have changed
+- [ ] `package-lock.json` in the repository does not fit `package.json` fully, so `npm install` rewrites it. Commit a right one only after the owner has updated once with the new `npm run update`
 - [ ] **Nothing of the joined version ran on Windows**: GitHub's machines are blocked by billing since 25 Dec, about 12:45 UTC. Before that these ran, each branch alone: contacts, overlay-bar, workshop-join, uia-wake, routines, approval-key, honest-done, camera-still, mail-tools, doctor-voice, more-apps, and pictures of the downloads. Never on any Windows: notepad-typing with its check, batch-steps, automation-id, chat-maps, file-find, window-picture, notify-read, office-ids, finish-memory, the journal, a finished poster, the new approval keys
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`

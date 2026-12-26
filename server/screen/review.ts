@@ -4,7 +4,7 @@ import { appNames } from '../fastlane/grammar.ts';
 import { harmlessProgram, programId } from './programs.ts';
 import { BROWSERS, OWN_APP, type By, type Easel, type Program, type Step } from './types.ts';
 
-export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel };
+export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel; /** our own last key marked text in this window (Ctrl+A, Shift+End), so the next letter or Delete takes it away */ marked?: boolean };
 /** Programs Jarvis never operates: password stores, permission prompts, security tools, other computers, shells. */
 export const BLOCKED = /^(windowsterminal|wt|conhost|openconsole|cmd|powershell|pwsh|bash|wsl|mintty|putty|kitty|alacritty|wezterm(-gui)?|ghostty|hyper|tabby|warp|powershell_ise|conemu\w*|cmder|mobaxterm\w*|securecrt|xshell|termius|git-(bash|cmd)|mstsc|msrdc|anydesk|teamviewer|1password|bitwarden|keepass(xc)?|lastpass|dashlane|nordpass|protonpass|credentialuibroker|consent|securityhealth\w*|sechealthui|regedit|mmc|taskmgr|gpedit|secpol|diskpart|lockapp|logonui)(\.exe)?$/i;
 /** Off limits, also when Windows shows the program inside its frame for Store apps. */
@@ -86,8 +86,12 @@ const KEYS = /^(tab|shift\+tab|esc|f5|f11|(shift\+)?(up|down|left|right|home|end
 const ALIAS: Record<string, string> = { control: 'ctrl', cmd: 'win', command: 'win', meta: 'win', super: 'win', option: 'alt', return: 'enter', escape: 'esc', ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 export const chord = (s: string): string => { const k = s.trim().toLowerCase().replace(/(^|\+)\+$/, '$1plus').split('+').map((x) => x.trim() || 'plus').map((x) => ALIAS[x] ?? x); const mods = ['ctrl', 'alt', 'shift', 'win']; return [...mods.filter((m) => k.includes(m)), ...k.filter((x) => !mods.includes(x))].join('+'); };
 
-type Seen = Fact & { program?: Program; class?: string; within?: boolean; saveAs?: string; value?: string; automationId?: string };
-const OFFICE = /^(winword|excel|powerpnt)$/i;
+type Seen = Fact & { program?: Program; class?: string; within?: boolean; saveAs?: string; value?: string; automationId?: string; deep?: boolean; unread?: boolean };
+export const OFFICE = /^(winword|excel|powerpnt)$/i;
+/** Fields of Excel that only say where to go. */
+export const goes = (f: { automationId?: string; name: string }): boolean => /^(NameBox|Box)$/i.test(f.automationId ?? '') || /^(name box|namenfeld)$/i.test(f.name);
+/** Excel works out what begins like this, and a formula can fetch from the internet. A plain number with a sign is none. */
+const formula = (s: string): boolean => s.split(/[\r\n]+/).some((l) => /^\s*[=+\-@]/.test(l) && !/^\s*[+-]?\s*[\d.,\s]*\d[\d.,\s]*%?\s*$/.test(l));
 const MACRO = /\b(macros?|visual basic|vba|run macro|record macro)\b/i;
 const OFFICE_ENTER = /^(NameBox|Box|FormulaBar|FontSize)$/;
 /** A line that only shows something, whatever words a stranger put into its name: a video in YouTube's results, a chat in the list of WhatsApp Web or Telegram Web. Page and link are judged by their real addresses. */
@@ -177,11 +181,14 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (/[\n\t\r]/.test(a.text) && !f.multiline) return { level: 'block', why: 'Enter and Tab must be separate steps here.' };
     const who = a.text.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+|https?:\/\/[^\s"')]+|\+?\d[\d ()-]{7,}\d/g)?.find((v) => !said(p.ownerText, v)); if (who) return ask('send', `"${who}" did not come from you`);
     // Word and Excel: replacing what is already in the document or a cell asks, tied to that exact overwrite.
-    if (desk && OFFICE.test(app) && a.replace !== false) {
-      const now = (f.value ?? '').trim(), nav = /^(NameBox|Box)$/i.test(f.automationId ?? '') || /^(name box|namenfeld)$/i.test(f.name);
-      if (!nav && now && now !== a.text.trim()) return ask('unclear', `this would overwrite "${one(now, 80)}"`);
+    if (desk && OFFICE.test(app) && !goes(f)) {
+      const now = (f.value ?? '').trim(), over = a.into ? a.replace !== false : p.marked || (a.replace !== false && !f.deep); // words that go to the cursor take nothing away, unless text is marked
+      if (over && now && (now !== a.text.trim() || (p.marked && !a.into))) return ask('unclear', `this would overwrite "${one(now, 80)}"`);
+      if (over && f.unread) return ask('unclear', 'I cannot read what stands there now, and this would overwrite it');
+      if (/^excel$/i.test(app) && p.by !== 'owner' && !ownWords(p.ownerText, a.text) && formula(a.replace === false || !a.into ? (f.value ?? '') + a.text : a.text)) return ask('unclear', 'this is a formula you did not say, and a formula can send or fetch things');
     }
-    if (desk && OFFICE.test(app) && a.into && f.role === 'document' && (f.value ?? '').trim()) return ask('unclear', `this adds to the end of a document that already says "${one(f.value!.trim(), 80)}"`);
+    if (desk && OFFICE.test(app) && a.into && f.role === 'document' && p.by !== 'owner' && f.unread) return ask('unclear', 'I cannot read what stands in this document, and this adds to the end of it');
+    if (desk && OFFICE.test(app) && a.into && f.role === 'document' && !(f.deep && p.by === 'owner') && (f.value ?? '').trim()) return ask('unclear', `this adds to the end of a document that already says "${one(f.value!.trim(), 80)}"`);
     return GO;
   }
   if (a.do === 'drag') {
@@ -209,6 +216,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (f.editable && ((k === 'ctrl+v' && (own || LOCAL.test(app)) && wants(PASTE, p.ownerText)) || (own && /^ctrl\+[xy]$/.test(k)))) return GO;
     if (inFolder(f) && (/^(ctrl\+shift\+n|f2)$/.test(k) || (k === 'enter' && f.editable && p.naming))) return GO; // a new folder, and the name just written
   }
+  if ((k === 'backspace' || k === 'delete') && desk && f.editable && OFFICE.test(app) && !goes(f) && (p.marked || p.by !== 'owner') && ((f.value ?? '').trim() || f.unread)) return ask('delete', p.marked ? 'this deletes the marked text' : `this deletes something in ${f.name ? `"${one(f.name, 60)}"` : 'the document'}`);
   if (k === 'backspace' || k === 'delete') return f.editable ? GO : ask('delete', `${k} outside a text field`);
   if (desk && OFFICE.test(app) && (k === 'alt+f8' || MACRO.test(k))) return { level: 'block', why: 'I do not run macros.' };
   if (k === 'enter' || k === 'space') {
