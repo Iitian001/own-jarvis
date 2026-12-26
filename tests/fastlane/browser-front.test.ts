@@ -45,6 +45,11 @@ test('a browser whose program name is not in the list is known by its own addres
   const { x, all } = await timed(r, 'open youtube', u.w); assert.ok(x.ok, JSON.stringify(x)); assert.equal(hostOf(u.tab!.url), 'youtube.com'); assert.doesNotMatch(x.say ?? '', /cannot see/); assert.ok(all < 1400, `${all} ms`);
 }));
 
+test('the unknown browser is in front and needs a second for the tab, and a browser we know is open behind it: that one is left where it is', () => run(async (r) => {
+  r.d.wins = []; r.d.web = undefined; const u = new FakeBrowser(r.d, 'surfer.exe', ' - Surfer'); u.add('https://news.example/', 'News'); tube(r, u); u.slow = 1300; const k = new FakeBrowser(r.d, 'chrome.exe', ' - Google Chrome'); k.add('https://mail.example/', 'Mail'); r.d.wins = [u.w, k.w]; r.d.shy = true;
+  const x = await r.say('search kesariya on youtube'); assert.ok(x.ok, JSON.stringify(x)); assert.deepEqual(raised(r.d), []); assert.equal(r.d.front, u.w); assert.equal(hostOf(u.tab!.url), 'youtube.com'); assert.deepEqual(k.opened, []);
+}));
+
 test('the same unknown browser behind another window: it is new since the address was opened, so it is fetched', () => run(async (r) => {
   r.d.wins = []; r.d.web = undefined; busy(r.d); const pad = r.d.front!; r.d.web = { open: (u) => { const b = new FakeBrowser(r.d, 'surfer.exe', ' - Surfer'); b.add(u, 'YouTube'); r.d.wins = [pad, b.w]; }, key: () => false }; // it starts, and Windows opens it behind
   const x = await r.say('open youtube'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(r.d.front!.app, 'surfer.exe'); assert.deepEqual(raised(r.d), ['front surfer.exe']);
