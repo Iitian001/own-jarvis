@@ -248,6 +248,16 @@ SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Lin
 - [ ] **On real Windows no poster was finished yet.** GitHub starts no machine since 25 Dec, 13:33 UTC (billing). Run the jobs `poster` (older Paint) and `poster11` (new Paint) by hand, or on the laptop: `node --import tsx tests/windows/poster-live.ts`. Look at the folder `pictures`. Not sure there: the size of letters in the new Paint, corners at the edge, speed
 - [ ] The copy of the owner's picture (Windows' own drawing part cuts it) was never run
 
+### 24. A stage for spoken chains. Branch `work/chain-stage`
+The real Jarvis (server, page, voice, rules, gate) is spoken to, one instruction after the other, on a virtual Linux screen with a visible Chromium on the real internet (`tests/stage`). A stand-in replaces only the Windows helper; it clicks and types through X11 and asks for the same tickets. Right or wrong is read from the real page, never from what Jarvis says.
+- [x] Chains `short`, `youtube`, `websites`, `editor`, each with a film with sound, a log and pictures. New ones are a list of steps in `tests/stage/chain.ts`
+- [x] The limits of the stand-in are tested against a real window: nothing is pressed or typed without a ticket, one use, a changed form is refused, pause and stop (`npm test stage.test`)
+- [ ] It says nothing about speed or the owner's mouse on Windows. A look at a very long page takes about a second here
+- [ ] Found: "play the first video" leaves out the first real video, or all of them, when an advertisement with a "Buy now" button stands right above it (`videos` in `server/fastlane/web.ts`)
+- [ ] Found: after a step on YouTube that failed, "search for ..." is no longer understood as a search there, although YouTube is still in front
+- [ ] Found: without a connected model a spoken sentence that the rules do not know ends with "Cannot read properties of undefined (reading 'efforts')" instead of a plain sentence (`spokenEffort`, called in `server/brain/chat.ts`)
+- [ ] Found: short lines without the name are often heard with something added: "go to the top here", "close the tabby", "open a new tabby", "switched to Notepad". Seen with a made voice and `moonshine-base`; with "Hey Jarvis" in front most are right
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

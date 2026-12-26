@@ -1,0 +1,87 @@
+/**
+ * The whole stage: a virtual screen with a real Chromium on real websites, a small editor, and the real Jarvis (server, page, voice, rules, gate) that is spoken to.
+ * Only the Windows helper is replaced (hands.ts). `Truth` looks at the page with its own eyes, so nothing Jarvis says about itself counts as proof. TESTS ONLY.
+ */
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { JarvisModule } from '../../server/core/module.ts';
+import { screenModule } from '../../server/screen/module.ts';
+import { pairedPage, tempDir, testApp } from '../helpers.ts';
+import { Chrome, DevTools } from './chrome.ts';
+import { StageHands, type Program } from './hands.ts';
+import { nap, Screen } from './screen.ts';
+import { Owner, Sound } from './sound.ts';
+
+export type Seen = { /** the tab on show */ url: string; title: string; top: number; /** how far it can go */ end: number; tabs: { url: string; title: string }[]; /** real sound or film in the tab on show */ media: { paused: boolean; at: number }[]; /** what the site itself says instead of playing */ wall: string; /** on a results page of YouTube: the videos a person counts from the top of what is visible, without advertisements */ videos: string[]; /** program names, the front one first; without the minimised ones */ windows: string[]; /** width of the front one */ wide: number; editor?: { title: string; text: string }; files: Record<string, string>; volume: number; mute: boolean };
+export type PageEvent = { at: number; type: string } & Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const LOOK = `JSON.stringify({v:document.visibilityState,u:location.href,t:document.title,y:Math.round(scrollY),e:Math.max(0,Math.round((document.scrollingElement??document.body).scrollHeight-innerHeight)),m:[...document.querySelectorAll('video,audio')].filter(m=>m.currentSrc&&m.getClientRects().length).map(m=>({paused:m.paused,at:m.currentTime})),w:(document.querySelector('yt-player-error-message-renderer,.ytp-error-content-wrap')?.innerText??'').trim().slice(0,160),l:location.pathname==='/results'?[...document.querySelectorAll('ytd-video-renderer')].filter(v=>!v.closest('ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer')).map(v=>({a:v.querySelector('a#video-title'),r:v.getBoundingClientRect()})).filter(x=>x.a&&x.a.getBoundingClientRect().top>56&&x.r.top<innerHeight-40).map(x=>new URL(x.a.href).searchParams.get('v')):[]})`;
+/** The page as it is, asked over a line of its own. */
+class Truth {
+  private line?: DevTools; private at?: string; private on = new Map<string, string>(); private c: Chrome; constructor(c: Chrome) { this.c = c; }
+  private async tools(): Promise<DevTools | undefined> { if (!this.c.alive) return undefined; if (this.line && !this.line.gone && this.at === String(this.c.pid)) return this.line; this.on.clear(); this.at = String(this.c.pid); return (this.line = await DevTools.to(this.c.profile, 1500).catch(() => undefined)); }
+  async pages(): Promise<{ v: string; u: string; t: string; y: number; e: number; m: { paused: boolean; at: number }[]; w: string; l: string[] }[]> {
+    const d = await this.tools(), l = ((await d?.ask('Target.getTargets'))?.targetInfos ?? []) as { type: string; targetId: string; url: string }[]; if (!d) return [];
+    return (await Promise.all(l.filter((t) => t.type === 'page' && !t.url.startsWith('devtools:')).map(async (t) => { let s = this.on.get(t.targetId); if (!s) { s = (await d.ask('Target.attachToTarget', { targetId: t.targetId, flatten: true }))?.sessionId as string | undefined; if (!s) return []; this.on.set(t.targetId, s); } const r = await d.value<string>(s, LOOK, 2000); return r ? [JSON.parse(r) as never] : []; }))).flat();
+  }
+  async text(): Promise<{ title: string; text: string } | undefined> { const d = await this.tools(); await this.pages(); const s = [...this.on.values()].at(-1); if (!d || !s) return undefined; const r = await d.value<string>(s, `JSON.stringify({title:document.title,text:document.querySelector('textarea')?.value??''})`, 1500); return r ? (JSON.parse(r) as { title: string; text: string }) : undefined; }
+  close(): void { this.line?.close(); }
+}
+
+/** Every real part of the server, with the stand-in for the Windows helper put into the screen part. */
+async function parts(hands: StageHands): Promise<JarvisModule[]> { const root = path.resolve(import.meta.dirname, '../../server'), out: JarvisModule[] = []; for (const d of fs.readdirSync(root).sort()) { const f = path.join(root, d, 'module.ts'); if (d === 'core' || !fs.existsSync(f)) continue; out.push(d === 'screen' ? screenModule({ hands: () => hands }) : ((await import(pathToFileURL(f).href)) as { default: JarvisModule }).default); } return out; }
+/** The program where the small editor saves: a real folder, thrown away with the stage. */
+async function desk(files: string): Promise<{ url: string; close(): void }> {
+  const s = http.createServer((q, r) => {
+    if (q.url === '/blank') { r.writeHead(200, { 'content-type': 'text/html' }).end('<title>Jarvis</title><body style="background:#0b1214">'); return; } if (q.method === 'GET') { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(fs.readFileSync(path.join(import.meta.dirname, 'editor.html'))); return; } let b = ''; q.on('data', (d) => (b += String(d)));
+    q.on('end', () => { try { const m = JSON.parse(b) as { name: string; text: string; over?: boolean }, name = m.name.split(/[\\/]/).pop()!.replace(/[^\p{L}\p{N} ._-]/gu, ''), f = path.join(files, /\.\w+$/.test(name) ? name : `${name}.txt`); if (!name) throw new Error('no name'); if (fs.existsSync(f) && !m.over) { r.writeHead(409).end(); return; } fs.writeFileSync(f, m.text); r.writeHead(200).end(); } catch { r.writeHead(400).end(); } });
+  }); await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok); }); const a = s.address() as { port: number }; return { url: `http://127.0.0.1:${a.port}/`, close: () => { s.closeAllConnections(); s.close(); } };
+}
+
+export type StageOptions = { /** folder with the voice files */ models: string; /** the built page */ page: string; /** where lines of the owner are kept */ voices: string; hearing?: string };
+export class Stage {
+  readonly work: string; readonly screen: Screen; readonly sound: Sound; readonly owner: Owner; readonly hands: StageHands; readonly browser: Chrome; readonly events: PageEvent[] = []; private truth: Truth; private note: Truth; private files: string; private ends: (() => unknown)[] = []; private progs: Program[]; private api!: Awaited<ReturnType<typeof pairedPage>>['api']; private jarvis: Chrome;
+  private constructor(work: string, screen: Screen, sound: Sound, o: StageOptions, desk: { url: string }, files: string) {
+    this.work = work; this.screen = screen; this.sound = sound; this.files = files; this.owner = new Owner(o.voices, o.models); const place = [`--window-position=0,0`, `--window-size=${screen.size[0] - screen.side},${screen.size[1]}`];
+    this.browser = new Chrome(screen, path.join(work, 'browser'), [...place, '--autoplay-policy=no-user-gesture-required']); const editor = new Chrome(screen, path.join(work, 'editor'), ['--window-position=120,90', '--window-size=820,600', `--app=${desk.url}`]); this.jarvis = new Chrome(screen, path.join(work, 'jarvis'), ['--class=JarvisPage', `--app=${desk.url}blank`, '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--window-position=${screen.size[0] - screen.side},0`, `--window-size=${screen.side},${screen.size[1]}`]);
+    // The browser says "Google Chrome for Testing" in its title; the owner's says "Google Chrome". Jarvis is told the second one, because that is the browser it stands for.
+    this.progs = [{ start: 'Google Chrome', app: 'chrome.exe', path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', class: 'Chrome_WidgetWin_1', chrome: this.browser, kind: 'browser', title: (t) => t.replace(/ [-–—] (Google Chrome for Testing|Chromium)$/, ' - Google Chrome') }, { start: 'Notepad', app: 'notepad.exe', path: 'C:\\Program Files\\WindowsApps\\Notepad\\Notepad.exe', class: 'Notepad', chrome: editor, kind: 'editor' }, { app: 'jarvis.exe', path: 'C:\\Jarvis\\jarvis.exe', class: 'JarvisApp', chrome: this.jarvis, kind: 'jarvis' }];
+    this.hands = new StageHands(screen, this.progs, sound); this.truth = new Truth(this.browser); this.note = new Truth(editor);
+  }
+  static async open(o: StageOptions): Promise<Stage> {
+    const work = tempDir(), screen = await Screen.open(work); let s: Stage | undefined;
+    try {
+      const sound = await Sound.open(screen, path.join(work, 'sound')), files = path.join(work, 'documents'); fs.mkdirSync(files); const d = await desk(files); s = new Stage(work, screen, sound, o, d, files); s.ends.push(() => d.close());
+      const models = path.join(work, 'models'); fs.mkdirSync(models); for (const m of fs.readdirSync(o.models)) if (fs.statSync(path.join(o.models, m)).isDirectory()) fs.symlinkSync(path.join(o.models, m), path.join(models, m)); // the files stay as they are
+      const app = await testApp(await parts(s.hands), path.join(work, 'data'), { webDist: o.page, modelsDir: models }); s.ends.push(() => app.close()); const owner = await pairedPage(app); s.api = owner.api;
+      await s.api('PATCH', '/api/settings', { owner: { name: 'Sam', place: '', language: 'en' }, look: { quality: 'still' }, voice: { sttModel: o.hearing ?? 'moonshine-base', voiceId: 'jarvis' } });
+      await s.jarvis.open(undefined, {}); await s.window(app.link()); await s.listen(); return s;
+    } catch (e) { if (s) await s.close(); else await screen.close(); throw e; }
+  }
+  /** Jarvis's own page, narrow, at the right. What it gets from the server is written down as it arrives. */
+  private async window(link: string): Promise<void> {
+    const d = this.jarvis.tools!; for (let i = 0; !this.jarvis.tabs.length; i++) { if (i > 100) throw new Error('The window of Jarvis did not open.'); await nap(50); } const s = this.jarvis.tabs[0]!.session, was = d.on;
+    d.on = (m, p, x) => { was(m, p, x); if (m !== 'Network.webSocketFrameReceived' || p.response?.opcode !== 1) return; try { const e = JSON.parse(p.response.payloadData as string) as PageEvent; e.at = Date.now(); this.events.push(e); } catch { /* not ours */ } }; await d.ask('Network.enable', {}, s); await d.ask('Page.navigate', { url: link }, s);
+    for (let i = 0; !(await d.value<boolean>(s, `!!document.querySelector('.composer .mic')`)); i++) { if (i > 200) throw new Error('The page of Jarvis did not open.'); await nap(100); }
+  }
+  /** A real click on the microphone button, then until Jarvis waits for its name. */
+  private async listen(): Promise<void> {
+    await this.api('POST', '/api/voice/download', {}); await nap(500); const d = this.jarvis.tools!, s = this.jarvis.tabs[0]!.session, b = JSON.parse((await d.value<string>(s, `(()=>{const b=document.querySelector('.composer .mic').getBoundingClientRect();return JSON.stringify([screenX+(outerWidth-innerWidth)/2+b.x+b.width/2,screenY+outerHeight-innerHeight+b.y+b.height/2])})()`)) ?? '[0,0]') as [number, number]; await this.screen.click(Math.round(b[0]), Math.round(b[1]));
+    let state = ''; for (let i = 0; i < 700; i++) { state = await this.state(); if (/^(waiting|listening)$/.test(state)) { await this.screen.tool('xdotool', ['mousemove', '580', '520']); return; } await nap(100); } throw new Error(`Jarvis does not listen (${state}): ${JSON.stringify((await this.api('GET', '/api/voice')).body).slice(0, 500)}`);
+  }
+  /** What the stand-in shows Jarvis of the front window now: to see why a step went wrong. */
+  async view(): Promise<unknown> { return this.hands.ask('list', { items: true, max: 3000 }); }
+  async state(): Promise<string> { return ((await this.api<{ status?: { state?: string } }>('GET', '/api/voice')).body.status?.state ?? ''); }
+  /** How long Jarvis still listens without its name, in milliseconds. */
+  left(): number { const e = this.events.findLast((e) => e.type === 'voice.turn' && e.do === 'listen'); return e ? e.at + Number(e.ms ?? 0) - Date.now() : 0; }
+  /** Waits until Jarvis is silent and has nothing more to say. */
+  async quiet(ms = 30_000): Promise<void> { let calm = 0; for (const end = Date.now() + ms; Date.now() < end && calm < 3; await nap(80)) calm = /^(waiting|listening)$/.test(await this.state()) ? calm + 1 : 0; }
+  /** The real state of the screen, never what Jarvis or its stand-in for the hands believes. */
+  async look(): Promise<Seen> {
+    const [p, w, e, v] = await Promise.all([this.truth.pages(), this.screen.windows(), this.note.text().catch(() => undefined), this.sound.level()]), on = p.find((x) => x.v === 'visible'), name = (pid: number): string => this.progs.find((x) => x.chrome.pid === pid)?.start ?? 'Jarvis';
+    return { url: on?.u ?? '', title: on?.t ?? '', top: on?.y ?? 0, end: on?.e ?? 0, media: on?.m ?? [], wall: on?.w ?? '', videos: on?.l ?? [], tabs: p.map((x) => ({ url: x.u, title: x.t })), windows: w.filter((x) => !x.min).map((x) => name(x.pid)).filter((x) => x !== 'Jarvis'), wide: w.find((x) => !x.min && name(x.pid) !== 'Jarvis')?.rect[2] ?? 0, ...(e ? { editor: e } : {}), files: Object.fromEntries(fs.readdirSync(this.files).map((f) => [f, fs.readFileSync(path.join(this.files, f), 'utf8')])), volume: v.level, mute: v.mute };
+  }
+  async close(): Promise<void> { this.truth.close(); this.note.close(); this.hands.close(); for (const f of this.ends.reverse()) await Promise.resolve(f()).catch(() => {}); this.browser.close(); for (const p of this.progs) p.chrome.close(); await nap(400); await this.screen.close(); await fs.promises.rm(this.work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {}); }
+}

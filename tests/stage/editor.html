@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Untitled - Notepad</title>
+<style>*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;font:14px 'Segoe UI',system-ui,sans-serif;background:#f3f3f3;color:#222}header{padding:6px 12px;border-bottom:1px solid #ddd;color:#555}textarea{flex:1;border:0;padding:14px;font:16px ui-monospace,monospace;resize:none;outline:0;background:#fff}
+form{position:fixed;inset:auto 0 0 0;padding:14px;background:#e9eef3;border-top:1px solid #bbb;display:flex;gap:8px;align-items:center}form[hidden]{display:none}input{flex:1;padding:6px}</style></head>
+<body><header>Test editor of the stage. It stands in for Windows Notepad.</header><textarea id="text" aria-label="Text editor" spellcheck="false" autofocus></textarea>
+<form id="save" hidden><label for="name">File name:</label><input id="name" autocomplete="off"><button id="ok">Save</button><button id="no" type="button">Cancel</button><span id="there"></span></form>
+<script>
+const $ = (i) => document.getElementById(i), t = $('text'), f = $('save'); let name = '', kept = '';
+const title = () => { document.title = `${t.value !== kept ? '*' : ''}${name || 'Untitled'} - Notepad`; }; t.addEventListener('input', title); t.focus();
+const put = async (n, over) => { const r = await fetch('/save', { method: 'POST', body: JSON.stringify({ name: n, text: t.value, over }) }); if (r.status === 409) { $('there').textContent = `${n} already exists.`; return; } if (!r.ok) { $('there').textContent = 'It could not be saved.'; return; } name = n.split(/[\\/]/).pop(); kept = t.value; f.hidden = true; title(); t.focus(); };
+const ask = () => { $('there').textContent = ''; f.hidden = false; $('name').value = name; $('name').focus(); };
+addEventListener('keydown', (e) => { if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); if (e.shiftKey || !name) ask(); else void put(name, true); } else if (e.key === 'Escape' && !f.hidden) { f.hidden = true; t.focus(); } });
+f.addEventListener('submit', (e) => { e.preventDefault(); void put($('name').value.trim(), false); }); $('no').addEventListener('click', () => { f.hidden = true; t.focus(); });
+</script></body></html>
