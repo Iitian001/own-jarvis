@@ -1,4 +1,4 @@
-# What is really tested, and what is not (25 Dec 2026)
+# What is really tested, and what is not (26 Dec 2026)
 
 - ✅ **Really tested**: the real thing did the real work.
 - 🟡 **Practice only**: the real code ran, but against a practice AI, practice page or practice server.
@@ -51,7 +51,10 @@
 | Smart home, calendar entries, tool servers (MCP) | 🟡 | Practice servers |
 | Outlook mail | ❌ not possible yet | Microsoft needs its own sign-in |
 | Chrome, Edge and Electron controls after the accessibility wake | 🟡 | Windows, 25 Dec, branch `work/uia-wake` alone: `tests/windows/uia-wake-live.ts` passed with the browser that is there (24 controls). Chrome and VS Code by name, and the joined helper: not yet. Never on the laptop |
-| **`work/join` as a whole** (`grok-research`, `work/next`, skill packs, newly built Windows programs) | 🟡 | Linux, 25 Dec: type check, page build and all unit tests, one known failure in `tests/fastlane/grammar.test.ts` ("type 500 into cell B2"). After the two reviews: type check and all unit tests again, the same one failure. **Not one line of it ran on Windows in this form**: GitHub's machines were blocked |
+| **`work/join` as a whole** (`grok-research`, `work/next`, skill packs, both repair branches, journal, downloads, posters, newly built Windows programs) | 🟡 | Linux, 26 Dec: type check, page build and all unit test folders, no failure. Three tests of the closed box were left out: they need Windows. Of the browser tests only the journal page and the views (`ui/views`) were run after the last join. **Not one line of it ran on Windows in this form**: GitHub's machines were blocked |
+| Journal: a line for each thing asked, texts left out, report | 🟡 | Linux, practice AI and pretend desktop (`tests/journal`), also for Word, Excel, desktop chats, posters, downloads and contacts. Never on Windows |
+| Word and Excel: type, a cell, font size, read back | 🟡 | Linux, pretend desktop. Nobody has run real Office |
+| Contacts | 🟡 | Windows, 25 Dec, branch alone; Linux after the join. Never on the laptop |
 | Command bar, five tasks in one sentence | 🟡 | Windows, 25 Dec, in films of an older build (`work/film`, `work/film2`). Faults seen there are repaired, the repairs were not all looked at again |
 | Own names, Play on any page, old Calculator with the keys of the number pad | 🟡 | Linux, pretend desktop |
 | Skill packs: 37 ready-made guides | 🟡 | Linux, practice AI |

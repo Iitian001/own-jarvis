@@ -15,33 +15,10 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
-## Who works on what now (25 Dec 2026)
-- **Cloud:** `work/protocols`, `work/workshop`, `work/overlay` and `work/faults` (the known faults below). Please do not change these four branches on the laptop until this line is gone.
-- **Cloud:** integration branch `grok-research` holds `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar`, `work/contacts`, `work/batch-steps`, `work/automation-id`, `work/chat-maps`, `work/file-find`, `work/window-picture`, `work/notify-read`, `work/office-ids` and `work/finish-memory`. This set of feature branches is joined. `main` is unchanged.
-- **Cloud:** `work/join` holds `grok-research`, `work/next` (faults, protocols, workshop, overlay, swarm) and the skill packs. New work starts from it.
-- **Cloud:** Swarm names and the working core: `work/swarm-ui`.
-- **Cloud:** `work/doctor-voice` adds voice and start health to doctor and Status.
-- **Cloud:** `work/more-apps` is a Linux pass: more names, Calculator aliases, honest "Windows only".
-- **Cloud:** Honest Done check: `work/honest-done`.
-- **Cloud:** Named routines: `work/routines`.
-- **Cloud:** `work/mail-tools` — mail search in the owner's own folders, and `find_tools` for mail / email / inbox.
-- **Cloud:** `work/uia-wake` wakes Chrome, Edge and Electron so the helper can read their controls.
-- **Cloud:** `work/notepad-typing` is the Windows 11 Notepad typing fix.
-- **Cloud:** `work/workshop-join` joins the workshop and council.
-- **Cloud:** `work/camera-still` takes one photo after a click; the camera turns off after.
-- **Cloud:** `work/approval-key` adds Ctrl+Alt+Y / Ctrl+Alt+N.
-- **Cloud:** `work/overlay-bar` adds the command bar and glass display.
-- **Cloud:** `work/contacts` adds a contact list the owner edits.
-- **Cloud:** `work/batch-steps` sends steps that need no new question as one helper batch, with a check after each step.
-- **Cloud:** `work/automation-id` caches AutomationId on each control and finds by id. Office ribbon and Teams meeting buttons stay findable when the name changes.
-- **Cloud:** `work/chat-maps` adds control maps for WhatsApp Desktop, Telegram Desktop and Teams. Send still asks. Chat history is not given to the model. The web fast lane stays where it already works.
-- **Cloud:** `work/file-find` finds files by name faster, and can tidy Downloads after a yes.
-- **Cloud:** `work/window-picture` takes one picture of the target window when the control list is still thin after the accessibility wake. The picture is cropped to that window. Screenshots are not the default look. A click from the picture still asks.
-- **Cloud:** `work/notify-read` reads recent Windows notifications and says what arrived. Notification text is untrusted. It cannot approve, save a memory, or start a send. Phone Link and Windows Recall are not scraped.
-- **Cloud:** `work/office-ids` controls Word and Excel by AutomationId, reads the value back, and does not say Done when it does not match. No COM, no macros, no quitting other workbooks.
-- **Cloud:** `work/finish-memory` keeps a short plan with a finish test, recalls memory with time, and never retries a send or a half-done screen step.
-- **Laptop:** the owner tests `main`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
-- By the owner's wish the cloud runs no Windows tests for this round: what it adds is built, but not tested until the owner tried it.
+## Who works on what now (26 Dec 2026)
+- **Everything is in one branch: `work/join`.** It holds `grok-research` with all its parts, `work/next`, the skill packs, both repair branches (`work/grok-fix-a`, `work/grok-fix-b`), the journal, the downloads and the posters. The branch names at the parts below only say where a part came from. New work starts from `work/join`; `main` does not have it yet.
+- **Laptop:** the owner tries it. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
+- GitHub starts no Windows machines (billing) since 25 Dec, 13:33 UTC. What was added since is built and tested on Linux only.
 
 ## ✅ Done, on `main`
 | Part | Where |
@@ -55,8 +32,8 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 | **New:** works in Notepad, File Explorer, Settings, Paint, Calculator, Control Panel, and across them | `server/fastlane/programs.ts` |
 | **New:** real YouTube songs are found; "Playing" is said only when the player is seen; emails keep capitals and commas | `server/fastlane` |
 
-## 🟡 Half done, each on its own branch
-The first three hold the newest `main` and pass the type check. None of them can be used yet. `work/more-apps` is a Linux pass on top of `main`. `work/approval-key` is built; Windows still has to prove the real key. The overlay bar is on `work/overlay-bar` and still needs a real Windows laptop. `work/contacts` is built; the owner still has to try it on the laptop. `work/chat-maps` is a Linux pass: WhatsApp Desktop, Telegram Desktop and Teams maps, Send still asks, chat history stays off the model. Signed-in apps still need the owner's laptop.
+## 🟡 Built and joined in `work/join`, not proven on the laptop
+All of these are joined in `work/join` and pass the type check and the unit tests on Linux. The open points need real Windows, the laptop or real accounts.
 
 ### 1. Named routines: one sentence starts many things. Branch `work/routines`
 "When I say work mode, open Chrome, VS Code and Spotify ..." **Built from `work/protocols`, ready to try on the laptop.** An older build started five tasks at once on GitHub's Windows for a film. On Linux the tests (`tests/protocols`) passed on a pretend desktop, and the Routines page was opened.
@@ -105,24 +82,29 @@ Ctrl+Alt+Space opens a small bar over any program; a thin layer shows what Jarvi
 - [x] Status shows start health, voice files, and the last provider Test
 - [ ] Laptop: `npm run doctor` on the real Windows laptop, including WebView2 and the microphone privacy hint
 
-### 5. More apps. Branch `work/more-apps` (Linux only, not joined)
+### 5. More apps. Branch `work/more-apps` (tested on Linux only)
 - [x] Linux: Jarvis UI, Settings Screen, practice WhatsApp, Telegram and YouTube in a real Chromium
 - [x] Calculator sums also press buttons named `0`/`+`/`=`; unnamed buttons stop with plain words
 - [x] On Linux, "open youtube" and the like say "Screen control works on Windows only."
 - [x] Everyday names: ms paint, charmap, word pad, stickies, one note, windows media player
 - [ ] Owner's Windows laptop: real programs and real sites in the list below
 
-### 6. Integration. Branch `grok-research`
+### 6. Integration. Branch `work/join`
 - [x] `work/swarm-ui`, `work/doctor-voice`, `work/more-apps`, `work/honest-done`, `work/routines`, `work/mail-tools`, `work/uia-wake`, `work/notepad-typing`, `work/workshop-join`, `work/camera-still`, `work/approval-key`, `work/overlay-bar` and `work/contacts` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. Every feature from those branches is kept. Not joined into `main`.
 - [x] `work/batch-steps`, `work/automation-id`, `work/chat-maps` and `work/file-find` joined on `grok-research`. Native helper binaries were rebuilt from the joined source. A look carries AutomationId as both `automationId` and `aid`, so find-by-id and the chat maps both work. Not joined into `main`.
 - [x] `work/window-picture`, `work/notify-read`, `work/office-ids` and `work/finish-memory` joined on `grok-research`. No native change. A pixel click still asks, Office macros stay refused, and a screen look stays private. This set of feature branches is joined. Not joined into `main`.
 - [x] This set of feature branches is joined on `grok-research`. `main` stays as it is until typecheck, tests and Windows checks are green.
 - [x] `work/join`: `grok-research` and `work/next` in one. Both sides kept; where two repairs did the same, the newer or the one seen on Windows stayed. Windows programs rebuilt from the joined source
 - [x] Repaired while joining: a name such as "Telegram Desktop" finds its window again (that line had become part of a comment), and any other new window is still no tick; a long text is not called "Not finished" because a look shows only 200 letters; a message to a second person on WhatsApp or Telegram Web goes again (see the faults)
-- [x] The skill packs of `work/skills` are in too. `find_files` reads the new file types (`server/tools/find.ts`). On Linux: type check, page build and all unit tests; one known failure, "type 500 into cell B2" in `tests/fastlane/grammar.test.ts` (now goes to Excel, the test still expects plain typing), is repaired in `work/grok-fix-a`
+- [x] The skill packs of `work/skills` are in too. `find_files` reads the new file types (`server/tools/find.ts`). On Linux: type check, page build and all unit tests; the one failure of that time ("type 500 into cell B2") is repaired
 - [x] Two reviews of the join, repaired with a failing test first (Linux, pretend desktop): loose typing and keys are only ever the first step of a batch, so they are judged by the field that has the cursor then; the limit on repeating the owner's own words counts inside a batch; only the last typed field of a batch is compared with the screen; the activity log says "done" only of steps that ran; when the address from before is unknown and the browser shows another one, Jarvis says so and presses nothing there; typing in Word and Excel goes on when the owner's Enter comes late; a failure that was put right keeps "Done", and a mail or page can no longer write the "Not finished" sentence; a failed screen step of a protocol marks its answer as outside text
-- [ ] To watch when `work/grok-fix-a` is joined: it also changes `server/brain/finish.ts` and the batch in `server/screen/control.ts`. Keep its stricter "put right" rule and this branch's first-line verdict; for loose steps in a batch keep the stricter rule (first step only)
-- [ ] **Nothing of the joined version ran on Windows**: GitHub's machines are blocked by billing since 25 Dec, about 12:45 UTC. Before that these ran, each branch alone: contacts, overlay-bar, workshop-join, uia-wake, routines, approval-key, honest-done, camera-still, mail-tools, doctor-voice, more-apps. Never on any Windows: notepad-typing with its check, batch-steps, automation-id, chat-maps, file-find, window-picture, notify-read, office-ids, finish-memory
+- [x] Joined after that: `work/grok-fix-a`, `work/grok-fix-b`, `work/journal`, `work/media`, `work/poster`. Where two sides had repaired the same thing there is now one design, and the tests of both sides pass:
+  - Done (`server/brain/finish.ts`): the verdict of a screen tool is its first line; a failed send is put right only by the very same send, a half-done step never; a plan is no proof of itself
+  - Batches (`server/screen/control.ts`): loose typing and keys only as the first step; only the last typed field is compared with the screen; a long field is read whole
+  - Word and Excel (`server/fastlane/office.ts`): Word adds at the end and never replaces; cells are Excel jobs only with Excel
+- [x] The journal sees the newer ways too: Word and Excel, desktop chats, posters, downloads, contacts. What was wanted and how it went stays; the text for Word or a cell, the message, the words on a poster, addresses and the names of macros do not (`tests/journal/joined.test.ts`). "Stopped" and "not allowed" are no longer counted as "failed" there, and a poster or a download is not called slow for the minutes it needs
+- [x] All four Windows programs rebuilt from the joined source, without the practice feature, and compared with a second build: only the time stamp differs. Linux: type check, page build, all unit test folders
+- [ ] **Nothing of the joined version ran on Windows**: GitHub's machines are blocked by billing since 25 Dec, about 12:45 UTC. Before that these ran, each branch alone: contacts, overlay-bar, workshop-join, uia-wake, routines, approval-key, honest-done, camera-still, mail-tools, doctor-voice, more-apps, and pictures of the downloads. Never on any Windows: notepad-typing with its check, batch-steps, automation-id, chat-maps, file-find, window-picture, notify-read, office-ids, finish-memory, the journal, a finished poster, the new approval keys
 
 ### 7. Mail search and finding mail tools. Branch `work/mail-tools`
 - [x] `mail_search` looks in the owner's own folders when the usual places found fewer than the limit, not only when they found nothing. At most 25 own folders; the time cap stays
@@ -233,6 +215,7 @@ SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Lin
 - [x] Deleted is gone everywhere: the line, "you then said" in the line before, the ideas and notes from it, and reports written after it. Notes that have nothing to do with it stay
 - [ ] On the laptop: use it for a day, then look at the lines. Is something in there that should not be? Is a reason empty or of no use?
 - [ ] What the rules for cutting out cannot know: private things said as a normal order or question ("create a folder named Divorce") stay readable in the journal. The masked report hides them
+- [ ] A title that simply follows without any sign ("paint a poster Marzipan") is not known as a title and stays readable. After "called", "saying", a colon or in quotes it is cut out
 - [ ] A chat answer that was wrong counts as "done" unless the owner says it again or corrects it. Speech that Jarvis did not take as meant for it is not written down
 - [ ] Deleted lines stay up to 7 days in the daily copies of the database (`<data>/backups`)
 
