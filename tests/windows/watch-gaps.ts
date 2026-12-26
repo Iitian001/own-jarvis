@@ -1,5 +1,6 @@
 // From the repo root: node --import tsx tests/windows/watch-gaps.ts
 // Measures how long the watcher for the owner's mouse and keyboard goes unheard under heavy load, and how late a pause arrives then. It only measures; hands-watch.ts checks.
+import '../home.mjs'; // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

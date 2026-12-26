@@ -33,7 +33,8 @@ export function programs(t: string, raw: string, x: Ctx, opening: (what: string,
   /** Steps that bring a program to the front, started if it is not there. Nothing else counts: not a web page, not a file. */
   const bring = (name: string): Act[] | undefined => { const w = window(name); if (w) return [{ do: 'focus', windowId: w.hwnd }]; const h = opening(name, x); return h?.kind === 'do' && h.acts.length === 1 && ['app', 'front'].includes(h.acts[0]!.do) ? h.acts : undefined; };
 
-  const blank = (a: Act[]): Act[] => (a[0]?.do === 'app' && /^notepad$/i.test(a[0].name) ? [{ do: 'blank' }] : []);
+  /** Before the first letter. What a program shows when it comes to the front is the owner's, also when it was running already: tabs of last time, a file that was open. So Jarvis first makes sure of a new, empty document (plan.ts, 'blank'). Words for "here" bring nothing forward and go to the cursor. */
+  const blank = (a: Act[]): Act[] => (a.length ? [{ do: 'blank' }] : []);
 
   /* ---------- text and clipboard ---------- */
   if (R(`copy(?: (?:${IT}|the selection|the text))?|(?:${IT} )?copy ${DO}`)) return act([{ do: 'keys', chord: 'ctrl+c' }], 'copy');
@@ -51,7 +52,7 @@ export function programs(t: string, raw: string, x: Ctx, opening: (what: string,
   if (R(`(?:open|launch|start) (.+?) (?:and|and then|then) (type|write) (.+)`) || R(`(.+?) (?:kholo|khol do|khol kar|kholkar|khol ke|open karo) (?:aur |and )?(?:(?:usme|isme|us me) )?(type|likho) (.+)`)) { if (!literal(m[2]!, m[3]!)) return undefined; const a = bring(m[1]!), text = words(m[3]!); return a && text ? act([...a, ...blank(a), { do: 'type', text }], 'type') : null; }
   if (R(`(yaha|yahan|idhar) (.+) (?:likho|likh do|type ${DO})`) || R(`(.+?) ${IN} (.+) (?:likho|likh do|type ${DO})`) || R(`(?:open )?(.+?) (?:kholo|khol ke|kholkar|khol kar) (?:aur |and )?(?:(?:usme|isme) )?(.+) (?:likho|likh do)`)) {
     const here = /^(yaha|yahan|is|isi|idhar)$/.test(m[1]!), a = here ? [] : bring(m[1]!); if (!a) return undefined; if (MORE.test(m[2]!)) return null; return act([...a, ...blank(a), { do: 'type', text: asSaid(raw, m[2]!) }], 'type'); }
-  if (R(`type (.+) (?:in|into|on) (.+)`) && !MORE.test(m[1]!)) { const w = window(m[2]!); if (w) return act([{ do: 'focus', windowId: w.hwnd }, { do: 'type', text: asSaid(raw, m[1]!) }], 'type'); }
+  if (R(`type (.+) (?:in|into|on) (.+)`) && !MORE.test(m[1]!)) { const w = window(m[2]!); if (w) return act([{ do: 'focus', windowId: w.hwnd }, { do: 'blank' }, { do: 'type', text: asSaid(raw, m[1]!) }], 'type'); }
 
   /* ---------- saving ---------- */
   const DOC = `(?:${IT}|(?:this |the |my )?(?:file|document|note|notes|work|text|drawing|picture))`;

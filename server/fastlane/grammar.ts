@@ -13,7 +13,7 @@ import { asSaid, clean, command, pick, type Named } from './text.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
 export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
-  | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
+  | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** the browser's own empty tab, when it is in front */ { do: 'closeEmpty' } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
   | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: ChatService; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
   | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number }
   | /** the owner's own name for a page or a program: made, taken away */ { do: 'name'; name: string; url?: string; target?: string } | { do: 'unname'; key: string } | { do: 'tell'; text: string } | /** presses Play on the page that was just opened */ { do: 'playHere'; q: string; name: string; id?: string; host: string }
@@ -70,7 +70,7 @@ function sum(s: string): Act | null {
   for (const [r, op] of SIGN) { const m = r.exec(s), a = m && figure(m[1]!.trim()), b = m && figure(m[2]!.trim()); if (a && b) return { do: 'sum', a, op, b }; } return null;
 }
 /** Words that mean the sentence is longer than one literal command. Content that holds them goes to the model. */
-const JOIN = /\b(and then|then|and (send|open|delete|play|close|buy|pay|reply|search|click|email|message|tell)|after that|unless|except|if|aur)\b/;
+const JOIN = /\b(and then|then|and (send|open|delete|play|close|buy|pay|reply|search|click|email|message|tell|check|read|visit)|after that|unless|except|if|aur)\b/;
 /** A second order hidden in the words of a search: "play kesariya and turn the volume up". */
 const MORE = /\band (?:then )?(turn|set|mute|unmute|pause|resume|start|switch|type|press|write|share|post|order|add|scroll|subscribe|like|comment|call|make it|put|lower|raise|increase|decrease|minimi[sz]e|maximi[sz]e)\b/;
 const ASK_BRAIN = /^(how|why|what|when|where|who|which|should|is|are|do not|dont|never|did|does|was|kaise|kyu|kya|mat)\b|\b(dont|do not|never|mat)\b/;
@@ -163,8 +163,9 @@ function single(t: string, raw: string, x: Ctx): Hit {
   if (R(/^(?:play (?:the )?)?(next|previous|skip|agla)(?: (?:this )?(?:song|track|video|gaana))?$/)) return one([{ do: 'media', what: m[1] === 'previous' ? 'prev' : 'next' }], 'media');
   if (R(/^(?:scroll|page) (down|up)(?: (?:a )?(?:bit|little|more))?$/) || R(/^(neeche|niche|upar) (?:jao|karo|scroll karo)$/)) return one([{ do: 'scroll', dy: /up/.test(m[1]!) ? -600 : 600 }], 'scroll');
   if (R(/^(?:scroll|go) all the way (up|down)$/)) return one([{ do: 'keys', chord: m[1] === 'up' ? 'ctrl+home' : 'ctrl+end' }], 'scroll');
-  if (R(/^(?:scroll|go) to (?:the )?(top|bottom)$/)) return one([{ do: 'keys', chord: m[1] === 'top' ? 'ctrl+home' : 'ctrl+end' }], 'scroll');
-  if (R(/^(?:open )?(?:a |another )?new tab$/)) return one([{ do: 'keys', chord: 'ctrl+t' }], 'tab');
+  if (R(/^(?:scroll|go) to (?:the )?(top|bottom)(?: of (?:the |this )?page| here)?$/)) return one([{ do: 'keys', chord: m[1] === 'top' ? 'ctrl+home' : 'ctrl+end' }], 'scroll');
+  if (R(/^(?:open )?(?:a |another )?new tab(?:by)?$/)) return one([{ do: 'keys', chord: 'ctrl+t' }], 'tab');
+  if (R(/^wapas (?:jao|chalo)$/)) return one([{ do: 'keys', chord: 'alt+left' }], 'tab');
   if (R(/^(?:go )?(back|forward)$/) || R(/^(refresh|reload)(?: (?:the |this )?page)?$/)) return one([{ do: 'keys', chord: { back: 'alt+left', forward: 'alt+right' }[m[1]!] ?? 'f5' }], 'tab');
   if (R(/^(minimi[sz]e|maximi[sz]e)(?: (?:this|the window|window|it))?$/)) return one([{ do: 'window', what: m[1]!.startsWith('min') ? 'min' : 'max' }], 'window');
   if (R(/^(?:show|go to) (?:the |me the )?desktop$/)) return one([{ do: 'window', what: 'desktop' }], 'window');
@@ -226,7 +227,7 @@ export function instant(raw: string, x: Ctx): Hit {
   // The exact words first ("click buy now"), then without polite endings ("open chrome please").
   const h = single(t, raw.trim(), x) ?? (full !== t ? single(full, raw.trim(), x) : null); if (h) return h;
   // "open notepad and mute": only when every part is a complete instant command by itself.
-  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && raw.includes(',') ? command(raw.replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, parts = chain.split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 12) return null;
+  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && raw.includes(',') ? command(raw.replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, /** a spoken "and" is often heard as "an" */ parts = chain.replace(/ an (?=(?:open|launch|start|play|pause|mute|unmute|scroll|search|go) )/g, ' and ').split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 12) return null;
   const hs = parts.map((p) => (/^(click|press|tap|select|type|close)/.test(p) ? null : single(p, p, x))); // parts that depend on the screen need a fresh look first
   if (hs.some((y) => y?.kind !== 'do' || y.acts.some((a) => a.do === 'finish'))) return null; return one(hs.flatMap((y) => (y as { acts: Act[] }).acts), 'chain');
 }

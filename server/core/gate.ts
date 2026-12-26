@@ -93,6 +93,7 @@ export class Gate {
 
   /** Decide, ask if needed, use up the approval, check again. Throws GateRefused; returns only when the action may run now. */
   async authorize(a: GateAction, ctx: GateContext, o: GateOptions = {}): Promise<Permit> {
+    if (!this.db.open) throw new GateRefused('stopped', 'Jarvis is closing.'); // nothing can be asked or written down any more, so nothing new may run
     const dig = digest(a.tool, a.args, a.binding), ref = { runId: ctx.runId, tool: a.tool };
     const actor = ctx.agentId ?? ctx.origin;
     const no = (code: GateRefused['code'], why: string): never => { this.audit.add(actor, 'refused', { why, code, args: ctx.quiet ? '(private chat)' : a.args, kind: a.kind, risk: a.risk }, ref); throw new GateRefused(code, why); };
@@ -151,6 +152,7 @@ export class Gate {
 
   /** ONLY for the owner's own answer: the paired page (core/routes.ts), or a real approval key the Windows helper saw. Never expose this to a tool or a model. */
   answer(id: string, dig: string, yes: boolean, via: 'click' | 'voice' | 'key', voiceAllowed: boolean): { ok: boolean; why?: string } {
+    if (!this.db.open) return { ok: false, why: 'Jarvis is closing.' };
     this.sweep(); const r = this.db.prepare('select risk, kind, status from approvals where id=?').get(id) as { risk: number; kind: ActionKind; status: string } | undefined;
     if (!r) return { ok: false, why: 'There is no such question.' };
     if (yes && via === 'voice' && (!voiceAllowed || r.risk >= 3 || ALWAYS_ASK.has(r.kind))) return { ok: false, why: 'This one needs Allow or the approval key.' };
@@ -160,6 +162,7 @@ export class Gate {
   }
   /** In the order they were asked, as every page shows them. Not by the clock: that can be put back. */
   open(): Approval[] {
+    if (!this.db.open) return []; // closed: a key or a helper that reports late finds no question
     this.sweep(); return (this.db.prepare("select * from approvals where status='pending' order by rowid").all() as Record<string, unknown>[]).filter((r) => this.waiting.has(r.id as string)).map((r) => ({
       id: r.id, runId: r.run_id, agentId: r.agent_id ?? undefined, origin: r.origin, tool: r.tool, title: r.title, preview: r.preview, reason: r.reason, kind: r.kind, risk: r.risk, reversible: !!r.reversible, digest: r.digest, args: JSON.parse(r.args as string), created: r.created, expires: r.expires, status: r.status, ...(r.extra ? JSON.parse(r.extra as string) as object : {}) }) as Approval);
   }

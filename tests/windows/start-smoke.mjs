@@ -1,5 +1,6 @@
 // Runs from the repo root on a real machine: "node tests/windows/start-smoke.mjs".
 // Starts Jarvis the way the owner does, opens a page session, checks key storage and a clean stop. Exits non-zero on failure.
+import '../home.mjs'; // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ModuleContext } from '../core/module.ts';
-import { laptop, type Folders } from './os/os.ts';
+import { laptop, plainHome, usualIn, type Folders } from './os/os.ts';
 
 const win = process.platform === 'win32';
 const low = (s: string) => (win || process.platform === 'darwin' ? s.toLowerCase() : s);
@@ -28,11 +28,11 @@ export const safeToOpen = (p: string): boolean => SAFE_OPEN.test(p);
 export class Places {
   private ctx: ModuleContext; private usual: Folders; private cached?: { key: string; list: string[] };
   constructor(ctx: ModuleContext) {
-    this.ctx = ctx; const h = os.homedir(), od = process.env.OneDrive, pick = (n: string) => (od && fs.existsSync(path.join(od, n)) ? path.join(od, n) : path.join(h, n));
+    this.ctx = ctx; const h = os.homedir(), od = plainHome() ? undefined : process.env.OneDrive, pick = (n: string) => (od && fs.existsSync(path.join(od, n)) ? path.join(od, n) : path.join(h, n));
     this.usual = { desktop: pick('Desktop'), documents: pick('Documents'), pictures: pick('Pictures'), music: path.join(h, 'Music'), videos: path.join(h, 'Videos'), downloads: path.join(h, 'Downloads') };
   }
-  /** Windows can keep these folders anywhere, so ask it. */
-  async learn(): Promise<void> { try { const f = await laptop().folders(); for (const [k, v] of Object.entries(f)) if (typeof v === 'string' && v && path.isAbsolute(v)) this.usual[k as keyof Folders] = v; this.cached = undefined; } catch { /* the usual places stay */ } }
+  /** Windows can keep these folders anywhere, so ask it. Not in a test: there they stay in the test's own home. */
+  async learn(): Promise<void> { try { const h = plainHome(), f = h ? usualIn(h) : await laptop().folders(); for (const [k, v] of Object.entries(f)) if (typeof v === 'string' && v && path.isAbsolute(v)) this.usual[k as keyof Folders] = v; this.cached = undefined; } catch { /* the usual places stay */ } }
   /** Jarvis's own folder for things it makes. */
   get own(): string { return path.join(this.usual.documents!, 'Jarvis'); }
   roots(): string[] {

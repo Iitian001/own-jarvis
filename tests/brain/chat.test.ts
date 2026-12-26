@@ -23,6 +23,7 @@ before(async () => {
   idp = await fakeSignIn(); plan = await new FakeModel().start(); plan.models = [{ id: 'gpt-6.2-sol', name: 'Sol' }, { id: 'gpt-6-luna', name: 'Luna' }]; other = await new FakeModel().start(); other.key = 'sk-other-key-123456';
   app = await testApp([authModule(idp.ep), brainModule, providersModule({ planBase: plan.url }), toys]); page = await pairedPage(app); s = await page.open();
   s.send({ type: 'chat.send', conversationId: 'c0', text: 'Hello?' }); const e = await s.waitFor('turn.end'); assert.equal(e.error?.kind, 'signed-out'); assert.match(e.error!.message, /Sign in with ChatGPT/);
+  const v = await ask('Hello?', { source: 'voice' }); assert.equal(v.end.error?.kind, 'signed-out', 'a spoken sentence gets the same plain answer'); assert.match(v.end.error!.message, /Sign in with ChatGPT/);
   const { url } = (await page.api<{ url: string }>('POST', '/api/auth/login')).body; await fetch(url); await s.waitFor('providers', (x) => !!x.providers[0]?.models.smart);
 });
 after(async () => { s.close(); await app.close(); idp.stop(); await plan.stop(); await other.stop(); });

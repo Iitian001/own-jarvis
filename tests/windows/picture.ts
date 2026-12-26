@@ -1,4 +1,5 @@
 /** Photographs Jarvis on a real Windows desktop. Usage: node --import tsx tests/windows/picture.ts <folder>. Touches only its own windows. */
+import '../home.mjs'; // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -248,6 +248,35 @@ SQLite on the laptop, table `journal`, one line per thing asked. **Tested on Lin
 - [ ] **On real Windows no poster was finished yet.** GitHub starts no machine since 25 Dec, 13:33 UTC (billing). Run the jobs `poster` (older Paint) and `poster11` (new Paint) by hand, or on the laptop: `node --import tsx tests/windows/poster-live.ts`. Look at the folder `pictures`. Not sure there: the size of letters in the new Paint, corners at the edge, speed
 - [ ] The copy of the owner's picture (Windows' own drawing part cuts it) was never run
 
+### 24. A stage for spoken chains. Branch `work/chain-stage`
+The real Jarvis (server, page, voice, rules, gate) is spoken to, one instruction after the other, on a virtual Linux screen with a visible Chromium on the real internet (`tests/stage`). A stand-in replaces the Windows helper; it clicks and types through X11 and asks for the same tickets. Notepad is a small stand-in too, and the owner's voice is a made one. Right or wrong is read from the real page, never from what Jarvis says.
+- [x] Chains `short`, `owner`, `youtube`, `websites`, `editor`, `windows`, `hinglish`, `together`, each with a film with sound, a log and pictures. New ones are a list of steps in `tests/stage/chain.ts`
+- [x] The limits of the stand-in are tested against a real window: nothing is pressed or typed without a ticket, one use, a changed form is refused, pause and stop (`npm test stage.test`)
+- [x] 26 Dec: the owner's own chain (open YouTube, search, scroll, top, first video, back, second video, back, search for something else, close the tab), Wikipedia and GitHub with tabs, the editor, and two tasks in one sentence, all by voice; Hinglish typed. The times are in `docs/TESTED.md`
+- [ ] It says nothing about speed or the owner's mouse on Windows. A look at a very long page takes about a second here
+
+Found with it and repaired, each with a test that failed before (`tests/fastlane/chain.test.ts`, `tests/brain/chat.test.ts`):
+- [x] "Play the first video" left out the first real video, or all of them, when an advertisement with a "Buy now" button stood right above or below. What belongs to another tile no longer counts against a video; everything that marks the video itself still does (`videos` in `server/fastlane/web.ts`)
+- [x] After a step that failed, or that no rule knew, "search for ..." was no longer understood as a search on YouTube, although YouTube was still in front
+- [x] "Search for ..." right after opening Wikipedia, GitHub, Amazon and other services with a search page is now a search there, without a model. Only for 90 seconds, and only while that site is in front
+- [x] Without a connected model a spoken sentence that the rules do not know ended with "Cannot read properties of undefined (reading 'efforts')". Now it says that no model is connected
+- [x] The sign-in wall of YouTube in British English ("confirm that you're not a bot") was not recognised, and Jarvis said "Press Play there" instead
+- [x] "Play storm sounds on YouTube and open Notepad": when a wall in front of the video was recognised, Notepad was not opened at all (seen in the practice test). Now it is, and both are told. And "and open", often heard as "an open", is understood
+- [x] "Close the tab" on a new, empty tab went to the model. It now closes that tab, never the last one of a window. A tab a page opened for itself (`about:blank`) is not an empty one
+- [x] "Open the second one" played nothing when only the first video fitted on the screen. Jarvis now goes down the page, at most twice, and counts on. If the page jumps by more than a screen, it says that it lost count and plays nothing
+- [x] The menu button of an advertisement at the lower edge of the screen, with its title cut off, took the video above it out of the count
+- [x] A video that stands in the list and in the big box at the right was taken for one, and the one in the list was not counted. Each place now counts for itself
+- [x] YouTube leaves the sign-in wall of the video before on the page for a moment. Jarvis then said "sign in" although the next video played. The wall now has to stay for a second before Jarvis tells of it
+- [x] "Save it as chain test" stopped with "The screen did not change" when the window for saving had the cursor in the name already. And without a Documents folder it left that window open
+- [x] "Wapas jao" and "... search karo" (Hinglish) are understood; "go to the top here", "close the tabby", "open a new tabby", as the speech engine writes them, too
+- [x] The length of a video is no longer read aloud as part of its title, and a single job is answered without "1."
+- [ ] **Hinglish cannot be spoken yet.** Both speech engines here (`moonshine-base`, `parakeet-v3`) write English only: "youtube kholo" becomes "YouTube colo", "wapas jao" becomes "Whopper's Joe". Eight made voices, not one sentence right. It needs an engine that knows Hindi. Typed it works
+- [ ] "Open the editor" (the word, not "Notepad") and "close the tab" on a page Jarvis does not know need the model
+- [ ] Seen once in more than thirty videos: YouTube opened the page of the video and then took its own player away (no picture, no wall, only the comments). Jarvis said truthfully that it cannot see it play. A person would load the page again; Jarvis does not yet
+- [ ] The empty tab was closed in Chromium. The start page of Edge has an address of its own as far as I know; "close the tab" there still has to be tried on Windows
+- [ ] From some made voices short words get one more syllable or a wrong end: "GitHub" as "git harbour", "switch to" as "switched to". Those two still go to the model. The voice in the film (Kokoro `bm_fable`) was chosen because the speech engine hears it well: only "and open" came once as "an open". Never tried with a real person
+- [ ] The judge of the stage counts only videos of which at least 40 pixels are on the screen. With two advertisements on top the second real video shows 34, and then "open the second one" is marked wrong although the right video opened (three times, proven with the pictures). The judge was left as it is; it should know the whole list of the page
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
@@ -303,4 +332,31 @@ Linux cannot open these. Practice pages and a pretend desktop are not the real t
 Node 24 and Git are enough for everything except `native/`. For Rust parts also: Rust (https://rustup.rs) and "Desktop development with C++" from the Visual Studio Build Tools. Without them, push the branch: the cloud can build `native/`.
 
 ## Found on the laptop
-(nothing yet)
+26 Dec 2026, Windows 11 Home 10.0.26300, Node 24.15, one screen at 125%. Code: `origin/main` (`baed03d`) plus the laptop's own commit "Starting Jarvis twice ...", which was put on top (one conflict in `tests/core/db.test.ts`, both tests kept).
+
+**Ran and what came out**
+- `npm run typecheck`: clean. `npm run doctor`: everything that was tested works (nobody moved the mouse, so that line was not tested).
+- `npm test`: stopped by the owner after a few minutes, so there is **no result**.
+- `tests/windows/hands-selftest.ts`: 45 ok, 3 failed, 1 skipped. `tests/windows/hands-attack.ts`: 34 held, 2 marked "got through". `tests/windows/screen-live.ts`: 18 ok, 4 failed, then a crash. `tests/windows/programs-live.ts`: 14 failed, but the run does not count (see the first two points).
+
+**Faults**
+- [ ] **Jarvis works in the owner's own Notepad tabs.** The new Notepad opens with the tabs of last time. "open notepad and type ..." then has a file of the owner in front (here a `.env` with keys), and the failure print of `programs-live.ts` wrote its whole text to the terminal. The file on disk was not changed (date still 4 Dec), but later sentences may have typed into that tab. Jarvis needs a new, empty tab before it types, and the test must never print a document it did not make
+- [ ] `programs-live.ts` hides a Windows Terminal that is in front (`calm()`, made for GitHub's machines) and never shows it again. On the laptop that is the owner's own terminal
+- [ ] `programs-live.ts`, first check: "You used the mouse or keyboard, so I look again first." Most later failures follow from that and from the foreign tab. Seen there and to try again on a clean run: "type twice": "the field shows something else than I typed"; "open calculator and work out 12 plus 30": "The screen did not change" (the same sentence worked in `screen-live.ts`, 891 ms, = 42); Task Manager: `screen_do` says "Step 1 (keys) was not ..." and not "off limits"
+- [ ] `npm test` writes into the owner's real Pictures: `Pictures\Jarvis` ("Burning sky.jpg", "Burning sky (2).jpg", `Sources.txt`) and `Pictures\Jarvis Posters` (five PNG files) appeared during the run and are still there
+- [ ] `screen-live.ts`: Telegram message by name: "I cannot read this window yet." "play kesariya on youtube" and "open youtube": "no browser window came to the front" (after 16 s and 28 s). "signed out is said": `Cannot read properties of undefined (reading 'tell')`. The WhatsApp message check passed but took 58.7 s (2.4 s inside Jarvis)
+- [ ] `screen-live.ts` ends with a crash: `The database connection is not open` in `Gate.open` (`server/core/gate.ts:163`), called from `approval-keys.ts:28` when the helper ends after the database was closed
+- [ ] `hands-selftest.ts`: "server: a step allowed by a rule, and one after a yes": "The screen did not change."
+- [ ] Tests that still expect Office COM to work, while the helper now refuses it (`office_com`): `hands-selftest.ts` "password field, Enter, risky targets refused" and "COM call after approval"; `hands-attack.ts` "Office door: a yes works at all" and "a yes for a new program ..." are printed as HOLE although the helper refused. The tests are old, nothing got through
+
+**Repaired since, on Linux only (26 and 27 Dec). Nothing of it has run on Windows: each line needs one try on the laptop**
+- [ ] Notepad: Jarvis writes only in a new, empty document of its own. A program it started or brought forward owes a new document before the first letter (new by its title and empty by its text, read at the last moment). The Notepad of Windows 11 gets a new tab. Not sure: nothing is typed, and one sentence says why. A document Jarvis did not begin is the owner's: replacing, marking all, saving over, "Don't save" and words of the model ask first, and the question does not repeat its text. The owner's plain "type ..." still goes to the cursor. Try: Notepad with an old tab open, then "open notepad and type hello" (`server/screen/control.ts` `blank`, `tests/fastlane/own-paper.test.ts`)
+- [ ] "open youtube" with the browser already open behind another window: Jarvis now fetches the browser window that got the tab (the title that changed says which; only the real address proves it), also a minimised one, and a browser whose name is not in the list counts when it shows an address field of its own. When Windows keeps another window in front, the sentence says so at once instead of after 16 s. Try: terminal in front, browser open behind it, "open youtube" (`arrived` and `shown` in `server/screen/control.ts`, `tests/fastlane/browser-front.test.ts`)
+- [ ] The Telegram program that gives no readable controls: Jarvis uses the web version and says so, unless the owner asked for the program itself (`tests/fastlane/unreadable-program.test.ts`)
+- [ ] Tests keep out of the real home: every test file gets a home of its own (`tests/home.mjs`), and a write into the real Pictures or Documents turns the run red. Files a run before 27 Dec may have left: `Pictures\Jarvis` and `Pictures\Jarvis Posters`. The owner looks at them and deletes them by hand
+- [ ] Nothing touches the database after the close (the crash at the end of `screen-live.ts`); the `'tell'` error was a fault of that check itself
+- [ ] `npm test` names each file as it ends and what runs now; Ctrl+C still says what passed and failed. `npm run test:quick` is a two minute look
+- [ ] Calculator: a key that landed is not taken for a failure when its figure comes late ("The screen did not change", `tests/fastlane/sum-late.test.ts`)
+- [ ] The Windows scripts on the owner's laptop (`tests/windows`): see `docs/TESTED.md`. They hide and close only their own windows, wait for resting hands, print of foreign windows only a length and a hash, count a refused Office call as right, and end with lines for this file
+
+**Not tried yet:** `npm run app` (own window, icon, start with Windows), a chain of sentences to the real Jarvis with the ChatGPT plan, voice, YouTube with a real song, posters and downloads by sentence, sleep and wake.

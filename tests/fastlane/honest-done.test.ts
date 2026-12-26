@@ -102,7 +102,9 @@ test('text longer than the list shows is read whole: right is done, a wrong end 
     const r = await rig(() => [`fill * = ${long}`, 'done']); try {
       const w = r.d.win('notepad.exe', 'a - Notepad', [r.d.edit('Text editor', before)]), e = w.ctl[0]!; w.focus = e.id;
       if (spoil) { const real = r.d.do.bind(r.d); r.d.do = async (s, m) => { const x = await real(s, m); if (s.some((y) => y.do === 'type')) e.value = e.value!.slice(0, -4) + 'oops'; return x; }; }
+      const yes = autoAnswer(r.app, true); // words of the model for a document of the owner that has text in it: asked first, once, and the question does not repeat that text
       const x = await r.say('fill this window with the story I like'); assert.ok(x.handled, JSON.stringify(x)); assert.equal(x.ok, !spoil, JSON.stringify([x, before.length])); if (spoil) assert.match(x.say ?? '', /Not finished/);
+      assert.equal(yes.length, before ? 1 : 0, JSON.stringify(yes.map((a) => a.preview))); for (const a of yes) { assert.match(a.preview, /a document of yours/); assert.ok(!a.preview.includes('yyyy'), a.preview); }
     } finally { await r.app.close(); }
   }
 });

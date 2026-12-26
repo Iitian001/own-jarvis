@@ -4,7 +4,7 @@
  */
 import type { BrainService, Lane, Look, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
-import { Moved, OWN_APP, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
+import { BROWSERS, Moved, OWN_APP, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
 import { findPlace } from '../screen/find.ts';
 import { lookText } from '../screen/module.ts';
 import { appNames, type Act, type Contact } from './grammar.ts';
@@ -14,8 +14,9 @@ import { pick, sim } from './text.ts';
 import { harmlessProgram } from '../screen/programs.ts';
 import type { Own } from './names.ts';
 import { fieldsMatch, loaded, playHere, type Filled } from './pages.ts';
-import { signedOut, Unsure, Web } from './web.ts';
-import { DeskChat, useDesktopChat } from './desk.ts';
+import { repositoryPath, type WebTask } from './web-tasks.ts';
+import { page, signedOut, Unsure, Web } from './web.ts';
+import { DeskChat, Unreadable, useDesktopChat } from './desk.ts';
 import { Office, officeRefuse, type OfficeAct } from './office.ts';
 import type { ChatApp } from './maps.ts';
 
@@ -61,7 +62,7 @@ export class Job {
   private sure(s: Step): void { const doubt = this.doubt; this.doubt = undefined; if (doubt && ['press', 'type', 'keys', 'scroll', 'drag'].includes(s.do)) throw new Replan(`Not finished: ${doubt}`); }
   private async step(s: Step, by: By): Promise<unknown> {
     if (s.do !== 'type') this.filled = []; // a later step can empty a field; only the typing itself is checked again at the end
-    this.sure(s); this.page = undefined; if (s.do === 'open') this.before = (await this.see1().catch(() => undefined))?.url;
+    this.sure(s); this.page = undefined; if (s.do === 'open') this.before = await this.was();
     const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && /^https?:/i.test(s.url)) this.page = s.url; return f;
   }
   /** Loose typing and keys: see ScreenControl.calm. */
@@ -78,6 +79,80 @@ export class Job {
   /** In the middle of a job: the browser must be at the address before anything else is done. What is on the page is looked at in the end. */
   private async shown(): Promise<void> { if (this.page) this.doubt = await loaded(this.d.control, this.page, this.signal, this.lane, this.before, true); }
 
+  /** One isolated web request. The caller keeps the screen lock across the entire queue. */
+  async webTask(task: WebTask): Promise<string> {
+    this.signal.throwIfAborted();
+    if (task.kind === 'youtube') {
+      await this.use('youtube.search', { q: task.query }, 'owner');
+      // play() already waits for the exact results URL and a stable video.
+      if (task.play) {
+        await this.act({ do: 'play', q: task.query }, 'owner');
+        return this.saidBack!;
+      }
+      const note = await this.confirm();
+      if (note) throw new Unsure(note);
+      return 'Opened the YouTube search.';
+    }
+    if (task.kind === 'result') {
+      this.page = undefined; this.filled = []; this.fromPage = true;
+      return this.web.play('', 'owner', () => this.d.tool('media', { do: 'pause' }), task.nth);
+    }
+    if (task.kind === 'site') {
+      await this.site(task.id, undefined, 'owner');
+      const note = await this.confirm();
+      if (note) throw new Unsure(note);
+      return `Opened ${siteById(task.id)!.name}.`;
+    }
+    let target: string;
+    if (task.kind === 'repository') {
+      await this.step({ do: 'open', url: 'https://github.com/', built: true }, 'owner');
+      const path = await this.web.until('owner', l => {
+        if (l.url !== 'https://github.com/' && l.url !== 'https://github.com/dashboard') return 'Open your signed-in GitHub dashboard first.';
+        const match = repositoryPath(task.name, page(l).all.filter(c => c.role === 'link' && !c.secret).map(c => c.value ?? ''));
+        return match ? { value: match } : `I could not identify a unique ${task.name} repository on your GitHub dashboard.`;
+      });
+      target = 'https://github.com/' + path.value;
+      await this.step({ do: 'open', url: target }, 'model');
+    } else {
+      target = 'https://' + task.host + '/';
+      await this.step({ do: 'open', url: target }, 'owner');
+    }
+    const note = await this.confirm();
+    if (note) throw new Unsure(note);
+    const l = await this.d.control.look('desktop', { run: this.run, signal: this.signal });
+    const current = l.url && new URL(l.url);
+    if (!current || current.protocol !== 'https:' || (task.kind === 'repository'
+      ? current.href.toLowerCase().replace(/\/$/, '') !== target
+      : current.hostname.replace(/^www\./, '') !== task.host.replace(/^www\./, ''))) {
+      throw new Unsure('The page changed. I could not verify the requested address.');
+    }
+    const lines = page(l).all.filter(c => !c.secret && /^(text|heading|statictext)\b/i.test(c.role))
+      .map(c => c.name.trim()).filter(x => x.length > 12);
+    const excerpt = [...new Set(lines)].slice(0, 4).join(' ').slice(0, 420);
+    if (!excerpt) throw new Unsure(`I opened ${target} but could not read its contents.`);
+    this.fromPage = true;
+    return `Visible text from ${target} — “${excerpt}”`;
+  }
+
+  /** The final owner action is immediately checked by confirm(). Only intermediate steps need an extra wait. */
+  /** Gives what did not work, when only the video failed and the rest of the sentence has nothing to do with it. */
+  async ownerActions(acts: Act[]): Promise<string | undefined> {
+    let missed: string | undefined;
+    for (const [index, act] of acts.entries()) {
+      this.signal.throwIfAborted();
+      const next = acts[index + 1];
+      if (act.do === 'use' && (!next || (act.recipe === 'youtube.search' && next.do === 'play'))) {
+        await this.use(act.recipe, act.args, 'owner');
+      } else if (!next && act.do === 'site') {
+        await this.site(act.id, act.q, 'owner');
+      } else {
+        const apart = act.do === 'play' && next && acts.slice(index + 1).every((a) => ['app', 'front', 'site', 'path', 'folder', 'volume'].includes(a.do));
+        await this.act(act, 'owner').catch((e: unknown) => { if (!apart || !(e instanceof Refused) || e.level !== 'now') throw e; missed = e.message; this.fromPage = true; });
+      }
+    }
+    return missed;
+  }
+
   async act(a: Act, by: By): Promise<void> {
     this.signal.throwIfAborted();
     switch (a.do) {
@@ -91,9 +166,14 @@ export class Job {
       case 'name': case 'unname': if (by !== 'owner' || !this.d.own) throw new Refused('block', 'Only you can give names.'); this.saidBack = await this.d.own.change(a, this.run); return;
       case 'tell': this.saidBack = a.text; return;
       case 'playHere': this.filled = []; this.saidBack = await playHere(this.web, this.d.control, { name: a.name, host: a.host, q: a.q, ...(a.id ? { site: this.d.own?.site(a.id) ?? siteById(a.id) } : {}) }, by); this.fromPage = true; this.page = undefined; return;
+      case 'closeEmpty': this.page = undefined; this.saidBack = await this.web.closeEmpty(by); return;
       case 'closeSite': this.page = undefined; this.saidBack = await this.web.close(a.id, by); return;
       case 'play': this.page = undefined; this.filled = []; this.saidBack = await this.web.play(a.q, by, () => this.d.tool('media', { do: 'pause' })); this.fromPage = true; return;
-      case 'chat': this.filled = []; this.saidBack = (a.service === 'teams' || await useDesktopChat(this.d.control, a.service as ChatApp, this.d.prefer)) ? await this.desk.chat(a, by) : await this.web.chat(a as { service: 'whatsapp' | 'telegram'; name: string; text: string }, by); return;
+      case 'chat': { this.filled = []; const web = (): Promise<string> => this.web.chat(a as { service: 'whatsapp' | 'telegram'; name: string; text: string }, by);
+        if (a.service !== 'teams' && !(await useDesktopChat(this.d.control, a.service as ChatApp, this.d.prefer))) { this.saidBack = await web(); return; }
+        // Its program shows nothing that can be read: the web version of the same service does. Not when the owner asked for the program itself, now or as their standing choice: then they hear why it does not work there.
+        try { this.saidBack = await this.desk.chat(a, by); } catch (e) { if (!(e instanceof Unreadable) || a.service === 'teams' || this.d.prefer?.(a.service) === 'app' || new RegExp(`\\b${a.service}(?: desktop)? (?:app|application|program)\\b|\\b${a.service} desktop\\b`, 'i').test(this.ownerText)) throw e; this.saidBack = `The ${e.program} program shows me nothing I can read, so I am using ${e.program} in your browser. ${await web()}`; }
+        return; }
       case 'office': { const no = officeRefuse(this.ownerText); if (no) throw new Refused('block', no); this.filled = []; this.saidBack = await this.office.run(a as OfficeAct, by); return; }
       case 'officeBan': throw new Refused('block', a.why);
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
@@ -103,7 +183,7 @@ export class Job {
       case 'tool': { const r = await this.d.tool(a.name, a.input); if (!r.ok) throw new Refused('now', r.text); this.saidBack = r.text; return; }
       case 'brightness': { const r = await this.d.tool('set_brightness', {}), n = r.ok ? /\d+/.exec(r.text)?.[0] : undefined; if (!n) throw new Refused('now', r.text); return this.act({ do: 'tool', name: 'set_brightness', input: { level: Math.max(0, Math.min(100, +n + a.by)) } }, by); }
       case 'save': return this.save(by);
-      case 'blank': { await this.d.control.landed(this.signal); const l = await this.see1(); if (/\.exe$/i.test(l.app) && /^notepad/i.test(l.app) && !/^\W*untitled/i.test(l.title)) { await this.step({ do: 'keys', chord: 'ctrl+t' }, by); await this.when((n) => /^\W*untitled/i.test(n.title), 3000); } return; }
+      case 'blank': this.filled = []; this.sure({ do: 'keys', chord: 'ctrl+t' }); this.page = undefined; if (this.lane === 'desktop') await this.d.control.blank(this.who(by)); return; // sure of a new, empty document, or nothing is typed
       case 'saveAs': return this.saveAs(a, by);
       case 'newFolder': case 'rename': return this.naming(a, by);
       case 'window': if (a.what === 'close') return this.shut(a, by); await this.step(a, by); return;
@@ -113,7 +193,7 @@ export class Job {
   }
   private async site(id: string, q: string | undefined, by: By): Promise<void> {
     const x = this.d.own?.site(id) ?? siteById(id); if (!x) throw new Replan(`I do not know the site "${id}".`); const url = q ? searchUrl(x, q) : x.url; if (!url) throw new Replan(`${x.name} has no address for a search. Open it and use its search box.`);
-    if (q || this.lane !== 'desktop') await this.step({ do: 'open', url, built: true }, by); else { this.filled = []; this.page = undefined; this.before = (await this.see1().catch(() => undefined))?.url; await this.web.open(id, by); this.page = this.web.opened; }
+    if (q || this.lane !== 'desktop') await this.step({ do: 'open', url, built: true }, by); else { this.filled = []; this.page = undefined; this.before = await this.was(); await this.web.open(id, by); this.page = this.web.opened; }
   }
   private async start(name: string, by: By): Promise<void> {
     const mine = this.d.own?.find(name); if (mine?.url) return this.site(`own:${mine.key}`, undefined, by); if (mine?.target) name = mine.target;
@@ -140,6 +220,8 @@ export class Job {
     }
   }
   private see1(): Promise<Look> { return this.d.control.look(this.lane, { signal: this.signal }); }
+  /** The address in front before a page is opened. Only a browser has one, so no other window is looked at for it: one that cannot be read held this up for 4 s on the laptop. */
+  private async was(): Promise<string | undefined> { if (this.lane === 'desktop') { const w = await this.d.control.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (w && !(f && BROWSERS.test(f.app))) return undefined; } return (await this.see1().catch(() => undefined))?.url; }
   /** Waits until the look fits, or gives undefined. Only a yes or no of it is used. */
   private async when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined> { for (const end = Date.now() + ms; ; await sleep(80, this.signal)) { const l = await this.see1().catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); if (l && ok(l)) return l; if (Date.now() > end) return undefined; await this.d.control.clear(this.signal); } }
   /** Closing is asked of the program. It may want to know what to do with unsaved work, and then nothing is closed yet. */
@@ -156,8 +238,8 @@ export class Job {
   }
   private async saveAs(a: Extract<Act, { do: 'saveAs' }>, by: By): Promise<void> {
     let l = await this.see1(), app = l.app.toLowerCase(), folder = a.folder; if (!folder && /^\W*(untitled|document ?\d*|book ?\d*|presentation ?\d*)( - |$)/i.test(l.title)) folder = 'Documents'; // a new one has no place yet
+    const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`); // asked first, so that no window for saving is left open
     if (!Job.saving(l)) { await this.calm({ do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
-    const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`);
     await this.named({ do: 'type', into: { name: 'File name:' }, text: dir + a.name, replace: true }, by, 5000); await this.named({ do: 'press', at: { name: 'Save', role: 'button' } }, by, 3000);
     const after = await this.when((l) => !Job.saving(l) || l.controls.some((c) => /already exists/i.test(c.name)), 5000); if (!after) throw new Unsure('The window for saving is still open. Please look at what it says.');
     if (/^confirm save as$/i.test(after.title) || after.controls.some((c) => /already exists/i.test(c.name))) {
