@@ -126,6 +126,14 @@ export function announce(name: string, o: { about: string; does: string; /** fal
   say('Text of your own windows and documents is never printed: only its length and a short hash.\n');
 }
 
+/** A line of the script's own material (a path of its temporary folder, the output of a program it started) without the name of the computer, of its owner and of the home folder. */
+export function hide(s: string): string {
+  let t = s.split(os.homedir()).join('[home]').split(os.homedir().replace(/\\/g, '/')).join('[home]').replace(/\b[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+/gi, '[home]'); // the folder first, then the bare names as whole words
+  for (const [x, y] of [[os.hostname(), '[computer]'], [os.userInfo().username, '[owner]']] as const) if (x.length >= 3) t = t.replace(new RegExp(`(?<![A-Za-z0-9])${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'gi'), y);
+  return t;
+}
+/** Windows as they may be printed: the program's name, and the title only of the test's own programs. The other windows are the owner's: a length and a hash. */
+export const wins = (l: readonly { app?: unknown; name?: unknown; title?: unknown }[], ours = /^(jarvis|testapp)(\.exe)?$/i): string => l.map((w) => { const a = String(w.app ?? w.name ?? '?'); return `${a} ${ours.test(a) ? JSON.stringify(w.title ?? '') : sig(String(w.title ?? ''))}`; }).join(' | ') || 'no window';
 export type Row = { name: string; state: 'ok' | 'failed' | 'skipped'; why: string };
 /** Counts the checks of one script and writes the few lines for docs/PLAN.md. */
 export class Tally {
@@ -136,9 +144,9 @@ export class Tally {
   get failed(): number { return this.count('failed'); }
   /** Names of checks and reasons are the script's and Jarvis's own words; what was read from the screen is in them only as a length and a hash. The name of the computer, of its owner and of the home folder never appear. */
   lines(): string[] {
-    const me = os.userInfo().username, hide = (s: string): string => { let t = s.replace(/\s+/g, ' ').trim(); for (const [x, y] of [[os.homedir(), '[home]'], [os.hostname(), '[computer]'], [me, '[owner]']] as const) if (x.length >= 3) t = t.split(x).join(y); t = t.replace(/\b[A-Za-z]:\\Users\\[^\\\s"']+/gi, '[home]'); return t.length > 300 ? `${t.slice(0, 299)}…` : t; };
+    const line = (s: string): string => { const t = hide(s.replace(/\s+/g, ' ').trim()); return t.length > 300 ? `${t.slice(0, 299)}…` : t; };
     const n = this.pauses, head = `${this.script}, ${new Date().toISOString().slice(0, 10)}, ${process.platform === 'win32' ? `Windows ${os.release()}` : os.platform()}: ${this.count('ok')} ${this.good}, ${this.failed} failed, ${this.count('skipped')} skipped${n ? `, paused ${n} time${n === 1 ? '' : 's'} for your mouse or keyboard` : ''}`;
-    return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left for you: ${x}`), ...this.notes.map((x) => `note: ${x}`), '---'].map(hide);
+    return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left for you: ${x}`), ...this.notes.map((x) => `note: ${x}`), '---'].map(line);
   }
   print(): void { console.log(`\n${this.lines().join('\n')}`); }
 }

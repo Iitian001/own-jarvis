@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Hands } from '../../../server/screen/hands.ts';
 import { FakeDesk } from '../../screen/fake-desk.ts';
-import { announce, codes, crashLine, emptyNotepad, keepOff, Mine, MOVED, mover, reason, rest, said, sig, Skip, stepsDone, stepsOff, Tally, through, untouched } from './laptop.ts';
+import { announce, codes, crashLine, emptyNotepad, hide, keepOff, Mine, MOVED, mover, reason, rest, said, sig, Skip, stepsDone, stepsOff, Tally, through, untouched, wins } from './laptop.ts';
 
 const ENV = 'API_KEY=sk-live-0123456789abcdef\nDB_PASSWORD=hunter2 for Sam at 14 Mill Lane';
 
@@ -89,6 +89,12 @@ test('who moved: the hand, another program, or nobody the helper counted', () =>
   assert.equal(mover({ owner: 3, foreign: 1 }, { owner: 5, foreign: 1 }), 'hand'); assert.equal(mover({ owner: 3, foreign: 1 }, { owner: 3, foreign: 4 }), 'program'); assert.equal(mover({ owner: 3, foreign: 1 }, { owner: 3, foreign: 1 }), 'nothing');
   assert.equal(mover({}, {}), 'nothing'); assert.equal(mover({ owner: 1 }, { owner: 2, foreign: 9 }), 'hand'); assert.equal(mover({ owner: 1 }, { err: 'helper_gone' }), 'nothing', 'no helper to ask: nothing is known');
 });
+test('what a script prints of its own material names neither the home folder nor the owner, and of a window only the program', () => {
+  const me = os.userInfo().username, home = os.homedir(), t = hide(`data in ${path.join(home, 'AppData', 'x')} and C:\\Users\\Priya\\AppData\\Local\\Temp\\jarvis smoke, C:/Users/Priya/own-jarvis; started by ${me}.`);
+  assert.ok(!t.includes(home) && !/Priya/.test(t) && (me.length < 3 || !new RegExp(`\\b${me}\\b`).test(t)), t); assert.match(t, /^data in \[home\].* and \[home\]\\AppData\\Local\\Temp\\jarvis smoke, \[home\]\/own-jarvis; started by /); assert.equal(hide('the repo root, 3 of 4'), 'the repo root, 3 of 4'.replace(new RegExp(`\\b${me}\\b`), '[owner]'));
+  const w = wins([{ app: 'jarvis.exe', title: 'Jarvis' }, { app: 'chrome.exe', title: 'Pay Priya 5000 - Bank' }, { name: 'Notepad', title: '.env - Notepad' }]);
+  assert.match(w, /^jarvis\.exe "Jarvis" \| chrome\.exe \[21 letters, #[0-9a-f]{8}\] \| Notepad \[14 letters, #[0-9a-f]{8}\]$/); assert.ok(!/Priya|\.env|Bank/.test(w)); assert.equal(wins([]), 'no window');
+});
 test('a fault outside every check still ends with the summary, and its message is filtered like every other', () => {
   const e = new Error('Two things match: button "Pay Priya 5000"'); e.stack = 'Error: Two things match: button "Pay Priya 5000"\n    at Gate.open (C:\\Users\\Sam\\jarvis\\server\\core\\gate.ts:120:15)\n    at async Object.run (file:///C:/Users/Sam/jarvis/tests/windows/screen-live.ts:95:3)\n    at node:internal/process/task_queues:105:5';
   const line = crashLine(e, ''); /* '': this test file is the running script here, and it holds the message itself */ assert.ok(!/Priya|Sam|Users|5000/.test(line), line); assert.match(line, /server\/core\/gate\.ts:120/); assert.match(line, /tests\/windows\/screen-live\.ts:95/); assert.match(line, /^Two things match: \[\d+ letters/); assert.ok(!line.includes('node:internal'));
@@ -152,7 +158,8 @@ test('every script says how long the hands must rest, and ends with the lines fo
 });
 test('what was made for GitHub\'s machines runs only there', () => {
   const p = text('programs-live.ts'); assert.ok(!/^\s*await calm\(\);/m.test(p) && /if \(process\.env\.CI\) await calm\(\)/.test(p), 'programs-live.ts hides windows on a laptop');
-  for (const f of scripts) for (const l of text(f).split('\n')) if (/Set-DisplayResolution|ChangeDisplaySettings|Stop-Process|taskkill/.test(l) && !/^\s*(\/\/|\*|\/\*)/.test(l)) assert.match(l, /process\.env\.CI|\bpid\b|\.pid\b|mine\b/, `${f} changes the screen or ends programs that may be the owner's: ${l.trim().slice(0, 120)}`);
+  for (const f of scripts) { let open = false, ci = false; // a text over several lines (a PowerShell file) is covered by the line that starts it
+    for (const l of text(f).split('\n')) { if (/Set-DisplayResolution|ChangeDisplaySettings|Stop-Process|taskkill/.test(l) && !/^\s*(\/\/|\*|\/\*)/.test(l) && !(open && ci)) assert.match(l, /process\.env\.CI|\bpid\b|\.pid\b|mine\b/, `${f} changes the screen or ends programs that may be the owner's: ${l.trim().slice(0, 120)}`); if ((l.split('`').length - 1) % 2) { open = !open; ci = open && /process\.env\.CI/.test(l); } } }
 });
 test('no script prints a look, a window title or a question as it stands', () => {
   for (const f of scripts) for (const l of text(f).split('\n')) { if (!/console\.(log|error)\(|\blog\(/.test(l)) continue;
