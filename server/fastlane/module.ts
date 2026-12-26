@@ -14,7 +14,8 @@ import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type 
 import { Macros } from './macros.ts';
 import { nameProblem, Names, target } from './names.ts';
 import { Job, planLines, Unsure } from './plan.ts';
-import { isApp, siteById, SITES, type Choice } from './sites.ts';
+import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
+import { runWebTasks, webTasks } from './web-tasks.ts';
 import { command } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
@@ -75,6 +76,8 @@ export default defineModule({
     const names = new Names(ctx.db), own = { find: (n: string) => names.find(n), site: (id: string) => names.site(id), change: async (a: Extract<Act, { do: 'name' | 'unname' }>, run: RunHandle): Promise<string> => {
       const old = a.do === 'unname' ? names.all().find((o) => o.key === a.key) : names.find(a.name), what = a.do === 'name' ? a.url ?? a.target! : ''; if (a.do === 'unname' && !old) return 'I do not have that name.'; const say = a.do === 'unname' ? `Okay. "${old!.name}" is forgotten.` : `Okay. "${a.name}" is ${what} from now on${old ? `, no longer ${old.url ?? old.target}` : ''}. Say "open ${a.name}".`;
       await ctx.gate.execute({ tool: 'own_name', args: a, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: say }, { runId: run.id, origin: run.origin, labels: run.labels, signal: run.signal }, () => (a.do === 'unname' ? names.remove(a.key) : names.add({ name: a.name, ...(a.url ? { url: a.url } : { target: a.target! }) }))); return say; } };
+    // Bounded, ephemeral context. A follow-up must also match the foreground site.
+    let youtube: { conversation: string; until: number } | undefined;
     let wins: Ctx['open'] = [], winsAt = 0;
     const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
@@ -103,44 +106,78 @@ export default defineModule({
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
-      if (c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
+      let queue = webTasks(o.text);
+      const prior = youtube;
+      youtube = undefined;
+      if (!queue && prior?.conversation === o.conversationId && prior.until > Date.now() && ready()
+        && /^(search for|play) /.test(key) && !/\b(?:on|in|and|then|aur|if|unless)\b/.test(key) && !notPlan(key)) {
+        const front = await c!.look('desktop', { signal: o.signal }).catch(() => undefined);
+        if (onSite(siteById('youtube')!, front?.url)) queue = webTasks('open youtube ' + key);
+      }
+      if (queue) drop();
+      if (queue && !queue.length) return { handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' };
+      if (!queue && c && !c.desktop.knownApps.length && OPENS.test(key) && !notPlan(key) && c.status().state !== 'stopped') await Promise.race([c.programs(LIST_WAIT), new Promise((r) => { o.signal.addEventListener('abort', r, { once: true }); })]);
       o.signal.throwIfAborted(); if (!ready()) {
         drop();
         // A screen job with no hands must say so. Passing it to the chat would look like Jarvis tried and then answered about something else.
         // Only a sentence that is really understood as one: "mujhe kal 7 baje remind karo" ends like a screen order and is none.
-        if (handsOnly(o.text, key)) {
+        if (queue || handsOnly(o.text, key)) {
           const why = c?.status().note ?? (process.platform === 'win32' ? 'Screen control is not ready, so I cannot open or use programs here.' : 'Screen control works on Windows only.');
           return { handled: true, lane: 'instant', say: why, ok: false, ms: ms() };
         }
         return no;
       }
-      if (Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
-      const hit: Hit = instant(o.text, context()), mac = hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
-      const planned = !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!hit && !mac && !planned) { drop(); return no; }
+      if (!queue && Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
+      const hit: Hit = queue ? null : instant(o.text, context()), mac = queue || hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
+      const planned = !queue && !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!queue && !hit && !mac && !planned) { drop(); return no; }
       if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, why: 'unclear', ms: ms() }; }
-      const lane: 'instant' | 'recipe' | 'macro' | 'plan' = hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
+      const lane: 'instant' | 'recipe' | 'macro' | 'plan' = queue ? 'recipe' : hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
+      const reports: string[] = [];
+      let incomplete = false;
       let ok = false, say: string | undefined, why: Exclude<FastResult, { handled: false }>['why'], pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
-        const job = new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = () => new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text: o.text, signal });
+        if (queue) {
+          incomplete = !await runWebTasks(queue, signal, async task => {
+            if (task.kind === 'inspect' && o.source === 'voice') {
+              await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true,
+                args: { host: task.host }, preview: `I heard “${task.host}”. Open this address?` },
+                { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {});
+            }
+            return makeJob().webTask(task);
+          }, line => reports.push(line));
+          signal.throwIfAborted();
+          say = reports.join('\n');
+          saw = run.labels.untrusted;
+          return;
+        }
+        const job = makeJob();
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { for (const a of hit.acts) await job.act(a, 'owner'); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again: ${e.message}`); await plan(); } return; }
+        if (hit?.kind === 'do') { try { await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again: ${e.message}`); await plan(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
       try {
-        const quick = hit?.kind === 'do' && needless(hit.acts);
-        if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass;
+        const quick = !queue && hit?.kind === 'do' && needless(hit.acts);
+        if (quick) await work(run.signal); else await c!.use(run, o.text.slice(0, 80), run.signal, work); ok = !pass && !incomplete;
       } catch (e) {
         if (e instanceof Unsure || e instanceof Replan || e instanceof Refused) saw = run.labels.untrusted;
         why = e instanceof Stopped || e instanceof OwnerMoved || run.signal.aborted ? 'stopped' : e instanceof GateRefused ? (e.code === 'owner' ? 'no' : e.code === 'rule' ? 'refused' : undefined) : e instanceof Refused && e.level !== 'now' ? 'refused' : e instanceof Unsure && (lane === 'plan' ? /\?|do not know|did not understand/ : /\?|do not know/).test(e.message) ? 'unclear' : undefined;
         if (e instanceof Unsure || e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved || e instanceof Stopped) say = e.message; else if (run.signal.aborted) say = 'Stopped.'; else if (e instanceof GateRefused) say = e.code === 'owner' ? 'Okay, I did not do it.' : e.message;
         else { ctx.log.error('[fastlane]', e); if (lane === 'plan') { run.finish('failed', errorText(e)); return no; } say = 'That did not work.'; }
       }
+      if (ok && (queue?.at(-1)?.kind === 'youtube' || (hit?.kind === 'do' && hit.acts.length === 1 && hit.acts[0].do === 'site' && hit.acts[0].id === 'youtube'))) {
+        youtube = { conversation: o.conversationId, until: Date.now() + 90_000 };
+      }
+      if (queue && !ok && say && say !== reports.join('\n')) {
+        say = [...reports, say].join('\n');
+        saw = run.labels.untrusted;
+      }
       if (hit?.kind === 'do' && ['save', 'folder'].includes(hit.tag)) void files.scan(); // so the new name is known at once
       winsAt = 0; // our own step may have changed the windows
       run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return no;
-      c!.time(hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
+      c!.time(queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
     lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text, signal }) });
@@ -149,7 +186,7 @@ export default defineModule({
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
       preview(partial) {
         const c = control(); if (!c) return; if ((STOP.test(partial.trim()) || STOP.test(command(partial))) && c.busy) { c.stop('You said stop.'); return; } c.warm(); if (Date.now() - winsAt > 1500) { winsAt = Date.now(); void windows(); }
-        const key = command(partial); if (key === heard) return; heard = key; if (spec && spec.key !== key) drop(); clearTimeout(timer); if (!ready() || key.split(' ').length < 3 || !PLANISH.test(key) || notPlan(key) || mails(key)) return;
+        const key = command(partial); if (key === heard) return; heard = key; if (spec && spec.key !== key) drop(); clearTimeout(timer); if (!ready() || webTasks(partial) || key.split(' ').length < 3 || !PLANISH.test(key) || notPlan(key) || mails(key)) return;
         timer = setTimeout(() => {
           const brain = ctx.services.tryGet('brain'); if (!brain || spec?.key === key || ctx.safety.state.halted || instant(partial, context()) || macros.match(partial)) return;
           const ctl = new AbortController(), q: string[] = []; let end = false, err: unknown, wake = () => {};

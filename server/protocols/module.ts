@@ -9,6 +9,7 @@ import { GateRefused } from '../core/gate.ts';
 import { HttpError } from '../core/http.ts';
 import { defineModule } from '../core/module.ts';
 import { instant, notPlan, type Ctx } from '../fastlane/grammar.ts';
+import { webTasks } from '../fastlane/web-tasks.ts';
 import { command } from '../fastlane/text.ts';
 import { controlOf } from '../screen/control.ts';
 import { BROWSERS } from '../screen/types.ts';
@@ -83,7 +84,17 @@ create table protocol_runs(id text primary key, protocol_id text not null, start
       const wait = pending.get(o.conversationId); pending.delete(o.conversationId); const d = wait && drafts.get(wait.id);
       if (d && ctx.gate.pending === 0) { if (isNo(o.text)) { drop(d.id); return { say: 'Okay, I did not save it.', ok: true }; } if (isYes(o.text)) { if (!wait.shown) { pending.set(o.conversationId, { id: d.id, shown: true }); return { say: show(d), ok: true }; } await own(o, 'protocol_save', { name: d.name, phrases: d.phrases, steps: d.steps.map((s) => s.text), starts: d.starts.map((s) => s.text) }, `Save ${d.name}`, () => { save(d); }); return { say: `Saved.${d.phrases.length ? ` Say "${d.phrases[0]}" to start it.` : d.starts.length ? ' It starts by itself.' : ' Start it on the Routines page.'}`, ok: true }; } }
       const go = async (p: Protocol): Promise<{ say: string; ok: boolean; labels?: Result['labels'] }> => { if (runner.running(p.id)) return { say: `${p.name} is running already.`, ok: false }; const r = await runner.go(p, { origin: origin(o), conversationId: o.conversationId, signal: o.signal }); return { say: r.run.summary ?? '', ok: r.run.state === 'done', ...(r.labels ? { labels: r.labels } : {}) }; };
-      const x = await around(o.signal, o.text); o.signal.throwIfAborted(); const h = hear(o.text, x, known(), tz()); if (!h) { const p = together(o.text, x); return p && go(p); }
+      // Explicit web requests do not need the installed-program list. Saved phrases retain priority.
+      const web = webTasks(o.text);
+      if (web && !known().length) return undefined;
+      const x = web ? await runner.around(false) : await around(o.signal, o.text);
+      o.signal.throwIfAborted();
+      const h = hear(o.text, x, known(), tz());
+      if (!h) {
+        if (web) return undefined;
+        const p = together(o.text, x);
+        return p && go(p);
+      }
       if (h.do === 'make') { const i = instant(o.text, x), a = i?.kind === 'do' && i.acts.length === 1 ? i.acts[0]! : undefined; if (a?.do === 'name' && a.url) return undefined; } // one name for one address: the fast lane keeps those, and only there
       const offer = (d: ProtocolDraft): { say: string; ok: boolean } => { keep(d); if (d.steps.length) pending.set(o.conversationId, { id: d.id, shown: true }); else drop(d.id); return { say: show(d), ok: d.steps.length > 0 }; }, view = (): void => ctx.bus.emit({ type: 'ui', do: 'open-view', value: 'routines' });
       if (h.do === 'list') { view(); const l = known(); return { say: l.length ? `You have ${l.length}: ${l.map((p) => `${p.name}${p.on ? '' : ' (off)'}`).join(', ')}.` : 'You have no routines yet. Say "when I say work mode, open Chrome and Spotify".', ok: true }; }

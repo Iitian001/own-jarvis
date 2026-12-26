@@ -70,7 +70,7 @@ function sum(s: string): Act | null {
   for (const [r, op] of SIGN) { const m = r.exec(s), a = m && figure(m[1]!.trim()), b = m && figure(m[2]!.trim()); if (a && b) return { do: 'sum', a, op, b }; } return null;
 }
 /** Words that mean the sentence is longer than one literal command. Content that holds them goes to the model. */
-const JOIN = /\b(and then|then|and (send|open|delete|play|close|buy|pay|reply|search|click|email|message|tell)|after that|unless|except|if|aur)\b/;
+const JOIN = /\b(and then|then|and (send|open|delete|play|close|buy|pay|reply|search|click|email|message|tell|check|read|visit)|after that|unless|except|if|aur)\b/;
 /** A second order hidden in the words of a search: "play kesariya and turn the volume up". */
 const MORE = /\band (?:then )?(turn|set|mute|unmute|pause|resume|start|switch|type|press|write|share|post|order|add|scroll|subscribe|like|comment|call|make it|put|lower|raise|increase|decrease|minimi[sz]e|maximi[sz]e)\b/;
 const ASK_BRAIN = /^(how|why|what|when|where|who|which|should|is|are|do not|dont|never|did|does|was|kaise|kyu|kya|mat)\b|\b(dont|do not|never|mat)\b/;

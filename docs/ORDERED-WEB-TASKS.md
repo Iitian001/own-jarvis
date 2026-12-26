@@ -1,0 +1,19 @@
+# Ordered web commands
+
+The web command handler separates explicit YouTube, GitHub and website requests before the normal search and screen planner. It keeps the screen lock through the queue, uses a fresh job for each task and returns numbered results. A page failure can leave independent tasks runnable. Stop, cancellation, a denied approval or losing control of the screen ends the queue.
+
+For example, “Open YouTube play jazz and open GitHub read sample repo and check my portfolio example.org” requests three actions in order.
+
+1. Search YouTube for “jazz” and use the existing player checks.
+2. Look for a unique link to the sample repository on the signed-in GitHub dashboard. Read an excerpt of visible page text. If the repository is missing or ambiguous, report that instead of guessing its owner.
+3. Confirm a spoken domain before opening it. Check the destination and return a short excerpt. This is a page check, not a full website audit.
+
+After opening YouTube, “search for …” or “play …” can use the same site for up to 90 seconds in the same conversation. Jarvis checks the foreground address first. It does not persist this context across restarts.
+
+Explicit web queues skip installed-program discovery. When a final confirmation or a player check already verifies the destination, the job skips the intermediate page wait. The parser has no model round trip. Website load time and the speech engine still affect latency.
+
+## Verification
+
+Run `npm test web-tasks.test grammar.test voice/parts.test`, `npm run typecheck` and `npm run build`. The Linux integration run used the real speech engine with synthetic speech, Git to fetch the private repository, and Chromium to scroll the live portfolio. The names in the spoken compound request were misheard, so the live checks used the original written request. The Git fetch does not exercise the signed-in dashboard.
+
+On Windows, verify the spoken example with a repository visible on the dashboard and a domain you control. Check the YouTube query, playback, GitHub match and portfolio excerpt separately. Repeat with a rejected address confirmation and a stop during playback setup. Then open YouTube, request a search in a separate turn, and repeat after switching to a different site. The cloud run could not verify native Windows control or live YouTube.

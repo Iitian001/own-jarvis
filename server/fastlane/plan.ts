@@ -14,7 +14,8 @@ import { pick, sim } from './text.ts';
 import { harmlessProgram } from '../screen/programs.ts';
 import type { Own } from './names.ts';
 import { fieldsMatch, loaded, playHere, type Filled } from './pages.ts';
-import { signedOut, Unsure, Web } from './web.ts';
+import { repositoryPath, type WebTask } from './web-tasks.ts';
+import { page, signedOut, Unsure, Web } from './web.ts';
 import { DeskChat, useDesktopChat } from './desk.ts';
 import { Office, officeRefuse, type OfficeAct } from './office.ts';
 import type { ChatApp } from './maps.ts';
@@ -77,6 +78,72 @@ export class Job {
   }
   /** In the middle of a job: the browser must be at the address before anything else is done. What is on the page is looked at in the end. */
   private async shown(): Promise<void> { if (this.page) this.doubt = await loaded(this.d.control, this.page, this.signal, this.lane, this.before, true); }
+
+  /** One isolated web request. The caller keeps the screen lock across the entire queue. */
+  async webTask(task: WebTask): Promise<string> {
+    this.signal.throwIfAborted();
+    if (task.kind === 'youtube') {
+      await this.use('youtube.search', { q: task.query }, 'owner');
+      // play() already waits for the exact results URL and a stable video.
+      if (task.play) {
+        await this.act({ do: 'play', q: task.query }, 'owner');
+        return this.saidBack!;
+      }
+      const note = await this.confirm();
+      if (note) throw new Unsure(note);
+      return 'Opened the YouTube search.';
+    }
+    if (task.kind === 'site') {
+      await this.site(task.id, undefined, 'owner');
+      const note = await this.confirm();
+      if (note) throw new Unsure(note);
+      return `Opened ${siteById(task.id)!.name}.`;
+    }
+    let target: string;
+    if (task.kind === 'repository') {
+      await this.step({ do: 'open', url: 'https://github.com/', built: true }, 'owner');
+      const path = await this.web.until('owner', l => {
+        if (l.url !== 'https://github.com/' && l.url !== 'https://github.com/dashboard') return 'Open your signed-in GitHub dashboard first.';
+        const match = repositoryPath(task.name, page(l).all.filter(c => c.role === 'link' && !c.secret).map(c => c.value ?? ''));
+        return match ? { value: match } : `I could not identify a unique ${task.name} repository on your GitHub dashboard.`;
+      });
+      target = 'https://github.com/' + path.value;
+      await this.step({ do: 'open', url: target }, 'model');
+    } else {
+      target = 'https://' + task.host + '/';
+      await this.step({ do: 'open', url: target }, 'owner');
+    }
+    const note = await this.confirm();
+    if (note) throw new Unsure(note);
+    const l = await this.d.control.look('desktop', { run: this.run, signal: this.signal });
+    const current = l.url && new URL(l.url);
+    if (!current || current.protocol !== 'https:' || (task.kind === 'repository'
+      ? current.href.toLowerCase().replace(/\/$/, '') !== target
+      : current.hostname.replace(/^www\./, '') !== task.host.replace(/^www\./, ''))) {
+      throw new Unsure('The page changed. I could not verify the requested address.');
+    }
+    const lines = page(l).all.filter(c => !c.secret && /^(text|heading|statictext)\b/i.test(c.role))
+      .map(c => c.name.trim()).filter(x => x.length > 12);
+    const excerpt = [...new Set(lines)].slice(0, 4).join(' ').slice(0, 420);
+    if (!excerpt) throw new Unsure(`I opened ${target} but could not read its contents.`);
+    this.fromPage = true;
+    return `Visible text from ${target} — “${excerpt}”`;
+  }
+
+  /** The final owner action is immediately checked by confirm(). Only intermediate steps need an extra wait. */
+  async ownerActions(acts: Act[]): Promise<void> {
+    for (const [index, act] of acts.entries()) {
+      this.signal.throwIfAborted();
+      const next = acts[index + 1];
+      if (act.do === 'use' && (!next || (act.recipe === 'youtube.search' && next.do === 'play'))) {
+        await this.use(act.recipe, act.args, 'owner');
+      } else if (!next && act.do === 'site') {
+        await this.site(act.id, act.q, 'owner');
+      } else {
+        await this.act(act, 'owner');
+      }
+    }
+  }
 
   async act(a: Act, by: By): Promise<void> {
     this.signal.throwIfAborted();
