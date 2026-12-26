@@ -121,9 +121,9 @@ export function emptyNotepad(title: string, look: string): { empty: boolean; tab
 export const stepsDone = (head: string): number => (/^(\d+) of \d+ steps done/.test(head) ? +/^(\d+) of/.exec(head)![1]! : Math.max(0, +(/^Step (\d+) /.exec(head)?.[1] ?? 1) - 1));
 
 /** The first words of a script: what it does on the screen, and for about how long mouse and keyboard must rest. */
-export function announce(name: string, o: { about: string; does: string; /** false: it sends no mouse or key input */ hands?: boolean }, say: (line: string) => void = (l) => console.log(l)): void {
+export function announce(name: string, o: { about: string; does: string; /** false: it sends no mouse or key input */ hands?: boolean; /** with hands false: what the owner should still mind, as whole sentences (a window of the test that comes to the front and takes what is typed) */ mind?: string }, say: (line: string) => void = (l) => console.log(l)): void {
   say(`\n${name}: ${o.does} It takes about ${o.about}.`);
-  say(o.hands === false ? 'It does not use the mouse or the keyboard, so you can go on working.' : `Please let mouse and keyboard rest for about ${o.about}. I start when they are still. If you use them in between, I pause, say so, and go on when they rest.`);
+  say(o.hands === false ? `It does not use the mouse or the keyboard${o.mind ? `. ${o.mind}` : ', so you can go on working.'}` : `Please let mouse and keyboard rest for about ${o.about}. I start when they are still. If you use them in between, I pause, say so, and go on when they rest.`);
   say('Text of your own windows and documents is never printed: only its length and a short hash.\n');
 }
 

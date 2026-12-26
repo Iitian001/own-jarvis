@@ -84,7 +84,8 @@ test('the Office door: refused is the right answer, and only a value got through
 
 test('the first words of a script say what it touches and how long the hands must rest', () => {
   const out: string[] = []; announce('x-live.ts', { about: 'three minutes', does: 'Opens Notepad and types in it.' }, (l) => out.push(l)); const a = out.join('\n'); assert.match(a, /x-live\.ts/); assert.match(a, /three minutes/); assert.match(a, /mouse and keyboard/); assert.match(a, /pause/);
-  out.length = 0; announce('y.mjs', { about: 'a minute', does: 'Starts Jarvis.', hands: false }, (l) => out.push(l)); assert.match(out.join('\n'), /does not use the mouse or the keyboard/);
+  out.length = 0; announce('y.mjs', { about: 'a minute', does: 'Starts Jarvis.', hands: false }, (l) => out.push(l)); assert.match(out.join('\n'), /does not use the mouse or the keyboard, so you can go on working\./);
+  out.length = 0; announce('z.ts', { about: 'a minute', does: 'Opens Notepad.', hands: false, mind: 'While Notepad is in front, do not type.' }, (l) => out.push(l)); assert.match(out.join('\n'), /does not use the mouse or the keyboard\. While Notepad is in front, do not type\./); assert.ok(!out.join('\n').includes('go on working'), 'a script whose windows take the keyboard does not promise that');
 });
 
 test('who moved: the hand, another program, or nobody the helper counted', () => {
