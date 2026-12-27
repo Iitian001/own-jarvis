@@ -124,27 +124,35 @@ export class Hand {
   /** Turns the strip into the console, and makes sure of it before anything is pasted. The first time Blender itself has to say so: its search, with the pointer over the strip, must show "Console ▸ Clear Line", which exists nowhere else; pressing it also empties the line. From then on the words in the head of the console are known, and one look at them is enough. */
   private async openConsole(): Promise<void> {
     const h2 = (v: number): number => Math.round(v / 2) * 2, head: Rect = [0, h2(this.h * 0.895), h2(this.w * 0.17), h2(this.h * 0.035)]; await this.aim(this.strip, 5); const a = await this.s.shot(head); this.console = { open: false }; await this.s.tap(['shift+f4']);
-    const known = this.memory.get('console'); let now = a; for (const on = limit(900); on(); await this.s.nap(15)) { const n = await this.s.shot(head); if (known && changed(known.p, n, undefined, 90).n <= 3 && changed(a, n, undefined, 40).n > 30) { this.console.open = true; return; } if (!known && same(now, n) && changed(a, n, undefined, 40).n > 30) break; now = n; }
+    const known = this.memory.get('console'); let now = a; let turned = false; const slow = Date.now() + 4000; for (const on = limit(known ? 2500 : 900); on() || (known && !turned && Date.now() < slow) /* Blender is still drawing something else */; await this.s.nap(15)) { const n = await this.s.shot(head); turned ||= changed(a, n, undefined, 40).n > 30; if (known && changed(known.p, crop(n, known.r), undefined, 90).n <= 3 && changed(a, n, undefined, 40).n > 30) { this.console.open = true; return; } if (!known && same(now, n) && changed(a, n, undefined, 40).n > 30) break; now = n; }
     this.memory.delete('console'); await this.menu(['Console', 'Clear Line'], { at: this.strip }); this.console.open = true; await this.aim(this.strip, 5);
-    let p = await this.s.shot(head); for (const on = limit(1200); on(); ) { await this.s.nap(40); const n = await this.s.shot(head); if (same(p, n)) break; p = n; } if (changed(a, p, undefined, 40).n > 30 && lines(grey(p), { strong: 60 }).length) this.memory.set('console', { at: this.strip, r: head, p });
+    let p = await this.s.shot(head); for (const on = limit(1200); on(); ) { await this.s.nap(40); const n = await this.s.shot(head); if (same(p, n)) break; p = n; } // Only the line with the words: above it is the 3D view and below it what was written in the console, and both change.
+    const l = lines(grey(p), { strong: 60 }).filter((q) => q[1] - q[0] >= 6).sort((x, y) => Math.abs(x[0] + x[1] - p.h) - Math.abs(y[0] + y[1] - p.h))[0]; if (changed(a, p, undefined, 40).n > 30 && l) { const r: Rect = [0, l[0], p.w, l[1] - l[0]]; this.memory.set('console', { at: this.strip, r, p: crop(p, r) }); }
   }
   /** The console only watches. Then F12, over the 3D view, starts the picture. Nothing is said before Blender itself has seen the picture begin and end. */
   private async picture(l: Line): Promise<void> {
-    await this.line({ t: 'look' }); const ask = await this.s.paste(l); let s: Scene | undefined; for (const on = limit(15_000, 20); !s && on(); await this.s.nap(12)) s = await ask(); if (!s) throw new Unseen('Blender’s console did not answer, so I do not know whether it works.', true);
-    await this.shut(); await this.aim(this.view); await this.s.tap(['f12']); const win = await this.s.other(/^Blender Render$/, 4000); s = undefined;
+    const { ask } = await this.send(l); let s: Scene | undefined; await this.shut(); await this.aim(this.view); await this.s.tap(['f12']); const win = await this.s.other(/^Blender Render$/, 4000);
     for (const on = limit(win ? 600_000 : 6000); !s?.picture && on(); await this.s.nap(40)) s = await ask(); if (!s?.picture && !win) return this.render(); /* F12 is another key in this Blender: then by its name */ if (!s?.picture) throw new Unseen('Blender is still working on the picture.', true); this.scene = s;
     if (win) { this.under = undefined; await this.aim([Math.round(this.w * 0.5), Math.round(this.h * 0.55)]); await this.s.tap(['home']); await this.s.nap(60); }
   }
-  private async line(l: Line, hand?: Move[]): Promise<void> {
+  /** Into the console, and Blender's first answer. */
+  private async send(l: Line): Promise<{ ask: () => Promise<Scene | undefined>; s: Scene }> {
     if (!this.console?.open) await this.openConsole(); if (!this.console?.open) throw new Unseen('Blender’s console did not open.'); await this.aim(this.strip, 5);
     const ask = await this.s.paste(l); let s: Scene | undefined; for (const on = limit(15_000, 20); !s && on(); ) { await this.s.nap(12); s = await ask(); }
-    if (!s) throw new Unseen('Blender’s console did not answer, so I do not know whether it worked.', true); this.scene = s; this.console!.was ??= s.was; const ok = right(l, s); if (ok === BYHAND && hand) { await this.shut(); await this.aim(this.view); for (const h of hand) await this.do(h); return; } if (ok !== true) throw new Unseen(ok, true); this.shown = s.view !== 'SOLID';
+    if (!s) throw new Unseen('Blender’s console did not answer, so I do not know whether it worked.', true); this.scene = s; this.console!.was ??= s.was; return { ask, s };
+  }
+  /** For play and save: the first answer says that Blender has it, the second one that it is really so. In between the strip is itself again. */
+  private async late(l: Line, ms: number): Promise<void> {
+    let { ask, s } = await this.send(l); await this.shut(); for (const on = limit(ms); !s.picture && on(); await this.s.nap(20)) s = (await ask()) ?? s; this.scene = s; const ok = right(l, s); if (ok !== true) throw new Unseen(ok, true);
+  }
+  private async line(l: Line, hand?: Move[]): Promise<void> {
+    if (l.t === 'play') return this.late(l, 12_000); if (l.t === 'save') return this.late(l, 30_000); const { s } = await this.send(l), ok = right(l, s); if (ok === BYHAND && hand) { await this.shut(); await this.aim(this.view); for (const h of hand) await this.do(h); return; } if (ok !== true) throw new Unseen(ok, true); this.shown = s.view !== 'SOLID';
   }
   /** The strip becomes again what it was. */
   async shut(): Promise<void> { const c = this.console; if (!c) return; this.console = undefined; if (!c.open) { await this.aim(this.strip, 5); await this.s.tap([BACK['DOPESHEET_EDITOR']!]); await this.aim(this.view); return; } /* never seen as the console: nothing is pasted, the strip gets its usual timeline */ if (!c.was) { const ask = await this.s.paste({ t: 'look' }); for (const on = limit(1500, 20); !c.was && on(); await this.s.nap(12)) c.was = (await ask())?.was; } const k = BACK[c.was ?? '']; if (!k) return; await this.aim(this.strip, 5); await this.s.tap([k]); await this.s.nap(5); }
 
   /** Does something move by itself? */
-  async moving(): Promise<boolean> { const a = await this.s.shot(undefined, true); for (let i = 0; i < 4; i++) { await this.s.nap(120); if (changed(a, await this.s.shot(undefined, true), undefined, 60).n > 12) return true; } return false; }
+  async moving(): Promise<boolean> { let a = await this.s.shot(undefined, true), n = 0; for (let i = 0; i < 12 && n < 3; i++) { await this.s.nap(120); const b = await this.s.shot(undefined, true); if (changed(a, b, undefined, 60).n > 12) n++; a = b; } return n >= 3; /* once can be the step before, still being drawn */ }
   private async play(on: boolean): Promise<void> {
     if ((await this.moving()) === on) return; await this.menu(['View', 'Play Animation']); await this.s.nap(300);
     if ((await this.moving()) !== on) throw new Unseen(on ? 'I pressed play, but nothing moves in Blender. Is there an animation?' : 'I pressed stop, but Blender still moves.', true);

@@ -8,6 +8,7 @@
  * It is for Blender alone: nothing here can press a key in another program.
  */
 import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
 import type { GateAction, RunHandle } from '../../shared/index.ts';
 import type { ModuleContext } from '../core/module.ts';
 import type { Desktop } from '../screen/desktop.ts';
@@ -17,28 +18,32 @@ import { OwnerMoved, Refused, Replan, sleep, Stopped, type Found, type Step, typ
 import type { Rect } from './eyes.ts';
 import { Hand, Taken, Unseen, type Memory, type Seat } from './hand.ts';
 import { readJpeg } from './jpeg.ts';
-import { answer, render, type Line, type Scene } from './lines.ts';
+import { answer, place, render, type Line, type Scene } from './lines.ts';
 import { ours } from './rule.ts';
 import { BACK, script, told, type Move } from './moves.ts';
 
 /** One order. title: in plain words, for the question. done: what is said when all of it was seen to work. ask: something is lost by it, so the owner is always asked. */
 export type Order = { title: string; moves: Move[]; done: string; ask?: { kind: 'delete'; why: string } };
-export type Rig = { desktop: Desktop; hands: HandsApi; gate: ModuleContext['gate']; policy: Policy; /** waits for the owner's hands */ clear(s: AbortSignal): Promise<'owner' | 'question' | false>; quiet(s: AbortSignal): Promise<void>; /** the program a window really belongs to */ identify(f: Found): Promise<Found>; ttlMs: number; /** what was found before in this Blender */ memory: Memory; /** the owner's clipboard; undefined: it holds something that could not be put back (a picture, files) */ clip: Clip; note(run: RunHandle, what: string, ms: number, ok: boolean): void };
+export type Rig = { desktop: Desktop; hands: HandsApi; gate: ModuleContext['gate']; policy: Policy; /** waits for the owner's hands */ clear(s: AbortSignal): Promise<'owner' | 'question' | false>; quiet(s: AbortSignal): Promise<void>; /** the program a window really belongs to */ identify(f: Found): Promise<Found>; ttlMs: number; /** what was found before in this Blender */ memory: Memory; /** the owner's folder for documents, from the computer itself */ documents(): Promise<string | undefined>; /** the owner's clipboard; undefined: it holds something that could not be put back (a picture, files) */ clip: Clip; note(run: RunHandle, what: string, ms: number, ok: boolean): void };
 /** Read and write text. read gives undefined when there is something else in it than text. */
 export type Clip = { read(): Promise<string | undefined>; write(text: string): Promise<void> };
 type Win = { hwnd: number; app: string; title: string; pid?: number; path?: string; rect?: number[]; min?: boolean };
 
 /** Entries that must never be reached without a question, whatever order asks for them: they lose something, load over the scene, run code, or change this Blender for good. `orders.ts` never makes such a move free; this is the second lock. */
 export const GRAVE = /\b(delete|quit|open|revert|recover|new|load|link|append|overwrite|run|script|python|console|install|preferences|save|export|import|clean up|purge|factory|defaults|url|web|manual|unlink|clear all|empty)\b/i;
-const grave = (o: Order): boolean => !!o.ask || o.moves.some((m) => (m.do === 'menu' && GRAVE.test(m.path.join(' ')) && !QUIET.has(m.path.join('|'))) || (m.do === 'save' && !!m.over));
+const grave = (o: Order): boolean => !!o.ask || o.moves.some((m) => (m.do === 'menu' && GRAVE.test(m.path.join(' ')) && !QUIET.has(m.path.join('|'))) || (m.do === 'save' && !!m.over) || !!writes(m)?.over);
 /** They sound like it, but only make something new inside the scene or a new file. */
 const QUIET = new Set<string>(['Object|Convert|Mesh']);
 export const isBlender = (w: { app: string; path?: string }): boolean => /^blender(\.exe)?$/i.test(w.app) && (!w.path || /[\\/]blender(\.exe)?$/i.test(w.path));
 const MAIN = / - Blender( \d|$)|^Blender( \d[\d.]*)?( LTS)?$/, SIDE = /^Blender (File View|Render)$/;
 
+/** The line that writes a file, if this move is one. */
+const writes = (m: Move): Extract<Line, { t: 'save' }> | undefined => (m.do === 'line' && m.line.t === 'save' ? m.line : undefined);
 const FULL = 'Your clipboard holds a picture or files. I need it for a moment for this step in Blender and could not put them back. Copy some text first, then say it again.';
 export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
   if (who.by !== 'owner') throw new Refused('block', 'Only you can give orders in Blender like this.');
+  // Only here a line that writes a file is made: in the owner's own folder for documents. Without one, the way with Blender's window for saving.
+  if (o.moves.some((m) => writes(m))) throw new Refused('block', 'A file is only saved by its name.'); if (o.moves.some((m) => m.do === 'save')) { const folder = await rig.documents().catch(() => undefined); if (folder && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) o = { ...o, moves: o.moves.map((m): Move => { if (m.do !== 'save') return m; const l = { t: 'save' as const, folder, name: m.name, over: !!m.over }; try { place(l); } catch { return m; } return { do: 'line', line: l, hand: [m] }; }) }; }
   // The console needs the clipboard for a moment. A picture or files in it could not be put back: then the way with the hand, if this order has one.
   let code = o.moves.some((m) => m.do === 'line'); if (code && (await rig.clip.read()) === undefined) { if (o.moves.some((m) => m.do === 'line' && !m.hand)) throw new Refused('now', FULL); o = { ...o, moves: o.moves.flatMap((m) => (m.do === 'line' ? m.hand! : [m])) }; code = false; }
   const { run, signal } = who, { desktop: d } = rig, wins = async (): Promise<{ front: number; windows: Win[] }> => (await d.windows()) as unknown as { front: number; windows: Win[] };
@@ -53,7 +58,7 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
   let plain = true; for (const c of chords) plain = judge({ do: 'keys', chord: c }, first) && plain; if (lists.some((l) => l.click)) plain = judge({ do: 'press', at: { x: 1, y: 1 } }, { ...first, role: 'none', name: '', labels: [], opaque: true }) && plain;
   const keys = o.moves.map((m, i) => `${i + 1}. ${told(m)}   [${lists[i]!.keys.map((l) => l.join(' ')).join(' | ')}]`), risky = grave(o), raw = code && !ours(o, who.by) /* text for Blender's console that is not surely our own: the gate treats it as code and always asks */, action = (): GateAction => ({
     tool: 'blender', args: { order: o.title, moves: o.moves }, risk: risky || o.ask || code ? 2 : plain ? 1 : 2, kind: o.ask?.kind ?? (raw ? 'shell' : risky || code ? 'unclear' : plain ? 'local' : 'unclear'), reversible: !risky && !raw, ...(!risky && !o.ask && !raw ? { free: true as const } : {}),
-    preview: [`Blender: ${o.title}`, ...(o.ask ? [o.ask.why] : []), 'These keys, and no others:', ...keys, 'Only in this window of Blender, and only this once. Esc twice stops it.'].join('\n'), steps: o.moves.map((m) => ({ text: told(m) })), binding: JSON.stringify([main.hwnd, main.path ?? '', o.title, lists.map((l) => [l.keys, !!l.click])]),
+    preview: [`Blender: ${o.title}`, ...(o.ask ? [o.ask.why] : []), 'These keys, and no others:', ...keys, 'Only in this window of Blender, and only this once. Esc twice stops it.'].join('\n'), steps: o.moves.map((m) => ({ text: told(m) })), binding: JSON.stringify([main.hwnd, main.path ?? '', o.title, o.moves, lists.map((l) => [l.keys, !!l.click])]),
   });
   let used = false, at = 0; const asks = rig.gate.decide(action(), run.labels, undefined, run.origin).do !== 'run';
   try { return await rig.gate.execute(action(), ctx, async () => {
@@ -61,16 +66,16 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
     const kept = code ? await rig.clip.read() : ''; if (kept === undefined) throw new Refused('now', FULL);
     const seat = new Keys(main, rig, who, wins, judge, mine), hand = new Hand(seat, () => {}, rig.memory);
     try {
-      await hand.ready(o.moves[0]?.do === 'play' || o.moves[0]?.do === 'start', o.moves[0]?.do === 'line');
-      for (const [i, m] of o.moves.entries()) { const t = performance.now(); let ok = false; at = i; seat.allow(lists[i]!); try { await hand.do(m); if (o.moves[i + 1]?.do !== 'line') await hand.shut(); ok = true; } finally { rig.note(run, `Blender: ${told(m)}`, performance.now() - t, ok); } }
-      return o.done;
+      await hand.ready(o.moves[0]?.do === 'play' || o.moves[0]?.do === 'start' || (o.moves[0]?.do === 'line' && o.moves[0].line.t === 'play' && (o.moves[0].line.on || rig.memory.has('console')) /* else Esc stops it first: while the picture runs, the search cannot be read */), o.moves[0]?.do === 'line');
+      for (const [i, m] of o.moves.entries()) { const t = performance.now(); let ok = false; at = i; seat.allow(lists[i]!); const l = writes(m), file = l && place(l), t1 = Date.now(); if (file && !l.over && fs.lstatSync(file, { throwIfNoEntry: false })) throw new Taken(l.name); try { await hand.do(m); if (file) { const s = fs.statSync(file, { throwIfNoEntry: false }); if (!s?.size || s.mtimeMs < t1 - 3000) throw new Unseen(`Blender says it saved, but I do not find the new file ${file}.`, true); } if (o.moves[i + 1]?.do !== 'line') await hand.shut(); ok = true; } finally { rig.note(run, `Blender: ${told(m)}`, performance.now() - t, ok); } }
+      return o.moves.reduce((t, m) => { const l = writes(m); return l ? t.replace(`Saved as ${l.name.replace(/\.blend$/, '')}.`, `Saved as ${l.name.replace(/\.blend$/, '')} in Documents.`) : t; }, o.done);
     } catch (e) {
       await seat.back().catch(() => {}); if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
       if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: [['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] }); await hand.shut().catch(() => {}); throw new Refused('now', e.message); } throw e;
     } finally { if (code) await seat.putBack(kept).catch(() => {}); }
   }, { title: `${o.title[0]!.toUpperCase()}${o.title.slice(1)} in Blender?`, ttlMs: rig.ttlMs, recheck: async () => { if (asks) await rig.quiet(signal); /* only after a question: the owner's hand was just on the mouse. Before every key their hands are looked at anyway */ await fetch(); const now = (await wins()).windows.find((x) => x.hwnd === main.hwnd); if (!now || !isBlender(now)) throw new Replan('That window of Blender is gone.'); return action(); } }); } catch (e) {
     // A file with that name is there. Writing over it is a question of its own, never part of another order.
-    if (!(e instanceof Taken) || o.ask) throw e; const m = o.moves[at]!, rest = o.moves.slice(at + 1); if (m.do !== 'save') throw e;
+    if (!(e instanceof Taken) || o.ask) throw e; const named = (m: Move): Move => (writes(m) && m.do === 'line' ? m.hand![0]! : m), m = named(o.moves[at]!), rest = o.moves.slice(at + 1).map(named); if (m.do !== 'save') throw e;
     await drive({ title: `write over the file "${e.file}"`, moves: [{ ...m, over: true }], done: o.done, ask: { kind: 'delete', why: `There is already a file called "${e.file}". What is in it now will be lost.` } }, who, rig); return rest.length ? drive({ ...o, moves: rest }, who, rig) : o.done;
   }
 }

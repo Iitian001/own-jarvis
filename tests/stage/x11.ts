@@ -35,6 +35,10 @@ export class X11 {
   private async rect(w: number): Promise<Rect | undefined> { const g = Buffer.alloc(8), t = Buffer.alloc(16); g[0] = 14; g.writeUInt32LE(w, 4); t[0] = 40; t.writeUInt32LE(w, 4); t.writeUInt32LE(this.root, 8); const [a, b] = await Promise.all([this.send(g), this.send(t)]); return a && b ? [b.readInt16LE(12), b.readInt16LE(14), a.readUInt16LE(16), a.readUInt16LE(18)] : undefined; }
 
   async active(): Promise<number> { return (await this.nums(this.root, '_NET_ACTIVE_WINDOW'))[0] ?? 0; }
+  /** Does this window really get the keys now? The window manager names the front window a moment before the program has the keyboard; a key in between goes to the window behind. Programs may hold the keyboard with a small window inside their own. */
+  async typesInto(id: number): Promise<boolean> {
+    const q = Buffer.alloc(4); q[0] = 43; let w = (await this.send(q))?.readUInt32LE(8) ?? 0; for (let i = 0; i < 6 && w > 1 && w !== this.root; i++) { if (w === id) return true; const t = Buffer.alloc(8); t[0] = 15; t.writeUInt32LE(w, 4); w = (await this.send(t))?.readUInt32LE(12) ?? 0; } return false;
+  }
   /** Every window, the front one first. */
   async windows(): Promise<{ front: number; list: XInfo[] }> {
     const [front, order, hidden, whole, box] = await Promise.all([this.active(), this.nums(this.root, '_NET_CLIENT_LIST_STACKING'), this.atom('_NET_WM_STATE_HIDDEN'), this.atom('_NET_WM_STATE_FULLSCREEN'), this.atom('_NET_WM_WINDOW_TYPE_DIALOG')]);
@@ -49,9 +53,10 @@ export class X11 {
   /** kind: 2 and 3 a key goes down and up, 4 and 5 a mouse button, 6 the mouse moves. */
   private fake(kind: number, detail: number, x = 0, y = 0): void { const b = Buffer.alloc(36); b[0] = this.test; b[1] = 2; b[4] = kind; b[5] = detail; if (kind === 6) b.writeUInt32LE(this.root, 12); b.writeInt16LE(x, 24); b.writeInt16LE(y, 26); void this.send(b, false); }
   /** The mouse goes there in a short, visible sweep: slower at the end, as a hand does it. */
-  async move(x: number, y: number, ms = 90): Promise<void> { const [a, b] = this.at, n = Math.hypot(x - a, y - b) < 6 ? 1 : Math.max(2, Math.round(ms / 8)); for (let i = 1; i <= n; i++) { const k = 1 - (1 - i / n) ** 3; this.fake(6, 0, Math.round(a + (x - a) * k), Math.round(b + (y - b) * k)); if (i < n) await nap(8); } this.at = [x, y]; }
-  async click(x: number, y: number, button: number, count: number): Promise<void> { await this.move(x, y); await nap(6); for (let i = 0; i < count; i++) { if (i) await nap(60); this.fake(4, button); await nap(8); this.fake(5, button); } await this.sync(); }
-  async drag(a: [number, number], b: [number, number], ms = 260): Promise<void> { await this.move(...a); await nap(20); this.fake(4, 1); await nap(40); await this.move(a[0] + Math.sign(b[0] - a[0]) * 6, a[1] + Math.sign(b[1] - a[1]) * 6, 16); await this.move(b[0], b[1], ms); await nap(40); this.fake(5, 1); await this.sync(); }
+  async move(x: number, y: number, ms = 90): Promise<void> { const [a, b] = this.at, n = ms < 8 || Math.hypot(x - a, y - b) < 6 ? 1 : Math.max(2, Math.round(ms / 8)); for (let i = 1; i <= n; i++) { const k = 1 - (1 - i / n) ** 3; this.fake(6, 0, Math.round(a + (x - a) * k), Math.round(b + (y - b) * k)); if (i < n) await nap(8); } this.at = [x, y]; }
+  async click(x: number, y: number, button: number, count: number): Promise<void> { await this.move(x, y, 0) /* at once, as input::click of the real helper */; await nap(4); for (let i = 0; i < count; i++) { if (i) await nap(60); this.fake(4, button); await nap(8); this.fake(5, button); } await this.sync(); }
+  /** As input::pull of the real helper: there at once, down, `ms` long to the end in steps of 8 ms, up. */
+  async drag(a: [number, number], b: [number, number], ms = 120): Promise<void> { await this.move(...a, 0); this.fake(4, 1); const n = Math.max(4, Math.floor(ms / 8)); for (let i = 1; i <= n; i++) { await nap(ms / n); this.fake(6, 0, Math.round(a[0] + ((b[0] - a[0]) * i) / n), Math.round(a[1] + ((b[1] - a[1]) * i) / n)); } this.at = b; this.fake(5, 1); await this.sync(); }
   /** Letters as real keys. false: this keyboard has no key for one of them, and nothing was typed. */
   async type(text: string): Promise<boolean> { const l = [...text].map((c) => this.keys.get(c.codePointAt(0)!)); if (l.some((k) => !k) || !this.shift) return false; for (const [code, up] of l as [number, boolean][]) { if (up) this.fake(2, this.shift); this.fake(2, code); this.fake(3, code); if (up) this.fake(3, this.shift); await nap(3); } await this.sync(); return true; }
   private lastKey = 0;

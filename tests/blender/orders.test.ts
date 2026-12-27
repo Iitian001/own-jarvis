@@ -1,4 +1,7 @@
 /** Orders for Blender: only Blender's own window gets them, every key belongs to the order, the picture has to say that a step worked, and whatever loses something asks first. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Line } from '../../server/blender/lines.ts';
@@ -14,15 +17,15 @@ import { autoAnswer, testApp } from '../helpers.ts';
 import { ALL } from './samples.ts';
 import { PretendBlender } from './pretend-blender.ts';
 
-type Rig = { d: PretendBlender; few(on: boolean): void; asked: { title: string; preview: string }[]; say(s: string): Promise<{ ok: boolean; say: string }>; order(o: Order, by?: Who['by'], origin?: string): Promise<string> };
+type Rig = { d: PretendBlender; few(on: boolean): void; asked: { title: string; preview: string }[]; documents: string; say(s: string): Promise<{ ok: boolean; say: string }>; order(o: Order, by?: Who['by'], origin?: string): Promise<string> };
 async function on(yes: Parameters<typeof autoAnswer>[1], f: (r: Rig) => Promise<void>, d = new PretendBlender()): Promise<void> {
-  let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
+  const documents = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-blend-')); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
-    const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); c.clip = { read: async () => (d.paper === 'PICTURE' ? undefined : d.paper), write: async (t) => { d.paper = t; } }; ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run();
-    await f({ d, few: (v) => { app.core.settings.ownerPatch({ asks: { few: v } }); }, get asked() { return asks as unknown as Rig['asked']; },
+    const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); c.clip = { read: async () => (d.paper === 'PICTURE' ? undefined : d.paper), write: async (t) => { d.paper = t; } }; c.documents = async () => documents; ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run();
+    await f({ d, documents, few: (v) => { app.core.settings.ownerPatch({ asks: { few: v } }); }, get asked() { return asks as unknown as Rig['asked']; },
       say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; },
       order: async (o, by = 'owner', origin = 'owner') => { const run = ctx.runs.create({ origin } as never); return c.blend(o, { run, signal: new AbortController().signal, by, ownerText: 'x' } as never); } });
-  } finally { await app.close(); }
+  } finally { await app.close(); fs.rmSync(documents, { recursive: true, force: true }); }
 }
 const up: Order = { title: 'move it up 2', done: 'Moved up by 2.', moves: [{ do: 'tool', key: 'g', then: ['z', '2', 'enter'], say: 'move it up 2', path: ['Object', 'Transform', 'Move'] }] };
 
@@ -102,5 +105,18 @@ test('which orders with lines ask: never the owner’s own with fewer questions;
   assert.equal(ours(line(bad), 'owner'), false); assert.equal(ours(dye, 'model'), false); assert.equal(ours({ ...dye, ask: { kind: 'delete', why: 'x' } }, 'owner'), false);
   for (const o of [line(bad), { ...dye, moves: [...dye.moves, ...line(bad).moves] }, { ...dye, moves: [...dye.moves, { do: 'menu', path: ['File', 'Quit'] } as Move] }, { ...dye, ask: { kind: 'delete' as const, why: 'x' } }]) assert.deepEqual(await look(o, true), { asked: 1, ran: 0 }, JSON.stringify(o));
   await on(true, async ({ d, order }) => { await assert.rejects(order(line(bad))); assert.deepEqual(d.ran, [], 'also a yes does not make it one of ours'); });
+});
+test('saving a new file: no question, the file is really there, and the clipboard comes back', async () => {
+  await on(false, async ({ d, say, asked, few, documents }) => { few(true); d.paper = 'mine'; const r = await say('save it as rocket'); assert.ok(r.ok, r.say); assert.match(r.say, /Saved as rocket in Documents/); assert.ok(fs.existsSync(path.join(documents, 'rocket.blend'))); assert.equal(asked.length, 0); assert.equal(d.paper, 'mine'); assert.ok(!d.keys.includes('f3') || !d.did.includes('File Save As...')); assert.equal(d.keys.at(-1), 'shift+f12', 'no console in the file'); });
+  await on(false, async ({ d, say, few, documents }) => { few(true); d.liar = true; const r = await say('save it as rocket'); assert.ok(!r.ok); assert.match(r.say, /do not find the new file/); assert.deepEqual(fs.readdirSync(documents), []); });
+  await on(false, async ({ d, order, few, documents }) => { few(true); await assert.rejects(order(line({ t: 'save', folder: documents, name: 'x.blend', over: false })), /only saved by its name/); assert.deepEqual(d.ran, [], 'nobody hands in a folder of their own'); });
+});
+test('a file with that name is there: a question of its own, about deleting; no: it stays as it was', async () => {
+  for (const yes of [false, true]) await on(yes, async ({ d, say, asked, few, documents }) => { few(true); const f = path.join(documents, 'rocket.blend'); fs.writeFileSync(f, 'old'); const r = await say('save it as rocket'); assert.equal(r.ok, yes, r.say); assert.equal(asked.length, 1); assert.match(asked[0]!.preview, /already a file called "rocket.blend".*will be lost/); assert.equal(fs.readFileSync(f, 'utf8') === 'old', !yes); assert.equal(d.ran.length > 0, yes); });
+  assert.equal(ours(line({ t: 'save', folder: '/x', name: 'a.blend', over: true }), 'owner'), false);
+});
+test('"it plays" is said only when Blender’s frames really run', async () => {
+  await on(false, async ({ d, say, few }) => { few(true); let r = await say('play it'); assert.ok(r.ok, r.say); assert.equal(d.runs, true); assert.ok(!d.keys.includes('esc') || d.ran.length === 1); r = await say('stop the animation'); assert.ok(r.ok, r.say); assert.equal(d.runs, false); });
+  await on(false, async ({ d, say, few }) => { few(true); d.frozen = true; const r = await say('play it'); assert.ok(!r.ok); assert.match(r.say, /nothing moves/); });
 });
 void nothing;

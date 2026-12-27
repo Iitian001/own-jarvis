@@ -3,4 +3,4 @@ import { render } from './lines.ts';
 import type { Order } from './seat.ts';
 
 /** Only the owner's own order, and only values that pass every check of lines.ts: a text comes out of them only through our own templates. Anything else stays kind "shell" and asks. */
-export const ours = (o: Order, by: string): boolean => by === 'owner' && !o.ask && o.moves.every((m) => { if (m.do !== 'line') return true; try { render(m.line, '000000000000'); return true; } catch { return false; } });
+export const ours = (o: Order, by: string): boolean => by === 'owner' && !o.ask && o.moves.every((m) => { if (m.do !== 'line') return true; if (m.line.t === 'save' && m.line.over) return false; /* writing over a file always asks */ try { render(m.line, '000000000000'); return true; } catch { return false; } });

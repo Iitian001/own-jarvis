@@ -1,14 +1,15 @@
 /**
  * Short lines for Blender's own Python Console, for steps that have no sure key, and for asking Blender what is true.
  * Every line is one of the templates below. What is filled in: numbers within limits, and entries of the lists in this file, written here in our own words. Never text: not from a model, not from the screen, not the owner's words, not the name of an object.
- * No line touches files, the network, the operating system, Blender's settings or add-ons, imports anything, deletes an object, saves, opens or quits. Those stay outside and ask as before.
+ * No line touches files, the network, the operating system, Blender's settings or add-ons, imports anything, deletes an object, opens or quits. Those stay outside and ask as before.
+ * One exception, decided on 27 Dec 2026: `save` writes this scene as a new .blend file. Its folder comes from the computer, its name is letters, numbers, space, - and _ only, and seat.ts alone makes it, after a look whether such a file is there already.
  * `render()` is the only way to a text. It checks every value again, so whoever has the values can check the text: same values, same text.
  */
 type V3 = [number, number, number];
 /** Colours by name, as six letters. */
 export const HEX: Record<string, string> = { red: 'E01010', blue: '1040E0', green: '10A020', yellow: 'F0C010', orange: 'F06010', purple: '7020C0', pink: 'F060A0', white: 'F0F0F0', black: '080808', brown: '603010', grey: '808080', 'light blue': '50B0F0', 'dark blue': '081050', 'dark green': '084010', 'dark red': '700808', turquoise: '10B0A0', gold: 'F0B030', silver: 'C0C0C8', skin: 'E0A080', sand: 'D0B070', night: '05081A', /** Blender's own grey of new things */ clay: 'E7E7E7' };
 /** Kinds of surface: metal, rough, glass, glow. */
-export const SURFACE: Record<string, [metal: number, rough: number, glass: number, glow: number]> = { plain: [0, 0.5, 0, 0], shiny: [0, 0.08, 0, 0], metal: [1, 0.2, 0, 0], rough: [0, 0.95, 0, 0], glass: [0, 0.03, 1, 0], glowing: [0, 0.5, 0, 6] };
+export const SURFACE: Record<string, [metal: number, rough: number, glass: number, glow: number]> = { plain: [0, 0.5, 0, 0], shiny: [0, 0.08, 0, 0], metal: [1, 0.2, 0, 0], rough: [0, 0.95, 0, 0], glass: [0, 0.03, 1, 0], glowing: [0, 0.5, 0, 1.5] /* more than that and every colour burns out to white */ };
 export const SHAPE: Record<string, string> = { cube: 'mesh.primitive_cube_add(size=2)', ball: 'mesh.primitive_uv_sphere_add(segments=48,ring_count=24)', cylinder: 'mesh.primitive_cylinder_add(vertices=48)', cone: 'mesh.primitive_cone_add(vertices=48)', roof: 'mesh.primitive_cone_add(vertices=4)', ring: 'mesh.primitive_torus_add()', monkey: 'mesh.primitive_monkey_add()', plane: 'mesh.primitive_plane_add(size=2)', rock: 'mesh.primitive_ico_sphere_add(subdivisions=2)' };
 const LAMP = { sun: 'SUN', point: 'POINT', area: 'AREA', spot: 'SPOT' } as const, VIEW = { solid: 'SOLID', colours: 'MATERIAL', finished: 'RENDERED', lines: 'WIREFRAME' } as const, WHAT = { place: 'location', turn: 'rotation_euler', size: 'scale' } as const;
 const SIDE: Record<string, string> = { top: 'p.normal.z>.9', bottom: 'p.normal.z<-.9', front: 'p.normal.y<-.9', back: 'p.normal.y>.9', left: 'p.normal.x<-.9', right: 'p.normal.x>.9', all: 'True' };
@@ -18,7 +19,7 @@ const FACE = { extrude: [-50, 50], inset: [0.001, 10], bevel: [0.001, 10], subdi
 export type Line =
   | { t: 'look' }
   /** one new thing, in its place, sized, turned (degrees) and coloured */ | { t: 'add'; shape: string; at: V3; size: V3; turn: V3; colour: string; surface: string; smooth: boolean }
-  /** up to four new things at once, so that a whole snowman does not need nine lines */ | { t: 'several'; things: Extract<Line, { t: 'add' }>[] }
+  /** up to twelve new things at once, and the camera on them: a whole rocket is one line, and Blender draws once */ | { t: 'several'; things: Extract<Line, { t: 'add' }>[]; camera?: V3 }
   | { t: 'colour'; colour: string } | { t: 'surface'; surface: string } | { t: 'smooth'; on: boolean }
   | { t: 'show'; as: keyof typeof VIEW } | { t: 'choose'; kind: string; which: 'first' | 'last' }
   | /** at the frame Blender stands on */ { t: 'mark'; what: keyof typeof WHAT } | { t: 'spin'; frames: number; turns: number } | { t: 'frame'; n: number } | { t: 'length'; n: number }
@@ -29,7 +30,9 @@ export type Line =
   | { t: 'round'; steps: number } | { t: 'mirror'; axis: 0 | 1 | 2 } | { t: 'row'; count: number; axis: 0 | 1 | 2; gap: number } | { t: 'thick'; by: number } | { t: 'soft'; by: number } | { t: 'apply' } | { t: 'hole' } | { t: 'join' }
   | { t: 'body'; kind: 'falls' | 'stays' }
   /** watches the picture that the next key starts: the answer comes only when Blender began it and is done with it */ | { t: 'picture'; /** small and with few samples, for a look; the settings come back afterwards */ quick: boolean }
-  /** the camera goes round everything, as an animation */ | { t: 'orbit'; frames: number; turns: number } | /** a sky full of stars, far away */ { t: 'stars'; count: number };
+  /** the camera goes round everything, as an animation */ | { t: 'orbit'; frames: number; turns: number } | /** a sky full of stars, far away */ { t: 'stars'; count: number }
+  /** the answer comes when the number of the frame really runs, or really stands still */ | { t: 'play'; on: boolean }
+  /** this scene as a file, once the strip is no console any more. over: the owner said yes to writing over this very file. */ | { t: 'save'; folder: string; name: string; over: boolean };
 
 /* ---------- the only ways from a value into a line ---------- */
 export class Wrong extends Error { constructor(why: string) { super(`That does not belong in a line for Blender: ${why}.`); this.name = 'Wrong'; } }
@@ -42,6 +45,15 @@ const only = (l: object, keys: string[]): void => { for (const k of Object.keys(
 export const linear = (hex: string): V3 => [0, 2, 4].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return +(v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).toFixed(4); }) as V3;
 const rgba = (c: unknown): string => `(${linear(of(HEX, c, 'colour')).join(',')},1)`;
 const deg = (v: unknown): string => `tuple(radians(a) for a in ${v3(v, -3600, 3600)})`;
+
+/** Where a scene is written: a whole path on this computer, never one of the network. */
+export function place(l: { folder: unknown; name: unknown }): string {
+  if (typeof l.folder !== 'string' || typeof l.name !== 'string' || l.folder.length > 200 || !/^[A-Za-z0-9_][A-Za-z0-9 _-]{0,59}\.blend$/.test(l.name) || / \.blend$|^(con|prn|aux|nul|com\d|lpt\d)\.blend$/i.test(l.name)) throw new Wrong('a name for a file'); const f = (/^[A-Za-z]:[\\/]/.test(l.folder) ? l.folder.replaceAll('\\', '/') : l.folder).replace(/\/+$/, '');
+  if (!/^([A-Za-z]:)?\/[^/]/.test(f) || /[\u0000-\u001f\u007f\\<>"|?*]/.test(f) || f.split('/').some((x, i) => (i > 0 && !x) || /^\.+$/.test(x)) || !f.isWellFormed()) throw new Wrong('a folder'); return `${f}/${l.name}`;
+}
+/** Between quotes of Python: every sign that is not plain goes in by its number, so nothing in a folder's name can end the text. */
+const quoted = (t: string): string => `'${[...t].map((c) => (/[A-Za-z0-9 _.:/()-]/.test(c) ? c : `\\U${c.codePointAt(0)!.toString(16).padStart(8, '0')}`)).join('')}'`;
+const SAVE = (l: Extract<Line, { t: 'save' }>): string => `bpy.ops.wm.save_as_mainfile(filepath=${quoted(place(l))},check_existing=False)`;
 
 /* ---------- the lines ---------- */
 const SOLID = "{'MESH','CURVE','SURFACE','META','FONT'}", SEL = `[o for o in C.selected_objects if o.type in ${SOLID}]`, MESH = "[o for o in C.selected_objects if o.type=='MESH']";
@@ -60,7 +72,7 @@ function body(l: Line): string[] {
   switch (l.t) {
     case 'look': only(l, []); return [];
     case 'add': only(l, ['shape', 'at', 'size', 'turn', 'colour', 'surface', 'smooth']); return [HELP.o, ...DYE, HELP.f, `bpy.ops.${of(SHAPE, l.shape, 'shape')}`, `C.object.location=${v3(l.at, -1000, 1000)}`, `C.object.rotation_euler=${deg(l.turn)}`, `C.object.scale=${v3(l.size, 0.001, 1000)}`, `_c(C.object,${rgba(l.colour)})`, `_f(C.object,${fine(l.surface)})`, polish('C.object', yes(l.smooth))];
-    case 'several': { only(l, ['things']); if (!Array.isArray(l.things) || l.things.length < 1 || l.things.length > 4 || l.things.some((x) => x?.t !== 'add')) throw new Wrong('one to four new things were expected'); const all = l.things.map((x) => body(x)); return [...new Set(all.flatMap((x) => x.slice(0, 6))), ...all.flatMap((x) => x.slice(6))]; } // the first six pieces of "add" are the helpers, the same for each
+    case 'several': { only(l, ['things', 'camera']); if (!Array.isArray(l.things) || l.things.length < 1 || l.things.length > 12 || l.things.some((x) => x?.t !== 'add')) throw new Wrong('one to twelve new things were expected'); const all = l.things.map((x) => body(x)); return [...new Set(all.flatMap((x) => x.slice(0, 6))), ...all.flatMap((x) => x.slice(6)), ...(l.camera === undefined ? [] : body({ t: 'camera', from: l.camera }))]; } // the first six pieces of "add" are the helpers, the same for each
     case 'colour': only(l, ['colour']); return [...DYE, `[_c(o,${rgba(l.colour)}) for o in ${SEL}]`];
     case 'surface': only(l, ['surface']); return [...FINE, `[_f(o,${fine(l.surface)}) for o in ${SEL}]`];
     case 'smooth': only(l, ['on']); return [`[${polish('o', yes(l.on))} for o in ${MESH}]`];
@@ -96,11 +108,13 @@ function body(l: Line): string[] {
       "_k and [(setattr(_k,'location',_o+Matrix.Rotation(_u*i,3,'Z')@_l),setattr(_k.rotation_euler,'z',_a+_u*i),_k.keyframe_insert('location',frame=1+i*(_e-1)/24),_k.keyframe_insert('rotation_euler',frame=1+i*(_e-1)/24)) for i in range(25)]", '_k and (setattr(C.scene,\'frame_end\',_e),C.scene.frame_set(1))', "[setattr(a.spaces.active.region_3d,'view_perspective','CAMERA') for a in C.screen.areas if a.type=='VIEW_3D' and _k]"];
     case 'stars': only(l, ['count']); return [HELP.o, ...DYE, HELP.f, '_r=lambda i,k:(sin(i*k)*43758.5453)%1', // always the same sky
       `_l=[(Vector((cos(a)*sqrt(1-z*z),sin(a)*sqrt(1-z*z),z))*50,.05+.16*_r(i+1,3.17)**3) for i in range(${num(l.count, 10, 1000, true)}) for z,a in [(_r(i+1,12.9898)*2-1,_r(i+1,78.233)*6.2832)]]`, "_d=D.meshes.new('Stars')", '_d.from_pydata([p+Vector(v)*s for p,s in _l for v in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1))],[],[tuple(6*i+j for j in f) for i in range(len(_l)) for f in ((0,2,4),(2,1,4),(1,3,4),(3,0,4),(2,0,5),(1,2,5),(3,1,5),(0,3,5))])', "_o=D.objects.new('Stars',_d)", 'C.collection.objects.link(_o)', `_c(_o,${rgba('white')})`, `_f(_o,${fine('glowing')})`];
+    case 'play': only(l, ['on']); return ['_v=[]', '_a=C.screen', `_a.is_animation_playing!=${yes(l.on)} and bpy.ops.screen.${l.on ? 'animation_play(sync=True)' : 'animation_cancel(restore_frame=False)'}`]; // sync: in the right time, also where drawing is slow
+    case 'save': only(l, ['folder', 'name', 'over']); yes(l.over); place(l); return ['_v=[]', '_z=[]', '_a=C.area'];
     default: throw new Wrong('an unknown line');
   }
 }
 /** What Blender says about itself, on the clipboard: words as numbers (hex), so that no name can look like anything else. */
-const H = '_h=lambda s:s.encode().hex()', TELL = (id: string): string => `setattr(bpy.context.window_manager,'clipboard','|'.join(['JV1','${id}',_h(D.filepath),str(int(D.is_dirty)),C.mode if C.object else 'OBJECT',str(C.scene.frame_current),str(C.scene.frame_end),_w[0],_w[1],_w[2],_b,_t(),_y(),str(int(any(i.type=='RENDER_RESULT' and i.has_data for i in D.images))),';'.join(','.join([_h(o.name),o.type,str(int(o.select_get())),str(int(o==C.view_layer.objects.active)),*['%.4f'%v for v in (*o.location,*o.rotation_euler,*o.scale)],*(['%.4f'%v for v in _q(o)] or ['-']*5),str(int(o.type=='MESH' and len(o.data.polygons)>0 and all(p.use_smooth for p in o.data.polygons))),str(len(o.modifiers)),str(int(bool(o.animation_data and o.animation_data.action))),o.rigid_body.type if o.rigid_body else '-']) for o in C.scene.objects)]))`;
+const H = '_h=lambda s:s.encode().hex()', PIC = "str(int(any(i.type=='RENDER_RESULT' and i.has_data for i in D.images)))", TELL = (id: string, /** the field for "it is done" */ did = PIC): string => `setattr(bpy.context.window_manager,'clipboard','|'.join(['JV1','${id}',_h(D.filepath),str(int(D.is_dirty)),C.mode if C.object else 'OBJECT',str(C.scene.frame_current),str(C.scene.frame_end),_w[0],_w[1],_w[2],_b,_t(),_y(),${did},';'.join(','.join([_h(o.name),o.type,str(int(o.select_get())),str(int(o==C.view_layer.objects.active)),*['%.4f'%v for v in (*o.location,*o.rotation_euler,*o.scale)],*(['%.4f'%v for v in _q(o)] or ['-']*5),str(int(o.type=='MESH' and len(o.data.polygons)>0 and all(p.use_smooth for p in o.data.polygons))),str(len(o.modifiers)),str(int(bool(o.animation_data and o.animation_data.action))),o.rigid_body.type if o.rigid_body else '-']) for o in C.scene.objects)]))`;
 /** Counted before and after: things, faces, light, modifiers, and place, size and turn of the active thing. So a line whose work cannot be seen in one number still has to show that something became different. */
 const COUNT = ["_t=lambda:','.join(str(v) for v in (len(C.scene.objects),sum(len(o.data.polygons) for o in C.scene.objects if o.type=='MESH'),round(sum(o.data.energy for o in C.scene.objects if o.type=='LIGHT'),2),sum(len(o.modifiers) for o in C.scene.objects),*(['%.4f'%v for v in (*C.object.location,*C.object.scale,*C.object.rotation_euler)] if C.object else [])))", '_b=_t()'];
 const SEE = ["_y=lambda:','.join('%.4f'%v for n in (C.scene.world.node_tree.nodes if C.scene.world and C.scene.world.node_tree else []) if n.type=='BACKGROUND' for v in n.inputs[0].default_value[:3])","_w=([a.spaces[1].type for a in C.screen.areas if a==C.area and len(a.spaces)>1]+['-'])[:1]+([a.spaces.active.shading.type for a in C.screen.areas if a.type=='VIEW_3D']+['-'])[:1]+([a.spaces.active.region_3d.view_perspective for a in C.screen.areas if a.type=='VIEW_3D']+['-'])[:1]", "_q=lambda o:(lambda n:[*n.inputs['Base Color'].default_value[:3],n.inputs['Metallic'].default_value,n.inputs['Roughness'].default_value] if n else [])(_n(o.active_material))"];
@@ -109,10 +123,13 @@ const NEVER = /import|__|\bopen\b|exec|eval|compile|globals|getattr|subprocess|\
 /** Undo: the console adds a step of its own after each line, but takes the last one away first when it has the same name ("Console Execute"). With our own step of that name right before it, each line is one step of its own, and one Ctrl+Z takes back one line. */
 /** The one text for these values. `id`: twelve letters made for this one line; the answer carries it. */
 export function render(l: Line, id: string): string {
-  if (!/^[0-9a-f]{12}$/.test(id)) throw new Wrong('its number'); if (!l || typeof l !== 'object') throw new Wrong('no line'); l = JSON.parse(JSON.stringify(l)) as Line; /* plain values that cannot change between the look and the use */ const b = body(l), have = b.includes(HELP.n), quiet = l.t === 'look' || l.t === 'picture' || l.t === 'show' || l.t === 'frame';
+  if (!/^[0-9a-f]{12}$/.test(id)) throw new Wrong('its number'); if (!l || typeof l !== 'object') throw new Wrong('no line'); l = JSON.parse(JSON.stringify(l)) as Line; /* plain values that cannot change between the look and the use */ const b = body(l), have = b.includes(HELP.n), quiet = l.t === 'look' || l.t === 'picture' || l.t === 'show' || l.t === 'frame' || l.t === 'play' || l.t === 'save';
   // The first tick makes the picture small when that was asked, and says that it watches. After the picture everything is as before. All of that happens outside of the undo steps, so no step of undo ever brings the small size back.
-  const seen = TELL(id).replace('str(int(any(i.type', 'str(int(bool(_z) and any(i.type'), busy = "bpy.app.is_job_running('RENDER')", tell = l.t === 'picture' ? [`bpy.app.timers.register(lambda:(_v.append(1),([setattr(*q) for q in _e],${seen}) if len(_v)==1 else None,_z.append(1) if ${busy} else None,.05 if ${busy} or (not _z and len(_v)<160) else ([setattr(*q) for q in _r],${seen})[-1])[-1],first_interval=.01)`] : [TELL(id)];
-  const text = [...(have ? [] : [HELP.n]), H, ...COUNT, ...b, ...(quiet ? [] : ["bpy.ops.ed.undo_push(message='Console Execute')"]), ...SEE, ...tell].join(';'); if (NEVER.test(text) || !/^[\x20-\x7e]+$/.test(text)) throw new Wrong('something that never stands there'); return text;
+  const seen = TELL(id, PIC.replace('int(any(', 'int(bool(_z) and any(')), busy = "bpy.app.is_job_running('RENDER')", ran = l.t === 'play' && l.on ? '_a.is_animation_playing and len(set(_v))>1' : '(not _a.is_animation_playing and len(_v)>3 and len(set(_v[-4:]))==1)';
+  // play and save answer twice: at once, and when it is really so. The scene is written after the console is gone, or the file would open with a console in it; outside of the console's own step, or Blender would call it changed again at once.
+  const late = l.t === 'play' ? `(_v.append(C.scene.frame_current),.05 if len(_v)<200 and not (${ran}) else (${TELL(id, "'1'")} if ${ran} else None,None)[-1])[-1]` : l.t === 'save' ? `(_v.append(1),.02 if _a.type=='CONSOLE' and len(_v)<200 and not _z else (_z.append(1),${SAVE(l)},.02)[-1] if not _z else .02 if D.is_dirty and len(_v)<400 else (${TELL(id, "'1'")},None)[-1])[-1]` /* that it is saved Blender knows a moment after it wrote */ : '';
+  const tell = late ? [TELL(id, "'0'"), `bpy.app.timers.register(lambda:${late},first_interval=.02)`] : l.t === 'picture' ? [`bpy.app.timers.register(lambda:(_v.append(1),([setattr(*q) for q in _e],${seen}) if len(_v)==1 else None,_z.append(1) if ${busy} else None,.05 if ${busy} or (not _z and len(_v)<160) else ([setattr(*q) for q in _r],${seen})[-1])[-1],first_interval=.01)`] : [TELL(id)];
+  const text = [...(have ? [] : [HELP.n]), H, ...COUNT, ...b, ...(quiet ? [] : ["bpy.ops.ed.undo_push(message='Console Execute')"]), ...SEE, ...tell].join(';'); if (NEVER.test(l.t === 'save' ? text.replace(SAVE(l), '') : text) || !/^[\x20-\x7e]+$/.test(text)) throw new Wrong('something that never stands there'); return text;
 }
 
 /* ---------- the answer ---------- */
@@ -127,6 +144,7 @@ export function answer(text: string | undefined, id: string): Scene | undefined 
     return { file: words(p[2]!), dirty: p[3] === '1', mode: p[4]!, frame: Number(p[5]), end: Number(p[6]), was: p[7]!, view: p[8]!, from: p[9]!, before: list(p[10]!), after: list(p[11]!), sky: list(p[12]!), picture: p[13] === '1', things };
   } catch { return undefined; }
 }
+const flat = (p: string): string => (/^[A-Za-z]:/.test(p) ? p.replaceAll('\\', '/').toLowerCase() : p);
 export const NOPICTURE = 'Blender did not begin a picture.';
 /** This line is not for such a case (a thing that hangs on another one, edit mode …). Nothing was changed; the hand can do it. */ export const BYHAND = 'I cannot do that here with a line.';
 /** Did it work? true, or what is wrong, in words for the owner. Only what Blender itself said counts. */
@@ -134,9 +152,9 @@ export function right(l: Line, s: Scene): true | string {
   const on = s.things.filter((o) => o.chosen), act = s.things.find((o) => o.active), solid = on.filter((o) => /^(MESH|CURVE|SURFACE|META|FONT)$/.test(o.type)), near = (a: number | undefined, b: number, by = 0.006): boolean => a !== undefined && Math.abs(a - b) <= by, none = 'Nothing with a surface is selected in Blender.', nope = 'Blender did not take it.', more = (i: number): number => s.after[i]! - s.before[i]!, mesh = on.some((o) => o.type === 'MESH');
   const dyed = (o: Thing | undefined, c: string): boolean => linear(HEX[c]!).every((v, i) => near(o?.colour?.[i], v)), fined = (o: Thing | undefined, k: string): boolean => near(o?.metal, SURFACE[k]![0]) && near(o?.rough, SURFACE[k]![1]);
   switch (l.t) {
-    case 'look': return true; case 'orbit': return !s.things.some((o) => o.type === 'CAMERA') ? 'There is no camera in this scene.' : (s.end === l.frames && s.from === 'CAMERA' && s.things.some((o) => o.type === 'CAMERA' && o.moves)) || nope; case 'stars': return (more(0) === 1 && more(1) === l.count * 8 && s.things.some((o) => /^Stars/.test(o.name) && dyed(o, 'white'))) || nope; case 'picture': return s.picture || NOPICTURE;
+    case 'look': return true; case 'orbit': return !s.things.some((o) => o.type === 'CAMERA') ? 'There is no camera in this scene.' : (s.end === l.frames && s.from === 'CAMERA' && s.things.some((o) => o.type === 'CAMERA' && o.moves)) || nope; case 'stars': return (more(0) === 1 && more(1) === l.count * 8 && s.things.some((o) => /^Stars/.test(o.name) && dyed(o, 'white'))) || nope; case 'picture': return s.picture || NOPICTURE; case 'play': return s.picture || (l.on ? 'I pressed play, but nothing moves in Blender. Is there an animation?' : 'I pressed stop, but Blender still moves.'); case 'save': return (s.picture && !s.dirty && flat(s.file) === flat(place(l))) || 'Blender did not write the file.';
     case 'add': return (more(0) === 1 && !!act && l.at.every((v, i) => near(act.at[i], v)) && dyed(act, l.colour)) || nope;
-    case 'several': return (more(0) === l.things.length && l.things.every((x) => s.things.some((o) => x.at.every((v, i) => near(o.at[i], v)) && x.size.every((v, i) => near(o.size[i], v)) && dyed(o, x.colour) && fined(o, x.surface)))) || nope;
+    case 'several': return (more(0) === l.things.length && l.things.every((x) => s.things.some((o) => x.at.every((v, i) => near(o.at[i], v)) && x.size.every((v, i) => near(o.size[i], v)) && dyed(o, x.colour) && fined(o, x.surface))) && (!l.camera || s.from === 'CAMERA')) || nope;
     case 'colour': return !solid.length ? none : solid.every((o) => dyed(o, l.colour)) || nope; case 'surface': return !solid.length ? none : solid.every((o) => fined(o, l.surface)) || nope;
     case 'smooth': return !mesh ? none : on.every((o) => o.type !== 'MESH' || o.smooth === l.on) || nope;
     case 'show': return s.view === VIEW[l.as] || nope; case 'choose': return (on.length === 1 && act?.chosen && act.name.split('.')[0] === BASE[l.kind]) || `I do not see any ${l.kind} in this scene.`;
@@ -153,7 +171,7 @@ export function right(l: Line, s: Scene): true | string {
 export function told(l: Line): string {
   const at = (v: V3): string => v.map((x) => +x.toFixed(2)).join(', ');
   switch (l.t) {
-    case 'look': return 'look at the scene'; case 'add': return `add a ${l.surface === 'plain' ? '' : `${l.surface} `}${l.colour} ${l.shape} at ${at(l.at)}`; case 'several': return l.things.map(told).join('; '); case 'colour': return `colour it ${l.colour}`; case 'surface': return `make it ${l.surface}`; case 'smooth': return l.on ? 'make it smooth' : 'make it flat'; case 'show': return `show it: ${l.as}`; case 'choose': return `choose the ${l.which} ${l.kind}`;
+    case 'look': return 'look at the scene'; case 'add': return `add a ${l.surface === 'plain' ? '' : `${l.surface} `}${l.colour} ${l.shape} at ${at(l.at)}`; case 'several': return [...l.things.map(told), ...(l.camera ? ['put the camera where it sees everything'] : [])].join('; '); case 'play': return l.on ? 'play the animation' : 'stop the animation'; case 'save': return `${l.over ? 'write over' : 'save as a new file'}: ${place(l)}`; case 'colour': return `colour it ${l.colour}`; case 'surface': return `make it ${l.surface}`; case 'smooth': return l.on ? 'make it smooth' : 'make it flat'; case 'show': return `show it: ${l.as}`; case 'choose': return `choose the ${l.which} ${l.kind}`;
     case 'mark': return `remember its ${l.what} at this moment`; case 'spin': return `turn it ${l.turns} times in ${l.frames} frames`; case 'frame': return `go to frame ${l.n}`; case 'length': return `end the animation at frame ${l.n}`; case 'lamp': return `add a ${l.colour} ${l.kind} light at ${at(l.at)}`; case 'brighter': return `light times ${l.by}`; case 'sky': return `${l.colour} background`; case 'camera': return 'put the camera where it sees everything';
     case 'shift': return `move it by ${at(l.by)}`; case 'scale': return `size times ${at(l.by)}`; case 'turn': return `turn it ${l.deg} degrees about ${'xyz'[l.axis]}`; case 'faces': return `${l.how} the ${l.side} side by ${l.by}`; case 'round': return 'round it off'; case 'mirror': return 'mirror it'; case 'row': return `${l.count} in a row`; case 'thick': return `make it ${l.by} thick`; case 'soft': return `soft edges, ${l.by}`; case 'apply': return 'apply its modifiers'; case 'hole': return 'cut it out of the other one'; case 'join': return 'join them'; case 'body': return l.kind === 'falls' ? 'let it fall' : 'let it stand firm'; case 'orbit': return 'let the camera fly around it'; case 'stars': return `add ${l.count} stars`; case 'picture': return l.quick ? 'make a quick, small picture' : 'make a picture';
   }

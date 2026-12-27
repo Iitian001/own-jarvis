@@ -50,7 +50,7 @@ def label(a):
 
 
 class Window:
-    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None; self.charts = 0; self.area = None; self.at = None
+    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None; self.charts = 0; self.area = None; self.at = None; self.page = None; self.pages = 0
 
     def add(self, a, role, name, b, st, **k):
         c = dict(id=key(a), role=role, name=clean(name), value='', full='', state='', aid='' if 'aid' in k else clean(a.get_accessible_id() or ''), box=b, off=False, enabled=st.contains(S.ENABLED) or st.contains(S.SENSITIVE), focus=st.contains(S.FOCUSED), password=False, readonly=False, hasValue=False, press=False, expand=False, toggle=False, select=False, native=True)
@@ -133,6 +133,33 @@ class Window:
                 i = self.add(c, 'item', n, self.cut([e[0], d[1], e[2], d[3]], clip), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected' if mark else '', aid=n, focus=mark and s.contains(S.FOCUSED)); i['id'] = 690_000_000 + r * 1000 + k; came[i['id']] = ((None, t, r, k), 'item', n)
                 if i['focus']: f = c.get_attributes().get('Formula', ''); self.cell = dict(name=n, formula='=' + f if f and f != i['full'] else i['full'])
 
+    def slide(self, a, n, clip):
+        """The slide that is being worked on. Its fields get the names PowerPoint gives them in its own list of objects ("Title 1"); whether Windows tells the same ones is not proven."""
+        k = 0
+        for i in range(min(n, 60)):
+            c = a.get_child_at_index(i); name = clean(c.get_name()) if c else ''; b = c and box(c)
+            if not b: continue
+            b[1] += self.dy; st = c.get_state_set(); seen = self.cut(b, clip)
+            if name.startswith('PageShape'): self.page = name.split()[-1]; continue
+            k += 1
+            if seen[2] <= 2 or seen[3] <= 2: continue
+            what = 'Title' if name.startswith('PresentationTitle') else 'Subtitle' if name.startswith('PresentationSubtitle') else 'Content Placeholder' if name.startswith('PresentationOutliner') else ''
+            if not what and c.get_role_name() in ('table',): self.add(c, 'list', f'Table {k}', seen, st, aid=''); continue
+            ps = [c.get_child_at_index(j) for j in range(min(40, c.get_child_count()))]; ps = [p for p in ps if p and p.get_role_name() == 'paragraph']
+            if not what and not ps: self.add(c, 'image', f"{'Picture' if 'raphic' in name or 'mage' in name else 'Shape'} {k}", seen, st, aid=''); continue
+            words = [p.get_description().split(' ', 2)[2] if p.get_description().count(' ') > 1 else '' for p in ps]; hint = any(w.startswith('Click to add') for w in words) # the hint of an empty field is not its text
+            self.add(c, 'edit', f"{what or 'TextBox'} {k}", seen, st, full='' if hint else '\r'.join(words), hasValue=True, readonly=False, press=True, aid='', focus=st.contains(S.SELECTED) and any(p.get_state_set().contains(S.FOCUSED) for p in ps), enabled=True)
+
+    def strip(self, a, n, clip):
+        """The small pictures of all slides on the left."""
+        for i in range(min(n, 200)):
+            c = a.get_child_at_index(i); b = c and box(c)
+            if not b: continue
+            b[1] += self.dy; on = c.get_state_set().contains(S.SELECTED); v = self.cut(b, clip)
+            if on: self.page = clean(c.get_name()).split()[-1]
+            if v[2] > 2 and v[3] > 2: self.add(c, 'item', clean(c.get_name()), v, c.get_state_set(), select=True, press=True, state='selected' if on else '', aid='', focus=False)
+        self.pages = n
+
     def walk(self, a, clip, depth=0, inside='', over=None):
         self.at = (a, clip, depth, inside, over, self.dy, self.bars, self.office, self.area)
         st = a.get_state_set(); r = a.get_role_name()
@@ -149,6 +176,8 @@ class Window:
         if r in ('table', 'tree table') and b and inside != 'document spreadsheet':
             if off: return
             return self.rows(a, b, clip)
+        if r == 'document presentation': return self.slide(a, n, clip)
+        if r == 'document frame' and a.get_name() == 'Slides View': return self.strip(a, n, clip)
         if r == 'document spreadsheet': return self.deep(a, n, clip, depth, r)
         if r == 'embedded' and clean(a.get_name()).startswith('OLEShape') and seen and not off: # a chart that lies on a sheet: Excel calls it by its number
             self.charts += 1; self.add(a, 'image', f'Chart {self.charts}', seen, st); return
@@ -251,6 +280,7 @@ def read(m):
         if score > 1 and (not frame or score > frame[0]): frame = (score, t, b)
     screen = [0, 0, 10000, 10000]
     if frame: q.walk(frame[1], q.cut([x, y, w, h], screen) if h > 0 else screen)
+    if q.page and q.pages: q.add(frame[1], 'text', f'Slide {q.page} of {q.pages}', [x, y + h - 24, 70, 22], frame[1].get_state_set(), aid='')['id'] += 200_000_000 # the bar below shows it, and does not tell it
     n = len(q.out)
     for t, b in pops: q.walk(t, b, 1)
     return dict(ctls=q.out, found=bool(frame), pops=len(q.out) - n, **({'letters': q.letters} if q.letters else {}), **({'looks': q.looks} if q.looks else {}), **({'cell': q.cell} if q.cell else {}))
