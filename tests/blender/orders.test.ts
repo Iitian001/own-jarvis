@@ -82,9 +82,10 @@ test('a line in Blender’s console: our own text, checked by Blender’s answer
 test('another window comes in front in the middle of a line: nothing is pasted there', async () => {
   await on(false, async ({ d, order, few }) => { few(true); d.paper = 'mine'; d.before = (k) => { if (k === 'shift+f4') d.win('notepad.exe', 'Untitled - Notepad'); }; await assert.rejects(order(dye), /Another window|did not/); assert.ok(!d.keys.includes('ctrl+v')); assert.deepEqual(d.ran, []); assert.equal(d.paper, 'mine'); });
 });
-test('moving, sizing and turning as a line is proved by numbers; what a line cannot do goes on by hand', async () => {
-  await on(false, async ({ d, say, few }) => { few(true); let r = await say('move it up 2'); assert.ok(r.ok, r.say); r = await say('make it twice as big'); assert.ok(r.ok, r.say); assert.deepEqual([d.things[0]!.at, d.things[0]!.size, d.ran.length], [[0, 0, 2], 2, 2]); assert.ok(!d.keys.includes('g')); });
-  await on(false, async ({ d, say, few }) => { few(true); d.hangs = true; const r = await say('move it up 2'); assert.ok(r.ok, r.say); assert.deepEqual(d.things[0]!.at, [0, 0, 2]); assert.ok(d.keys.includes('g'), 'by hand'); });
+test('moving and sizing go by hand; with "quickly" as a line, proved by numbers; what a line cannot do goes on by hand', async () => {
+  await on(false, async ({ d, say, few }) => { few(true); let r = await say('move it up 2'); assert.ok(r.ok, r.say); assert.deepEqual(d.things[0]!.at, [0, 0, 2]); assert.equal(d.ran.length, 0, 'no console'); assert.ok(d.keys.includes('g')); });
+  await on(false, async ({ d, say, few }) => { few(true); let r = await say('quickly move it up 2'); assert.ok(r.ok, r.say); r = await say('quickly make it twice as big'); assert.ok(r.ok, r.say); assert.deepEqual([d.things[0]!.at, d.things[0]!.size, d.ran.length], [[0, 0, 2], 2, 2]); assert.ok(!d.keys.includes('g')); });
+  await on(false, async ({ d, say, few }) => { few(true); d.hangs = true; const r = await say('quickly move it up 2'); assert.ok(r.ok, r.say); assert.deepEqual(d.things[0]!.at, [0, 0, 2]); assert.ok(d.keys.includes('g'), 'by hand'); });
 });
 test('a new thing with its colour is one line, and all of it is checked', async () => {
   await on(false, async ({ d, say, asked, few }) => { few(true); const r = await say('add a big red ball'); assert.ok(r.ok, r.say); assert.equal(d.ran.length, 1); assert.deepEqual(d.things.at(-1), { kind: 'Sphere', at: [0, 0, 0], size: 2, smooth: true, colour: ['0.7454', '0.0052', '0.0052'] }); assert.equal(asked.length, 0); });

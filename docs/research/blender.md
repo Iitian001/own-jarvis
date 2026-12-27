@@ -2,6 +2,20 @@
 
 What Jarvis can do in the owner's normal Blender (4.x and 5.x), how it knows that a step worked, and what it cannot do. Tried with Blender 4.0.2 and 5.2.6 on Linux with software drawing. **Nothing here has run on Windows yet.**
 
+## Building by hand (27 Dec 2026, unfinished)
+The owner wants to see things built as a person builds them. So this is now the normal way: Shift+A, the numbers in the panel beside the view (N), Shift+D for copies, the colour in the Properties editor. The lines of section 2 below are the second way: when the owner says "quickly", or when a step by hand failed twice, and then Jarvis says so.
+
+| Tried on the real stage (Linux, Blender 4.0.2, software drawing) | Result |
+|---|---|
+| "Open Blender", "Delete the cube", "Build a rocket" (7 parts), spoken | 4 runs in a row right: every part checked by Blender's own data, no console while building. Rocket: 51, 41, 39 and 43 s |
+| The four runs before them | all wrong; each showed a fault that is now fixed |
+
+- Choosing a thing by name ("delete the cube", "select the light") still shows the console for about half a second. Choosing in Blender's list by hand was tried and given up: letters went into the view as commands.
+- Glass and glowing have no way by hand: Jarvis uses a line. The house also uses lines (its roof has no way by hand).
+- Read back: Ctrl+C over each field. Ctrl+Alt+C would copy three at once, but the helper keeps Ctrl+Alt shut for Windows, and that stays so.
+- Not reached: 1.2 s for a part and 15 s for a rocket.
+- Not proven: the whole rocket by hand in Blender 5.2 in one go without help from a line; anything on Windows; things from a plan ("build a castle") are not built yet.
+
 ## How it works
 1. **By hand** (visible, fast): Blender's own keys (G, S, R, Shift+D) and its search (F3). Enter is pressed only when the marked entry says exactly the name that was typed. A number goes out only when the tool has begun. A step counts only when the picture shows it.
 2. **By a line in Blender's own console** for what has no sure key: colour, surface, smooth, light, background, camera, modifiers, whole things, and the picture. The strip at the bottom (timeline) becomes the console with Shift+F4, and the timeline again afterwards. No preference is changed and no add-on is installed.
