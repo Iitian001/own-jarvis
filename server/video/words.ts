@@ -14,12 +14,14 @@ const T = String.raw`((?:\d+:)?\d{1,2}:\d{2}(?:\.\d+)?|(?:second |minute )?\d+(?
 const num = (s: string): number => NUM[s] ?? Number(s);
 function time(s: string): number { if (s.includes(':')) return s.split(':').reduce((a, x) => a * 60 + Number(x), 0); const v = Number.parseFloat(s.replace(/^\D+/, '')); return /^minute|m(?:in\w*)?$/.test(s) ? v * 60 : v; }
 const VIDEO = String.raw`(?:videos?|recordings?|clips?|films?|reels?|movies?)`, CUT = String.raw`(?:cut(?: off| out| away)?|remove|trim(?: off)?|delete|take(?: out| off| away)?|drop|chop(?: off)?)`;
+/** A place on the screen, or how a video there looks or is doing, is never the name of a file: "mute the left video" means what is playing there. */
+const PLACE = /\b(?:left|right|top|bottom|upper|lower|middle|cent(?:er|re)|big(?:ger|gest)?|small(?:er|est)?|large(?:r|st)?|little|tiny|playing|paused|running|current(?:ly)?|open|this|that|these|those|one|other|full ?screen|(?:back|fore)ground|front|back|behind|corner|side|half|window|tab|screen|baa?ye?in?|baa?ya[an]?|daa?ye?in?|daa?ya[an]?|[uo]o?par|nee?che|bee?ch|peeche|piche|aage|saamne|samne|bad[aei]|ch?hot[aei]|chal|chalu|ruk[aei]|ruki|band|ye|yeh|wo|woh|is|us|dusr[aei]|doosr[aei]|wal[aei]|waal[aei])\b|बा[एय]|दा[एय]|ऊपर|नीचे|बीच|पीछे|बड़|छोट|वाल|चल/u;
 /** "my latest video", "the rocket video", "the video called rocket", "rocket.mp4", "it". */
 function which(s: string): string | undefined {
   const t = s.trim().replace(/^(?:of|from|in|on|to|for)\s+/, ''); if (/^(?:it|this|that|this one|that one|isko|usko|ise|use|iska|uska|(?:this|that|the) (?:same )?(?:video|recording|clip|reel))$/.test(t)) return 'it';
   if (new RegExp(`^(?:(?:my|the|meri|mera|mere)\\s+)*(?:latest|newest|last|most recent)\\s+${VIDEO}$`).test(t)) return 'latest';
   const file = /^(?:(?:my|the|video|file)\s+)*(\S.*\.(?:mp4|mkv|mov|webm|avi|wmv))$/.exec(t); if (file) return file[1]!; const called = new RegExp(`^(?:(?:my|the|a)\\s+)*${VIDEO}\\s+(?:called|named)\\s+(.{1,80})$`).exec(t); if (called) return called[1]!;
-  const name = new RegExp(`^(?:(?:my|the|meri|mera)\\s+)+(.{2,60})\\s+${VIDEO}$`).exec(t); return name && !/\b(?:youtube|whatsapp|first|second|other|every|all|new|and|music|song)\b|^(?:last|latest)\b/.test(name[1]!) ? name[1]! : undefined;
+  const name = new RegExp(`^(?:(?:my|the|meri|mera)\\s+)+(.{2,60})\\s+${VIDEO}$`).exec(t); return name && !/\b(?:youtube|whatsapp|first|second|other|every|all|new|and|music|song)\b|^(?:last|latest)\b/.test(name[1]!) && !PLACE.test(name[1]!) ? name[1]! : undefined;
 }
 type Rule = [RegExp, (m: RegExpExecArray) => Partial<Wish> | undefined, /** where the words for the video stand */ (m: RegExpExecArray) => string | undefined];
 const at = (i: number) => (m: RegExpExecArray): string | undefined => m[i], FOR = String.raw`(?:\s+(?:for|in|to)\s+(?:an?\s+|my\s+)?(?:instagram|insta|reels?|shorts?|youtube shorts?|tiktok|status|stories|story|phones?|whatsapp|facebook|instagram reels?|insta reels?|whatsapp status))?`;
@@ -35,7 +37,9 @@ const RULES: Rule[] = [
   [new RegExp(`^(?:${CUT})\\s+(?:all\\s+)?(?:the\\s+)?(?:silences?|pauses|quiet parts|silent parts|gaps)(?:\\s+(?:out))?(?:\\s+(?:of|from|in)\\s+(.+))?$`), () => ({ silence: true }), at(1)],
   [/^(?:speed up|speed)\s+(.+?)(?:\s+(?:by|to|up))*\s+(\d+(?:\.\d+)?)\s*(?:x|times)$/, (m) => ({ speed: Number(m[2]) }), at(1)],
   [/^(?:make|play)\s+(.+?)\s+(\d+(?:\.\d+)?|two|three|four)\s*(?:x|times)\s+(faster|slower)$/, (m) => ({ speed: m[3] === 'slower' ? 1 / num(m[2]!) : num(m[2]!) }), at(1)],
-  [/^(?:mute|(?:take|remove|delete) (?:out )?the (?:sound|audio) (?:out )?(?:of|from))\s+(.+)$/, () => ({ mute: true }), at(1)],
+  // "Mute" alone, or with "it", is about what is playing now, also right after a video was made. So the file has to be named.
+  [/^mute\s+(.+)$/, (m) => (which(m[1]!) === 'latest' || /\.\w{3,4}$|\b(?:called|named)\b/.test(m[1]!) ? { mute: true } : undefined), at(1)],
+  [/^(?:take|remove|delete) (?:out )?the (?:sound|audio) (?:out )?(?:of|from)\s+(.+)$/, () => ({ mute: true }), at(1)],
 ];
 /** The text for a title must stay as it was written, so this one reads the sentence itself. */
 const TEXT = /^(?:please\s+|jarvis,?\s+|can you\s+|could you\s+)*(?:add|put|write|show)\s+(?:the\s+)?(?:text|title|words|line)\s+["“'‘]?(.{1,120}?)["”'’]?\s+(?:at|in|on|to)\s+the\s+(start|beginning|end)(?:\s+(?:of|in|on)\s+(.+?))?[.!]?$/i;
@@ -52,6 +56,8 @@ export function hear(text: string, recent: boolean): Wish | undefined {
   }
   if (out.keep && (out.drop || out.head || out.tail || out.keep[1] <= out.keep[0])) return undefined; if (out.drop && (out.head || out.tail || out.drop[1] <= out.drop[0])) return undefined; if (out.speed !== undefined && (out.speed < 0.25 || out.speed > 16)) return undefined; return done(out, said);
 }
+/** "Make a 25 second reel from this recording": somebody has to choose the moments, so a rule cannot do it. */
+export const needsThought = (text: string): boolean => { const t = text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().replace(POLITE, ''); return !/\?$|\b(?:calls?|chat|meeting)\b/.test(t) && (/^(?:make|create)\s+(?:me\s+)?an?\s+(?:[\p{L}\d-]+\s+){0,5}(?:reel|slideshow|intro|video)\b/u.test(t) || /^(?:turn|make|edit)\s.{1,60}\sinto an?\s+(?:[\p{L}\d-]+\s+){0,3}(?:reel|short|video)\b/u.test(t) || /^.{0,60}\b(?:reel|intro|video)\s+bana(?:o| do| dena)$/u.test(t)); };
 /** The wish as a plan, or a sentence that says why not. `v`: the files that were meant, with their length. */
 export function planOf(w: Wish, v: { path: string; seconds: number }[]): Record<string, unknown> | string {
   const one = v[0]!, base = { ...(w.silence ? { silence: 'cut' } : {}), ...(w.speed ? { speed: w.speed } : {}), ...(w.mute ? { volume: 0 } : {}), ...(w.shape || w.join ? { fit: 'whole' } : {}) }, clip = (from: number, to: number) => ({ type: 'video', file: one.path, ...(from ? { from } : {}), ...(to < one.seconds ? { to } : {}), ...base });
