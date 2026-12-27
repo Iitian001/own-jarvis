@@ -40,7 +40,7 @@ export const SPLITS: Record<string, Step[]> = {
     { say: 'open nasa.gov, bbc.com, openstreetmap.org and Notepad in four corners', typed: true, right: sides(['topleft', NASA, one], ['topright', BBC, one], ['bottomleft', OSM, one], ['bottomright', NOTE]), settle: 15000 },
     { say: 'on the top right open Wikipedia and search for black holes', right: sides(['topleft', NASA], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]), settle: 9000 },
     { say: 'scroll the top left one down', right: sides(['topleft', NASA, moved(NASA)], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]) },
-    { say: 'on the bottom right type call the bank', right: and(sides(['topleft', NASA], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]), typed(/^call the bank/i)) },
+    { say: 'on the bottom right type milk and bread', right: and(sides(['topleft', NASA], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]), typed(/^milk and bread/i)) },
     { say: 'close the bottom left one', right: (n) => is(!n.panes.some((p) => OSM.test(p.url)) && !!at(n, 'topleft') && !!at(n, 'topright') && !!at(n, 'bottomright'), `there are still ${tells(n)}`), settle: 4000 },
     { say: 'make the top left one bigger', right: sides(['left', NASA], ['topright', HOLES], ['bottomright', NOTE]), settle: 4000 },
   ],
