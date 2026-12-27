@@ -6,6 +6,7 @@
 import { instant, type Act, type Ctx } from '../fastlane/grammar.ts';
 import { SITES } from '../fastlane/sites.ts';
 import { clean, sim } from '../fastlane/text.ts';
+import { nameByWords } from './words.ts';
 
 const squash = (s: string): string => clean(s).replace(/[^\p{L}\p{N}]/gu, '');
 export type Choice = { id: string; /** what the grammar takes it as */ run: string; /** what the model reads, and what the owner is told */ about: string };
@@ -23,6 +24,8 @@ export const FIXED: readonly Choice[] = [
   c('set.bluetooth', 'open bluetooth settings', 'open the Bluetooth settings'), c('set.wifi', 'open wifi settings', 'open the WiFi settings'), c('set.display', 'open display settings', 'open the display settings'), c('set.sound', 'open sound settings', 'open the sound settings'),
 ];
 /** The programs and services whose name, or nearly their name, is in the sentence: up to four of them. Only names this laptop knows; a word that sounds like none adds nothing. */
+/** The program or service that is meant when its name and small words are all that was said. */
+export function called(said: string, x: Ctx): Choice | undefined { const n = nameByWords(said, [...new Map([...x.apps, ...SITES.map((s) => s.name)].map((a) => [squash(a), a])).values()]); return n === undefined ? undefined : c(`open:${n}`, `open ${n}`, `open ${n}`); }
 export function named(said: string, x: Ctx): Choice[] {
   const w = said.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), bits: string[] = []; for (let n = 1; n <= 3; n++) for (let i = 0; i + n <= w.length; i++) { const b = w.slice(i, i + n).join(''); if (b.length > 3) bits.push(b); }
   const all = new Map<string, string>(); for (const a of x.apps) all.set(squash(a), a); for (const s of SITES) if (!all.has(squash(s.name))) all.set(squash(s.name), s.name);

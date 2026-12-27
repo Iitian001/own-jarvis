@@ -16,7 +16,7 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
 ## Who works on what now (27 Dec 2026)
-- **Everything is in `main`**, also the repairs after the laptop notes of 26 Dec and the spoken chains. New work starts from `main`. The branch names at the parts below only say where a part came from.
+- **Everything of 27 Dec is in `main`** (joined in `work/fix-all`): one tab, forms, downloads by voice, incognito, split screen, word matching, desktop programs, the speed changes. Still going on in branches of their own: `work/w-apps` (more desktop programs), `work/w-tasks` (more real websites). New work starts from `main`.
 - **Laptop:** the owner tries it, in the order at the end of `docs/TESTED.md`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - GitHub starts no Windows machines (billing) since 25 Dec, 13:33 UTC. What was added since is built and tested on Linux only.
 
@@ -377,7 +377,10 @@ Node 24 and Git are enough for everything except `native/`. For Rust parts also:
 - [ ] Split screen: "open Wikipedia on the left and GitHub on the right", four corners, "swap the sides", "make the left one full screen", "show both again" (`split.ts` knows the words, `sides.ts` runs them). Try: is there a second browser window with no empty tab left; Calculator in a quarter; a video in full screen, then "open Wikipedia on the right"; two monitors
 - [ ] Forms on a page by voice: "write Sam in the name", "fill the form, name ..., email ..., message ...", "click send it" asks first (`page-hand.ts`, `page-words.ts`)
 - [ ] Quicker: an opened page is proven by the title of its window, and a page that still loads is not read again and again (`pages.ts`: `named`, `loaded`, `stood`). A YouTube search went from 4.7 to 2.5 s and "play the first video" from 3.8 to 1.1 s on the stage
-- [ ] Optional picker, off by default: word matching, a model like Jev, or a small local model picks ONE command or ONE real button when no rule knows the sentence, before ChatGPT is asked (`server/pick/`, `docs/research/pick.md`). Measured: right, but no clear gain in speed. Next: teach the word matching more, it costs no time
+- [ ] Word matching, on by default for harmless commands: a sentence no rule knows ("i need a fresh tab", "zara awaaz kam kar do") is taken by its words, in no time, and Jarvis says "I took this as: ...". 90 fresh sentences: 39 of 62 right (24 before), none wrong. Optional, off: a model like Jev or a small local model, and buttons (`server/pick/`, `docs/research/pick.md`). A model was no clear gain in speed
+- [ ] "Download this picture and call it misty hill" saves at once when the owner says it about the page in front; every other download asks as before (`Said` in `server/core/runs.ts`, `tests/media/spoken.test.ts`)
+- [ ] Desktop programs: rename, move, open and add up in folder windows, Word and Notepad (`server/fastlane/works.ts`). On the stage with the programs of Linux behind Windows names; Word itself was never there
+- [ ] Of several maximised windows the front one makes room for a side; from a private window new sides are private too
 - [ ] The buttons of a long question are no longer covered by the "Using your screen" panel in a narrow window (`web/src/hud.css`)
 
 **Needs a change in the Rust helper, so it needs a Windows machine to build on**

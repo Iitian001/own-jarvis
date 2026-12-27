@@ -78,6 +78,13 @@
 | One YouTube tab for open, search, scroll, play, back and search again | 🟡 | Linux, 27 Dec, by voice in a real Chromium on the real YouTube with a stand-in for the Windows helper: 9 of 9, one tab. Never in Chrome or Edge on Windows |
 | Player, tabs, zoom and several orders in one sentence, by voice | 🟡 | Linux, 27 Dec, same stage: 49 of 49 steps, on film. Computer voice; the Hinglish ones were typed |
 | Safety review of the changes of 26 and 27 Dec: 13 holes found and closed | 🟡 | Linux, pretend desk: `paper-holes`, `page-words`, `closed-holes`, `guard-holes`. Nothing of it on Windows |
+| Incognito by voice, and YouTube inside it | 🟡 | Linux, 27 Dec, by voice in a real Chromium: 10 of 10. Never in Chrome, Edge or Firefox on Windows |
+| Split screen: two sides, four corners, swap, full screen, show both again | 🟡 | Linux, 27 Dec, by voice with real pages: 14 of 14 and 6 of 6. Several maximised windows and private sides: pretend desk only. Two monitors: never |
+| A form on a real site by voice, and one real message (allowed by the owner) | 🟡 | Linux, 27 Dec: 4 of 4; the site emptied the form, which it does only when the message was taken |
+| Download a picture from a site by voice, name it, open it | 🟡 | Linux, 27 Dec, isorepublic.com: 7 of 7, a whole picture on the disk. "Save image as" from the menu of the right mouse button does not work yet: the question closes the menu |
+| Desktop programs (folders, Word, Notepad): rename, move, open | 🟡 | Linux, pretend desk, and the programs of Linux behind Windows names. No real Word, Excel or File Explorer |
+| Word matching (on), a model like Jev and a local model (off) | 🟡 | Linux, 27 Dec, pretend desk. First count, 37 commands no rule knew, right: off 0, words 11, like Jev 20, local 14; none wrong; 0.7 s for each command with the model. After making the words better, 90 fresh sentences: 39 of 62 right, none wrong. The real Jev was never tried: it runs only at its maker |
+| Speed: YouTube search 2.5 s, first video 1.1 s, scroll 0.3 s, picture saved 0.8 s | 🟡 | Best runs on the quiet Linux stage, hearing included. The laptop will be different; not measured there |
 
 ## Try these on the laptop, in this order
 1. **Update:** close Jarvis (Ctrl+C), then `git checkout -- package-lock.json`, `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
@@ -99,5 +106,9 @@
 16. **Hands off the mouse, about two minutes:** `node --import tsx tests/windows/hands-selftest.ts` and `node --import tsx tests/windows/screen-live.ts`.
 17. **Camera still:** in the Jarvis window, press the camera button. One photo must land in the composer. The camera light must go off. Send it: Jarvis should see a picture. There must be no live camera view.
 18. **A chain by voice:** say "Hey Jarvis, open YouTube". When it is there, go on without the name: "search for doomsday trailer", "scroll down", "go to the top", "play the first video", "go back", "open the second one", "go back", "search for storm sounds instead", "close the tab". Say each one only when the one before is done. The Talk page writes each sentence the way Jarvis heard it: tell Claude which one was wrong.
+19. **Incognito:** "open incognito", "open YouTube", "search for doomsday trailer". All of it must be in the private window, nothing in the normal one. Once in Chrome, once in Edge.
+20. **Split screen:** "open Wikipedia on the left and GitHub on the right", "on the left search for robots", "swap the sides", "make the left one full screen", "show both again". Then with two maximised windows: "open calculator on the right".
+21. **A form:** open a page with a contact form. "Write Sam in the name", "fill the form, name Sam, email sam at example dot com, message hello", "click send it": it must ask. Press **No**.
+22. **With and without the picker:** Settings, Screen control, "When no rule knows a sentence". Say "i need a fresh tab", "let me see the rest of the page", "zara awaaz kam kar do" once with "Off", once with "Word matching", once with a model (how to start one: `docs/research/pick.md`). Write down which were right and how long each took.
 
 If something fails, copy the text of the message (no passwords, codes or keys) and send it to Claude.
