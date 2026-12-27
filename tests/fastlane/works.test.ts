@@ -50,7 +50,7 @@ test('the cells of a block', () => { assert.deepEqual(cells('A1', 'B2'), ['A1', 
 
 /* ---------- on the pretend desk: the real fast lane, the real gate ---------- */
 type Desk = { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> };
-async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: Desk) => Promise<void>): Promise<void> {
+async function on(yes: Parameters<typeof autoAnswer>[1], set: (d: FakeDesk) => void, f: (r: Desk) => Promise<void>): Promise<void> {
   const d = new FakeDesk(); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
@@ -62,6 +62,15 @@ const menus = (d: FakeDesk): void => {
   const w = d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'hello')]), shut = (): void => { w.ctl = w.ctl.filter((c) => !kids.includes(c)); }, tick = d.btn('Line Numbers', () => { tick.state = tick.state === 'on' ? 'off' : 'on'; d.effects.push(`lines ${tick.state}`); shut(); }, 'checkbox'), kids: Ctl[] = [d.btn('Clear History', () => { d.effects.push('cleared'); shut(); }, 'menuitem'), tick];
   tick.state = 'off'; w.ctl.push(d.btn('View', () => { w.ctl.push(...kids); }, 'menuitem', 8));
 };
+test('the click on "Allow" closes the menu, as every click elsewhere does: it is opened again, and only the very same entry is pressed', async () => {
+  for (const back of ['same', 'other name', 'same name, but new'] as const) {
+    let shut = (): void => {}; const set = (d: FakeDesk): void => {
+      const w = d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'hello')]), make = (name: string): Ctl => d.btn(name, () => { d.effects.push('cleared'); shut(); }, 'menuitem'), first = make('Clear History'); let n = 0, open: Ctl | undefined;
+      shut = () => { w.ctl = w.ctl.filter((c) => c !== open); d.gen++; }; w.ctl.push(d.btn('View', () => { open = !n++ || back === 'same' ? first : make(back === 'other name' ? 'Clear Everything' : 'Clear History'); w.ctl.push(open); }, 'menuitem', 8));
+    };
+    await on(() => { shut(); return true; }, set, async (r) => { const a = await r.say('open the View menu and choose Clear History'); assert.equal(a.ok, back === 'same', `${back}: ${a.say}`); assert.deepEqual(r.d.effects, back === 'same' ? ['cleared'] : []); assert.deepEqual(r.asked, ['Press "Clear History"']); });
+  }
+});
 test('a menu opens at once, and what stands in it asks first; a no presses nothing', async () => {
   await on(true, menus, async (r) => { const a = await r.say('open the View menu and choose Clear History'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['cleared']); assert.deepEqual(r.asked, ['Press "Clear History"']); });
   await on(false, menus, async (r) => { const a = await r.say('open the View menu and choose Clear History'); assert.ok(!a.ok); assert.deepEqual(r.d.effects, []); });

@@ -91,7 +91,7 @@ export function inFront(t: string, raw: string, x: Ctx): Hit | undefined {
 }
 
 /** What the worker needs of the job it belongs to. */
-export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
+export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step, /** opens the menu again when the click on "Allow" closed it */ again?: () => Promise<string>): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
 type P = [number, number];
 const on = (c?: Control): boolean => /\b(on|selected|ticked|checked)\b/.test(c?.role ?? ''), kind = (re: RegExp) => (c: Control): boolean => re.test(c.role), one = (s: string): string => s.replace(/\s+/g, ' ').trim(), still = (e: unknown): void => { if ((e as { code?: string }).code !== 'unchanged') throw e; };
 export class Worker {
@@ -109,16 +109,22 @@ export class Worker {
   private async get(name: string, is: (c: Control) => boolean, what: string, ms = 1500): Promise<Control> {
     for (const end = Date.now() + ms; ; await sleep(50, this.b.signal)) { const l = await this.b.look(), can = l.controls.filter(is), { hit, many } = findControl({ ...l, controls: can }, name); if (hit) return hit; const bare = many ? [] : can.filter((c) => c.name.replace(/\.\w{2,5}$/, '').toLowerCase() === name.toLowerCase()); if (bare.length === 1) return bare[0]!; /* "old plan" for old plan.txt */ if (Date.now() > end) throw many ? new Unsure(`I see more than one "${name}" here. Which one do you mean: ${many.slice(0, 4).join(', ')}?`) : new Replan(`I cannot find ${what} "${name}" on the screen.`); await this.b.control.clear(this.b.signal); }
   }
-  private press(c: Control, more: { button?: 'right'; count?: 2 } = {}): Promise<unknown> { return this.b.step({ do: 'press', at: { ref: c.ref }, ...more }); }
+  private press(c: Control, more: { button?: 'right'; count?: 2 } = {}, again?: () => Promise<Control>): Promise<unknown> { return this.b.step({ do: 'press', at: { ref: c.ref }, ...more }, again && (async () => (await again()).ref)); }
 
-  private async menu(path: string[]): Promise<string> { for (const [i, n] of path.entries()) await this.press(await this.get(n, kind(i ? /^(menuitem|item|radio|checkbox)\b/ : /^(menuitem|button|splitbutton|tab)\b/), i ? 'the menu entry' : 'the menu', i ? 2500 : 1500)); return 'Done.'; }
-  private async right(name: string, pick?: string): Promise<string> { await this.press(await this.get(name, (c) => !/^(window|pane|menubar|toolbar|status)\b/.test(c.role), 'anything called'), { button: 'right' }); if (pick) await this.press(await this.get(pick, kind(/^menuitem\b/), 'the menu entry', 2500)); return 'Done.'; }
+  private async menu(path: string[]): Promise<string> {
+    const find = (i: number): Promise<Control> => this.get(path[i]!, kind(i ? /^(menuitem|item|radio|checkbox)\b/ : /^(menuitem|button|splitbutton|tab)\b/), i ? 'the menu entry' : 'the menu', i ? 2500 : 1500);
+    const go = async (to: number): Promise<Control> => { for (let i = 0; i < to; i++) { const c = await find(i); await this.press(c, {}, i ? () => go(i) : undefined); } return find(to); }, last = path.length - 1; await this.press(await go(last), {}, last ? () => go(last) : undefined); return 'Done.';
+  }
+  private async right(name: string, pick?: string): Promise<string> {
+    const open = async (): Promise<void> => { await this.press(await this.get(name, (c) => !/^(window|pane|menubar|toolbar|status)\b/.test(c.role), 'anything called'), { button: 'right' }); }, entry = (): Promise<Control> => this.get(pick!, kind(/^menuitem\b/), 'the menu entry', 2500);
+    await open(); if (pick) await this.press(await entry(), {}, async () => { await open(); return entry(); }); return 'Done.';
+  }
   private async tick(name: string, want: boolean): Promise<string> {
     const box = kind(/^(checkbox|menuitem|radio)\b/), c = await this.get(name, box, 'a tick box called'); if (on(c) === want) return `${c.name} is ${want ? 'ticked' : 'not ticked'} already.`; await this.press(c);
     const l = await this.b.when((l) => { const n = findControl({ ...l, controls: l.controls.filter(box) }, name).hit; return !n || on(n) === want; }, 1500); if (!l) throw new Unsure(`Not finished: ${c.name} did not change.`); return 'Done.';
   }
   private async choose(item: string, list: string): Promise<string> {
-    const c = await this.get(list, kind(/^combo\b/), 'a list called'); if (one(c.value ?? '').toLowerCase() === item.toLowerCase()) return `${c.name} shows ${c.value} already.`; await this.press(c); await this.press(await this.get(item, kind(/^(item|row|menuitem|listitem)\b/), 'the entry', 2500));
+    const c = await this.get(list, kind(/^combo\b/), 'a list called'); if (one(c.value ?? '').toLowerCase() === item.toLowerCase()) return `${c.name} shows ${c.value} already.`; const entry = (): Promise<Control> => this.get(item, kind(/^(item|row|menuitem|listitem)\b/), 'the entry', 2500); await this.press(c); await this.press(await entry(), {}, async () => { await this.press(await this.get(list, kind(/^combo\b/), 'a list called')); return entry(); });
     const now = await this.b.when((l) => one(l.controls.find((x) => kind(/^combo\b/)(x) && x.name === c.name)?.value ?? item).toLowerCase().includes(item.toLowerCase()), 1500); if (!now) throw new Unsure(`Not finished: ${c.name} shows something else.`); return 'Done.';
   }
   /** With the arrow keys, which every slider knows. How far one press goes is measured, never assumed. */
