@@ -14,6 +14,8 @@ export type SessionDeps = {
   options(): { wakeWord: boolean; speakReplies: boolean };
   /** Words so far, only once we know they are meant for us. */
   onPartial?(text: string): void;
+  /** these words are an order of their own, to be done after or beside the one that is at work */
+  another?(text: string): boolean;
   /** Someone is talking to us: warm the connection up. */
   onAddressed?(): void;
   /** What was really said aloud, for an honest history. */
@@ -146,7 +148,7 @@ export class VoiceSession {
     } else if (action === 'awake') { this.cancel('interrupted'); this.listen(); }
     else if (action === 'command') {
       const p = this.reply; // the thought went on just after we started thinking: answer the whole of it
-      const joined = p?.user && !p.parts.length && this.d.now() - p.endedAt < 2500 ? `${p.user} ${cmd}` : cmd;
+      const joined = p?.user && !p.parts.length && !this.d.another?.(cmd) /* an order of its own while the first is being done */ && this.d.now() - p.endedAt < 2500 ? `${p.user} ${cmd}` : cmd;
       this.cancel('new request'); void this.respond(joined, this.d.brain);
     }
   }

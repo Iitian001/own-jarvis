@@ -31,6 +31,8 @@ class Truth {
   }
   async text(): Promise<{ title: string; text: string } | undefined> { const d = await this.tools(); await this.pages(); const s = [...this.on.values()].at(-1); if (!d || !s) return undefined; const r = await d.value<string>(s, `JSON.stringify({title:document.title,text:document.querySelector('textarea')?.value??''})`, 1500); return r ? (JSON.parse(r) as { title: string; text: string }) : undefined; }
   async ask<T>(js: string): Promise<T | undefined> { const d = await this.tools(), l = await this.pages(), i = l.findIndex((x) => x.v === 'visible'), s = i < 0 ? undefined : [...this.on.values()]; if (!d || !s) return undefined; for (const x of s) if ((await d.value<string>(x, 'document.visibilityState', 1000)) === 'visible') return d.value<T>(x, js, 2000); return undefined; }
+  /** The same question to every page of it. */
+  async all(js: string): Promise<string[]> { const d = await this.tools(); if (!d) return []; await this.pages(); return (await Promise.all([...this.on.values()].map((x) => d.value<string>(x, js, 1500)))).filter((x): x is string => !!x); }
   close(): void { this.line?.close(); }
 }
 
@@ -81,11 +83,20 @@ export class Stage {
   readonly opened: string[] = [];
   private opens(): void {
     const bin = path.join(this.work, 'bin'), list = path.join(this.work, 'opened'); fs.mkdirSync(bin); fs.writeFileSync(list, ''); fs.writeFileSync(path.join(bin, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${list}'\n`, { mode: 0o755 }); const was = [process.env.PATH, process.env.DISPLAY]; process.env.PATH = `${bin}:${was[0]}`; process.env.DISPLAY = this.screen.name;
-    const t = setInterval(() => { for (const f of fs.readFileSync(list, 'utf8').split('\n').filter(Boolean).slice(this.opened.length)) { this.opened.push(f); if (!this.real?.shows(f)) void this.viewer.open(`--app=${pathToFileURL(f).href}`); /* a window with the picture and its name, as Photos shows it: no address bar */ } }, 60); this.ends.push(() => { clearInterval(t); process.env.PATH = was[0]; if (was[1] === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = was[1]; });
+    const t = setInterval(() => { for (const f of fs.readFileSync(list, 'utf8').split('\n').filter(Boolean).slice(this.opened.length)) { this.opened.push(f); if (!this.real?.shows(f)) void this.viewer.open(`--app=${this.framed(f)}`); } }, 60); this.ends.push(() => { clearInterval(t); process.env.PATH = was[0]; if (was[1] === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = was[1]; });
   }
   /** Something of the page on show in the browser, read past Jarvis. */
   async page<T>(js: string): Promise<T | undefined> { return this.truth.ask<T>(js); }
   /** The words of Jarvis's own window, as the owner sees them. */
+  /** One file as Photos or a player shows it: its name as the title and nothing of the stage's own folders. The title gets its "ready" mark only when the picture, the clip or the paper is really there, and `viewed` tells that. */
+  private framed(f: string): string {
+    const name = path.basename(f), u = pathToFileURL(f).href, t = JSON.stringify(name), page = path.join(this.work, `view-${++this.views}.html`), css = 'position:fixed;inset:0;width:100%;height:100%;border:0;object-fit:contain';
+    const inner = /\.(jpe?g|png|webp|gif)$/i.test(f) ? `<img src="${u}" style="${css}" onload="ok()">` : /\.(mp4|webm|mov|mkv)$/i.test(f) ? `<video src="${u}" style="${css}" autoplay muted loop onplaying="ok()"></video>` : `<iframe src="${u}" style="${css};background:#fff" onload="ok()"></iframe>`;
+    fs.writeFileSync(page, `<!doctype html><meta charset="utf-8"><title></title><body style="background:#111"><script>document.title=${t.replace(/</g, '\\u003c')};function ok(){document.body.dataset.ready=document.title}</script>${inner}`); return pathToFileURL(page).href;
+  }
+  private views = 0; private glass?: Truth;
+  /** Names of the files that stand in the viewer and are really shown there. */
+  async viewed(): Promise<string[]> { if (!this.opened.length) return []; this.glass ??= new Truth(this.viewer); return this.glass.all(`document.body?.dataset.ready??''`); }
   async shown(): Promise<string> { return (await this.jarvis.tools!.value<string>(this.jarvis.tabs[0]!.session, `document.body.innerText`)) ?? ''; }
   /** A real click on a button of Jarvis's window, as soon as it can be pressed. */
   async press(name: string): Promise<boolean> {
@@ -131,5 +142,5 @@ export class Stage {
   private async told(w: XWin | undefined, name: (w: XWin) => string): Promise<Partial<Seen>> {
     if (!w || !this.progs.some((p) => p.desk && p.owns?.(w))) return {}; const r = await this.real!.read(w).catch(() => undefined); return r ? { desk: { app: name(w), title: r.title ?? w.title, text: r.ctls.filter((c) => c.role === 'document' || (c.role === 'edit' && /^text editor$/i.test(c.name))).map((c) => c.full).join('\n'), items: r.ctls.map((c) => ({ role: c.role, name: c.name, value: c.full, state: c.state })) } } : {};
   }
-  async close(): Promise<void> { this.truth.close(); this.note.close(); this.hands.close(); for (const f of this.ends.reverse()) await Promise.resolve(f()).catch(() => {}); this.browser.close(); for (const p of this.progs) p.chrome?.close(); await nap(400); await this.screen.close(); await fs.promises.rm(this.work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {}); }
+  async close(): Promise<void> { this.truth.close(); this.glass?.close(); this.note.close(); this.hands.close(); for (const f of this.ends.reverse()) await Promise.resolve(f()).catch(() => {}); this.browser.close(); for (const p of this.progs) p.chrome?.close(); await nap(400); await this.screen.close(); await fs.promises.rm(this.work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {}); }
 }

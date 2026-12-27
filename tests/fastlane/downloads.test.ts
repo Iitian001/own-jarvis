@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { direct, type Want } from '../../server/fastlane/direct-words.ts';
+import { defineModule, type ModuleContext } from '../../server/core/module.ts';
 import fastlane from '../../server/fastlane/module.ts';
 import tools from '../../server/tools/module.ts';
 import { rig as brainRig } from '../brain/rig.ts';
@@ -29,4 +30,13 @@ test('it is found by its time, renamed with its kind kept, moved, and put back',
     put('setup.exe', 1); x = await say('open the last download'); assert.equal(q.length, 1, 'a program that came from the internet is never started without a question'); assert.equal(x.ok, false); assert.equal(x.why, 'no');
     put('film.mp4.crdownload', 0); x = await say('open the last download'); assert.match(x.say, /not finished/);
   } finally { await r.end(); }
+});
+test('"rename it" right after a download in the browser means that file; an old one, a half one or two at once is no guess', { timeout: 60_000 }, async () => {
+  let ctx!: ModuleContext; const r = await brainRig({ extra: [tools, fastlane, defineModule({ id: 'peek', register(c) { ctx = c; } })] }), n = (): number => ctx.db.prepare('select count(*) from tool_calls where name=?').pluck().get('move_file') as number, q = autoAnswer(r.app, true), dir = path.join(home, 'Downloads'), signal = new AbortController().signal, say = (text: string) => ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c2', source: 'typed', signal }) as unknown as Promise<{ handled: boolean; ok?: boolean; say?: string }>;
+  const only = (...l: [string, number][]): void => { for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f)); for (const [f, ago] of l) { fs.writeFileSync(path.join(dir, f), 'made up'); const t = Date.now() / 1000 - ago; fs.utimesSync(path.join(dir, f), t, t); } };
+  ctx.db.prepare("insert or ignore into conversations(id,title,created,updated) values('c2','t',0,0)").run();
+  try {
+    for (const l of [[], [['clip-1.mp4', 900]], [['a.mp4', 5], ['b.mp4', 8]], [['c.mp4.crdownload', 1], ['d.mp4', 30]]] as [string, number][][]) { only(...l); assert.equal((await say('rename it to big waterfall')).handled, false, JSON.stringify(l)); } assert.equal(n(), 0); assert.equal(q.length, 0);
+    only(['clip-1.mp4', 20], ['old.mp4', 4000]); const x = await say('rename it to big waterfall'); assert.ok(x.ok, x.say); assert.deepEqual(fs.readdirSync(dir).sort(), ['big waterfall.mp4', 'old.mp4']); assert.equal(q.length, 1, 'the question names the file'); assert.match(q[0]!.preview, /clip-1\.mp4/); assert.ok((await say('move it to Documents')).ok); assert.ok(fs.existsSync(path.join(home, 'Documents', 'big waterfall.mp4')));
+  } finally { q.off(); await r.end(); }
 });
