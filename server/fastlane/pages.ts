@@ -103,8 +103,11 @@ export async function reallyHolds(c: ScreenControl, l: Look, want: Filled, signa
 /** After typing: look again. A mismatch is not finished, and the step is not typed again. */
 export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: AbortSignal, lane: Lane): Promise<void> {
   if (!filled.length) return;
-  for (const end = Date.now() + 1500; ; await sleep(60, signal)) {
+  // A page that is still empty is late, not different: a program that was only just opened can take seconds to show the first words. They went there already, so nothing is typed again.
+  const empty = async (l: Look): Promise<boolean> => { for (const w of filled) for (const f of meant(l, w)) if ((f.value ?? (lane === 'desktop' && /^document\b/.test(f.role) ? await c.whole(f, lane, signal, true) : '') ?? '?').trim()) return false; return true; };
+  for (let end = Date.now() + 1500, late = false; ; await sleep(60, signal)) {
     const l = await c.look(lane, { signal }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
+    if (Date.now() > end && !late && (await empty(l))) { late = true; end += 2500; }
     if (Date.now() > end) throw new Unsure('Not finished: the field shows something else than I typed.');
   }
 }

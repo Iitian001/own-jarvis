@@ -34,7 +34,7 @@ export const KINDS: Kind[] = [
 const AIDS: Record<string, Record<string, string>> = { 'winword.exe': { 'Font Size': 'FontSize', Bold: 'Bold', Italic: 'Italic', Underline: 'Underline' }, 'excel.exe': { 'Font Size': 'FontSize', Bold: 'Bold', Italic: 'Italic', Underline: 'Underline', 'Name Box': 'NameBox', 'Formula Bar': 'FormulaBar' } };
 /** The colours of Paint by their names there. */
 const COLOURS: [string, number, number, number][] = [['Black', 0, 0, 0], ['Gray', 128, 128, 128], ['Light gray', 192, 192, 192], ['White', 255, 255, 255], ['Red', 255, 0, 0], ['Dark red', 128, 0, 0], ['Orange', 255, 128, 0], ['Brown', 128, 64, 0], ['Yellow', 255, 255, 0], ['Olive', 128, 128, 0], ['Light yellow', 255, 255, 128], ['Green', 0, 255, 0], ['Dark green', 0, 128, 0], ['Light green', 128, 255, 128], ['Turquoise', 0, 255, 255], ['Teal', 0, 128, 128], ['Blue', 0, 0, 255], ['Dark blue', 0, 0, 128], ['Light blue', 128, 128, 255], ['Purple', 255, 0, 255], ['Dark purple', 128, 0, 128], ['Pink', 255, 128, 128]];
-type Raw = { ctls: Ctl[]; found: boolean; pops?: number; letters?: Record<string, string>; cell?: { name: string; formula: string } };
+type Raw = { looks?: [number, boolean][]; ctls: Ctl[]; found: boolean; pops?: number; letters?: Record<string, string>; cell?: { name: string; formula: string } };
 
 export class Desk {
   readonly programs: Program[]; private x: Screen; private env: NodeJS.ProcessEnv; private reader?: ChildProcess; private waits = new Map<number, (r: Raw | undefined) => void>(); private n = 0; private home: { real: string; win: string }; private of = new Map<number, Kind>(); private paints = new Map<string, string>(); /** what was typed into a box that does not tell its words, until Enter */ private wrote?: { id: number; text: string };
@@ -73,16 +73,17 @@ export class Desk {
   private last?: Kind; private titles = new Map<number, string>(); private lists = new Map<number, Ctl[]>();
   private ask(m: object, ms = 6000): Promise<Raw | undefined> { return new Promise((ok) => { const n = ++this.n, t = setTimeout(() => { this.waits.delete(n); ok(undefined); }, ms); this.waits.set(n, (r) => { clearTimeout(t); ok(r); }); this.reader!.stdin!.write(JSON.stringify({ ...m, n }) + '\n'); }); }
   /** Everything in one window, in the words of Windows. */
-  async read(w: XWin): Promise<{ ctls: Ctl[]; title?: string; class?: string }> {
+  async read(w: XWin, deep = false): Promise<{ ctls: Ctl[]; title?: string; class?: string; /** size and boldness of the first lines of a letter, for the judge */ looks?: [number, boolean][] }> {
     // GTK looks at a name for a moment before Save can be pressed; on Windows it always can. So the window is read again until it can.
-    for (const end = Date.now() + 600; ; await new Promise((ok) => setTimeout(ok, 25))) { const r = await this.once(w); if (r.title !== 'Save as' || Date.now() > end || !r.ctls.some((c) => c.name === 'File name:' && c.full) || !r.ctls.some((c) => c.role === 'button' && c.name === 'Save' && !c.enabled)) return r; }
+    for (const end = Date.now() + 600; ; await new Promise((ok) => setTimeout(ok, 25))) { const r = await this.once(w, deep); if (r.title !== 'Save as' || Date.now() > end || !r.ctls.some((c) => c.name === 'File name:' && c.full) || !r.ctls.some((c) => c.role === 'button' && c.name === 'Save' && !c.enabled)) return r; }
   }
-  private async once(w: XWin): Promise<{ ctls: Ctl[]; title?: string; class?: string }> {
-    const k = this.kind(w); if (!k) return { ctls: [] }; this.last = k; if (!w.of) this.titles.set(w.id, w.title); const office = k.cmd[0] === 'soffice', r = await this.ask({ pid: w.pid, title: w.title, rect: w.rect }), l = r?.ctls ?? []; let title: string | undefined, cls: string | undefined; if (!r) return { ctls: [] };
+  private async once(w: XWin, deep: boolean): Promise<{ ctls: Ctl[]; title?: string; class?: string; looks?: [number, boolean][] }> {
+    const k = this.kind(w); if (!k) return { ctls: [] }; this.last = k; if (!w.of) this.titles.set(w.id, w.title); const office = k.cmd[0] === 'soffice', r = await this.ask({ pid: w.pid, title: w.title, rect: w.rect, deep }), l = r?.ctls ?? []; let title: string | undefined, cls: string | undefined; if (!r) return { ctls: [] };
     const aids = AIDS[k.app] ?? {}, size = Number(/[\d.]+/.exec(r.letters?.size ?? '')?.[0] ?? NaN);
+    const fields = l.filter((c) => c.aid === 'paint'); if (fields.length) await this.palette(fields);
     for (const c of l) {
       if (c.aid === 'letters') { const v = this.wrote?.id === c.id ? this.wrote.text : c.name === 'Font Size' && size ? String(size) : c.name === 'Font Name' ? r.letters?.['family-name'] ?? '' : c.name === 'Name Box' ? r.cell?.name ?? '' : c.name === 'Formula Bar' ? r.cell?.formula ?? '' : ''; c.full = c.value = v; c.aid = ''; if (c.name === 'Formula Bar') { c.role = 'edit'; c.expand = false; c.state = ''; } }
-      if (aids[c.name]) c.aid = aids[c.name]!; if (c.aid === 'paint') { c.name = await this.paint(c); c.aid = ''; c.role = 'item'; } if (c.full.includes(this.home.real)) { c.full = this.windows(c.full); c.value = c.full.slice(0, 200); } if (c.name.includes(this.home.real)) c.name = this.windows(c.name);
+      if (aids[c.name]) c.aid = aids[c.name]!; if (c.aid === 'paint') { c.name = this.paints.get(spot(c)) ?? ''; c.aid = ''; c.role = 'item'; } if (c.full.includes(this.home.real)) { c.full = this.windows(c.full); c.value = c.full.slice(0, 200); } if (c.name.includes(this.home.real)) c.name = this.windows(c.name);
     }
     if (k.app === 'explorer.exe' && /^(Create New Folder|Rename "|New Folder)/.test(w.title)) { // Explorer lets the name be written in the list itself; Thunar opens a small window for it
       const m = [...this.titles].findLast(([id]) => id === w.of)?.[1].replace(/ - Thunar$/, ' - File Explorer'), e = l.find((c) => c.role === 'edit'); if (e) { e.name = 'Name'; return { ctls: [...(this.lists.get(w.of!) ?? []).map((c) => ({ ...c, focus: false })), e], title: m ?? 'File Explorer', class: k.class }; }
@@ -96,7 +97,7 @@ export class Desk {
       if (over) { title = 'Confirm Save As'; over.name = 'Yes'; for (const c of l) if (c.role === 'button' && /^(cancel|no)$/i.test(c.name)) c.name = 'No'; } else if (field) { field.name = 'File name:'; if (/save/i.test(w.title)) title = 'Save as'; else if (/open/i.test(w.title)) title = 'Open'; }
     }
     if (k.app === 'explorer.exe' && !w.of) this.lists.set(w.id, l.filter((c) => c.name));
-    return { ctls: l.filter((c) => c.name || c.press || c.hasValue), ...(title ? { title } : {}), ...(cls ? { class: cls } : {}) };
+    return { ...(r.looks ? { looks: r.looks } : {}), ctls: l.filter((c) => c.name || c.press || c.hasValue), ...(title ? { title } : {}), ...(cls ? { class: cls } : {}) };
   }
   /** One key of Windows that is several here; ~Name waits until that window is there. */
   async chords(s: string): Promise<boolean> {
@@ -107,12 +108,15 @@ export class Desk {
   typed(c: Ctl, text: string): void { if (c.role === 'combo' || c.name === 'Formula Bar') this.wrote = { id: c.id, text }; }
   /** Keys that end the writing in such a box. */
   key(k: string): void { if (/^(enter|return|esc|escape|tab)$/i.test(k)) delete this.wrote; }
-  private async paint(c: Ctl): Promise<string> {
-    const at = `${c.box[0] + (c.box[2] >> 1)},${c.box[1] + (c.box[3] >> 1)}`, had = this.paints.get(at); if (had) return had; const [r, g, b] = await new Promise<Buffer>((ok) => { execFile('ffmpeg', ['-loglevel', 'error', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', '2x2', '-i', `${this.x.name}+${at}`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { env: this.x.env, encoding: 'buffer', timeout: 4000 }, (_, out) => { ok(out); }); }); if (b === undefined) return '';
-    const name = COLOURS.map(([n, ...p]) => [n, Math.hypot(p[0] - r!, p[1] - g!, p[2] - b)] as const).sort((a, z) => a[1] - z[1])[0]!; if (name[1] > 40) return ''; this.paints.set(at, name[0]); return name[0];
+  /** The names of the colour fields, by what their middle really shows: one picture of the whole palette. */
+  private async palette(l: Ctl[]): Promise<void> {
+    const no = l.filter((c) => !this.paints.has(spot(c))); if (!no.length) return; const x = Math.min(...l.map((c) => c.box[0])), y = Math.min(...l.map((c) => c.box[1])), w = Math.max(...l.map((c) => c.box[0] + c.box[2])) - x, h = Math.max(...l.map((c) => c.box[1] + c.box[3])) - y;
+    const px = await new Promise<Buffer>((ok) => { execFile('ffmpeg', ['-loglevel', 'error', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w}x${h}`, '-i', `${this.x.name}+${x},${y}`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { env: this.x.env, encoding: 'buffer', timeout: 4000, maxBuffer: 1 << 24 }, (_, out) => { ok(out); }); }); if (px.length < w * h * 3) return;
+    for (const c of no) { const [a, b] = spot(c).split(',').map(Number) as [number, number], i = ((b - y) * w + a - x) * 3, name = COLOURS.map(([n, ...p]) => [n, Math.hypot(p[0] - px[i]!, p[1] - px[i + 1]!, p[2] - px[i + 2]!)] as const).sort((a, z) => a[1] - z[1])[0]!; if (name[1] <= 40) this.paints.set(spot(c), name[0]); }
   }
   close(): void { this.reader?.kill(); }
 }
+const spot = (c: Ctl): string => `${c.box[0] + (c.box[2] >> 1)},${c.box[1] + (c.box[3] >> 1)}`;
 /** As PAPERS in routes.rs. */
 const PAPERS = /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|gif|webp|mp4|mp3|wav|mkv|odt|ods|odp|epub|ics)$/i;
 const AS = ['--user', '--map-user=1000', '--map-group=1000'];
@@ -122,7 +126,7 @@ function settings(home: string): void {
   const put = (f: string, t: string): void => { const p = path.join(home, '.config', f); fs.mkdirSync(path.dirname(p), { recursive: true }); if (!fs.existsSync(p)) fs.writeFileSync(p, t); };
   put('user-dirs.dirs', ['Desktop', 'Documents', 'Downloads', 'Pictures'].map((d) => `XDG_${d === 'Downloads' ? 'DOWNLOAD' : d.toUpperCase()}_DIR="$HOME/${d}"\n`).join('')); put('gtk-3.0/bookmarks', ['Documents', 'Downloads', 'Pictures'].map((d) => `file://${home}/${d}\n`).join('')); put('gtk-3.0/settings.ini', '[Settings]\ngtk-enable-animations=0\ngtk-recent-files-enabled=0\n');
   put('xfce4/xfconf/xfce-perchannel-xml/thunar.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<channel name="thunar" version="1.0"><property name="last-view" type="string" value="ThunarDetailsView"/><property name="default-view" type="string" value="ThunarDetailsView"/><property name="last-window-width" type="int" value="780"/><property name="last-window-height" type="int" value="520"/><property name="last-details-view-column-widths" type="string" value="50,50,117,50,50,72,95,260,50,50,95,50,151"/></channel>\n`);
-  put('kolourpaintrc', '[General Settings]\nFirst Time=false\nLast Document Size=780,520\n\n[MainWindow][Toolbar Tool Box]\nToolButtonStyle=IconOnly\n');
+  put('kolourpaintrc', '[General Settings]\nFirst Time=false\nLast Document Size=1480,660\n\n[MainWindow][Toolbar Tool Box]\nToolButtonStyle=IconOnly\n');
   const o = (p: string, n: string, v: string): string => `<item oor:path="/org.openoffice.${p}"><prop oor:name="${n}" oor:op="fuse"><value>${v}</value></prop></item>`;
   put('libreoffice/4/user/registrymodifications.xcu', `<?xml version="1.0" encoding="UTF-8"?>\n<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">${o('Office.Common/Misc', 'FirstRun', 'false')}${o('Office.Common/Misc', 'ShowTipOfTheDay', 'false')}${o('Setup/Product', 'ooSetupLastVersion', '24.2')}${o('Setup/Product', 'LastTimeDonateShown', '4000000000')}${o('Setup/Product', 'LastTimeGetInvolvedShown', '4000000000')}${o('Setup/Office', 'ooSetupInstCompleted', 'true')}${o('Setup/Office', 'LastCompatibilityCheckID', 'stage')}${o('Office.Common/Save/Document', 'WarnAlienFormat', 'false')}${o("Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.text.TextDocument']", 'ooSetupFactoryDefaultFilter', 'MS Word 2007 XML')}${o("Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.sheet.SpreadsheetDocument']", 'ooSetupFactoryDefaultFilter', 'Calc MS Excel 2007 XML')}${['text.TextDocument', 'sheet.SpreadsheetDocument'].map((d) => o(`Setup/Office/Factories/org.openoffice.Setup:Factory['com.sun.star.${d}']`, 'ooSetupFactoryWindowAttributes', '0,18,1600,860;1;0,18,1600,860;')).join('')}${o('Setup/L10N', 'ooSetupSystemLocale', 'en-GB')}</oor:items>\n`);
 }

@@ -110,6 +110,9 @@ test('Word tells its text only when it is asked for: words typed there count as 
   const page = (keep = true) => (d: FakeDesk): void => { const c: Ctl = { ...d.edit('Page 1 content', ''), role: 'document', mute: true }; if (!keep) Object.defineProperty(c, 'value', { get: () => '', set: () => {} }); const w = d.win('winword.exe', 'Document1 - Word', [c]); w.focus = c.id; };
   await on(false, page(), async (r) => { const t = Date.now(), a = await r.say('type Garden party'); assert.ok(a.ok, a.say); assert.ok(Date.now() - t < 1200); assert.equal(r.d.front!.ctl[0]!.value, 'Garden party'); assert.equal(r.asked.length, 0); }); await on(false, page(false), async (r) => { const a = await r.say('type Garden party'); assert.ok(!a.ok); });
 });
+test('a program that was only just opened and shows the words late is waited for, as long as its page is still empty', () => on(false, (d) => {
+  const c: Ctl = { ...d.edit('Page 1 content', ''), role: 'document', mute: true }; let v = '', at = 0; Object.defineProperty(c, 'value', { get: () => (at && Date.now() - at > 2200 ? v : ''), set: (x: string) => { v = x; at ||= Date.now(); } }); d.win('winword.exe', 'Document1 - Word', [c]).focus = c.id;
+}, async (r) => { const a = await r.say('type Garden party'); assert.ok(a.ok, a.say); }));
 test('the name in a window for saving is no text of a letter: writing another name there takes nothing away', () => {
   const f = (more: object = {}) => ({ ...nothing('desktop', 'winword.exe', 'Save as'), class: '#32770', role: 'edit', name: 'File name:', labels: ['File name:'], editable: true, opaque: false, value: 'Doc1', ...more }), level = (x: ReturnType<typeof f>, ownerText = 'save it as garden party'): string => review({ do: 'type', into: { ref: 'd1' }, text: 'garden party', replace: true }, x, { ownerText, by: 'owner', ownPort: 1 }).level;
   assert.equal(level(f()), 'go'); assert.equal(level(f(), 'write garden party there'), 'ask'); assert.equal(level(f({ class: 'OpusApp', title: 'Doc1 - Word' })), 'ask'); assert.equal(level(f({ name: 'Author' })), 'ask');
@@ -118,11 +121,12 @@ test("a new line in the text of a Word letter sends nothing, so the owner's own 
   const f = (more: object = {}) => ({ ...nothing('desktop', 'winword.exe', 'a - Word'), role: 'document', name: 'Page 1 content', labels: ['Page 1 content'], editable: true, opaque: false, value: 'Dear Asha', ...more }), level = (x = f(), by: By = 'owner', marked = false): string => review({ do: 'keys', chord: 'enter' }, x, { ownerText: 'new paragraph', by, ownPort: 1, marked }).level;
   assert.equal(level(), 'go'); assert.equal(level(f(), 'owner', true), 'ask', 'over marked text Enter takes that text away'); assert.equal(level(f(), 'model'), 'ask'); assert.equal(level(f({ app: 'outlook.exe', title: 'Hi - Message' })), 'ask'); assert.equal(level(f({ role: 'edit', name: 'Reply' })), 'ask'); assert.equal(level(f({ app: 'chrome.exe', url: 'https://web.example.com' })), 'ask');
 });
+test("typed on Jarvis's own page: the house still goes into the Paint behind it", () => on(false, (d) => { paint(d); d.win('jarvis.exe', 'Jarvis', [d.edit('Ask Jarvis anything')]); }, async (r) => { const a = await r.say('draw a house'); assert.ok(a.ok, a.say); assert.equal(r.asked.length, 0); }));
 test('something in a folder below Documents opens by its place on the disk; a program there asks first', async () => {
   const dir = path.join(os.homedir(), 'Documents', 'Letters'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'old plan.txt'), 'x'); fs.writeFileSync(path.join(dir, 'helper.exe'), 'x');
   const win = (d: FakeDesk): unknown => d.win('explorer.exe', 'Letters - File Explorer', [d.btn('old plan.txt', undefined, 'item')]);
   try {
-    await on(true, win, async (r) => {
+    await on(true, (d) => { win(d); d.win('jarvis.exe', 'Jarvis', [d.edit('Ask Jarvis anything')]); }, async (r) => {
       let a = await r.say('open old plan'); for (let i = 0; !a.ok && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 50)); a = await r.say('open old plan'); } assert.ok(a.ok, a.say); assert.deepEqual(r.d.opened, [path.join(dir, 'old plan.txt')]); /* a place of Linux always asks; one of Windows ("C:\\") does not, see the tests of review.ts */
     });
     await on(false, win, async (r) => { for (let i = 0; !r.asked.length && i < 20; i++) { await r.say('open helper'); await new Promise((ok) => setTimeout(ok, 50)); } assert.equal(r.asked.length, 1); assert.deepEqual(r.d.opened, []); });

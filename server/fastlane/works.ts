@@ -135,7 +135,7 @@ export class Worker {
   }
   /** By its place on the disk, so that nothing is double-clicked: papers and folders open, anything that could start a program asks (review.ts, 'path'). */
   private async inside(name: string): Promise<string> {
-    const w = await this.b.control.desktop.windows(), title = (w.windows.find((x) => x.hwnd === w.front)?.title ?? '').replace(/ [-–—] (File Explorer|Datei-Explorer|Explorer)$/i, '').replace(/ and \d+ more tabs?$/i, ''), dir = this.b.dir(title); if (!dir) throw new Replan(`I do not know where the folder "${title.slice(0, 60)}" lies.`);
+    const title = (await this.b.look()).title.replace(/ [-–—] (File Explorer|Datei-Explorer|Explorer)$/i, '').replace(/ and \d+ more tabs?$/i, ''), dir = this.b.dir(title); if (!dir) throw new Replan(`I do not know where the folder "${title.slice(0, 60)}" lies.`);
     const all = (await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => !/^[.$~]/.test(e.name)), m = pick(clean(name), all.map((e) => ({ names: [e.name, ...(e.isFile() ? [e.name.replace(/\.\w{2,5}$/, '')] : [])], e }))); if (m.kind === 'many') throw new Unsure(`Which one do you mean: ${m.items.slice(0, 4).map((i) => i.e.name).join(', ')}?`); if (m.kind === 'none') throw new Replan(`There is no "${name}" in this folder.`);
     await this.b.step({ do: 'path', path: dir + m.item.e.name + (m.item.e.isDirectory() ? dir.at(-1) : '') }); return `Opened ${m.item.e.name}.`;
   }
@@ -149,7 +149,7 @@ export class Worker {
   private colour(name: string): Promise<void> { return this.tool(({ Blue: /^(blue|indigo)$/i, Pink: /^(pink|rose)$/i } as Record<string, RegExp>)[name] ?? new RegExp(`^${name}$`, 'i'), `the colour ${name.toLowerCase()}`); }
   /** The part of the sheet that can be seen. Paint names it itself ("Using Rectangle tool on canvas"). A press on the grey beside it ends a shape: until then the next pull would move that shape instead of drawing. */
   private async sheet(): Promise<{ hwnd: string; at: [number, number, number, number] }> {
-    const w = await this.b.control.desktop.windows(), win = w.windows.find((x) => x.hwnd === w.front), l = await this.b.look(), c = l.controls.filter((c) => /canvas$/i.test(one(c.name)) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]; if (!win || !/^mspaint\.exe$/i.test(win.app) || !c?.box) throw new Replan('I cannot see the sheet of Paint.');
+    const l = await this.b.look() /* first: it puts Jarvis's own page aside when the sentence was typed there */, win = (await this.b.control.desktop.windows()).windows.find((x) => String(x.hwnd) === l.windowId), c = l.controls.filter((c) => /canvas$/i.test(one(c.name)) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]; if (!win || !/^mspaint\.exe$/i.test(win.app) || !c?.box) throw new Replan('I cannot see the sheet of Paint.');
     const [x, y, wide, high] = c.box, r = win.rect; this.easel = new Set([String(win.hwnd)]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: String(win.hwnd), at: c.box };
   }
   private async draw(shape: Shape, colour?: string): Promise<string> {
