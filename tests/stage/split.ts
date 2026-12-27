@@ -14,6 +14,8 @@ const tells = (s: Seen): string => s.panes.map((p) => `${p.app} ${p.rect.join(',
 /** Every side at once: a step on one side is right only while the others are still what they were. */
 const sides = (...l: Want[]) => (n: Seen, w: Seen): true | string => { for (const [spot, what, more] of l) { const p = at(n, spot); if (!p) return `nothing fills the part ${spot}: ${tells(n)}`; if (!what.test(p.url || p.app)) return `on the part ${spot} is ${p.url || p.app}`; const m = more?.(p, w) ?? true; if (m !== true) return `${spot}: ${m}`; } return true; };
 const plays = (p: Pane): true | string => is(p.media.some((m) => !m.paused && m.at > 0) || !!p.wall, 'the video does not play'), paused = (p: Pane): true | string => is(p.media.length > 0 && p.media.every((m) => m.paused), 'the video still plays'), one = (p: Pane): true | string => is(p.tabs === 1, `this window has ${p.tabs} tabs, so a page is there twice`);
+/** The video goes on, or stands, as it did before the step. */
+const asBefore = (p: Pane, w: Seen): true | string => { const on = (x: Pane | undefined): boolean => !!x?.media.some((m) => !m.paused); return is(on(p) === on(w.panes.find((x) => VIDEO.test(x.url))), 'the video did not stay as it was'); };
 const both = (...f: ((p: Pane, w: Seen) => true | string)[]) => (p: Pane, w: Seen): true | string => { for (const g of f) { const r = g(p, w); if (r !== true) return r; } return true; };
 const moved = (url: RegExp) => (p: Pane, w: Seen): true | string => { const b = w.panes.find((x) => url.test(x.url)); return is(p.top > (b?.top ?? 0) + 100, `the page did not move down (${b?.top} to ${p.top})`); };
 const typed = (words: RegExp) => (n: Seen): true | string => is(words.test(n.editor?.text ?? ''), `the note holds "${n.editor?.text ?? ''}"`), and = (...f: ((n: Seen, w: Seen) => true | string)[]) => (n: Seen, w: Seen): true | string => { for (const g of f) { const r = g(n, w); if (r !== true) return r; } return true; };
@@ -28,7 +30,7 @@ export const SPLITS: Record<string, Step[]> = {
     { say: 'on the right search for robots', right: sides(['left', VIDEO, plays], ['right', FOUND, one]), settle: 9000 },
     { say: 'on the right scroll down', right: sides(['left', VIDEO, plays], ['right', FOUND, moved(FOUND)]) },
     { say: 'pause the left one', right: sides(['left', VIDEO, paused], ['right', FOUND]) },
-    { say: 'swap the sides', right: sides(['left', FOUND], ['right', VIDEO, paused]) },
+    { say: 'swap the sides', right: sides(['left', FOUND], ['right', VIDEO, asBefore]) },
     { say: 'open the map of Paris on the left', right: sides(['left', MAP], ['right', VIDEO]), settle: 12000 },
     { say: 'add Notepad bottom right', right: sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), settle: 6000 },
     { say: 'on the bottom right type milk and bread', right: and(sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), typed(/milk and bread/i)) },
