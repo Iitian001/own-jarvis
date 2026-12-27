@@ -10,7 +10,7 @@ import { pick } from './text.ts';
 import { page, Unsure } from './web.ts';
 
 /** What a job lends for this: its look, its steps and its labels. */
-export type Reach = { look(): Promise<Look>; step(s: Step): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; mark(l: Look): void; signal: AbortSignal };
+export type Reach = { look(): Promise<Look>; step(s: Step): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; mark(l: Look): void; signal: AbortSignal };
 type Open = { act: PageAct; slot: string; conversation: string; until: number };
 const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option' };
 /** The names nearly every form uses. Such a field may still be on its way when the page was just opened. */
@@ -33,9 +33,9 @@ export class PageHand {
     }
   }
   /** Waits for it as a person does: a page that is still loading gets a moment. */
-  private async find(r: Reach, s: Spot, want: Want): Promise<{ c: Control; l: Look }> {
+  private async find(r: Reach, s: Spot, want: Want, wait = WAIT): Promise<{ c: Control; l: Look }> {
     let l = this.asked && Date.now() - this.asked.at < 250 ? this.asked.l : await r.look(), f: Found; this.asked = undefined;
-    for (const end = Date.now() + WAIT; ; ) { f = resolve(l, s, want, this.last); if (!('none' in f) || Date.now() > end) break; await sleep(60, r.signal); l = await r.look(); }
+    for (const end = Date.now() + wait; ; ) { f = resolve(l, s, want, this.last); if (!('none' in f) || Date.now() > end) break; await sleep(60, r.signal); l = await r.look(); }
     r.mark(l); if ('hit' in f) return { c: f.hit, l }; if ('many' in f) throw new Many(said(s), f.many.map((m) => m.near)); throw new Unsure(`I do not see ${said(s)} on this page.`);
   }
   async run(a: PageAct, r: Reach, conversation: string): Promise<string | undefined> {
@@ -59,7 +59,7 @@ export class PageHand {
     }
   }
   private async put(r: Reach, c: Control, l: Look, text: string): Promise<void> {
-    this.last = { ref: c.ref, name: c.name }; const mail = /e-?mail/i.test(`${c.name} ${c.automationId ?? ''} ${labelOf(c, l.controls)}`) ? mailText(text) : text; await r.write(c.ref, mail, l.title); await this.holds(r, [{ ref: c.ref, text: mail }]);
+    this.last = { ref: c.ref, name: c.name }; const mail = isMail(c, l) ? mailText(text) : text; await r.write(c.ref, mail, l.title); await this.holds(r, [{ ref: c.ref, text: mail }]);
   }
   /** Looks again until every field shows what was written. Never types a second time. */
   private async holds(r: Reach, want: { ref: string; text: string }[]): Promise<void> {
@@ -69,11 +69,13 @@ export class PageHand {
     }
   }
   private async form(r: Reach, parts: Part[]): Promise<string> {
-    const missing: string[] = [], done: { ref: string; text: string }[] = [];
+    const missing: string[] = [], done: { ref: string; text: string }[] = [], titles: string[] = [];
     for (const p of parts) {
-      let hit: { c: Control; l: Look }; try { hit = await this.find(r, p.into, 'form'); } catch (e) { if (e instanceof Many || !(e instanceof Unsure)) throw e; missing.push(p.into.name!); continue; }
-      const { c, l } = hit; if (done.some((d) => d.ref === c.ref)) { missing.push(p.into.name!); continue; } await this.put(r, c, l, p.text); done.push({ ref: c.ref, text: /e-?mail/i.test(`${c.name} ${c.automationId ?? ''} ${labelOf(c, l.controls)}`) ? mailText(p.text) : p.text });
+      let hit: { c: Control; l: Look }; try { hit = await this.find(r, p.into, 'form', done.length ? 250 : WAIT); /* the form is there already, so its other fields are too */ } catch (e) { if (e instanceof Many || !(e instanceof Unsure)) throw e; missing.push(p.into.name!); continue; }
+      const { c, l } = hit; this.asked = { l, at: Date.now() }; if (done.some((d) => d.ref === c.ref)) { missing.push(p.into.name!); continue; } done.push({ ref: c.ref, text: isMail(c, l) ? mailText(p.text) : p.text }); titles.push(l.title);
     }
+    // All fields were found in one look, so they are written in one go. What is left over (a question, a page that changed) goes one by one.
+    this.asked = undefined; if (done.length) { const n = done.length > 1 ? await r.all?.(done) ?? 0 : 0; for (const [i, d] of done.entries()) if (i >= n) await r.write(d.ref, d.text, titles[i]!); }
     if (!done.length) throw new Unsure('I do not see such a form on this page.'); await this.holds(r, done); const no = missing.length ? ` I found no field for ${missing.join(' and ')}.` : ''; return `The form is filled in${missing.length ? ' as far as I could' : ''}.${no} I have not sent it.`;
   }
   /** Entries that can be chosen and are on show now. */
@@ -86,6 +88,7 @@ export class PageHand {
     for (const end = Date.now() + 1000; ; await sleep(60, r.signal)) { const l = await r.look(), o = this.options(l, s); if (o.length) { r.mark(l); if (o.length > 1) { const near = o.map((x) => x.name.trim()); if (new Set(near).size > 1) throw new Many(said(s), near.map((n) => n)); } await r.step({ do: 'press', at: { ref: o[0]!.ref } }); return true; } if (Date.now() > end) { await r.step({ do: 'keys', chord: 'esc' }); return false; } }
   }
 }
+const isMail = (c: Control, l: Look): boolean => /e-?mail/i.test(`${c.name} ${c.automationId ?? ''} ${labelOf(c, l.controls)}`);
 const CAN = new Set<PageAct['act']>(['click', 'fill', 'form', 'tick', 'choose']);
 /** The drop-down lists that are meant: the named one, or all. */
 function combos(l: Look, s?: Spot): Control[] {

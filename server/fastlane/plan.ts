@@ -187,7 +187,7 @@ export class Job {
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
       case 'page': {
         if (by !== 'owner' || !this.d.onPage) throw new Refused('block', 'Only you can point at a page like this.'); this.page = undefined; this.filled = []; const { hand, conversation } = this.d.onPage;
-        this.saidBack = await hand.run(a, { look: () => this.see1(), step: (s) => this.calm(s, by), write: (ref, text, title) => { this.sure({ do: 'type', text }); return this.d.control.write({ do: 'type', into: { ref }, text, replace: true }, title, this.lane, this.who(by)); }, mark: (l) => this.d.control.labels(this.run, l), signal: this.signal }, conversation); return;
+        this.saidBack = await hand.run(a, { look: () => this.see1(), step: (s) => this.calm(s, by), write: (ref, text, title) => { this.sure({ do: 'type', text }); return this.d.control.write({ do: 'type', into: { ref }, text, replace: true }, title, this.lane, this.who(by)); }, all: async (l) => { const steps = l.map((x): Step => ({ do: 'type', into: { ref: x.ref }, text: x.text, replace: true })); for (const x of steps) this.sure(x); const d = await this.d.control.together(steps, this.who(by)).catch((e: unknown) => ({ n: 0, err: e })); if (d.err && !(d.err instanceof Moved)) throw d.err; return d.n; }, mark: (l) => this.d.control.labels(this.run, l), signal: this.signal }, conversation); return;
       }
       case 'press': await this.named(a, by); return;
       case 'type': await this.named(a, by); return this.held(a);
