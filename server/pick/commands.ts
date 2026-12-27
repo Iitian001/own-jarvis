@@ -27,7 +27,7 @@ export function named(said: string, x: Ctx): Choice[] {
   const w = said.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean), bits: string[] = []; for (let n = 1; n <= 3; n++) for (let i = 0; i + n <= w.length; i++) { const b = w.slice(i, i + n).join(''); if (b.length > 3) bits.push(b); }
   const all = new Map<string, string>(); for (const a of x.apps) all.set(squash(a), a); for (const s of SITES) if (!all.has(squash(s.name))) all.set(squash(s.name), s.name);
   const score = (n: string): number => { const parts = [squash(n), ...n.toLowerCase().split(' ').slice(-1).filter((p) => p.length > 3)]; return Math.max(...parts.flatMap((p) => bits.map((b) => (Math.abs(b.length - p.length) > 3 ? 0 : sim(b, p))))); };
-  return [...all.values()].map((n) => ({ n, s: bits.length ? score(n) : 0 })).filter((r) => r.s >= 0.65).sort((a, b) => b.s - a.s).slice(0, 4).map(({ n }) => c(`open:${n}`, `open ${n}`, `open ${n}`));
+  return [...all.values()].map((n) => ({ n, s: bits.length ? score(n) : 0 })).filter((r) => r.s >= 0.7).sort((a, b) => b.s - a.s).slice(0, 4).map(({ n }) => c(`open:${n}`, `open ${n}`, `open ${n}`));
 }
 /** Which commands a sentence can be about at all, by its words. A sentence without any such word is not for the picker: it goes on at once, so ordinary questions wait for nothing, and the model gets a short list, which is what makes it quick. Wide on purpose: a word too many only makes the list longer. */
 const ABOUT: [RegExp, RegExp][] = [

@@ -1,0 +1,57 @@
+/**
+ * Chooses a command or a button that EXISTS, for a sentence the grammar could not place, before the big model is asked. Off unless the owner turned it on.
+ * What it may do is decided here by code, not by the model: it only gives back one of the options that code made, a sure winner or nothing. Its steps then go the way of steps
+ * a model planned (by: 'model'), never the owner's: nothing it picks counts as named by the owner or as a yes, so whatever asked before still asks.
+ * Never picked, whatever the model says: sending, buying, deleting, closing, passwords, commands, installing. A sentence that speaks of them is not even shown to it.
+ */
+import type { Control, Look } from '../../shared/index.ts';
+import type { Settings } from '../../shared/settings.ts';
+import { notPlan, type Act, type Ctx } from '../fastlane/grammar.ts';
+import { clean, command } from '../fastlane/text.ts';
+import { asker, MOST, type Asker } from './ask.ts';
+import { choices, FIXED } from './commands.ts';
+import { forButton, forCommand, NOT, winner } from './questions.ts';
+import { buttonByWords, byWords } from './words.ts';
+
+/** How sure each kind must be, from the measurement in docs/research/pick.md: few picks are lost, hardly any is wrong. */
+export const SURE: Record<'jev' | 'local', { command: number; button: number }> = { jev: { command: 0.9, button: 0.95 }, local: { command: 0.95, button: 0.98 } };
+/** Harm, in English and Hindi. In a sentence: nobody picks. On a button: it may stand in the list, so that it draws the pick to itself, but it is never handed over. */
+const HARM = /\b(send|sent|post|publish|share|submit|forward|reply|mail|email|message|msg|call|invite|buy|pay|order|book|purchase|checkout|check out|basket|cart|subscribe|donate|transfer|delete|remove|erase|clear|discard|trash|dustbin|bin|uninstall|install|format|reset|restart|reboot|shut|shutdown|log ?(?:out|off|in)|sign ?(?:out|in|up)|leave|quit|exit|end call|hang ?up|close|kill|block|report|archive|pass ?words?|passcode|pin|otp|login|accept|agree|allow|approve|confirm|authori[sz]e|unlock|lock|run|execute|terminal|bhej\w*|kharid\w*|hatao|hata do|mita\w*|band kar\w*|nikal\w*|paste|cut|print)\b/i;
+/** More than one order, a time, somebody else's thing, a wish that it be so only later: work for the brain. */
+const MORE = /\b(and|then|aur|phir uske|if|agar|unless|until|when|jab|after|remind|yaad|alarm|timer|tomorrow|kal|tonight|yesterday|every|baje|o ?clock|at (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|forever|always)\b/i, NO = /\b(dont|do not|never|mat|nahi|nahin|na karo|without|stop asking)\b/i;
+/** The owner asks for something to be pressed. */
+export const ASKS_BUTTON = /^(?:click|press|tap|select|hit|push)\b|\b(?:dabao|daba do|dabana|dabaiye|click kar(?:o| do)?|press kar(?:o| do)?|tap kar(?:o| do)?|(?:pe|par) click)$/;
+const LAZY = 3, REST = 5 * 60_000, TEXT = /^(text|heading|status|image|window|pane|titlebar|document|statictext|group)\b/;
+export type Picked = { acts: Act[]; say: string; /** by its words, or by the model */ by: 'words' | 'model' };
+
+export class Picker {
+  private get: () => Settings['pick']; private make: typeof asker; private slow = 0; private until = 0;
+  constructor(get: () => Settings['pick'], make: typeof asker = asker) { this.get = get; this.make = make; }
+  get on(): boolean { return this.get().way !== 'off'; }
+  /** The model's sure choice. One that is too slow three times in a row is left alone for five minutes, so it never costs a second at every sentence. */
+  private async ask(q: ReturnType<typeof forCommand>, what: 'command' | 'button', signal: AbortSignal): Promise<number | undefined> {
+    const { way, port, limitMs } = this.get(); if ((way !== 'jev' && way !== 'local') || Date.now() < this.until || q.options.length > MOST) return undefined;
+    const ask: Asker | undefined = this.make(way, port, limitMs), t = performance.now(), p = await ask?.(q, signal); signal.throwIfAborted();
+    if (!p) { if (performance.now() - t >= limitMs * 0.9 && ++this.slow >= LAZY) { this.slow = 0; this.until = Date.now() + REST; } return undefined; } this.slow = 0;
+    const i = winner(p, SURE[way][what]); return i === undefined || q.options[i] === NOT ? undefined : i;
+  }
+  /** Is this sentence for a picker at all? */
+  private may(said: string): boolean { const t = command(said), n = t.split(' ').length; return this.on && !!t && n <= 14 && !notPlan(t) && !NO.test(t) && !HARM.test(t) && !MORE.test(t) && !/[\d@/\\]|["“”]/.test(said); }
+
+  async command(said: string, x: Ctx, signal: AbortSignal): Promise<Picked | undefined> {
+    if (!this.may(said) || ASKS_BUTTON.test(command(said)) || /\bsave\b/i.test(said)) return undefined;
+    const id = byWords(said), k = id ? choices(said, x, FIXED.filter((f) => f.id === id)).find((c) => c.id === id) : undefined; if (k) return { acts: k.acts, say: this.took(k), by: 'words' };
+    const all = choices(said, x); if (!all.length || all.length >= MOST) return undefined;
+    const i = await this.ask(forCommand(said, all.map((c) => c.about)), 'command', signal), c = i === undefined ? undefined : all[i]; return c && { acts: c.acts, say: this.took(c), by: 'model' };
+  }
+  private took(c: { about: string; say?: string }): string { return `I took this as: ${c.about}.${c.say ? ` ${c.say}` : ''}`; }
+
+  /** The control that is meant in this look, or nothing. Two that are called the same are never guessed between. */
+  async button(said: string, l: Look, signal: AbortSignal): Promise<{ hit: Control; by: 'words' | 'model' } | undefined> {
+    if (!this.may(said) || !ASKS_BUTTON.test(command(said))) return undefined;
+    const can = l.controls.filter((c) => c.name.trim() && !c.secret && !TEXT.test(c.role)), names = new Map<string, Control[]>(); for (const c of can) { const k = `${c.role} ${clean(c.name)}`; names.set(k, [...(names.get(k) ?? []), c]); }
+    const list = [...names.values()], ok = (i: number | undefined): Control | undefined => { const g = i === undefined ? undefined : list[i]; return g?.length === 1 && !HARM.test(g[0]!.name) ? g[0] : undefined; }; if (!list.length) return undefined;
+    const w = buttonByWords(command(said), list.map((g) => g[0]!.name)); if (w === 'many') return undefined; const near = ok(w); if (near) return { hit: near, by: 'words' }; if (w !== undefined || list.length > 40) return undefined;
+    const hit = ok(await this.ask(forButton(said, list.map((g) => g[0]!)), 'button', signal)); return hit && { hit, by: 'model' };
+  }
+}

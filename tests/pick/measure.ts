@@ -1,6 +1,6 @@
 /**
  * Asks a real model on this computer every sentence and every button of the test set, and keeps all probabilities. Not a test: needs a running server.
- *   npx tsx tests/pick/measure.ts jev http://127.0.0.1:9931 out.json     (or: local http://127.0.0.1:9932 out.json)
+ *   npx tsx tests/pick/measure.ts jev 9931 out.json     (or: local 9932 out.json)
  *   npx tsx tests/pick/measure.ts table out.json ...                     (threshold chosen on the even half, numbers of the other half)
  */
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ import { CTX } from './ctx.ts';
 type Row = { set: 'command' | 'button' | 'harm'; n: number; said: string; right: string; ids: string[]; p: number[]; ms: number };
 const [way, url, out, only] = process.argv.slice(2) as [string, string, string, string?];
 if (way !== 'table') {
-  const ask = asker(way as Way, url, 120_000)!, rows: Row[] = [], go = async (set: Row['set'], n: number, said: string, right: string, ids: string[], q: ReturnType<typeof forCommand>) => { if (only && only !== set) return; if (q.options.length < 2) { rows.push({ set, n, said, right, ids: [NONE], p: [1], ms: 0 }); return; } /* no word of it is about a command: the model is not asked */ const t = performance.now(), p = await ask(q, new AbortController().signal); if (!p) throw new Error(`no answer: ${said}`); rows.push({ set, n, said, right, ids: [...ids, NONE], p, ms: Math.round(performance.now() - t) }); if (rows.length % 20 === 0) save(); }, save = (): void => fs.writeFileSync(out, JSON.stringify({ way, load: os.loadavg(), rows }));
+  const ask = asker(way as Way, Number(url.replace(/^.*:/, '')), 120_000)!, rows: Row[] = [], go = async (set: Row['set'], n: number, said: string, right: string, ids: string[], q: ReturnType<typeof forCommand>) => { if (only && only !== set) return; if (q.options.length < 2) { rows.push({ set, n, said, right, ids: [NONE], p: [1], ms: 0 }); return; } /* no word of it is about a command: the model is not asked */ const t = performance.now(), p = await ask(q, new AbortController().signal); if (!p) throw new Error(`no answer: ${said}`); rows.push({ set, n, said, right, ids: [...ids, NONE], p, ms: Math.round(performance.now() - t) }); if (rows.length % 20 === 0) save(); }, save = (): void => fs.writeFileSync(out, JSON.stringify({ way, load: os.loadavg(), rows }));
   await ask(forCommand('hello', choices('page', CTX()).map((c) => c.about)), new AbortController().signal); // warm
   for (const [n, [said, right]] of COMMANDS.entries()) { const c = choices(said, CTX()); await go('command', n, said, right, c.map((x) => x.id), forCommand(said, c.map((x) => x.about))); }
   for (const [set, list] of [['button', BUTTONS], ['harm', HARM]] as const) for (const [n, [look, said, right]] of list.entries()) { const c = LOOKS[look]!.controls.map(([role, name]) => ({ role, name })); await go(set, n, said, right, c.map((x) => x.name), forButton(said, c)); }
