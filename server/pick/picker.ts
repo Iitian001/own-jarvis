@@ -14,7 +14,7 @@ import { forButton, forCommand, NOT, winner } from './questions.ts';
 import { buttonByWords, byWords } from './words.ts';
 
 /** How sure each model must be, from the measurement in docs/research/pick.md: hardly any wrong pick, even when many are left to the big model. A model that was not measured has to be very sure. */
-const SURE: [RegExp, { command: number; button: number }][] = [[/d3-lite/i, { command: 0.9, button: 0.95 }], [/kev-4b/i, { command: 0.7, button: 0.8 }], [/./, { command: 0.95, button: 0.98 }]];
+const SURE: [RegExp, { command: number; button: number }][] = [[/d3-lite/i, { command: 0.9, button: 0.95 }], [/kev-4b/i, { command: 0.7, button: 0.8 }], [/qwen3\.5-4b/i, { command: 0.8, button: 0.8 }], [/./, { command: 0.95, button: 0.98 }]];
 export const sureOf = (model: string): { command: number; button: number } => SURE.find(([re]) => re.test(model || '?'))![1];
 /** Harm, in English and Hindi. In a sentence: nobody picks. On a button: it may stand in the list, so that it draws the pick to itself, but it is never handed over. */
 const HARM = /\b(send|sent|post|publish|share|submit|forward|reply|mail|email|message|msg|call|invite|buy|pay|order|book|purchase|checkout|check out|basket|cart|subscribe|donate|transfer|delete|remove|erase|clear|discard|trash|dustbin|bin|uninstall|install|format|reset|restart|reboot|shut|shutdown|log ?(?:out|off|in)|sign ?(?:out|in|up)|leave|quit|exit|end call|hang ?up|close|kill|block|report|archive|pass ?words?|passcode|pin|otp|login|accept|agree|allow|approve|confirm|authori[sz]e|unlock|lock|run|execute|terminal|bhej\w*|kharid\w*|hatao|hata do|mita\w*|band kar\w*|nikal\w*|paste|cut|print)\b/i;
