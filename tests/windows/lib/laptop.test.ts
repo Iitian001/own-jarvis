@@ -98,6 +98,10 @@ test('what a script prints of its own material names neither the home folder nor
   const w = wins([{ app: 'jarvis.exe', title: 'Jarvis' }, { app: 'chrome.exe', title: 'Pay Priya 5000 - Bank' }, { name: 'Notepad', title: '.env - Notepad' }]);
   assert.match(w, /^jarvis\.exe "Jarvis" \| chrome\.exe \[21 letters, #[0-9a-f]{8}\] \| Notepad \[14 letters, #[0-9a-f]{8}\]$/); assert.ok(!/Priya|\.env|Bank/.test(w)); assert.equal(wins([]), 'no window');
 });
+test('a sentence of Jarvis about its own watcher is printed whole', () => {
+  // seen under Wine, 27 Dec 2026: hands-watch.ts printed "I lost […] of your mouse and keyboard": a word of Jarvis's own sentence was taken for a private one
+  for (const t of ['I lost sight of your mouse and keyboard in the middle of a step, so I stopped there.', 'I lost sight of your mouse and keyboard for a moment, so I look again first.']) assert.equal(reason(new Error(t), ''), t);
+});
 test('a fault outside every check still ends with the summary, and its message is filtered like every other', () => {
   const e = new Error('Two things match: button "Pay Priya 5000"'); e.stack = 'Error: Two things match: button "Pay Priya 5000"\n    at Gate.open (C:\\Users\\Sam\\jarvis\\server\\core\\gate.ts:120:15)\n    at async Object.run (file:///C:/Users/Sam/jarvis/tests/windows/screen-live.ts:95:3)\n    at node:internal/process/task_queues:105:5';
   const line = crashLine(e, ''); /* '': this test file is the running script here, and it holds the message itself */ assert.ok(!/Priya|Sam|Users|5000/.test(line), line); assert.match(line, /server\/core\/gate\.ts:120/); assert.match(line, /tests\/windows\/screen-live\.ts:95/); assert.match(line, /^Two things match: \[\d+ letters/); assert.ok(!line.includes('node:internal'));
