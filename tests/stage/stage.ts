@@ -82,8 +82,12 @@ export class Stage {
   /** A real click on a button of Jarvis's window, as soon as it can be pressed. */
   async press(name: string): Promise<boolean> {
     const d = this.jarvis.tools!, t = this.jarvis.tabs[0]!.session, find = `[...document.querySelectorAll('button')].find(b=>b.innerText.trim()===${JSON.stringify(name)}&&!b.disabled)`; for (let i = 0; !(await d.value<boolean>(t, `!!${find}`)); i++) { if (i > 60) return false; await nap(50); }
-    await d.value(t, `(()=>{${find}.scrollIntoView({block:'center'});return 1})()`); await nap(150); const b = JSON.parse((await d.value<string>(t, `(()=>{const b=${find}.getBoundingClientRect();return JSON.stringify([screenX+(outerWidth-innerWidth)/2+b.x+b.width/2,screenY+outerHeight-innerHeight+b.y+b.height/2])})()`)) ?? '[0,0]') as [number, number];
-    const own = (await this.screen.windows()).find((x) => x.pid === this.jarvis.pid); if (own) await this.screen.raise(own.id); await this.screen.click(Math.round(b[0]), Math.round(b[1])); return true;
+    await d.value(t, `(()=>{${find}.scrollIntoView({block:'center'});return 1})()`); const own = (await this.screen.windows()).find((x) => x.pid === this.jarvis.pid); if (own) await this.screen.raise(own.id);
+    // The card may still slide into its place. A person presses where the button is then, and once more when nothing came of it.
+    for (let n = 0, was = ''; n < 3; n++) {
+      let b: [number, number] | undefined; for (let i = 0; i < 20; i++) { const now = (await d.value<string>(t, `(()=>{const b=${find}?.getBoundingClientRect();return b?JSON.stringify([screenX+(outerWidth-innerWidth)/2+b.x+b.width/2,screenY+outerHeight-innerHeight+b.y+b.height/2]):''})()`)) ?? ''; if (now && now === was) { b = JSON.parse(now) as [number, number]; break; } was = now; await nap(90); } if (!b) return n > 0;
+      await this.screen.click(Math.round(b[0]), Math.round(b[1])); for (let i = 0; i < 12; i++) { await nap(80); if (!(await d.value<boolean>(t, `!!${find}`))) return true; }
+    } return true;
   }
   /** Jarvis's own page, narrow, at the right. What it gets from the server is written down as it arrives. */
   private async window(link: string): Promise<void> {

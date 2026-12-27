@@ -13,6 +13,7 @@ test('reply is cut into sentences; code, links and marks are not read out', () =
   assert.equal(speakable('See [the docs](https://a.b/c) 🎉 at https://www.example.com/x/y'), 'See the docs at example.com'); assert.ok(split('word '.repeat(200)).every((s) => s.length <= 201));
 });
 test('wake word, stop words, yes and no in text', () => {
+  assert.equal(wake('Write in the message: this is a test from Jarvis.').command, 'Write in the message: this is a test from Jarvis.', 'here the name belongs to the sentence');
   assert.deepEqual(wake('Hey Jarvis, what time is it?'), { hit: true, command: 'what time is it?' }); assert.equal(wake('What time is it, Jarvis?').command, 'What time is it');
   assert.equal(wake('I told my friend about Jarvis yesterday.').hit, false); assert.equal(wake('Hey Travis.', 'jarvis', true).hit, false); assert.equal(wake('Hey Jarvi open mail', 'jarvis', true).command, 'open mail');
   for (const s of ['Stop.', 'Jarvis, stop talking!', 'No, wait.', 'Never mind', 'stop everything', 'Cancel that please']) assert.ok(STOP.test(s), s); assert.ok(!STOP.test('Stop the backup job')); assert.ok(BACKCHANNEL.test('Mm-hmm, okay.')); assert.ok(!BACKCHANNEL.test('Okay open it'));

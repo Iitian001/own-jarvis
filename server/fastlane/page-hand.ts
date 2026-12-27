@@ -16,7 +16,7 @@ const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), 
 /** The names nearly every form uses. Such a field may still be on its way when the page was just opened. */
 const USUAL = /^(?:your |full |first |last )?(?:name|e-?mail|message|subject|phone|surname|comment)s?$/;
 /** Words from the ear have no capitals of their own: a name gets them, a message begins with one. Typed words stay as they are. */
-const spoken = (text: string, name: string): string => (/\b(?:sur|first |last |full |your )?name\b/i.test(name) && text === text.toLowerCase() && !/[@\d]/.test(text) ? text.replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase()) : /message|comment|note|feedback/i.test(name) ? text.replace(/^\p{Ll}/u, (x) => x.toUpperCase()) : text);
+const spoken = (text: string, name: string): string => (/\b(?:sur|first |last |full |your )?name\b/i.test(name) && !/[@\d]/.test(text) ? text.replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase()) : /message|comment|note|feedback/i.test(name) ? text.replace(/^\p{Ll}/u, (x) => x.toUpperCase()) : text);
 
 export class PageHand {
   private last?: { ref: string; name: string }; private open?: Open; private asked?: { l: Look; at: number };

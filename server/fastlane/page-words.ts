@@ -59,7 +59,9 @@ export function formParts(raw: string): Part[] {
   return cut.map((c, i) => ({ into: { name: field(c.label), kind: 'field' as const }, text: tidy(raw.slice(c.from, cut[i + 1]?.at)) })).filter((p) => p.text);
 }
 const field = (s: string): string => s.replace(/^(?:my|your|the) /, '').replace(/^naam$/, 'name').replace(/^e-?mail(?: ?(?:address|id))?$/, 'email').replace(/ (?:number|no)$/, '');
-const tidy = (s: string): string => s.trim().replace(/(?:[,;]| and| aur| then| phir)+(?: (?:the|my))?$/i, '').trim().replace(new RegExp(`[ ,]+${PUT}[.!]?$`, 'i'), '').replace(/^["“'](.+)["”']$/s, '$1').replace(/[.!,;]+$/, '').trim();
+/** Without the full stop and the quote marks that the ear puts around a name. */
+const bare = (s: string): string => s.replace(/[.!?]+$/, '').replace(/^["“'](.+)["”']$/s, '$1').replace(/[.!?]+$/, '');
+const tidy = (s: string): string => s.trim().replace(/(?:[,;]| and| aur| then| phir)+(?: (?:the|my))?$/i, '').trim().replace(new RegExp(`[ ,]+${PUT}[.!]?$`, 'i'), '').replace(/[.!,;]+$/, '').replace(/^["“'](.+)["”']$/s, '$1').replace(/[.!,;]+$/, '').trim();
 /** An address as the ear hears it: "sam at example dot com", "Sam at Example.com". Anything that is no address stays as it is. */
 export function mailText(s: string): string {
   if (/^\S+@\S+\.\S+$/.test(s)) return s; const t = s.toLowerCase().replace(/\s+(?:at the rate(?: of)?|at|@)\s+|\s*@\s*/, '@').replace(/\s+dot\s+/g, '.').replace(/\s+underscore\s+/g, '_').replace(/\s+(?:dash|minus|hyphen)\s+/g, '-').replace(/\s*\.\s*/g, '.'), [a, b] = t.split('@'); const r = b === undefined ? '' : `${a!.replace(/\s+/g, '')}@${b.replace(/\s+/g, '')}`;
@@ -68,7 +70,7 @@ export function mailText(s: string): string {
 
 export function pageWords(raw: string): PageAct | undefined {
   const said = raw.trim(), t = command(said); if (!t || t.length > 400 || said.includes('\n')) return undefined; let m!: RegExpExecArray; const R = (re: RegExp): boolean => { const k = re.exec(t); if (k) m = k; return !!k; };
-  const own = (part: string): string => asSaid(said, part, t.endsWith(part)).replace(/^["“'](.+)["”']$/s, '$1').replace(/[.!?]+$/, ''), S = (s: string): Spot | undefined => (JOIN.test(s) ? undefined : spot(s));
+  const own = (part: string): string => bare(asSaid(said, part, t.endsWith(part))), S = (s: string): Spot | undefined => (JOIN.test(s) ? undefined : spot(s));
   const form = /^(?:.*?\b)?(?:fill|complete)(?: in| out| up)? (?:this |the |that |my )?(?:\w+ )?form\b(?: (?:with|as|like this))?[\s:,.-]*(.*)$/is.exec(said) ?? /^(?:.*?\b)?(?:form|फॉर्म) (?:bharo|bhar do|fill karo|fill kar do)\b[\s:,.-]*(.*)$/is.exec(said);
   if (form) { const parts = formParts(form[1]!); return parts.length ? act({ act: 'form', parts }) : undefined; }
   if (new RegExp(`\\b${PUT}$`).test(t) && /\b(?:me|mein)\b/.test(t)) { const parts = formParts(said.replace(new RegExp(`[ ,]+${PUT}(?=[ ,.;]+(?:aur |phir |and )?(?:${ASKED})\\b)`, 'gi'), ',')); if (parts.length > 1) return act({ act: 'form', parts }); }

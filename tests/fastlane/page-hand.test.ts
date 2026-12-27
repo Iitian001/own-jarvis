@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { run, type Rig } from '../screen/web-rig.ts';
+import { autoAnswer } from '../helpers.ts';
 import type { Draw } from '../screen/practice.ts';
 
 const URL_ = 'https://practice.example/';
@@ -20,6 +21,10 @@ test('a form is filled in sentence by sentence, a field is corrected, and nothin
   for (const s of ['write Sam Example in the name', 'put sam at example dot com in the email', 'in the message write this is a test from Jarvis']) { const a = await r.say(s); assert.equal(a.ok, true, `${s}: ${a.say}`); }
   assert.deepEqual([f.value('name'), f.value('email'), f.value('message')], ['Sam Example', 'sam@example.com', 'this is a test from Jarvis']); assert.equal((await r.say('change the name to Sam Test')).ok, true); assert.equal(f.value('name'), 'Sam Test');
   assert.equal(f.value('email'), 'sam@example.com'); assert.equal(f.trap(), 'off'); assert.deepEqual(sent, []);
+}));
+test('the button that sends asks first; after a no it says so and nothing left', { timeout: 20_000 }, () => run(async (r) => {
+  const sent: string[] = [], f = form(sent); open(r, f.draw); await r.say('write Sam Example in the name'); const q = autoAnswer(r.app, false), a = await r.say('click send it'); q.off(); assert.equal(q.length, 1); assert.match(q[0]!.preview, /Send It/); assert.equal(a.ok, false); assert.match(a.say!, /did not do it/); assert.deepEqual(sent, []); assert.equal(f.value('name'), 'Sam Example');
+  const y = autoAnswer(r.app, true); assert.equal((await r.say('click send it')).ok, true); y.off(); assert.deepEqual(sent, ['Sam Example']);
 }));
 test('the whole form in one sentence, and it says that nothing was sent', () => run(async (r) => {
   const sent: string[] = [], f = form(sent); open(r, f.draw); const a = await r.say('fill the form: name Sam Example, email sam@example.com, message this is a test from Jarvis, phone 12345'); assert.equal(a.ok, true, a.say); assert.match(a.say!, /no field for phone.*not sent/);

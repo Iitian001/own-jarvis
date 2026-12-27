@@ -2,6 +2,7 @@
  * The virtual screen of the stage: Xvfb, the window manager openbox, and the ordinary X11 tools for windows, mouse and keys.
  * Every click and key goes through X11 like one of a person; nothing is put into a page by script. Linux only, TESTS ONLY.
  */
+import { X11 } from './x11.ts';
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,16 +30,18 @@ export class Screen {
     // The socket is there before the screen answers, and a window manager that comes too early ends at once without a word.
     for (let i = 0; !/dimensions/.test(await s.tool('xdpyinfo', [])) && !/_NET|WM|:/.test(await s.tool('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'])); i++) { if (i > 200) await fail('The virtual screen does not answer.'); await nap(50); }
     let wm = s.run('openbox', ['--config-file', rc]); for (let i = 0; !/window id/.test(await s.tool('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'])); i++) { if (i > 300) await fail('The window manager did not start.'); if (wm.exitCode !== null) wm = s.run('openbox', ['--config-file', rc]); await nap(50); }
-    await s.tool('xsetroot', ['-solid', '#0d2126', '-cursor_name', 'left_ptr']); return s;
+    await s.tool('xsetroot', ['-solid', '#0d2126', '-cursor_name', 'left_ptr']); s.line = await X11.open(name); return s;
   }
   /** Starts a program on this screen. It is ended with the stage. */
   run(cmd: string, args: string[], more: NodeJS.ProcessEnv = {}): ChildProcess { const p = spawn(cmd, args, { env: { ...this.env, ...more }, stdio: 'ignore', detached: false }); p.on('error', () => {}); this.kids.push(p); return p; }
   tool(cmd: string, args: string[], ms = 5000): Promise<string> { return new Promise((ok) => { execFile(cmd, args, { env: this.env, timeout: ms }, (_, out) => { ok(out ?? ''); }); }); }
-  async close(): Promise<void> { for (const p of this.kids.reverse()) if (p.exitCode === null && !p.signalCode) p.kill(); await nap(300); for (const p of this.kids) if (p.exitCode === null && !p.signalCode) p.kill('SIGKILL'); }
+  async close(): Promise<void> { this.line?.close(); for (const p of this.kids.reverse()) if (p.exitCode === null && !p.signalCode) p.kill(); await nap(300); for (const p of this.kids) if (p.exitCode === null && !p.signalCode) p.kill('SIGKILL'); }
 
   /** All windows, the front one first. Asked of X11 every time; calls at the same moment share one answer. */
   windows(): Promise<XWin[]> { return (this.busy ??= this.read().finally(() => { this.busy = undefined; })); }
+  /** the open line; without it every question starts a program */ private line?: X11;
   private async read(): Promise<XWin[]> {
+    if (this.line && !this.line.gone) { const r = await this.line.windows(); this.front = r.front; return r.list; }
     const [root, list] = await Promise.all([this.tool('xprop', ['-root', '-notype', '_NET_ACTIVE_WINDOW', '_NET_CLIENT_LIST_STACKING']), this.tool('wmctrl', ['-lGpx'])]);
     const ids = (line: string): number[] => [...(new RegExp(`^${line}.*$`, 'm').exec(root)?.[0] ?? '').matchAll(/0x[0-9a-f]+/g)].map((m) => Number(m[0])); this.front = ids('_NET_ACTIVE_WINDOW')[0] ?? 0; const order = ids('_NET_CLIENT_LIST_STACKING').reverse();
     const all = await Promise.all(list.split('\n').flatMap((l) => { const m = /^(0x[0-9a-f]+)\s+\S+\s+(\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(l); return m ? [m] : []; }).map(async (m): Promise<XWin> => {
@@ -49,16 +52,16 @@ export class Screen {
     return all.sort((a, b) => at(a) - at(b));
   }
   /** The window with the keyboard, as X11 says now. 0: none. */
-  async active(): Promise<number> { return Number(/0x[0-9a-f]+/.exec(await this.tool('xprop', ['-root', '-notype', '_NET_ACTIVE_WINDOW']))?.[0] ?? 0); }
+  async active(): Promise<number> { if (this.line && !this.line.gone) return this.line.active(); return Number(/0x[0-9a-f]+/.exec(await this.tool('xprop', ['-root', '-notype', '_NET_ACTIVE_WINDOW']))?.[0] ?? 0); }
   async raise(id: number): Promise<boolean> { await this.tool('xdotool', ['windowactivate', String(id)]); for (let i = 0; i < 40; i++) { if ((await this.active()) === id) return true; await nap(15); } return false; }
 
-  async click(x: number, y: number, button: 'left' | 'middle' | 'right' = 'left', count = 1): Promise<void> { await this.tool('xdotool', ['mousemove', String(x), String(y), 'click', '--repeat', String(count), '--delay', '60', { left: '1', middle: '2', right: '3' }[button]]); }
+  async click(x: number, y: number, button: 'left' | 'middle' | 'right' = 'left', count = 1): Promise<void> { if (this.line && !this.line.gone) return this.line.click(x, y, { left: 1, middle: 2, right: 3 }[button], count); await this.tool('xdotool', ['mousemove', String(x), String(y), 'click', '--repeat', String(count), '--delay', '60', { left: '1', middle: '2', right: '3' }[button]]); }
   /** `dy` as Windows counts it: 120 for one notch, which moves a page by 100 pixels; positive is up. One notch here moves it by 120 (measured), so the page gets as many as it takes for about the same way. */
   async wheel(x: number, y: number, dy: number): Promise<void> { const n = Math.max(1, Math.round((Math.abs(dy) / 120) * (100 / 120))); await this.tool('xdotool', ['mousemove', String(x), String(y), 'click', '--repeat', String(n), '--delay', '16', dy > 0 ? '4' : '5']); }
-  async drag(a: [number, number], b: [number, number]): Promise<void> { const mid = [Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2)]; await this.tool('xdotool', ['mousemove', String(a[0]), String(a[1]), 'mousedown', '1', 'sleep', '0.05', 'mousemove', String(mid[0]), String(mid[1]), 'sleep', '0.05', 'mousemove', String(b[0]), String(b[1]), 'sleep', '0.05', 'mouseup', '1']); }
+  async drag(a: [number, number], b: [number, number]): Promise<void> { if (this.line && !this.line.gone) return this.line.drag(a, b); const mid = [Math.round((a[0] + b[0]) / 2), Math.round((a[1] + b[1]) / 2)]; await this.tool('xdotool', ['mousemove', String(a[0]), String(a[1]), 'mousedown', '1', 'sleep', '0.05', 'mousemove', String(mid[0]), String(mid[1]), 'sleep', '0.05', 'mousemove', String(b[0]), String(b[1]), 'sleep', '0.05', 'mouseup', '1']); }
   /** False: there is no such key. */
   async chord(keys: string): Promise<boolean> { const k = keys.split('+').map(xkey); if (k.some((x) => !x)) return false; await this.tool('xdotool', ['key', '--clearmodifiers', k.join('+')]); return true; }
-  async type(text: string): Promise<void> { for (const [i, l] of text.split('\n').entries()) { if (i) await this.tool('xdotool', ['key', 'Return']); if (l) await this.tool('xdotool', ['type', '--clearmodifiers', '--delay', '14', '--', l], 5000 + l.length * 60); } }
+  async type(text: string): Promise<void> { for (const [i, l] of text.split('\n').entries()) { if (i) await this.tool('xdotool', ['key', 'Return']); if (l && !(this.line && !this.line.gone && (await this.line.type(l)))) await this.tool('xdotool', ['type', '--clearmodifiers', '--delay', '14', '--', l], 5000 + l.length * 60); } }
 
   private before = new Map<number, XWin['rect']>();
   /** Puts a window somewhere, on the part of the screen that is not Jarvis's. */

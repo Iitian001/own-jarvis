@@ -2,6 +2,7 @@
  * Everyday wishes that one tool of Jarvis answers by itself: weather, a reminder, a list, a sum, "where is my car", an email with its words. Words in, wish out; nothing happens here.
  * Only whole sentences in which every word is understood. A second order, a "don't" or an unknown word: undefined, and the thinking part gets the sentence as it was said.
  */
+import { fileWant, type FileWant } from './downloads.ts';
 import { aboutPermission, plainFacts } from '../memory/learn.ts';
 import { figure } from './grammar.ts';
 import { asSaid, command } from './text.ts';
@@ -12,7 +13,7 @@ export type Want =
   | { do: 'add'; list?: string; items: string[] } | { do: 'list'; list: string } | { do: 'note'; text: string }
   | { do: 'remember'; text: string; quote: string } | { do: 'recall'; about: string[]; /** he asks what he told: "nothing" is an answer too */ sure?: true }
   | { do: 'sum'; expression: string; /** goes on with the last result */ more?: true } | { do: 'money'; amount: number; from: string; to: string } | { do: 'clock'; place: string }
-  | { do: 'laptop'; what: 'memory' | 'busy' | 'battery' | 'disk' } | { do: 'find'; name: string; open: boolean } | { do: 'which'; nth: number; /** "open it": there was only one */ only?: true } | { do: 'news'; topic?: string }
+  | FileWant | { do: 'laptop'; what: 'memory' | 'busy' | 'battery' | 'disk' } | { do: 'find'; name: string; open: boolean } | { do: 'which'; nth: number; /** "open it": there was only one */ only?: true } | { do: 'news'; topic?: string }
   | { do: 'mail'; to: string; subject?: string; text: string } | { do: 'undo'; /** the words can mean nothing else, not even the text in front */ sure?: true };
 
 const NOT = /\b(?:dont|do not|never|unless|except|mat|nahi|instead)\b/, OR = /\b(?:or|ya)\b/;
@@ -131,7 +132,7 @@ function mail(t: string, raw: string): Want | undefined {
 }
 const undo = (t: string): Want | undefined => (/^(?:undo|undo (?:that|it|this)|(?:isko |ise )?undo (?:karo|kar do))$/.test(t) ? { do: 'undo' } : /^(?:undo (?:the |that )?last (?:thing|change|step|one|action)|undo what you (?:just )?did|put (?:everything|all of them|all the files|the files|them) back(?: (?:where (?:they were|it was)|again|as (?:they were|it was)))?|(?:sab|sab kuch|files) wapas (?:rakho|rakh do|kar do|karo|le aao))$/.test(t) ? { do: 'undo', sure: true } : undefined);
 
-const RULES: ((t: string, raw: string) => Want | undefined)[] = [undo, remind, timer, lists, find, memory, numbers, clock, laptop, weather, news];
+const RULES: ((t: string, raw: string) => Want | undefined)[] = [undo, remind, timer, lists, fileWant, find, memory, numbers, clock, laptop, weather, news];
 export function direct(raw: string): Want | undefined {
   const said = raw.trim(); if (said.length > 600 || said.includes('\n')) return undefined; const t = command(said).replace(/ right$/, (r) => (/\bright now\W*$/i.test(said) ? '' : r)); if (!t) return undefined; const m = mail(t, said); if (m) return m; // what is written to somebody may hold any word
   if (t.length > 200 || /^(?:dont|do not|never)\b/.test(t)) return undefined; for (const r of RULES) { const w = r(t, said); if (w) return w; } return undefined;

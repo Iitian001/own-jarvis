@@ -2,6 +2,7 @@
  * Does the wishes of direct-words.ts with the tools Jarvis has, through the gate like every other step: a mail still shows itself whole and waits for the owner's yes, a reminder can be undone.
  * The answer is one short sentence. What is not sure enough here (an unknown person, nothing remembered) goes on to the thinking part.
  */
+import { PARTLY } from './downloads.ts';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { type FastResult, type RunHandle, type ToolResult } from '../../shared/index.ts';
@@ -41,6 +42,7 @@ export class Direct {
       case 'remind': return tool('remind'); case 'timer': return tool('set_timer'); case 'add': return tool('save_note') && !!(w.list ?? p?.list); case 'note': return tool('save_note'); case 'list': return tool('find_notes');
       case 'remember': return tool('remember'); case 'recall': return tool('memory_search') && (!!w.sure || !!this.known(w.about));
       case 'sum': return tool('calculate') && (!w.more || p?.value !== undefined); case 'money': return tool('convert_currency'); case 'clock': return tool('world_time'); case 'laptop': return tool('system_status');
+      case 'latest': return tool('list_folder') && (!w.open || tool('open_file')); case 'moveIt': case 'renameIt': return tool('move_file') && p?.files?.length === 1;
       case 'find': return tool('find_files'); case 'which': return !!p?.files?.[w.nth - 1] && (!w.only || p.files.length === 1); case 'news': return tool('news');
       case 'mail': return tool('mail_send') && !!s.tryGet('mail')?.accounts().length && !!s.tryGet('contacts')?.one(w.to)?.email; // whom he means has to be one saved person with an address
       case 'undo': return (!!w.sure || !this.paper()) && !!this.undoable(o.conversationId);
@@ -74,6 +76,16 @@ export class Direct {
         if (!hits.length) return { ok: false, say: `I found no file called "${w.name}" in your folders.` }; this.keep(o, { files: hits.slice(0, 3) }); const name = (f: string): string => f.split(/[\\/]/).pop()!;
         if (hits.length > 1) return { ok: !w.open, ...(w.open ? { why: 'unclear' as const } : {}), say: `I found ${hits.length} that fit: ${and(hits.slice(0, 3).map(name))}${hits.length > 3 ? ', and more' : ''}.${w.open ? ' Which one shall I open?' : ''}` };
         return w.open ? this.open(hits[0]!, use, bad) : { ok: true, say: `${name(hits[0]!)} is in ${path.basename(path.dirname(hits[0]!.replaceAll('\\', '/')))}.` };
+      }
+      case 'latest': {
+        const r = await use('list_folder', { folder: 'Downloads', max: 20 }); if (!r.ok) return bad(r); const t = textOf(r), at = t.indexOf('{"folder"'), l = at < 0 ? undefined : (JSON.parse(t.slice(at, t.lastIndexOf('}') + 1)) as { folder: string; items: { name: string }[] }), files = l?.items.map((i) => i.name).filter((n) => !n.endsWith('/')) ?? [];
+        const file = files.find((n) => !PARTLY.test(n)); if (files[0] && PARTLY.test(files[0])) return { ok: false, say: 'The last download is not finished yet.' }; if (!file) return { ok: false, say: 'There is no file in your Downloads folder.' };
+        const full = `${l!.folder}${l!.folder.includes('\\') ? '\\' : '/'}${file}`; this.keep(o, { files: [full] }); return w.open ? this.open(full, use, bad) : { ok: true, say: `The last download is ${file}.` };
+      }
+      case 'moveIt': case 'renameIt': {
+        const from = p!.files![0]!, name = from.split(/[\\/]/).pop()!, dir = from.slice(0, -name.length), ext = /\.[^.]+$/.exec(name)?.[0] ?? '', sep = dir.at(-1)!;
+        const to = w.do === 'moveIt' ? `${w.to}${sep}${name}` : dir + w.name + (ext && !w.name.toLowerCase().endsWith(ext.toLowerCase()) ? ext : ''), r = await use('move_file', { from, to }); if (!r.ok) return bad(r); // the kind of file stays: a picture renamed to something.exe would be another thing
+        const now = /^Moved to (.+)$/m.exec(textOf(r))?.[1] ?? to; this.keep(o, { files: [now] }); return { ok: true, say: w.do === 'moveIt' ? `It is in ${w.to} now.` : `It is called ${now.split(/[\\/]/).pop()} now.` };
       }
       case 'which': return this.open(p!.files![w.nth - 1]!, use, bad);
       case 'news': { const r = await use('news', { ...(w.topic ? { topic: w.topic } : {}), count: 5 }); if (!r.ok) return bad(r); const l = [...textOf(r).matchAll(/^\d+\. (.+?)(?: \(([^()]+)\))?(?:, \d{4}-\d\d-\d\d \d\d:\d\d UTC)?$/gm)].slice(0, 3); return l.length ? { ok: true, say: `${w.topic ? `News about ${w.topic}` : 'The headlines'}: ${l.map((m) => stop(m[1]!)).join(' ')}` } : { ok: false, say: 'I found no news.' }; }

@@ -15,6 +15,8 @@ export const hasDecoy = (text: string) => words(text).some(w => DECOY.test(w));
 /** Does this text say our name anywhere? */
 export const names = (text: string, name = 'jarvis') => words(text).some((w) => (ALIAS[name] ?? [name]).includes(w.replace(/'s$/, '')));
 
+/** After these the name belongs to the sentence: "write: this is a test from Jarvis". */
+const TOWARDS = /^(?:from|by|for|with|to|of|about|called|named|and|my|is|am|se|ka|ki|ke|ko)$/;
 export interface Wake { hit: boolean; command: string }
 /** `acoustic`: the browser's "Hey Jarvis" model fired during this utterance, so a mangled spelling is accepted. */
 export function wake(text: string, name = 'jarvis', acoustic = false): Wake {
@@ -27,7 +29,7 @@ export function wake(text: string, name = 'jarvis', acoustic = false): Wake {
     if (!LEAD.test(ws[i]!.w)) break;
   }
   const last = ws.at(-1); // "what time is it, Jarvis?"
-  if (last && ws.length > 2 && isName(last.w)) return { hit: true, command: text.slice(0, last.at).replace(/[\s,]+$/, '').trim() };
+  if (last && ws.length > 2 && isName(last.w)) return { hit: true, command: TOWARDS.test(ws.at(-2)!.w) ? text.trim() : text.slice(0, last.at).replace(/[\s,]+$/, '').trim() };
   if (acoustic) {
     if (!ws.length) return { hit: false, command: '' };
     const said = ws.findLast(x => isName(x.w)); if (said) return { hit: true, command: rest(said.end) }; // name after other talk in the same breath
