@@ -11,6 +11,8 @@ import { isOwnPage } from '../screen/desktop.ts';
 import { ownerWords } from '../screen/module.ts';
 import { BROWSERS, OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
 import { closeLaptop } from '../tools/os/os.ts';
+import { OfficeHand } from '../office/hand.ts';
+import { closeOfficeLink } from '../office/link.ts';
 import { Places } from '../tools/places.ts';
 import { Direct } from './direct.ts';
 import { orders, takesBack } from './orders.ts';
@@ -77,6 +79,7 @@ export default defineModule({
   id: 'fastlane',
   migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }, { id: 'fastlane-names-1', sql: 'create table own_names(key text primary key, name text not null, url text, target text, check((url is null) <> (target is null))) without rowid;' }],
   register(ctx) {
+    const office = new OfficeHand(ctx); ctx.onStop(closeOfficeLink);
     ctx.onStop(closeLaptop); // asking Windows where the folders are starts its helper
     const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()), dir = (name: string): string | undefined => { const own = /^(desktop|documents|downloads|pictures|music|videos)$/i.test(name) ? folder(name) : undefined, l = files.get().filter((f) => /[\\/]$/.test(f.path) && f.names[0]!.toLowerCase() === name.toLowerCase()); return own ?? (l.length === 1 ? l[0]!.path : undefined); }; let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
     const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c?.able ? c : undefined; };
@@ -95,7 +98,7 @@ export default defineModule({
     /** Until when a sentence like "search for ..." belongs to the site that was opened last. Whether that site is still in front is looked at each time. */
     let web: { conversation: string; until: number } | undefined;
     let wins: Ctx['open'] = [], winsAt = 0; const sides = new Sides(), hand = new PageHand();
-    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}), ...(/^(progman|workerw|shell_traywnd)$/i.test(x.class ?? '') ? { shell: true } : {}) })).filter((x) => x.names.length); };
+    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}), ...(/^(progman|workerw|shell_traywnd)$/i.test(x.class ?? '') ? { shell: true } : {}) })).filter((x) => x.names.length); office.warm(wins.map((x) => x.app)); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
@@ -191,7 +194,7 @@ export default defineModule({
       const work = async (signal: AbortSignal): Promise<void> => {
         /** An address that was heard, not typed: said back before it is opened. */
         const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, free: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
-        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = (quiet = false) => new Job({ control: c!, office, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
         if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {
@@ -232,7 +235,7 @@ export default defineModule({
       c!.time(side ? 'split' : queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
-    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
+    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, office, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
     const working = new Map<string, number>();
     ctx.services.provide('fastlane', {
       async tryHandle(o) { working.set(o.conversationId, (working.get(o.conversationId) ?? 0) + 1); try { return await handle(o); } finally { const n = working.get(o.conversationId)! - 1; if (n) working.set(o.conversationId, n); else working.delete(o.conversationId); } },
