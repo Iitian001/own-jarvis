@@ -29,7 +29,8 @@ function seen(p: Part, at: number, frames: number, i: number, name: string, f: F
   const s = p.src!, span = p.spans.find((x) => at >= x.a && at < x.b) ?? p.spans.at(-1)!, flat = p.what === 'still', stands = Math.abs(span.from.x - span.to.x) + Math.abs(span.from.y - span.to.y) + Math.abs(span.from.w - span.to.w) < 0.01;
   // A file that names no colours gets the ones that players take for its size.
   const colours = s.hdr ? HDR : flat ? '' : `setparams=colorspace=${s.matrix ?? (s.h < 720 ? 'smpte170m' : 'bt709')}${s.full ? ':range=pc' : ''},`, turn = ['', 'transpose=clock,', 'hflip,vflip,', 'transpose=cclock,'][s.turn]!;
-  const time = flat ? '' : `setpts=(PTS-${num(reading(p, at, f).shift)}/TB)/${num(p.speed)},fps=fps=${rate}:start_time=0:round=near,tpad=stop_mode=clone:stop=-1,`, loop = flat ? `,loop=loop=-1:size=1:start=0,setpts=N/(${rate})/TB` : '';
+  // Faster than life several pictures of the file fall on one of the result: the first of them is taken, or every cut would show one that is a little too late.
+  const time = flat ? '' : `setpts=(PTS-${num(reading(p, at, f).shift)}/TB)/${num(p.speed)}${p.speed > 1.4 ? `-${num(0.05 * seconds(1, f.fps))}/TB` : ''},fps=fps=${rate}:start_time=0:round=${p.speed > 1.4 ? 'up' : 'near'},tpad=stop_mode=clone:stop=-1,`, loop = flat ? `,loop=loop=-1:size=1:start=0,setpts=N/(${rate})/TB` : '';
   // Many photos have an odd number of points. One line less is not seen.
   const src = `[${i}:v]${turn}${flat ? 'format=gbrp,' : ''}${colours}`, view = stands ? standing(span.from, p.box, s) + loop : moving(p, span, at, p.box, s, f, loop);
   if (p.fit === 'fill') return [`${src}${time}${view},${NAMED},setsar=1[${name}]`];
