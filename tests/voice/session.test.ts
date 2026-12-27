@@ -120,3 +120,12 @@ test('a sentence may end in "that", "on" or "in"; "remind me to" may not', () =>
   for (const s of ['undo that', 'Open that.', 'what is that?', 'turn the wifi on', 'zoom in', 'Jarvis, turn it on.', 'read that']) assert.ok(!unfinished(s), s);
   for (const s of ['remind me to', 'tell her that', 'I think that', 'open the', 'and um', 'send an email to', 'put it on', 'go on', 'what is that in']) assert.equal(unfinished(s), s !== 'go on', s);
 });
+test('a wish that was begun while Jarvis still listens counts, however long it is; one begun later does not', async () => {
+  for (const [start, ok] of [[7000, true], [9000, false]] as const) {
+    let t = 1000; const r = rig({ now: () => t, brain: async function* () { yield 'Done.'; } }); await r.say('Jarvis, open the prices'); r.end(); t += start; const f = r.frames(); void r.s.message({ type: 'voice.page', do: 'hearing', from: f.from }); t += 4500; await r.say('sort it by price and add up the total'); assert.equal(r.last('heard')!.action, ok ? 'command' : 'no-wake', `${start}`);
+    if (ok) { r.end(); t += 13_000; await r.say('and this was said to somebody else'); assert.equal(r.last('heard')!.action, 'no-wake', 'and only that one'); }
+  }
+});
+test('a silent answer leaves as much time as a spoken one: it has to be read', async () => {
+  let t = 1000; const r = rig({ now: () => t, options: () => ({ wakeWord: true, speakReplies: false }) }); await r.say('Jarvis, hello'); await wait(5); assert.equal(r.said.length, 0); assert.equal(r.last('listen')!.ms, 12_000); t += 10_500; await r.say('and the next thing'); assert.equal(r.last('heard')!.action, 'command');
+});

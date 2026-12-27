@@ -22,6 +22,7 @@ const acts = (x: Ctx, s: string): string => { const h = instant(s, x); return h?
 
 test('orders for a whole table, several in one sentence', () => {
   for (const s of ['Sort it by price, add up the total and make a chart.', 'sort the table by price and add the total and then make a chart of it', 'price ke hisaab se sort karo aur total nikalo aur chart banao']) assert.equal(acts(at(XL), s), 'order,by:price | sum | graph', s);
+  for (const w of ['sought', 'short', 'sword']) { assert.equal(acts(at(XL), `${w} it by price, add up the total and make a chart.`), 'order,by:price | sum | graph', w); assert.equal(acts(at(PAD), `${w} it by price`), 'model'); } assert.equal(acts(at(XL), 'I thought it by myself'), 'model');
   assert.equal(acts(at(XL), 'sort it by price, largest first'), 'order,by:price,down:true'); assert.equal(acts(at(XL), 'add up the prices'), 'sum,of:prices'); assert.equal(acts(at(XL), 'sort it by price and send it to Ravi'), 'model'); assert.equal(acts(at(PAD), 'sort it by price'), 'model');
 });
 test('a figure into the letter, both files into one new folder, and a drawing in one breath', () => {

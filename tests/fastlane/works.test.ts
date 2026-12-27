@@ -141,3 +141,8 @@ test('something in a folder below Documents opens by its place on the disk; a pr
     await on(false, win, async (r) => { for (let i = 0; !r.asked.length && i < 20; i++) { await r.say('open helper'); await new Promise((ok) => setTimeout(ok, 50)); } assert.equal(r.asked.length, 1); assert.deepEqual(r.d.opened, []); });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+test('Word makes capitals by itself: what was heard as "dear ravi" and stands there as "Dear Ravi" is written, but other letters, or capitals lost, are not', async () => {
+  const page = (fix: (s: string) => string) => (d: FakeDesk): void => { const c: Ctl = { ...d.edit('Page 1 content', ''), role: 'document', mute: true }; let v = ''; Object.defineProperty(c, 'value', { get: () => v, set: (x: string) => { v = fix(x); } }); d.win('winword.exe', 'Document1 - Word', [c]).focus = c.id; }, caps = (s: string): string => s.replace(/(^|[.!?] )(\p{Ll})/gu, (_m, a: string, b: string) => a + b.toUpperCase()).replace(/\bsunday\b/g, 'Sunday');
+  await on(false, page(caps), async (r) => { const t = Date.now(), a = await r.say('type dear ravi we meet on sunday'); assert.ok(a.ok, a.say); assert.equal(r.d.front!.ctl[0]!.value, 'Dear ravi we meet on Sunday'); assert.ok(Date.now() - t < 1200, 'at once'); });
+  for (const bad of [(s: string) => s.toUpperCase(), (s: string) => s.replace('ravi', 'rani'), (s: string) => s.replace('Leh', 'leh')]) await on(false, page(bad), async (r) => { const a = await r.say('type dear ravi see you in Leh'); assert.ok(!a.ok, r.d.front!.ctl[0]!.value); });
+});
