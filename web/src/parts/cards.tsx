@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Card } from '../../../shared/index.ts';
 import { getFile } from '../lib/link.ts';
+import { dayOf, since } from '../lib/format.ts';
 import { host, Markdown } from './markdown.tsx';
 
 type Obj = Record<string, unknown>;
@@ -30,9 +31,9 @@ function Body({ card }: { card: Card }) {
   switch (card.kind) {
     case 'weather': {
       const now = obj(d.now) ?? obj(d.current) ?? d, days = list(card.data, 'days', 'daily', 'forecast'), t = first(now, 'temp', 'temperature', 'temperatureC', 'c');
-      return <>{t ? <p className="big-value">{t}{/\d$/.test(t) ? '°' : ''}<span>{first(now, 'summary', 'text', 'condition', 'words', 'sky')}</span></p> : null}{days ? <ul className="days">{days.slice(0, 7).map((x, i) => <li key={i}><b>{first(x, 'day', 'name', 'label', 'date')}</b><span>{first(x, 'max', 'high')}°</span><i>{first(x, 'min', 'low')}°</i><small>{first(x, 'summary', 'text', 'condition', 'words', 'sky')}</small></li>)}</ul> : null}</>;
+      return <>{t ? <p className="big-value">{t}{/\d$/.test(t) ? '°' : ''}<span>{first(now, 'summary', 'text', 'condition', 'words', 'sky')}</span></p> : null}{days ? <ul className="days">{days.slice(0, 7).map((x, i) => <li key={i}><b>{dayOf(first(x, 'day', 'name', 'label', 'date'))}</b><span>{first(x, 'max', 'high')}°</span><i>{first(x, 'min', 'low')}°</i><small>{first(x, 'summary', 'text', 'condition', 'words', 'sky')}</small></li>)}</ul> : null}</>;
     }
-    case 'news': { const l = list(card.data, 'items', 'stories', 'articles'); return l ? <ul className="stories">{l.slice(0, 12).map((x, i) => { const u = first(x, 'url', 'link'); return <li key={i}><Link href={u}>{first(x, 'title', 'headline')}</Link><small>{first(x, 'source', 'site') || (u ? host(u) : '')}{first(x, 'when', 'published', 'date') ? `, ${first(x, 'when', 'published', 'date')}` : ''}</small></li>; })}</ul> : null; }
+    case 'news': { const l = list(card.data, 'items', 'stories', 'articles'); return l ? <ul className="stories">{l.slice(0, 12).map((x, i) => { const u = first(x, 'url', 'link'); return <li key={i}><Link href={u}>{first(x, 'title', 'headline')}</Link><small>{first(x, 'source', 'site') || (u ? host(u) : '')}{first(x, 'when', 'published', 'date') ? `, ${since(first(x, 'when', 'published', 'date'))}` : ''}</small></li>; })}</ul> : null; }
     case 'markets': { const l = list(card.data, 'items', 'quotes', 'rows'); return l ? <ul className="quotes">{l.slice(0, 20).map((x, i) => { const c = first(x, 'changePct', 'change', 'changePercent'); return <li key={i}><b>{first(x, 'name', 'symbol')}</b><span className="num">{first(x, 'price', 'last', 'value')}</span>{c ? <span className={'num ' + (c.startsWith('-') ? 'bad' : 'ok')}>{/^[+-]/.test(c) ? c : '+' + c}{c.endsWith('%') ? '' : '%'}</span> : null}</li>; })}</ul> : null; }
     case 'table': return <Table data={card.data} />;
     case 'image': { const id = first(d, 'artifactId', 'artifact', 'id'), raw = first(d, 'src', 'dataUrl') || (d.data && d.mediaType ? `data:${str(d.mediaType)};base64,${str(d.data)}` : ''); return id || raw ? <Picture id={raw ? undefined : id} src={raw} alt={card.title} /> : null; }
@@ -40,6 +41,8 @@ function Body({ card }: { card: Card }) {
     default: return null;
   }
 }
+/** The numbers and the list are drawn already: the same once more as text only hides them. */
+const drawn = (c: Card): boolean => (c.kind === 'weather' && !!list(c.data, 'days')) || (c.kind === 'news' && !!list(c.data, 'items', 'stories', 'articles'));
 export function CardView({ card }: { card: Card }) {
-  return <section className={'card k-' + card.kind} aria-label={card.title}><h4>{card.title}</h4><Body card={card} />{card.text ? <Markdown text={card.text} /> : null}{card.source ? <p className="source">From {/^https?:/.test(card.source) ? <Link href={card.source}>{host(card.source)}</Link> : card.source}</p> : null}</section>;
+  return <section className={'card k-' + card.kind} aria-label={card.title}><h4>{card.title}</h4><Body card={card} />{card.text && !drawn(card) ? <Markdown text={card.text} /> : null}{card.source ? <p className="source">From {/^https?:/.test(card.source) ? <Link href={card.source}>{host(card.source)}</Link> : card.source}</p> : null}</section>;
 }

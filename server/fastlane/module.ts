@@ -1,18 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod';
-import { defineTool, errorText, type FastResult, type GateAction, type Labels, type RunHandle } from '../../shared/index.ts';
+import { defineTool, errorText, type FastResult, type GateAction, type Labels, type Look, type RunHandle } from '../../shared/index.ts';
 import { GateRefused } from '../core/gate.ts';
 import { defineModule, type ModuleContext } from '../core/module.ts';
+import { ASKS_BUTTON, Picker } from '../pick/picker.ts';
 import { controlOf } from '../screen/control.ts';
 import { isOwnPage } from '../screen/desktop.ts';
 import { ownerWords } from '../screen/module.ts';
-import { OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
+import { BROWSERS, OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
 import { closeLaptop } from '../tools/os/os.ts';
 import { Places } from '../tools/places.ts';
+import { Direct } from './direct.ts';
+import { PAPER } from './programs.ts';
 import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Act, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
 import { nameProblem, Names, target } from './names.ts';
+import { PageHand } from './page-hand.ts';
 import { Job, planLines, Unsure } from './plan.ts';
 import { Sides } from './sides.ts';
 import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
@@ -81,7 +85,7 @@ export default defineModule({
     // Bounded, ephemeral context. A follow-up must also match the foreground site.
     /** Until when a sentence like "search for ..." belongs to the site that was opened last. Whether that site is still in front is looked at each time. */
     let web: { conversation: string; until: number } | undefined;
-    let wins: Ctx['open'] = [], winsAt = 0; const sides = new Sides();
+    let wins: Ctx['open'] = [], winsAt = 0; const sides = new Sides(), hand = new PageHand();
     const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
@@ -96,10 +100,17 @@ export default defineModule({
       await ctx.gate.execute(a, { runId: run.id, origin: run.origin, labels: made, signal: run.signal }, () => macros.save(m));
     };
 
+    /** Which command or button is meant, when no rule knows. The page in front is looked at only when a button was asked for. */
+    const picker = new Picker(() => ctx.settings.get().pick, (l) => ctx.log.info(l)), pick = async (text: string, key: string, signal: AbortSignal): Promise<{ hit: Extract<Hit, { kind: 'do' }>; saw?: Look } | undefined> => {
+      const as = (acts: Act[], say: string) => ({ kind: 'do' as const, lane: 'instant' as const, acts, tag: 'pick', say }); if (!ASKS_BUTTON.test(key)) { const p = await picker.command(text, context(), signal); return p && { hit: as(p.acts, p.say) }; }
+      const l = await control()!.look('desktop', { signal }).catch(() => undefined), b = l && (await picker.button(text, l, signal)); return b && { hit: as([{ do: 'press', at: { ref: b.hit.ref }, is: { name: b.hit.name } }], `I took this as the button "${b.hit.name.slice(0, 80)}".`), saw: l };
+    };
+
     /** With a mail account connected, the mail tools write and send, not the web page of Gmail. */
     const mails = (key: string) => /^(?:(?:send|write|draft|compose) (?:an? |the )?)?(?:e-?mail|mail) (?!kholo|khol|band)\S/.test(key) && !!ctx.services.tryGet('mail')?.accounts().length;
     /** Without the screen, is this still clearly an order for it? The list of programs may be missing then, so the usual names stand in. */
     const handsOnly = (text: string, key: string): boolean => { if (notPlan(key)) return false; const x = context(), h = instant(text, x.apps.length ? x : { ...x, apps: USUAL }); return h?.kind === 'do' ? !needless(h.acts) && !(h.tag === 'click' && /^select /.test(key)) : h?.kind === 'which' || !!macros.match(text); };
+    const simple = new Direct(ctx, () => { const f = wins.find((w) => !w.mine); return !!f && PAPER.test(f.app); });
     const handle = async (o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
       const c = control();
@@ -108,6 +119,7 @@ export default defineModule({
       const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
+      if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       let queue = webTasks(o.text), here: { act: Extract<Act, { do: 'closeSite' | 'closeEmpty' | 'site' }>; tag: 'close' | 'search' } | undefined; // what "close the tab" or "search for ..." means on the page in front
       // A web job with something else behind it, which the queue cannot take apart. The rules for whole sentences and the planner come first, as for every other sentence.
@@ -135,7 +147,12 @@ export default defineModule({
       }
       if (!queue && Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
       const side = await sides.prepare(o.text, context(), c!); if (side) { drop(); queue = here = undefined; } // one screen, split: sides.ts
-      const hit: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context()), mac = queue || hit || side ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
+      const usual: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context());
+      // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
+      const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
+      const known: Hit = wish ? { kind: 'do', lane: 'instant', acts: [wish], tag: 'page' } : usual, mac = queue || known || side ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
+      // No rule knows it. When the owner turned the picker on, it may choose a command or a button that exists. Its steps are a model's, never the owner's (job.act with 'model').
+      const picked = !side && !queue && !mixed && !known && !mac && picker.on && !shop?.near(o.text, o.conversationId) ? await pick(o.text, key, o.signal) : undefined, hit: Hit = known ?? picked?.hit ?? null; o.signal.throwIfAborted();
       const planned = !side && !queue && !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!side && !queue && !hit && !mac && !planned) { drop(); return mixed ? apart() : no; }
       if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, why: 'unclear', ms: ms() }; }
       const lane: 'instant' | 'recipe' | 'macro' | 'plan' = queue || side ? 'recipe' : hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
@@ -146,7 +163,7 @@ export default defineModule({
       const work = async (signal: AbortSignal): Promise<void> => {
         /** An address that was heard, not typed: said back before it is opened. */
         const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
-        const makeJob = (quiet = false) => new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i)), folder, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i)), folder, prefer, choose, own }, { run, text: o.text, signal });
         if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {
@@ -160,7 +177,7 @@ export default defineModule({
         }
         const job = makeJob();
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { const missed = await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; if (missed) throw new Refused('now', `${missed} The rest is done.`); } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again after "${hit.tag}"`); /* not why: that sentence can hold words from the screen */ await plan(); } return; }
+        if (hit?.kind === 'do') { try { if (picked?.saw) c!.labels(run, picked.saw); const missed = picked ? await job.modelActions(hit.acts) : await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage || !!picked?.saw; if (picked && job.saidBack) say = `${hit.say} ${job.saidBack}`; if (missed) throw new Refused('now', `${missed} The rest is done.`); } catch (e) { const near = e instanceof Replan && hit.tag === 'click' && picker.on ? await pick(o.text, key, signal) : undefined; if (near) { c!.labels(run, near.saw!); await job.modelActions(near.hit.acts); say = near.hit.say; saw = true; return; } if (!(e instanceof Replan) || !brain || !['click', 'type', 'page', 'sum', 'save', 'paste', 'folder', 'play', 'pick'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again after "${hit.tag}"`); /* not why: that sentence can hold words from the screen */ await plan(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
@@ -213,6 +230,7 @@ export default defineModule({
         return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), prefer, own }, { run, text: a.goal, ownerText: ownerWords(ctx, run), signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); if (r.status === 'pass') return 'This is not a screen job. Use another tool.'; const page = await job.confirm(); return `Done.${page ? ` ${page}` : ''} Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return /^Not finished:/.test(e.message) ? e.message : `Not finished: ${e.message}`; throw e; } });
       },
     }));
+    ctx.http.route('GET /api/pick', {}, () => picker.state());
     ctx.http.route('GET /api/web-versions', {}, () => { const apps = control()?.desktop.knownApps ?? []; return { sites: SITES.map((s) => ({ id: s.id, name: s.name, how: chosen.get(s.id) ?? 'auto', installed: apps.some((a) => isApp(s, a.name)) })) }; });
     ctx.http.route('PUT /api/web-versions', { body: z.object({ id: z.string().max(40).refine((i) => !!siteById(i), 'I do not know that service.'), how: z.enum(['auto', 'app', 'web']) }) }, (r) => { setChoice(r.body.id, r.body.how); ctx.audit.add('owner', 'web.choice', r.body); return { ok: true }; });
     ctx.http.route('GET /api/own-names', {}, () => ({ names: names.all().map((o) => ({ key: o.key, name: o.name, what: o.url ?? o.target! })) }));

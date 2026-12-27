@@ -1,0 +1,4 @@
+import { windowNames, type Ctx } from '../../server/fastlane/grammar.ts';
+/** A laptop as it stands on an ordinary day: the usual programs, a browser with a video in front, Notepad and a folder behind it. */
+export const APPS = ['Google Chrome', 'Microsoft Edge', 'Notepad', 'Calculator', 'WhatsApp', 'Word', 'Excel', 'PowerPoint', 'File Explorer', 'Paint', 'Settings', 'Photos', 'Spotify', 'Microsoft Teams', 'VLC media player', 'Snipping Tool', 'Clock', 'Camera'];
+export const CTX = (): Ctx => ({ apps: APPS, open: [['11', 'chrome.exe', 'Kesariya - YouTube - Google Chrome'], ['12', 'notepad.exe', 'Untitled - Notepad'], ['13', 'explorer.exe', 'Documents - File Explorer']].map(([hwnd, app, title]) => ({ hwnd: hwnd!, app: app!, names: windowNames(app!, title!) })), people: () => [], files: [], own: [] });

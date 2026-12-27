@@ -3,7 +3,7 @@ import test from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { calculate } from '../../server/tools/calc.ts';
 import { Heavy } from '../../server/tools/heavy.ts';
-import { parseFeed } from '../../server/tools/info.ts';
+import { cityZone, parseFeed } from '../../server/tools/info.ts';
 import { pickApp } from '../../server/tools/laptop.ts';
 import { checkUrl, isPublic } from '../../server/tools/net.ts';
 import { parseDuck, parseExa } from '../../server/tools/web.ts';
@@ -55,4 +55,9 @@ test('calendar: repeats, moved and cancelled dates, time zones, all day', async 
     const e = await h.run('ics', { text, from: Date.parse('2027-03-07T00:00Z'), to: Date.parse('2027-03-31T00:00Z'), tz: 'Europe/London' }, sig);
     assert.deepEqual(e.map((x) => `${new Date(x.start).toISOString().slice(0, 16)} ${x.title}`), ['2027-03-08T14:00 Standup', '2027-03-15T15:00 Standup late', '2027-03-16T00:00 Holiday', '2027-03-29T13:00 Standup']); assert.equal(e[2]!.allDay, true);
   } finally { await h.close(); }
+});
+
+test('the zone of a big city comes from the machine, a place with a hint or an unknown one from the web', () => {
+  assert.equal(cityZone('Tokyo'), 'Asia/Tokyo'); assert.equal(cityZone(' new york '), 'America/New_York'); assert.equal(cityZone('London'), 'Europe/London'); assert.equal(cityZone('Kolkata'), cityZone('kolkata')); assert.ok(cityZone('Kolkata'));
+  for (const s of ['Paris, Texas', 'Pune', 'Troll', 'San Juan', 'GMT', '']) assert.equal(cityZone(s), undefined, s);
 });

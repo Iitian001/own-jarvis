@@ -30,12 +30,13 @@ const gb = (n: number) => `${(n / 1073741824).toFixed(1)} GB`;
 export async function systemStatus(signal?: AbortSignal): Promise<Record<string, unknown>> {
   const si = await import('systeminformation'); const slow = <T>(p: Promise<T>): Promise<T | undefined> => Promise.race([p.catch(() => undefined), new Promise<undefined>((r) => { const t = setTimeout(() => r(undefined), 9000); t.unref(); signal?.addEventListener('abort', () => r(undefined), { once: true }); })]);
   const [load, mem, disks, bat, proc, up] = await Promise.all([slow(si.currentLoad()), slow(si.mem()), slow(si.fsSize()), slow(laptop().battery()), slow(si.processes()), slow(si.networkStats())]);
+  const progs = proc && Object.values(proc.list.reduce<Record<string, { name: string; cpu: number; mem: number }>>((m, p) => { const e = (m[p.name] ??= { name: p.name, cpu: 0, mem: 0 }); e.cpu += p.cpu; e.mem += p.memRss * 1024; return m; }, {})).filter((p) => !/idle/i.test(p.name));
   return {
     ...(load ? { cpu: `${Math.round(load.currentLoad)}% of ${nodeOs.cpus().length} cores` } : {}), ...(mem ? { memory: `${gb(mem.total - mem.available)} of ${gb(mem.total)} used (${Math.round((1 - mem.available / mem.total) * 100)}%)` } : {}),
     ...(disks?.length ? { disks: disks.filter((d) => d.size > 1e9).slice(0, 8).map((d) => `${d.mount}: ${gb(d.available)} free of ${gb(d.size)}`) } : {}),
     battery: bat ? (bat.has ? `${bat.percent}%, ${bat.plugged ? 'plugged in' : `on battery${bat.secondsLeft && bat.secondsLeft > 0 ? `, about ${Math.round(bat.secondsLeft / 360) / 10} hours left` : ''}`}` : 'none') : undefined,
     ...(up?.[0] && up[0].rx_sec !== null && up[0].tx_sec !== null ? { network: `${(up[0].rx_sec / 125000).toFixed(1)} Mbit/s down, ${(up[0].tx_sec / 125000).toFixed(1)} up` } : {}), on_for: `${Math.floor(nodeOs.uptime() / 3600)} h ${Math.floor((nodeOs.uptime() % 3600) / 60)} min`,
-    ...(proc ? { busiest: Object.values(proc.list.reduce<Record<string, { name: string; cpu: number; mem: number }>>((m, p) => { const e = (m[p.name] ??= { name: p.name, cpu: 0, mem: 0 }); e.cpu += p.cpu; e.mem += p.memRss * 1024; return m; }, {})).filter((p) => !/idle/i.test(p.name)).sort((a, b) => b.cpu - a.cpu || b.mem - a.mem).slice(0, 6).map((p) => `${p.name}: ${p.cpu.toFixed(0)}% CPU, ${Math.round(p.mem / 1048576)} MB`) } : {}),
+    ...(progs ? { busiest: progs.toSorted((a, b) => b.cpu - a.cpu || b.mem - a.mem).slice(0, 6).map((p) => `${p.name}: ${p.cpu.toFixed(0)}% CPU, ${Math.round(p.mem / 1048576)} MB`), most_memory: progs.toSorted((a, b) => b.mem - a.mem).slice(0, 5).map((p) => `${p.name}: ${gb(p.mem)}`) } : {}),
   };
 }
 

@@ -3,10 +3,12 @@ const FILLER = /^(hey |ok |okay |hi )?(jarvis )?(please |can you |could you |wil
 const TAIL = /( please| now| for me| jarvis| na| yaar| zara| bhai| bro)+$/;
 export const clean = (s: string) => s.toLowerCase().normalize("NFKC").replace(/[’']/g, "").replace(/[.,!?;:]+(?=\s|$)/g, "").replace(/\s+/g, " ").trim();
 export const command = (s: string) => clean(clean(s).replace(FILLER, '').replace(TAIL, ''));
+/** The ear sometimes ends a sentence with a quote mark that was never opened. It is not the owner's, so it does not go to anybody. After a number it means inches. */
+const noLoneQuote = (s: string): string => { const m = /^(.*[^\d\s])(["”])([.!?]?)$/s.exec(s); return m && !/["“]/.test(m[1]!) ? m[1]! + m[3]! : s; };
 /** A part of a cleaned sentence the way the owner wrote it, with capitals and apostrophes. `rest`: it runs to the end of the sentence. */
 export function asSaid(raw: string, part: string, rest = false): string {
   const w = [...raw.matchAll(/\S+/g)]; for (const [i, a] of w.entries()) {
-    const from = raw.slice(a.index).trim(); if (rest) { const c = clean(from); if (c === part || c.replace(TAIL, '') === part) return from; continue; }
+    const from = raw.slice(a.index).trim(); if (rest) { const c = clean(from); if (c === part || c.replace(TAIL, '') === part) return noLoneQuote(from); continue; }
     for (const b of w.slice(i, i + 60)) { const s = raw.slice(a.index, b.index + b[0].length); if (clean(s) === part) return s.replace(/[.,!?;:]+$/, ''); }
   }
   return part;

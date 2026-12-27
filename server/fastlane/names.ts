@@ -26,7 +26,7 @@ const NOT = /^(it|this|that|here|there|me|him|her|them|you|window|tab|page|brows
 export type Around = { apps: string[]; own?: Own[]; /** every name an installed program goes by */ names(app: string): string[] };
 /** Can this be a name, and does nothing else have it already? Text: why not. */
 export function nameProblem(name: string, x: Around): string | undefined {
-  const n = clean(name), bare = n.replace(/^(my|the|mera|meri|mere|apna|apni) /, ''); if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M} '&+-]{1,39}$/u.test(n) || n.split(' ').length > 6 || keyOf(n).length < 3 || (NOT.test(bare) && !/^(my|mera|meri|mere|apna|apni) (music|home)$/.test(n)) || address(n) || /\b(and|then|aur|or|if)\b/.test(n)) return `"${name.slice(0, 60)}" does not work as a name. Take two to six words, for example "my music app".`;
+  const n = clean(name), bare = n.replace(/^(my|the|mera|meri|mere|apna|apni) /, ''); if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M} '&+-]{1,39}$/u.test(n) || n.split(' ').length > 6 || keyOf(n).length < 3 || (NOT.test(bare) && !/^(my|mera|meri|mere|apna|apni) (music|home|website|site)$/.test(n)) || address(n) || /\b(and|then|aur|or|if)\b/.test(n)) return `"${name.slice(0, 60)}" does not work as a name. Take two to six words, for example "my music app".`;
   const s = siteNamed(bare, true) ?? siteNamed(asked(n).name, true); if (s) return `${s.name} is already called that. Choose another name.`; const a = x.apps.find((a) => x.names(a).some((y) => flat(y) === flat(bare))); return a ? `The program ${a} is already called that. Choose another name.` : undefined;
 }
 /** What a name can stand for: a page, a service or a program that is installed. */

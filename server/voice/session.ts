@@ -2,7 +2,7 @@
 import type { SpeechItem, VoicePageMessage, VoiceTurn } from '../../shared/index.ts';
 import { Chunker, speakable } from './chunker.ts';
 import type { SpeakOptions, Stt, Tts } from './engines.ts';
-import { BACKCHANNEL, MUTE, NO, STOP, STOP_ALL, UNFINISHED, YES, hasDecoy, isEcho, names, wake } from './wake-text.ts';
+import { BACKCHANNEL, MUTE, NO, STOP, STOP_ALL, WHOLE, YES, hasDecoy, isEcho, names, unfinished, wake } from './wake-text.ts';
 
 export type SessionDeps = {
   /** Read each time, so a new engine or voice takes over between sentences. */
@@ -98,7 +98,7 @@ export class VoiceSession {
     this.begin(m.from); const l = this.lull, reuse = l && m.lull === l.to && l.from === m.from; this.open = undefined; this.lull = undefined; this.segNo++; this.partialAt = 0;
     const a = this.audio(m.from, m.to); this.text = reuse ? l.text : this.hear([...this.segs, a]); this.segs.push(a);
     this.acoustic ||= m.acoustic; this.over ||= m.over; if (this.active) { this.paused = m.playedMs; this.judged = false; }
-    this.text.then((r) => this.judgeInterruption(r), () => {});
+    const seg = this.segNo; this.text.then((r) => { this.judgeInterruption(r); if (seg === this.segNo && this.open === undefined && this.segs.length === 1) { const c = this.classify(r.text); if (c.action === 'command' && WHOLE.test(c.cmd)) void this.onEndTurn(); } }, () => {});
   }
   private classify(text: string): { action: HeardAction; cmd: string; yes?: boolean; /** the question that was answered */ id?: string } {
     const o = this.d.options(), w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text, busy = !!this.active, echo = this.d.now() - this.recentAt < 10_000 && isEcho(text, this.recent) && (busy || this.over || this.d.now() - this.recentAt < 1500);
@@ -126,13 +126,14 @@ export class VoiceSession {
     if (action === 'command' || action === 'stop' || action === 'awake') { this.cut = true; this.cancel('interrupted'); } else { if (r.parts.length) this.recentAt = this.d.now(); this.d.send({ do: 'resume', id: r.id }); }
   }
   private async onEndTurn(): Promise<void> {
+    if (this.ended === this.segNo) return; // it was whole at the first pause and is done already
     const seg = this.segNo; let r: Heard;
     try { r = await this.text; } catch (e) { this.reset(); this.d.send({ do: 'heard', action: 'empty', sttMs: 0 }); this.d.send({ do: 'error', message: `Could not turn speech into text. ${(e as Error).message}` }); return; }
     const better = this.d.engines().better;
     if (better && ['command', 'awake'].includes(this.classify(r.text).action)) try { const text = await better.transcribe(join(this.segs)); if (text) r = { ...r, text }; } catch { /* its wrapper already said so; the local words stand */ }
-    if (UNFINISHED.test(r.text)) await wait(1800);
-    if (seg !== this.segNo || this.open !== undefined || this.closed) return; // more speech came while we were transcribing
-    const hadReply = !!this.active || this.cut, { action, cmd, yes, id } = this.classify(r.text), utteranceId = `u${this.uid}`; this.reset();
+    if (unfinished(r.text)) await wait(1800);
+    if (seg !== this.segNo || this.open !== undefined || this.closed || this.ended === seg) return; // more speech came while we were transcribing
+    const hadReply = !!this.active || this.cut, { action, cmd, yes, id } = this.classify(r.text), utteranceId = `u${this.uid}`; this.reset(); this.ended = seg;
     const mine = action === 'command' || action === 'stop' || action === 'answer';
     if (mine) this.d.transcript({ utteranceId, text: cmd, final: true });
     this.d.send({ do: 'heard', action, sttMs: r.ms, ...(mine ? { text: cmd } : {}) });
@@ -149,6 +150,7 @@ export class VoiceSession {
       this.cancel('new request'); void this.respond(joined, this.d.brain);
     }
   }
+  private ended = -1;
   private reset(): void { this.segs = []; this.acoustic = false; this.over = false; this.judged = false; this.cut = false; this.warmed = false; this.uid++; }
 
   /* ---------- speaking ---------- */

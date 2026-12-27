@@ -17,6 +17,10 @@ test('the owner gives a name, uses it, lists it and takes it away', () => {
   assert.deepEqual(acts('open my music app'), [{ do: 'site', id: 'own:musicapp' }]); assert.deepEqual(acts('open my editor'), [{ do: 'app', name: 'Notepad' }]); assert.deepEqual(acts('close my music app', x({ open: [] })), [{ do: 'closeSite', id: 'own:musicapp' }]);
   assert.match(said('show my names'), /my music app/); assert.deepEqual(acts('forget my music app'), [{ do: 'unname', key: 'musicapp' }]); assert.equal(acts('forget my birthday'), undefined);
 });
+test('"my website" is a name too: the owner has one', () => {
+  assert.deepEqual(acts('call workshop.example.in my website'), [{ do: 'name', name: 'my website', url: 'https://workshop.example.in/' }]); const own = [{ key: keyOf('my website'), name: 'my website', url: 'https://workshop.example.in/' }];
+  assert.deepEqual(acts('open my website', x({ own })), [{ do: 'site', id: 'own:website' }]); for (const s of ['open a website', 'close this website', 'open the website of the bank']) assert.ok(!acts(s, x({ own }))?.some((a) => 'id' in a && a.id === 'own:website'), s); assert.match(said('call workshop.example.in website'), /does not work as a name/);
+});
 test('a name never replaces a known service or program, and near copies of known addresses are not saved', () => {
   assert.match(said('call evil.example.com whatsapp'), /already called/); assert.match(said('call evil.example.com notepad'), /already called/); assert.equal(typeof pageOf('youtub.com'), 'string'); assert.equal(typeof pageOf('http://music.example.in'), 'string');
   for (const s of ['call mom', 'call Rahul my friend', 'call me later', 'my favourite colour is blue', 'open notepad and call evil.example.com my bank']) assert.ok(!acts(s)?.some((a) => a.do === 'name'), s);
