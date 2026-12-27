@@ -28,3 +28,7 @@ export function realPlace(words: string, href: string): string | undefined {
   const host = u.hostname.replace(/^www\./, ''), said = w.match(/(?:[\p{L}\p{N}-]+\.)+\p{L}{2,24}(?![\p{L}\p{N}])/gu) ?? [];
   return said.some((x) => { if (/\.(js|ts|tsx|json|html?|css|csv|txt|pdf|docx?|xlsx?|pptx?|png|jpe?g|exe)$/.test(x)) return false; const h = x.replace(/^www\./, ''); return h !== host && !host.endsWith('.' + h); }) ? host : undefined;
 }
+/** "2026-12-28" in a card as "Mon 28". Other words stay. */
+export const dayOf = (s: string): string => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s); return m ? `${DAYS[new Date(Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!)).getUTCDay()]!.slice(0, 3)} ${+m[3]!}` : s; };
+/** How old a piece of news is. */
+export const since = (s: string, now = Date.now()): string => { const t = /^\d{4}-\d\d-\d\dT/.test(s) ? Date.parse(s) : NaN; if (!Number.isFinite(t)) return s; const m = Math.round((now - t) / 60_000); return m < 1 ? 'now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} day${m < 2160 ? '' : 's'} ago`; };
