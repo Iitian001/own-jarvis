@@ -53,7 +53,7 @@ test('tabs, refresh and zoom go only where the key means that', () => {
   all(at(WEB), 'ctrl+shift+t', 'reopen the closed tab', 'Reopen the closed tab.', 'reopen closed tab', 'reopen the tab', 'reopen the last tab', 'open the tab I just closed', 'bring back the tab', 'bring that tab back', 'undo close tab', 'restore the closed tab', 'band kiya hua tab wapas kholo', 'tab wapas kholo');
   for (const x of [at(PAD), at(WORD), at(DIR), at(CODE), at()]) all(x, 'model', 'reopen the closed tab', 'undo close tab', 'tab wapas kholo'); all(at(WEB), 'model', 'last tab', 'duplicate this tab', 'open a new window', 'reopen it', 'bring it back');
   for (const x of [at(WEB), at(DIR)]) { all(x, 'f5', 'refresh', 'refresh the page', 'reload', 'refresh this', 'refresh it', 'reload this page', 'refresh karo', 'page refresh karo', 'isko refresh karo'); all(x, 'alt+left', 'peeche jao'); }
-  all(at(PAD), 'model', 'refresh this', 'refresh karo', 'peeche jao', 'aage jao'); // F5 writes the time into Notepad
+  all(at(PAD), 'model', 'refresh', 'reload', 'refresh the page', 'refresh this', 'refresh karo', 'peeche jao', 'aage jao'); // F5 writes the time into Notepad
   for (const x of [at(WEB), at(PAD)]) { all(x, 'ctrl+plus', 'zoom in', 'Zoom in.', 'zoom in a bit', 'zoom in a little', 'zoom in more', 'zoom karo', 'zoom in karo', 'make the text bigger', 'make the page a bit bigger'); all(x, 'ctrl+minus', 'zoom out', 'zoom out a bit', 'zoom out karo', 'make the text smaller', 'zoom kam karo', 'Sum out.'); all(x, 'ctrl+0', 'reset the zoom', 'reset zoom', 'normal zoom', 'actual size', 'zoom 100 percent', 'zoom to 100%'); }
   all(at(DIR), 'model', 'zoom in', 'zoom out');
 });

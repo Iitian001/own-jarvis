@@ -191,20 +191,22 @@ export class ScreenControl {
 
   /* ---------- web versions in the owner's own browser ---------- */
   /** Goes to a tab that is already open, so there is never a second copy. The title only says where to look; the address decides. undefined: no such tab, or the browser does not tell. */
-  async visit(o: { name: string; titled(tab: string): boolean; fits(url: string): boolean }, who: Who): Promise<(Strip & { /** it was the tab the owner had before their eyes */ shown: boolean; /** windows of browsers behind it that also seem to show this service */ others: number }) | undefined> {
-    const { run, signal } = who, d = this.desktop;
-    return this.x.gate.execute({ tool: 'screen', args: { step: { do: 'tab', name: o.name }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview: `Go to the open ${o.name} tab` }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
+  async visit(o: { name: string; /** only one copy of it may be open: a second one signs the first out */ once?: boolean; titled(tab: string): boolean; fits(url: string): boolean }, who: Who): Promise<(Strip & { /** it was the tab the owner had before their eyes */ shown: boolean; /** windows of browsers behind it that also seem to show this service */ others: number }) | undefined> {
+    const { run, signal } = who, d = this.desktop, up = new Set<number>(); // minimised windows that were fetched to look, and are not the one
+    const found = await this.x.gate.execute({ tool: 'screen', args: { step: { do: 'tab', name: o.name }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview: `Go to the open ${o.name} tab` }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
       await this.clear(signal); this.cover = undefined; await this.arrived(signal, this.openWaitMs); const w = await d.windows(), others = (h: number): number => w.windows.filter((x) => x.hwnd !== h && x.hwnd !== w.front && BROWSERS.test(x.app) && !x.admin && o.titled(x.title) && !isOwnPage(x)).length, hint = (x: Win): number => (x.hwnd === w.front ? 4 : 0) + (o.titled(x.title) ? 2 : 0) + (x.min ? 0 : 1);
-      for (const b of w.windows.filter((x) => BROWSERS.test(x.app) && !x.admin && (!x.min || o.titled(x.title))).sort((a, b) => hint(b) - hint(a)).slice(0, 6)) { // fetching a minimised window puts it back on the screen for good: only when its title names the service
+      for (const b of w.windows.filter((x) => BROWSERS.test(x.app) && !x.admin && (!x.min || o.once || o.titled(x.title))).sort((a, b) => hint(b) - hint(a)).slice(0, 6)) { // fetching a minimised window puts it back on the screen: only when its title names the service, or when a second copy would do harm
         try {
-          await d.raise(b.hwnd, signal); const s = await d.strip(signal); if (s.hwnd !== b.hwnd) continue; if (s.url && o.fits(s.url)) return { ...s, shown: b.hwnd === w.front, others: others(b.hwnd) };
+          if (b.min) up.add(b.hwnd); await d.raise(b.hwnd, signal); const s = await d.strip(signal); if (s.hwnd !== b.hwnd) continue; if (s.url && o.fits(s.url)) { up.delete(b.hwnd); return { ...s, shown: b.hwnd === w.front, others: others(b.hwnd) }; }
           const from = s.tabs.find((t) => t.on), may = s.tabs.filter((t) => !t.on && o.titled(t.name)).slice(0, 4); if (!s.tabs.length) continue;
-          for (const t of may) { const url = await d.showTab(t.id, o.fits, signal); if (url && o.fits(url)) return { ...(await d.strip(signal)), shown: false, others: others(b.hwnd) }; }
+          for (const t of may) { const url = await d.showTab(t.id, o.fits, signal); if (url && o.fits(url)) { up.delete(b.hwnd); return { ...(await d.strip(signal)), shown: false, others: others(b.hwnd) }; } }
           if (may.length && from) await d.showTab(from.id, () => true, signal, 600); // none of them was it
         } catch (e) { if (!(e instanceof Replan)) throw e; }
       }
       return undefined;
     });
+    for (const h of up) try { await this.act({ do: 'window', what: 'min', windowId: String(h) }, 'desktop', who); } catch (e) { if (!(e instanceof Replan)) throw e; } // back where the owner had it
+    return found;
   }
   /** Closes the one tab that shows this service, and only when its address says so at the last moment. Never the last tab of a window: a new one is opened first. A number: so many are open, and one of them is in front now; asked again, that one is closed. */
   async closeTab(o: { name: string; titled(tab: string): boolean; fits(url: string): boolean }, who: Who): Promise<'closed' | 'none' | 'unsure' | 'open' | number> {

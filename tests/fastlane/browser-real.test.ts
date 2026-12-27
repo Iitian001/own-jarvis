@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hostOf } from '../../server/fastlane/names.ts';
-import { FakeBrowser, youtube, type Clip } from '../screen/practice.ts';
+import { FakeBrowser, FakeChats, youtube, type Clip } from '../screen/practice.ts';
 import { run, type Rig } from '../screen/web-rig.ts';
 
 const CLIPS: Clip[] = [{ title: 'Kesariya', id: 'realreal001' }, { title: 'Kesariya cover', id: 'realreal002' }];
@@ -39,4 +39,10 @@ test('a second browser window that is minimised and shows something else stays m
 test('a minimised browser window whose title names the site is put back and used: no second copy', () => run(async (r) => {
   const two = new FakeBrowser(r.d, 'msedge.exe', ' - Personal - Microsoft\u200b Edge'); tube(r, two); two.add('https://www.youtube.com/', 'YouTube'); two.w.min = true; r.d.wins = [r.b.w, two.w];
   const x = await r.say('open youtube'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(two.w.min, false); assert.equal(r.d.front, two.w); assert.deepEqual(r.d.opened.filter((u) => /youtube/.test(u)), [], 'not opened a second time');
+}));
+test('WhatsApp allows one open page: a minimised window is looked at for it, and put back when it is not there', () => run(async (r) => {
+  const two = new FakeBrowser(r.d, 'msedge.exe', ' - Personal - Microsoft\u200b Edge'), chats = new FakeChats([]); two.add('https://a.example/', 'A'); two.w.min = true; r.d.wins = [r.b.w, two.w];
+  assert.ok((await r.say('open whatsapp')).handled); assert.equal(two.w.min, true, 'not there: minimised again'); assert.equal(r.b.opened.length, 1);
+  r.b.opened.length = 0; r.b.tabs = [r.b.tabs[0]!]; two.w.min = false; two.add('https://web.whatsapp.com/', 'WhatsApp', chats.whatsapp(), false); two.w.min = true; r.d.wins = [r.b.w, two.w];
+  const x = await r.say('open whatsapp'); assert.ok(x.ok, JSON.stringify(x)); assert.deepEqual(r.b.opened, [], 'no second copy, which would sign the first one out'); assert.equal(two.w.min, false); assert.equal(two.tab!.url, 'https://web.whatsapp.com/');
 }));

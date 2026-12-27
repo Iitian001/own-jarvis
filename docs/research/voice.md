@@ -112,7 +112,7 @@ Add 0.42 s of silence before a pause is noticed. So on this CPU the full setup t
 4. Speech over a reply: quieter at once, **paused** after about 0.15 s, then judged. "Mm-hm", echo and noise resume from the same sample. A real request cancels it.
 5. Only words really heard are reported to the chat history (`onTurn`).
 6. "Yes" over the reply's final question counts as an answer.
-7. If the brain is silent for 1.5 s, it says "One moment."
+7. If the brain is silent for 1.5 s, it said "One moment." (taken out on 27 Dec 2026: the owner does not want it)
 
 **Weak laptops:** at start the server times one Kokoro sentence. If work per second exceeds 0.7, it switches to Piper cori + Moonshine tiny. Below that, use push-to-talk and the browser's built-in `speechSynthesis` (not built). Do not use Chrome's speech recognition as a silent fallback: it can send audio to Google.
 

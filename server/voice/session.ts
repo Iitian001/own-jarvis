@@ -18,7 +18,7 @@ export type SessionDeps = {
   onAddressed?(): void;
   /** What was really said aloud, for an honest history. */
   onSpoken?(s: { id: string; text: string; heard: boolean }): void;
-  followUpMs?: number; fillerAfterMs?: number; now?: () => number;
+  followUpMs?: number; now?: () => number;
 };
 type Part = { n: number; text: string; ms: number; /** played to its end, and written down */ said?: boolean };
 type Reply = { id: string; user: string; ctl: AbortController; parts: Part[]; done: boolean; sent: boolean; endedAt: number; say?: (t: string, /** also when replies are not spoken */ must?: boolean) => void };
@@ -29,13 +29,13 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export type HeardAction = Extract<VoiceTurn, { do: 'heard' }>['action'];
 
 export class VoiceSession {
-  private d: Required<Pick<SessionDeps, 'followUpMs' | 'fillerAfterMs' | 'now'>> & SessionDeps;
+  private d: Required<Pick<SessionDeps, 'followUpMs' | 'now'>> & SessionDeps;
   private reply?: Reply; private frames = new Map<number, Float32Array>(); private segs: Float32Array[] = []; private acoustic = false; private over = false;
   private text: Promise<Heard> = Promise.resolve({ text: '', ms: 0 }); private segNo = 0; private lull?: { from: number; to: number; text: Promise<Heard> };
   private open?: number; private partialAt = 0; private partialBusy = false; private lastFrame = 0; private warmed = false; private uid = 0;
   private awakeUntil = 0; private recent = ''; private recentAt = -1e12; private paused = 0; private judged = false; private cut = false; private byName = false; private asks: Ask[] = []; private answers?: Ask; private closed = false;
   static n = 0;
-  constructor(d: SessionDeps) { this.d = { followUpMs: 8000, fillerAfterMs: 1500, now: Date.now, ...d }; }
+  constructor(d: SessionDeps) { this.d = { followUpMs: 8000, now: Date.now, ...d }; }
 
   private get active(): Reply | undefined { return this.reply && !this.reply.done ? this.reply : undefined; }
   get speaking(): boolean { return !!this.active?.parts.length; }
@@ -180,9 +180,9 @@ export class VoiceSession {
   }
   private async respond(user: string, brain: SessionDeps['brain'], first = ''): Promise<void> {
     const r: Reply = (this.reply = { id: `s${++VoiceSession.n}`, user, ctl: new AbortController(), parts: [], done: false, sent: false, endedAt: this.d.now() }), { signal } = r.ctl;
-    this.recent = ''; this.paused = 0; let queue: Promise<void> = Promise.resolve(), started = false, failed = false; const aloud = !user || this.d.options().speakReplies;
+    this.recent = ''; this.paused = 0; let queue: Promise<void> = Promise.resolve(), failed = false; const aloud = !user || this.d.options().speakReplies;
     const say = (text: string, must = false) => {
-      started = true; queue = queue.then(async () => {
+      queue = queue.then(async () => {
         if (signal.aborted || !(aloud || must)) return; const { tts, speak } = this.d.engines();
         try {
           const a = await tts.speak(text, speak, signal); if (signal.aborted) return; const n = ++VoiceSession.n;
@@ -190,10 +190,9 @@ export class VoiceSession {
         } catch (e) { if (!signal.aborted && !failed) { failed = true; this.d.send({ do: 'error', message: `Could not speak. ${(e as Error).message}` }); } }
       });
     };
-    r.say = say; const filler = user && aloud ? setTimeout(() => { if (!started && !signal.aborted) say('One moment.'); }, this.d.fillerAfterMs) : undefined;
+    r.say = say; // no words to fill the wait: the owner asked for silence until there is an answer. The page shows that Jarvis works
     if (first) say(first); try { const c = new Chunker(say); for await (const t of brain(user, signal)) { if (signal.aborted) return; c.push(t); } if (signal.aborted) return; c.end(); }
     catch (e) { if (signal.aborted) return; say(`Sorry, that did not work. ${(e as Error).message}`); }
-    finally { clearTimeout(filler); }
     await queue; if (signal.aborted) return;
     r.sent = true; this.d.send({ do: 'done', id: r.id }); if (!r.parts.length) this.finish(r, 0);
   }

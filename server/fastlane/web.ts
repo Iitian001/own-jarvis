@@ -23,7 +23,7 @@ const plain = (s: string): string => norm(s).toLowerCase().replace(/[\ufe00-\ufe
 const beside = (c: Control, b: Control): boolean => Math.abs(mid(c) - mid(b)) < 40 + box(b)[3] / 2 && right(c) > right(b) - 80;
 /** What is on the page itself, without the browser around it. */
 export const page = (l: Look): { all: Control[]; at: Box } => { const d = l.controls.filter((c) => is(c, 'document') && c.box).sort((a, b) => box(b)[2] * box(b)[3] - box(a)[2] * box(a)[3])[0], at: Box = d ? box(d) : [0, 0, 1e9, 1e9]; return { all: l.controls.filter((c) => c.box && !is(c, 'document') && inside(c, at)), at }; };
-const looks = (x: Site) => ({ name: x.name, titled: (t: string) => titled(x, t), fits: (u: string) => onSite(x, u) });
+const looks = (x: Site) => ({ name: x.name, once: Object.hasOwn(HOW, x.id), titled: (t: string) => titled(x, t), fits: (u: string) => onSite(x, u) });
 
 const SIGN: Record<Service, RegExp> = { whatsapp: /^(scan (this|the) qr code|scan to log ?in|log ?in with (your )?phone number|stay logged in on this browser)/i, telegram: /^log ?in (to telegram )?(by|with) (qr code|phone number|passkey)|^log ?in to telegram\b/i };
 const HOW: Record<Service, string> = { whatsapp: 'WhatsApp Web is signed out, so I stopped. On your phone open WhatsApp, go to Linked devices, choose Link a device and scan the code on the screen. Then ask me again. I never sign in for you.', telegram: 'Telegram Web is signed out, so I stopped. On your phone open Telegram, go to Settings, Devices, choose Link Desktop Device and scan the code on the screen. Then ask me again. I never sign in for you.' };

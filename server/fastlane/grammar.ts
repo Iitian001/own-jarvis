@@ -170,7 +170,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
   if (R(/^(?:scroll|go) to (?:the )?(top|bottom)(?: of (?:the |this )?page| here)?$/)) return one([{ do: 'keys', chord: m[1] === 'top' ? 'ctrl+home' : 'ctrl+end' }], 'scroll');
   if (R(/^(?:open )?(?:a |another )?new tab(?:by)?$/)) return newTab(x) ?? null;
   if (R(/^wapas (?:jao|chalo)$/)) return one([{ do: 'keys', chord: 'alt+left' }], 'tab');
-  if (R(/^(?:go )?(back|forward)$/) || R(/^(refresh|reload)(?: (?:the |this )?page)?$/)) return one([{ do: 'keys', chord: { back: 'alt+left', forward: 'alt+right' }[m[1]!] ?? 'f5' }], 'tab');
+  if (R(/^(?:go )?(back|forward)$/) || (R(/^(refresh|reload)(?: (?:the |this )?page)?$/) && !/^(notepad|wordpad)\.exe$/i.test(x.open.find((w) => !w.mine)?.app ?? '')) /* there F5 writes the time into the document */) return one([{ do: 'keys', chord: { back: 'alt+left', forward: 'alt+right' }[m[1]!] ?? 'f5' }], 'tab');
   if (R(/^(minimi[sz]e|maximi[sz]e)(?: (?:this|the window|window|it))?$/)) return one([{ do: 'window', what: m[1]!.startsWith('min') ? 'min' : 'max' }], 'window');
   if (R(/^(?:show|go to) (?:the |me the )?desktop$/)) return one([{ do: 'window', what: 'desktop' }], 'window');
   if (R(/^close (?:this |the |current )?(window|this|it)$/)) return one([{ do: 'window', what: 'close' }], 'close');
