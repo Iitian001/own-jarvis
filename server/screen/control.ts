@@ -246,7 +246,7 @@ export class ScreenControl {
 
   /** Private windows Jarvis opened itself or saw in front. */ private masked = new Set<number>();
   /** Is the browser window in front a private one? What the owner opens from there stays there: a page must never land in the ordinary window, with its history and its accounts, unasked. */
-  async hidden(signal: AbortSignal): Promise<boolean> { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); for (const h of this.masked) if (!w.windows.some((x) => x.hwnd === h)) this.masked.delete(h); /* Windows gives a number out again */ if (!f || !BROWSERS.test(f.app)) return false; if (this.masked.has(f.hwnd)) return true; const s = await this.glance(signal, 700); if (s?.hwnd !== f.hwnd || !s.hidden) return false; this.masked.add(f.hwnd); return true; }
+  async hidden(signal: AbortSignal): Promise<boolean> { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); for (const h of this.masked) if (!w.windows.some((x) => x.hwnd === h)) this.masked.delete(h); /* Windows gives a number out again */ if (!f || !BROWSERS.test(f.app)) return false; if (this.masked.has(f.hwnd)) return true; const s = (await this.glance(signal, 700)) ?? (await this.glance(signal, 1500)) /* not read is not "ordinary": once more, with patience */; if (s?.hwnd !== f.hwnd || !s.hidden) return false; this.masked.add(f.hwnd); return true; }
   /** Known to be a private window: Jarvis opened it, or saw it in front. */
   veiled(hwnd: number): boolean { return this.masked.has(hwnd); }
   /** A new private window of the browser: the one in front, or the one used last. False: no browser is open. */
