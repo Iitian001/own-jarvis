@@ -45,7 +45,7 @@ const closed = (a: Act, x: Ctx): boolean => { const only = (names: string[], all
 /** Orders without words to be written: what a rule knows of them is all of it. */
 const KNOWN = new Set<Act['do']>(['app', 'front', 'focus', 'folder', 'path', 'office', 'work', 'save', 'saveAs', 'keys', 'volume', 'media', 'player', 'scroll', 'window']), FREE_END = /\b(?:type|write|likho|say|saying)\b(?!.*\bsave (?:it|this|that)\b)/i;
 /** What closes, deletes, sends or confirms waits for the normal end of the sentence. Only these keys count as harmless; every other one waits. */
-const GONE = /\b(?:close|shut|quit|exit|end|kill|delete|remove|erase|clear|empty|discard|cut|send|submit|pay|buy|enter|band|hatao|hata|mitao|mita|bhejo|bhej)\b/i, CALM = /^ctrl\+(?:z|y|b|i|u|a|home|end)$/i, hurries = (a: Act): boolean => KNOWN.has(a.do) && !(a.do === 'office' && a.act === 'type') && !(a.do === 'window' && a.what === 'close') && !(a.do === 'keys' && !CALM.test(a.chord));
+const GONE = /\b(?:close|shut|quit|exit|end|kill|delete|remove|erase|clear|empty|discard|cut|send|submit|pay|buy|enter|band|hatao|hata|mitao|mita|bhejo|bhej)\b/i, CALM = /^ctrl\+(?:z|y|b|i|u|a|home|end)$/i, /** "... at the end", "... under it": the words that are written are over, too. */ ENDED = /\b(?:(?:at|to) the (?:very )?(?:end|bottom)|(?:under|below) (?:it|that|this)|underneath)[.!]*$/i, hurries = (a: Act): boolean => KNOWN.has(a.do) && !(a.do === 'office' && a.act === 'type') && !(a.do === 'window' && a.what === 'close') && !(a.do === 'keys' && !CALM.test(a.chord));
 /** Does this order bring another page? Then the next one waits for it. */
 const moves = (s: string): boolean => /^(?:open|go to|search|find|click|press|show|play)\b|\b(?:kholo|khol do|search karo|dabao)$/i.test(s.trim());
 const needless = (acts: Act[]): boolean => acts.every((a) => ['volume', 'media', 'prefer', 'tool', 'brightness', 'name', 'unname', 'tell'].includes(a.do));
@@ -272,7 +272,7 @@ export default defineModule({
         if (h?.kind === 'do' && needless(h.acts)) return 'now'; return h?.kind === 'do' || split(text, x) || webTasks(text)?.length || orders(text, x) || pageWords(text)?.sure ? 'after' : undefined;
       },
       whole(text) {
-        const key = command(text); if (!key || !ready() || takesBack(text) || notPlan(key)) return undefined; const x = context(), h = instant(text, x); if (h?.kind !== 'do' || !h.acts.length) return !h && orders(text, x) && !FREE_END.test(text) && !GONE.test(text) ? 'soon' : undefined; return h.acts.every((a) => closed(a, x)) ? 'now' : h.acts.every(hurries) ? 'soon' : undefined;
+        const key = command(text); if (!key || !ready() || takesBack(text) || notPlan(key)) return undefined; const x = context(), h = instant(text, x); if (h?.kind !== 'do' || !h.acts.length) return !h && orders(text, x) && !FREE_END.test(text) && !GONE.test(text) ? 'soon' : undefined; return h.acts.every((a) => closed(a, x)) ? 'now' : h.acts.every((a) => hurries(a) || (ENDED.test(text.trim()) && (a.do === 'type' || a.do === 'keys' || (a.do === 'office' && a.act === 'type')))) ? 'soon' : undefined;
       },
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
       preview(partial) {

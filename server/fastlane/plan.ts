@@ -274,7 +274,8 @@ export class Job {
   /** The page or the small box that Word, Excel and PowerPoint put up themselves for a file without a name. Esc closes it; F12 always brings the window of Windows. */
   private static ownPage = (l: Look): boolean => /^(winword|excel|powerpnt)(\.exe)?$/i.test(l.app) && !Job.saving(l) && (l.controls.some((c) => /^(save this file|choose a location)$/i.test(c.name.trim())) || (l.controls.some((c) => /^browse$/i.test(c.name.trim())) && l.controls.some((c) => /^(this pc|save as|onedrive\b.*)$/i.test(c.name.trim()))));
   private async save(by: By): Promise<void> {
-    if (!Job.saving(await this.see1())) await this.calm({ do: 'keys', chord: 'ctrl+s' }, by); if (await this.when((l) => Job.saving(l) || Job.ownPage(l), 1200)) throw new Unsure('It has no name yet. Tell me one, for example: save it as shopping list in documents.'); this.saidBack = 'Saved.';
+    const was = await this.see1(), star = /^\*/.test(was.title); let clean = false; /* Notepad marks changes that are not on the disk with a star: when it goes, they are, and there is no need to wait for a window that asks for a name */
+    if (!Job.saving(was)) await this.calm({ do: 'keys', chord: 'ctrl+s' }, by); if ((await this.when((l) => (clean = star && l.windowId === was.windowId && !/^\*/.test(l.title)) || Job.saving(l) || Job.ownPage(l), 1200)) && !clean) throw new Unsure('It has no name yet. Tell me one, for example: save it as shopping list in documents.'); this.saidBack = 'Saved.';
   }
   private async saveAs(a: Extract<Act, { do: 'saveAs' }>, by: By): Promise<void> {
     let l = await this.see1(), app = l.app.toLowerCase(), folder = a.folder; if (!folder && /^\W*(untitled|document ?\d*|book ?\d*|presentation ?\d*)( - |$)/i.test(l.title)) folder = 'Documents'; // a new one has no place yet

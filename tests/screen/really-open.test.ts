@@ -24,6 +24,12 @@ test('a file that is open already comes to the front and is not opened again', (
   const go = async (twins: boolean): Promise<string[]> => { const run = ctx.runs.create({ origin: 'owner', conversationId: 'c1', ownerText: 'go back to the prices of last year' }), n = d.log.length; await new Job({ control: ctl, twins: () => twins, people: () => [], tool: async () => ({ ok: true, text: '' }) } as never, { run, text: 'go back to the prices of last year', signal: new AbortController().signal }).ownerActions([{ do: 'path', path: file }]).catch(() => undefined); return d.log.slice(n); };
   const l = await go(false); assert.equal(d.front!.hwnd, x.hwnd, l.join()); assert.ok(!l.some((e) => /open/i.test(e)), l.join()); assert.ok((await go(true)).some((e) => /open/i.test(e)), 'two files with that name: the right one is opened');
 }));
+test('a star that goes says that it is saved', () => rig(async ({ d, say }) => {
+  const doc = d.edit('Text editor', 'hello'), w = d.win('notepad.exe', '*plan.txt - Notepad', [{ ...doc, role: 'document' }]); w.focus = doc.id; d.web = { open() {}, key: (k) => { if (!/^ctrl\+s$/i.test(k)) return false; setTimeout(() => { w.title = 'plan.txt - Notepad'; d.gen++; }, 60); return true; } };
+  await wait(450); const t0 = Date.now(), a = await say('save it'); assert.equal(a.ok, true, JSON.stringify(a)); assert.ok(Date.now() - t0 < 900, `${Date.now() - t0} ms`);
+  const x = d.win('notepad.exe', '*Untitled - Notepad', [{ ...d.edit('Text editor', 'new'), role: 'document' }]); x.focus = x.ctl[0]!.id; d.web = { open() {}, key: (k) => { if (!/^ctrl\+s$/i.test(k)) return false; setTimeout(() => { d.win('notepad.exe', 'Save as', [d.edit('File name:', '')]); }, 60); return true; } };
+  await wait(450); const b = await say('save it'); assert.equal(b.ok, false, JSON.stringify(b)); assert.match(b.say!, /no name yet/);
+}));
 test('undo with nothing to take back is not called done', () => rig(async ({ d, say }) => {
   const doc = d.edit('Text editor', 'hello'), w = d.win('notepad.exe', 'a - Notepad', [{ ...doc, role: 'document' }]); w.focus = doc.id; let undoes = false; d.web = { open() {}, key: (k) => { if (!/^ctrl\+z$/i.test(k)) return false; if (undoes) setTimeout(() => { w.ctl[0]!.value = 'hell'; d.gen++; }, 60); return true; } };
   await wait(450); const a = await say('undo that'); assert.equal(a.ok, false, JSON.stringify(a)); assert.match(a.say!, /nothing that changed/); undoes = true; const b = await say('undo that'); assert.equal(b.ok, true, JSON.stringify(b));
