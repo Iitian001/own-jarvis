@@ -162,7 +162,9 @@ export class StageHands extends EventEmitter implements HandsApi {
   }
   private shot(r: number[]): Promise<Msg> { const [x, y, w, h] = r.map((n) => Math.max(0, Math.round(n))) as Box, cx = Math.min(w, this.x.size[0] - x) & ~1, cy = Math.min(h, this.x.size[1] - y) & ~1; return new Promise((ok) => { execFile('ffmpeg', ['-loglevel', 'error', '-f', 'x11grab', '-video_size', `${cx}x${cy}`, '-i', `${this.x.name}+${x},${y}`, '-frames:v', '1', '-q:v', '5', '-f', 'mjpeg', '-'], { env: this.x.env, encoding: 'buffer', maxBuffer: 1 << 24, timeout: 5000 }, (e, out) => { ok(e || !out.length ? { err: 'no_picture' } : { jpeg: out.toString('base64'), w: cx, h: cy, rect: r, mode: 'screen' }); }); }); }
 
-  async ask(op: string, m: Msg = {}): Promise<Msg> {
+  /** Every question Jarvis asked, with how long the answer took: shows where the time of a sentence goes. */ readonly asks: { at: number; op: string; ms: number }[] = [];
+  async ask(op: string, m: Msg = {}): Promise<Msg> { const at = Date.now(); try { return await this.answer(op, m); } finally { if (op !== 'status') this.asks.push({ at, op, ms: Date.now() - at }); } }
+  private async answer(op: string, m: Msg): Promise<Msg> {
     if (!this.watching) return { err: 'helper_gone' };
     try {
       switch (op) {
