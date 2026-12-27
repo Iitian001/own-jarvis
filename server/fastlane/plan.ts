@@ -52,7 +52,7 @@ export class Job {
   private d: Deps; private run: RunHandle; private text: string; private signal: AbortSignal; private lane: Lane; private last?: Final & { args: Args; stop?(l: Look): string | undefined }; saidBack?: string; /** saidBack holds words from a page */ fromPage = false; private web: Web;
   /** The address this job opened last, as long as nothing else was done after it, and the address that was in front before that open. */ private page?: string; private before?: string;
   /** The browser may still show the page from before. Then nothing is pressed or typed in it. */ private doubt?: string;
-  /** Fields this job typed, until something else happens that can empty them. */ private filled: Filled[] = [];
+  /** Fields this job typed, until something else happens that can empty them. */ private filled: Filled[] = []; /** what the field with the cursor held just before words were typed at the cursor */ private was: string | undefined;
   /** The owner's own words. For a job the chat model wrote, that is not the text of the job: words of the model never count as the owner's. */ private ownerText: string;
   /** The steps after the running one, as far as they are single steps in the same place. */ private ahead?: () => Promise<Step[]>;
   private desk: DeskChat; private office: Office;
@@ -63,7 +63,7 @@ export class Job {
   private async step(s: Step, by: By): Promise<unknown> {
     if (s.do !== 'type') this.filled = []; // a later step can empty a field; only the typing itself is checked again at the end
     this.sure(s); this.page = undefined; if (s.do === 'open') this.before = (await this.see1().catch(() => undefined))?.url;
-    const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && /^https?:/i.test(s.url)) this.page = s.url; return f;
+    const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && /^https?:/i.test(s.url)) this.page = s.url; if (s.do === 'type' && !s.into) this.was = f.value; return f;
   }
   /** Loose typing and keys: see ScreenControl.calm. */
   private async calm(s: Step, by: By): Promise<void> { await this.d.control.calm(s, this.lane, () => this.step(s, by)); }
@@ -73,7 +73,8 @@ export class Job {
     if (this.filled.length) await fieldsMatch(this.d.control, this.filled, this.signal, this.lane); return note;
   }
   private async held(a: Extract<Step, { do: 'type' }>): Promise<void> {
-    this.filled.push({ text: a.text, replace: a.replace !== false, ...(a.into && 'name' in a.into ? { name: a.into.name } : {}) });
+    const was = a.into ? undefined : this.was; this.was = undefined; // the cursor need not stand at the end: see atCursor in pages.ts
+    this.filled.push({ text: a.text, replace: a.replace !== false, ...(was !== undefined ? { was } : {}), ...(a.into && 'name' in a.into ? { name: a.into.name } : {}) });
     await fieldsMatch(this.d.control, this.filled, this.signal, this.lane);
   }
   /** In the middle of a job: the browser must be at the address before anything else is done. What is on the page is looked at in the end. */
