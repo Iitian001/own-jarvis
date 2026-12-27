@@ -17,7 +17,7 @@ import { asSaid, command } from './text.ts';
 import { page, Unsure } from './web.ts';
 
 /** What the lane lends for one sentence. `quiet`: a video that plays already on another side is not paused for this one. */
-export type Deps = { control: ScreenControl; who: Who; context: Ctx; job(quiet: boolean): Job };
+export type Deps = { control: ScreenControl; who: Who; context: Ctx; job(quiet: boolean): Job; /** an address that was heard and not typed is said back first */ heard(host: string): Promise<void> };
 export type Done = { ok: boolean; say?: string; /** the words hold something a page said */ saw?: boolean; why?: 'unclear'; /** the side is in front now, and this is what is left to do there */ go?: { words: string; web: boolean } };
 type Mark = { place: Place; rect: number[]; /** Jarvis opened this window for a side */ ours: boolean; full?: boolean };
 type Around = { front: number; windows: Win[]; screens: number[][] };
@@ -110,6 +110,7 @@ export class Sides {
         const what = await c.landed(signal), w = await this.around(c), n = w.windows.find((x) => !had.has(x.hwnd) && !x.min) ?? w.windows.find((x) => x.hwnd === w.front && !taken.has(x.hwnd)); if (what || !n) throw new Refused('now', `${t.name} did not come to the front. It may still be starting.`);
         i.hwnd = n.hwnd; return place(i, !had.has(n.hwnd));
       }
+      for (const q of t.queue ?? []) if (q.kind === 'inspect') await d.heard(q.host);
       // A page. The window: the one of this side if Jarvis opened it, one of the owner's that shows the service they named, or a new one.
       const a = await this.around(c), mine = this.find(i.place, a); let h = typeof mine === 'object' && !taken.has(mine.hwnd) && BROWSERS.test(mine.app) && this.was.get(mine.hwnd)?.ours ? mine.hwnd : undefined, url = t.url;
       if (h === undefined && t.named && t.site) for (const x of a.windows.filter((x) => BROWSERS.test(x.app) && !x.admin && !x.min && !taken.has(x.hwnd) && titled(t.site!, x.title)).slice(0, 2)) { await this.raise(d, x.hwnd); const s = await c.desktop.strip(signal).catch(() => undefined); if (s?.hwnd === x.hwnd && onSite(t.site, s.url)) { h = x.hwnd; if (!t.q && !t.queue) url = ''; break; } }
@@ -123,7 +124,7 @@ export class Sides {
     const finish = async (i: Item): Promise<void> => {
       const t = i.task as Exclude<Task, { kind: 'which' }>; await this.raise(d, i.hwnd!); const job = d.job(playing);
       if (t.kind === 'web') {
-        const play = t.then.some((x) => x.do === 'play' || x.do === 'playHere'); if (t.queue) { for (const q of t.queue) i.line = await job.webTask(q); saw = true; i.ok = true; return; }
+        const play = t.then.some((x) => x.do === 'play' || x.do === 'playHere'); if (t.queue) { for (const q of t.queue) i.line = await job.webTask(q, true); saw = true; i.ok = true; return; }
         if (!play) { const note = await loaded(c, t.url, signal, 'desktop', i.was ?? 'about:blank'); if (note) throw new Unsure(note); i.line = t.q ? `Opened ${t.name}.` : `${cap(t.name)} is open.`; }
         for (const x of t.then) { await job.act(x, 'owner'); if (job.saidBack) i.line = [x.do === 'play' ? undefined : i.line, job.saidBack].filter(Boolean).join(' '); } if (play) { playing = true; saw = true; }
       } else { if (t.kind === 'app') { for (const x of t.then) await job.act(x, 'owner'); await job.confirm(); } i.line = job.saidBack ?? `${cap(t.name)} is open.`; if (t.kind === 'this') i.line = 'This window is here now.'; else if (t.then.some((x) => x.do === 'type')) i.line = `Wrote it in ${t.name}.`; }
@@ -155,7 +156,7 @@ export class Sides {
     return { ok: true, go: { words, web } };
   }
   /** From now on this window is remembered at this side: the owner speaks of it there. */
-  private claim(w: Win, p: Place): void { if (!this.was.has(w.hwnd)) this.was.set(w.hwnd, { place: p, rect: w.rect, ours: false }); }
+  private claim(w: Win, p: Place): void { const m = this.was.get(w.hwnd); if (!m || !same(m.rect, w.rect)) this.was.set(w.hwnd, { place: p, rect: w.rect, ours: !!m?.ours }); }
   /** Pause and play for the video of this side, by the player's own button. The media keys of Windows go to whichever video played last, and that can be the one on the other side. undefined: no YouTube video here. */
   private async video(d: Deps, stop: boolean): Promise<string | undefined> {
     const c = d.control, { signal } = d.who, look = () => c.look('desktop', { signal }), find = (l: Awaited<ReturnType<typeof look>>, what: RegExp) => page(l).all.find((x) => /^button\b/.test(x.role) && what.test(norm(x.name))), PAUSE = /^pause(?: \(k\)| keyboard shortcut k)?$/i, PLAY = /^play(?: \(k\)| keyboard shortcut k)?$/i;
