@@ -4,7 +4,7 @@ import type { Ctl, FakeDesk, FakeWin } from './fake-desk.ts';
 type Box = [number, number, number, number];
 /** The browser's page area: x, y, width, height. */
 export const PAGE: Box = [0, 90, 1200, 720];
-type Draw = (put: (key: string, role: string, name: string, box: Box, more?: Partial<Ctl>) => Ctl) => void;
+export type Draw = (put: (key: string, role: string, name: string, box: Box, more?: Partial<Ctl>) => Ctl) => void;
 export type FakeTab = { name: string; url: string; /** the address is not told, as in a sleeping tab */ mute?: boolean; draw: Draw; kept: Map<string, Ctl> };
 /** A browser window. Its controls are drawn anew each time they are read, but a control keeps its number for as long as it is the same one. */
 export class FakeBrowser {

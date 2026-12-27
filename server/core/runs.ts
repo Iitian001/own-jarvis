@@ -195,4 +195,5 @@ export class Runs {
     catch (e) { this.d.db.prepare('update tool_calls set undone=null where id=?').run(callId); return { ok: false, why: e instanceof Error ? e.message : String(e) }; }
   }
 }
-export type RunsApi = Pick<Runs, 'create' | 'get' | 'active' | 'quietWhen'>;
+/** undo: only for the owner's own words ("undo that"), never offered to a model as a tool. */
+export type RunsApi = Pick<Runs, 'create' | 'get' | 'active' | 'quietWhen' | 'undo'>;

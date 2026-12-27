@@ -55,6 +55,11 @@ test('more ways to say a text: none of them is kept', () => {
   assert.equal(asked('B4 mein 90000 daalo'), 'B4 mein […] daalo'); assert.equal(asked('Rahul ko Marzipan bhejo'), 'Rahul ko […] bhejo');
   for (const s of ['teams kholo', 'teams par jao', 'teams call mute karo', 'teams meeting settings', 'replace the battery icon', 'B4 pe jao', 'append it to the list']) assert.equal(asked(s), s);
 });
+test('reminders, lists, notes, things to remember and translations: the order stays, the words do not', () => {
+  for (const s of ['remind me in 20 minutes to call Marzipan', 'remind me to call Marzipan at 5', 'mujhe kal 7 baje Marzipan ko call karna yaad dilana', 'add Marzipan and Quokka to my shopping list', 'shopping list me Marzipan add karo', 'make a note that Marzipan comes', 'note karo ki Marzipan aayega', 'yaad rakhna ki meri car Marzipan par hai', 'send an email to Priya saying Marzipan', 'Priya ko mail karo ki Marzipan late hai', 'translate Marzipan is good to Hindi', 'how do you say Marzipan in Hindi', 'Marzipan ko Hindi me translate karo']) { const t = asked(s); assert.doesNotMatch(t, /marzipan|quokka/i, `${s} -> ${t}`); assert.ok(!whole(t), t); }
+  assert.equal(asked('remind me in 20 minutes to call the bank'), 'remind me in 20 minutes to […]'); assert.equal(asked('add milk to my shopping list'), 'add […] to my shopping list'); assert.equal(asked('how do you say thank you in French'), 'how do you say […] in French');
+  for (const s of ["what's on my shopping list", 'what is 18 percent of 2450', 'undo that', 'put everything back', 'set a timer for 5 minutes', 'show my reminders']) assert.equal(asked(s), s);
+});
 test('Word and Excel: a line for each, without the text, also when it did not work', async () => {
   const r = await rig(); try {
     const { d } = r, doc: Ctl = { ...d.edit('Document', ''), role: 'document', aid: 'Document' }; d.win('winword.exe', 'Quokka plans - Word', [doc]);

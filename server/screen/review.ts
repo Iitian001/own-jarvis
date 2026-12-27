@@ -72,7 +72,9 @@ const plain = (u: string): string => { let s = u; try { s = decodeURIComponent(u
 /** What an address would do by being opened, as far as its words show. Links and typed addresses follow the same rule. */
 const doing = (u: string): Red | undefined => (/[?&](action|do|op|cmd|token|confirm)=|\/(confirm|delete|remove|unsubscribe|logout|checkout|pay)\b/i.test(u) ? red(plain(u)) : undefined);
 /** The owner "said" a value only when it stands alone in their words: bob@x.io is not in annabob@x.io. */
-export const said = (words: string, v: string): boolean => { const e = v.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`(^|[\\s"'(<,;:]|https?://)${e}(?=$|[\\s"')>,;:!?/]|\\.(\\s|$))`, 'i').test(words.toLowerCase()); };
+/** The same mail address as the ear writes it down: "sam at example dot com". Letter for letter the same words in the same order, or it was not said. */
+const spokenMail = (words: string, v: string): boolean => { if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(v)) return false; const e = v.toLowerCase().replace(/[+]/g, '\\+').replace(/\./g, '(?:\\s*\\.\\s*|\\s+dot\\s+)').replace('@', '(?:\\s*@\\s*|\\s+at(?:\\s+the\\s+rate(?:\\s+of)?)?\\s+)'); return new RegExp(`(?<![\\p{L}\\p{N}._+-])(?<!\\bdot\\s)${e}(?![\\p{L}\\p{N}_-])(?!\\.[\\p{L}\\p{N}])(?!\\s+dot\\s)`, 'iu').test(words.toLowerCase()); };
+export const said = (words: string, v: string): boolean => { if (spokenMail(words, v)) return true; const e = v.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`(^|[\\s"'(<,;:]|https?://)${e}(?=$|[\\s"')>,;:!?/]|\\.(\\s|$))`, 'i').test(words.toLowerCase()); };
 /** Words of the owner, standing alone. "te" from "write" is not one: from pieces like that a model could spell anything. */
 export const ownWords = (words: string, text: string): boolean => { const t = text.trim(); return !!t && t.length < 2000 && new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![\\p{L}\\p{N}\\p{M}])`, 'iu').test(words); };
 /** On this computer or in this home: a router, a printer, a program with a page. */
