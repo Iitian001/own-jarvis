@@ -37,8 +37,8 @@ async function parts(hands: StageHands): Promise<JarvisModule[]> { const root = 
 const HOME = 'C:\\Users\\Sam';
 /** Jarvis asks this machine for the home folder and its paths, and its rules want them as Windows writes them. So the home has the name C:\\Users\\Sam here: a link of that name where the server runs, and the two functions of `path` that know what a full path is. */
 function asWindows(work: string, home: string): () => void {
-  const cwd = process.cwd(), { resolve, isAbsolute } = path, own = (p: string): string => (typeof p === 'string' && p.startsWith(HOME) ? home + p.slice(HOME.length).replaceAll('\\', '/') : p); fs.symlinkSync(home, path.join(work, HOME)); process.chdir(work); process.env.HOME = HOME;
-  path.resolve = (...p: string[]) => resolve(...p.map(own)); path.isAbsolute = (p: string) => p.startsWith(HOME) || isAbsolute(p); return () => { path.resolve = resolve; path.isAbsolute = isAbsolute; process.chdir(cwd); };
+  const cwd = process.cwd(), { resolve, isAbsolute } = path, own = (p: string[]): string => { const at = p.findLastIndex((x) => x.startsWith(HOME) || isAbsolute(x)), x = p[at]; return at >= 0 && x!.startsWith(HOME) ? HOME + resolve('/', x!.slice(HOME.length).replaceAll('\\', '/').replace(/^\/*/, ''), ...p.slice(at + 1)).replace(/^\/$/, '') : resolve(...p); }; fs.symlinkSync(home, path.join(work, HOME)); process.chdir(work); process.env.HOME = HOME;
+  path.resolve = (...p: string[]) => own(p); path.isAbsolute = (p: string) => p.startsWith(HOME) || isAbsolute(p); return () => { path.resolve = resolve; path.isAbsolute = isAbsolute; process.chdir(cwd); };
 }
 /** The program where the small editor saves: real folders, thrown away with the stage. A name without a place goes to Documents. */
 async function desk(home: string, files: string): Promise<{ url: string; close(): void }> {
@@ -59,7 +59,7 @@ export class Stage {
     this.hands = new StageHands(screen, this.progs, sound, { real: path.dirname(files), win: HOME }); this.truth = new Truth(this.browser); this.note = new Truth(editor);
   }
   static async open(o: StageOptions): Promise<Stage> {
-    const work = tempDir(), screen = await Screen.open(work); let s: Stage | undefined;
+    const work = tempDir(), screen = await Screen.open(work, [1600, 900], 440, o.programs ? '<application class="libreoffice*" type="normal"><maximized>yes</maximized></application><application class="kolourpaint" type="normal"><maximized>yes</maximized></application>' : undefined); let s: Stage | undefined;
     try {
       const sound = await Sound.open(screen, path.join(work, 'sound')), home = path.join(work, 'home'), files = path.join(home, 'Documents'); for (const f of ['Desktop', 'Documents', 'Downloads', 'Pictures']) fs.mkdirSync(path.join(home, f), { recursive: true }); const d = await desk(home, files); const real = o.programs ? await Desk.open(screen, work, { real: home, win: HOME }) : undefined; s = new Stage(work, screen, sound, o, d, files, real); s.ends.push(() => { d.close(); real?.close(); });
       const was = process.env.HOME; process.env.HOME = home; if (o.programs) s.ends.push(asWindows(work, home)); s.ends.push(() => { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }); // Jarvis finds the owner's folders there, and never those of this machine

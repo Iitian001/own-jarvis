@@ -1,18 +1,18 @@
 /**
  * The stage held open, for trying sentences one by one without voice and film:
- *   npx tsx tests/stage/live.ts <fifo> --models=<folder> [--programs]      then write lines into the fifo: a sentence | :view | :shot <file> | :end
+ *   npx tsx tests/stage/live.ts <file> --models=<folder> [--programs]      then add lines to the file: a sentence | :view | :shot <file> | :end
  * TESTS ONLY.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
 import { builtPage } from '../ui/drive.ts';
 import { nap } from './screen.ts';
 import { Stage } from './stage.ts';
 
-const arg = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3), fifo = process.argv[2]!;
-const page = builtPage(), s = await Stage.open({ models: arg('models')!, page, voices: path.join(path.dirname(fifo), 'voices'), programs: process.argv.includes('--programs') }); console.log('ready');
-for (let on = true; on; ) for await (const l of readline.createInterface({ input: fs.createReadStream(fifo) })) {
+const arg = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3), file = process.argv[2]!;
+const page = builtPage(), s = await Stage.open({ models: arg('models')!, page, voices: path.join(path.dirname(file), 'voices'), programs: process.argv.includes('--programs') }); console.log('ready');
+for (let on = true, n = 0; on; await nap(60)) for (const l of fs.readFileSync(file, 'utf8').split('\n').slice(n, -1)) {
+  n++;
   const [cmd, rest = ''] = l.startsWith(':') ? [l.split(' ')[0]!, l.slice(l.indexOf(' ') + 1)] : ['', l]; if (!l.trim()) continue;
   if (cmd === ':end') { on = false; break; } if (cmd === ':view') { const v = await s.view() as { title: string; app: string; items: unknown[][] }; console.log(`${v.app} "${v.title}"\n${v.items.map((i) => JSON.stringify(i)).filter((i) => !rest || rest === ':view' || new RegExp(rest).test(i)).join('\n')}`); continue; }
   if (cmd === ':shot') { await s.screen.tool('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'x11grab', '-video_size', '1600x900', '-i', s.screen.name, '-frames:v', '1', rest]); console.log('shot'); continue; } if (cmd === ':wins') { console.log(JSON.stringify((await s.look()).wins)); continue; } if (cmd === ':x') { console.log(await s.screen.tool('xdotool', rest.split(' '))); continue; }
