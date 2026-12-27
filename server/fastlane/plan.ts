@@ -2,6 +2,7 @@
  * Runs acts and plan lines. A plan is short text, one step per line, streamed by the fast model: each finished line runs while the
  * rest is still being written. Every step goes through ScreenControl.act and so through the gate.
  */
+import { Worker } from './works.ts';
 import type { BrainService, Lane, Look, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { BROWSERS, Moved, OWN_APP, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
@@ -182,6 +183,7 @@ export class Job {
         try { this.saidBack = await this.desk.chat(a, by); } catch (e) { if (!(e instanceof Unreadable) || a.service === 'teams' || this.d.prefer?.(a.service) === 'app' || new RegExp(`\\b${a.service}(?: desktop)? (?:app|application|program)\\b|\\b${a.service} desktop\\b`, 'i').test(this.ownerText)) throw e; this.saidBack = `The ${e.program} program shows me nothing I can read, so I am using ${e.program} in your browser. ${await web()}`; }
         return; }
       case 'office': { const no = officeRefuse(this.ownerText); if (no) throw new Refused('block', no); this.filled = []; this.saidBack = await this.office.run(a as OfficeAct, by); return; }
+      case 'work': { this.filled = []; this.sure({ do: 'keys', chord: 'esc' }); this.page = undefined; this.saidBack = await new Worker({ control: this.d.control, signal: this.signal, who: (b) => this.who(b), look: () => this.see1(), step: (s) => this.step(s, by), named: (s) => this.named(s, by), when: (ok, ms) => this.when(ok, ms), calm: (s) => this.calm(s, by) }).run(a); return; }
       case 'officeBan': throw new Refused('block', a.why);
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
       case 'press': await this.named(a, by); return;

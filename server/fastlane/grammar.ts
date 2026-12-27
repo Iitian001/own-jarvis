@@ -11,6 +11,7 @@ import { programs } from './programs.ts';
 import { everyday, newTab } from './everyday.ts';
 import { officeRefuse } from './office.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
+import { works, type WorkAct } from './works.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
 export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
@@ -19,6 +20,7 @@ export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'fini
   | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number }
   | /** the owner's own name for a page or a program: made, taken away */ { do: 'name'; name: string; url?: string; target?: string } | { do: 'unname'; key: string } | { do: 'tell'; text: string } | /** presses Play on the page that was just opened */ { do: 'playHere'; q: string; name: string; id?: string; host: string }
   | { do: 'office'; app: 'word' | 'excel'; act: 'type'; text: string } | { do: 'office'; app: 'excel'; act: 'cell'; cell: string; text: string } | { do: 'office'; app: 'word' | 'excel'; act: 'font'; size: string } | { do: 'office'; app: 'word' | 'excel'; act: 'bold' } | { do: 'office'; app: 'excel'; act: 'goto'; cell: string } | { do: 'officeBan'; why: string }
+  | /** inside a program of the desktop, with the mouse (works.ts) */ WorkAct
   | /** the player of the video in front, by its own keys and never blind (player.ts). times: how many steps of ten seconds */ { do: 'player'; what: 'full' | 'window' | 'mute' | 'unmute' | 'ahead' | 'back' | 'start'; times?: number };
 export type Service = 'whatsapp' | 'telegram';
 export type ChatService = Service | 'teams';
@@ -156,6 +158,7 @@ const TWO_CELLS = /\b(?:in|into|aur|and|then|phir) (?:cell )?[a-z]{1,3}[1-9]\d{0
 function single(t: string, raw: string, x: Ctx): Hit {
   let m!: RegExpMatchArray; const R = (re: RegExp): boolean => { const k = t.match(re); if (k) m = k; return !!k; };
   const banned = officeRefuse(t); if (banned) return one([{ do: 'officeBan', why: banned }], 'office');
+  const wk = works(t, raw, x); if (wk !== undefined) return wk;
   const office = officeWords(t, raw, x); if (office) return office;
   const day = everyday(t, x); if (day !== undefined) return day;
   if (R(/^(?:turn |put |set )?(?:the )?volume (?:to |at )?(\w+(?: hundred)?)(?: percent| %|%)?$/) && num(m[1]!) !== undefined && num(m[1]!)! <= 100) return one([{ do: 'volume', level: num(m[1]!)! }], 'volume');

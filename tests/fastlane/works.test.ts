@@ -1,0 +1,78 @@
+/** Work inside a program with the mouse: what a sentence means, and what then really happens on the pretend desk. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { instant, windowNames, type Ctx } from '../../server/fastlane/grammar.ts';
+import { cells } from '../../server/fastlane/works.ts';
+import type { ModuleContext } from '../../server/core/module.ts';
+import fastlane from '../../server/fastlane/module.ts';
+import { controlOf } from '../../server/screen/control.ts';
+import { screenModule } from '../../server/screen/module.ts';
+import { autoAnswer, testApp } from '../helpers.ts';
+import { FakeDesk, type Ctl } from '../screen/fake-desk.ts';
+
+const win = (hwnd: string, app: string, title: string): Ctx['open'][number] => ({ hwnd, app, names: windowNames(app, title) });
+const PAD = win('1', 'notepad.exe', 'Untitled - Notepad'), WORD = win('2', 'winword.exe', 'Letter - Word'), DIR = win('3', 'explorer.exe', 'Documents - File Explorer'), WEB = win('4', 'chrome.exe', 'News - Google Chrome'), XL = win('5', 'excel.exe', 'Book1 - Excel'), PAINT = win('6', 'mspaint.exe', 'Untitled - Paint');
+const at = (...open: Ctx['open']): Ctx => ({ apps: ['Google Chrome', 'Notepad', 'Calculator', 'Word', 'Excel', 'File Explorer', 'Paint'], open, people: () => [], files: [] });
+const got = (s: string, x: Ctx): string => { const h = instant(s, x); return !h ? 'model' : h.kind !== 'do' ? h.kind : h.acts.map((a) => { const { do: d, ...r } = a; return d === 'work' ? JSON.stringify(r).replace(/"what":|["{}]/g, '') : d === 'keys' ? (r as { chord: string }).chord : `${d} ${Object.values(r).join(' ')}`.trim(); }).join(', '); };
+const all = (x: Ctx, want: string, ...say: string[]): void => assert.deepEqual(say.map((s) => `${s} -> ${got(s, x)}`), say.map((s) => `${s} -> ${want}`));
+
+test('a menu inside a menu, with the names as they were said', () => {
+  all(at(PAD), 'menu,path:[View,Line Numbers]', 'open the View menu and choose Line Numbers', 'click on the View menu then Line Numbers', 'in the View menu click Line Numbers', 'View menu me Line Numbers chuno', 'View menu kholo aur Line Numbers dabao');
+  all(at(WORD), 'menu,path:[Insert,Shape,Line]', 'open the Insert menu, then Shape, then Line', 'open the Insert menu and choose Shape and then Line'); all(at(), 'model', 'open the View menu and choose Line Numbers');
+});
+test('right click, tick boxes, lists, sliders, and something dragged onto something', () => {
+  all(at(DIR), 'right,on:notes.txt', 'right click on notes.txt', 'right-click notes.txt', 'notes.txt par right click karo'); all(at(DIR), 'right,on:notes.txt,pick:Rename', 'right click on notes.txt and choose Rename', 'notes.txt pe right click karo aur Rename chuno');
+  all(at(PAD), 'tick,name:Word Wrap,on:true', 'tick Word Wrap', 'tick the box Word Wrap', 'check the Word Wrap box', 'Word Wrap tick karo', 'Word Wrap ko tick kar do'); all(at(PAD), 'tick,name:Word Wrap,on:false', 'untick Word Wrap', 'uncheck Word Wrap', 'Word Wrap ka tick hatao');
+  all(at(PAD), 'choose,item:Dark,list:Theme', 'choose Dark from the Theme list', 'pick Dark in the Theme drop down', 'set the Theme list to Dark', 'Theme list me Dark chuno'); all(at(PAD), 'slide,name:Quality,to:80', 'set the Quality slider to 80', 'move the Quality slider to 80 percent', 'Quality slider 80 par le jao');
+  all(at(DIR), 'carry,from:notes.txt,onto:Letters', 'drag notes.txt into the Letters folder', 'drag the file notes.txt to Letters', 'drag and drop notes.txt onto Letters', 'notes.txt ko Letters folder me drag karo');
+  all(at(PAD), 'model', 'check my mail', 'check the weather in Pune', 'check if Ravi wrote', 'drag it to the left and close the rest');
+});
+test('Paint: a shape, with a colour, and only in Paint', () => {
+  all(at(PAINT), 'draw,shape:house', 'draw a house', 'draw me a big house', 'ek ghar banao', 'ghar draw karo'); all(at(PAINT), 'draw,shape:circle,colour:Yellow', 'draw a yellow circle', 'ek peela gola banao'); all(at(PAINT), 'fill,colour:Red', 'colour it red', 'color the house red', 'fill it with red', 'paint it red', 'isko laal karo', 'ghar me laal rang bharo');
+  all(at(WORD), 'model', 'draw a house'); all(at(PAINT), 'model', 'draw a house and send it to Ravi', 'draw a portrait of my boss');
+});
+test('Word: a part of the letter and how it looks', () => {
+  all(at(WORD), 'look,part:title,bold:true,size:more', 'make the title bold and bigger', 'title ko bold aur bada karo'); all(at(WORD), 'look,part:title,size:20', 'make the title size 20'); all(at(WORD), 'look,part:all,italic:true', 'make everything italic'); all(at(WORD), 'paragraph', 'new paragraph', 'start a new paragraph', 'naya paragraph');
+  all(at(WORD), 'mark,part:last', 'select the last line', 'last line select karo'); all(at(PAD), 'mark,part:title', 'select the first line', 'pehli line select karo'); all(at(WEB), 'model', 'make the title bold and bigger');
+});
+test('Excel: a block of cells, its sum, its order, its chart, and one cell into the letter', () => {
+  all(at(XL), 'range,from:A1,to:B4', 'select A1 to B4', 'A1 se B4 tak select karo'); all(at(XL), 'total,from:B2,to:B4,into:B5', 'add up B2 to B4 in B5', 'put the sum of B2 to B4 in B5', 'B2 se B4 tak ka total B5 me likho'); all(at(XL), 'sort,from:A2,to:B4', 'sort A2 to B4', 'A2 se B4 tak sort karo'); all(at(XL), 'sort,from:A2,to:B4,down:true', 'sort A2 to B4 descending', 'sort A2 to B4 largest first');
+  all(at(XL), 'chart,from:A1,to:B4', 'make a chart from A1 to B4', 'A1 se B4 tak ka chart banao'); all(at(XL, WORD), 'office excel goto B5, ctrl+c, focus 2, ctrl+end, ctrl+v', 'copy B5 to word', 'copy the number in B5 into the letter', 'B5 copy karke word me paste karo'); all(at(XL), 'model', 'copy B5 to word'); all(at(WORD), 'model', 'sort A2 to B4');
+});
+test('a small window in the way goes with Escape; "replace it" is a sentence of its own', () => { all(at(PAD), 'esc', 'close the small window', 'dismiss the message', 'close the window in my way', 'chhoti window hatao'); all(at(PAD), 'over', 'replace it', 'yes, replace it', 'overwrite the old file', 'replace karo'); });
+test('the cells of a block', () => { assert.deepEqual(cells('A1', 'B2'), ['A1', 'B1', 'A2', 'B2']); assert.deepEqual(cells('Z1', 'AA1'), ['Z1', 'AA1']); assert.equal(cells('A1', 'A99999').length, 1000); });
+
+/* ---------- on the pretend desk: the real fast lane, the real gate ---------- */
+type Desk = { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> };
+async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: Desk) => Promise<void>): Promise<void> {
+  const d = new FakeDesk(); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
+  try {
+    const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
+    await f({ d, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
+  } finally { asks.off(); await app.close(); }
+}
+/** A window with a menu bar: a press on "View" shows its entries, a press on an entry closes them. */
+const menus = (d: FakeDesk): void => {
+  const w = d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'hello')]), shut = (): void => { w.ctl = w.ctl.filter((c) => !kids.includes(c)); }, tick = d.btn('Line Numbers', () => { tick.state = tick.state === 'on' ? 'off' : 'on'; d.effects.push(`lines ${tick.state}`); shut(); }, 'checkbox'), kids: Ctl[] = [d.btn('Clear History', () => { d.effects.push('cleared'); shut(); }, 'menuitem'), tick];
+  tick.state = 'off'; w.ctl.push(d.btn('View', () => { w.ctl.push(...kids); }, 'menuitem', 8));
+};
+test('a menu opens at once, and what stands in it asks first; a no presses nothing', async () => {
+  await on(true, menus, async (r) => { const a = await r.say('open the View menu and choose Clear History'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['cleared']); assert.deepEqual(r.asked, ['Press "Clear History"']); });
+  await on(false, menus, async (r) => { const a = await r.say('open the View menu and choose Clear History'); assert.ok(!a.ok); assert.deepEqual(r.d.effects, []); });
+});
+test('a tick box is pressed only when it stands the other way, and is read back', async () => {
+  const box = (state: string, stuck = false) => (d: FakeDesk): void => { const b = d.btn('Word Wrap', () => { if (!stuck) b.state = b.state === 'on' ? 'off' : 'on'; d.effects.push('pressed'); }, 'checkbox'); b.state = state; d.win('notepad.exe', 'Preferences', [b]); };
+  await on(true, box('off'), async (r) => { const a = await r.say('tick Word Wrap'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['pressed']); assert.match((await r.say('tick Word Wrap')).say, /already/); assert.deepEqual(r.d.effects, ['pressed']); assert.ok((await r.say('untick Word Wrap')).ok); assert.equal(r.d.effects.length, 2); });
+  await on(true, box('off', true), async (r) => { const a = await r.say('tick Word Wrap'); assert.ok(!a.ok); assert.match(a.say, /did not change/); }); await on(false, box('off'), async (r) => { assert.ok(!(await r.say('tick Word Wrap')).ok); assert.deepEqual(r.d.effects, []); });
+});
+test('two things with the same name are never guessed between', () => on(true, (d) => d.win('notepad.exe', 'Preferences', [d.btn('Wrap', undefined, 'checkbox'), d.btn('Wrap', undefined, 'checkbox')]), async (r) => { const a = await r.say('tick Wrap'); assert.ok(!a.ok); assert.match(a.say, /more than one/); assert.deepEqual(r.d.effects, []); }));
+test('a drag moves something, so it asks; what still stands there afterwards is not called done', async () => {
+  const dir = (d: FakeDesk): void => { d.win('explorer.exe', 'Documents - File Explorer', [d.btn('notes.txt', undefined, 'item'), d.btn('Letters', undefined, 'item')]); };
+  await on(false, dir, async (r) => { assert.ok(!(await r.say('drag notes.txt into the Letters folder')).ok); assert.ok(!r.d.log.some((l) => /drag/.test(l))); assert.equal(r.asked.length, 1); }); await on(true, dir, async (r) => { const a = await r.say('drag notes.txt into the Letters folder'); assert.ok(!a.ok); assert.match(a.say, /still stands/); });
+  await on(true, (d) => { dir(d); d.onDrop = (a) => { d.front!.ctl = d.front!.ctl.filter((c) => c !== a); }; }, async (r) => { const a = await r.say('drag notes.txt into the Letters folder'); assert.ok(a.ok, a.say); assert.ok(r.d.log.includes('drag notes.txt > Letters')); });
+});
+test('"replace it" presses Yes only in the window that asks for it, and only after a yes of the owner', async () => {
+  const box = (d: FakeDesk): void => { d.win('notepad.exe', 'Confirm Save As', [{ ...d.btn('list.txt already exists. Do you want to replace it?', undefined, 'text', 0) }, d.btn('Yes'), d.btn('No')], { class: '#32770' }); };
+  await on(true, box, async (r) => { const a = await r.say('replace it'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['Yes']); assert.equal(r.asked.length, 1); }); await on(false, box, async (r) => { assert.ok(!(await r.say('replace it')).ok); assert.deepEqual(r.d.effects, []); });
+  await on(true, (d) => d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'x'), d.btn('Yes')]), async (r) => { await r.say('replace it').catch(() => {}); assert.deepEqual(r.d.effects, []); });
+});

@@ -29,6 +29,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
   }
   btn(name: string, on?: (d: FakeDesk) => void, role = 'button', flags = PRESS, aid?: string): Ctl { return { id: ++this.seq, role, name, flags, ...(aid ? { aid } : {}), on: on ?? ((d) => { d.effects.push(name); }) }; }
   edit(name: string, value = '', flags = TEXT): Ctl { return { id: ++this.seq, role: 'edit', name, value, flags }; }
+  /** what a pretend folder does when something is dropped on something */ onDrop?: (from: Ctl, to: Ctl) => void;
   /** What was copied, and what pretend programs saved: name of the file -> its text. */ clip = ''; files: Record<string, string> = {};
   /** The Notepad of Windows 11, as the laptop has it. `tabs`: name and text of the tabs that come back from last time, the last one in front; none: one new, empty tab. Ctrl+T adds an empty tab called Untitled, and whatever is typed stays in the tab that shows. Its tabs are controls of the window, as UI Automation gives them, and Ctrl+N makes a new tab too. An older Notepad (`fixed`) shows no tabs, and Ctrl+N there throws the document away for a new one. */
   notepad(tabs: [string, string][] = [], more: Partial<FakeWin> = {}): FakeWin { const w = this.win('notepad.exe', '', [], more); w.pad = { tabs: (tabs.length ? tabs : [['Untitled', ''] as [string, string]]).map(([name, text]) => ({ name, text, file: name !== 'Untitled' })), on: -1 }; this.tab(w, w.pad.tabs.length - 1); return w; }
@@ -60,7 +61,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
     if (s.name !== undefined) { const m = w.ctl.filter((c) => c.name === s.name); return m.length === 1 ? m[0]! : { err: m.length ? 'ambiguous' : 'not_found' }; }
     if (s.x !== undefined) { const i = Math.floor((s.y - 100) / 40); return w.ctl[i] ?? { err: 'not_found' }; } return { err: 'not_found' };
   }
-  private target(s: Msg): Ctl | Msg | undefined { return s.do === 'key' || s.do === 'type' ? this.front?.ctl.find((c) => c.id === this.front!.focus) : s.do === 'win' ? undefined : this.find(s); }
+  private target(s: Msg): Ctl | Msg | undefined { return s.do === 'key' || s.do === 'type' ? this.front?.ctl.find((c) => c.id === this.front!.focus) : s.do === 'win' ? undefined : this.find(s.do === 'drag' ? { x: s.from[0], y: s.from[1] } : s); }
   private item(c: Ctl): unknown[] { const w = this.front!, i = w.ctl.indexOf(c); return [c.id, c.role, clip(c.name, 160), c.flags && c.flags & 4 ? '' : clip(c.value ?? '', 200), c.state ?? '', (c.flags ?? 0) | (w.focus === c.id ? 1 : 0), ...(c.box ?? [100, 100 + i * 40, 80, 30]), c.aid ?? '']; }
   private tickets = new Map<string, Ticket>(); private acts = 0; private batch = Number.MAX_SAFE_INTEGER;
   /** The helper's own list of words that always need a yes, as `grave` in tickets.rs. */
@@ -115,6 +116,7 @@ export class FakeDesk extends EventEmitter implements HandsApi {
       const k = c as Ctl | undefined;
       if (s.do === 'set') { w!.focus = k!.id; k!.value = s.add ? (k!.value ?? '') + s.text : s.text; this.log.push(`set ${k!.name}`); const odd = k!.onSet?.(this); this.gen++; if (odd) return fail({ err: odd }, at); /* the field shows something else than was written */ }
       else if (s.do === 'type') { if (!k) return fail({ err: 'focus_failed' }, at); k.value = (w!.all ? '' : k.value ?? '') + s.text; w!.all = false; this.log.push(`type ${k.name}`); this.gen++; }
+      else if (s.do === 'drag') { const to = this.find({ x: s.to[0], y: s.to[1] }) as Ctl; this.log.push(`drag ${k!.name} > ${to.name ?? 'nothing'}`); this.onDrop?.(k!, to); this.gen++; }
       else if (s.do === 'key') { this.log.push('key ' + s.keys); if (this.web?.key(s.keys)) { done++; continue; } if (w!.pad) this.padKey(w!, s.keys); if (/enter/.test(s.keys)) this.effects.push('enter'); this.gen++; }
       else { this.log.push('press ' + k!.name); if ((k!.flags ?? 0) & TEXT) w!.focus = k!.id; else k!.on?.(this); if (!k!.still) this.gen++; if (this.gen === before) return fail({ err: 'unchanged' }, at); }
       if (w!.pad?.first) this.first(w!); done++;
