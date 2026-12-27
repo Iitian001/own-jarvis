@@ -153,7 +153,7 @@ export class Desktop implements Driver {
   }
   /** The one large text field of the window in front, as an editor has it, and all that stands in it. No `ref`: no such field here (a window for saving), or nobody can tell which of several. No `text`: it cannot be read, and then nobody may call it empty. */
   async sheet(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; ref?: string; text?: string }> {
-    await this.aside(signal); const r = await this.items(signal), all = r.items.filter((i) => !(i[5] & (F.password | F.readonly)) && (i[1] === 'document' ? !/^https?:/.test(i[3]) : i[1] === 'edit' && SHEET.test(i[2]))), on = all.filter((i) => i[5] & F.focus);
+    await this.aside(signal); const r = await this.items(signal), pad = /^(notepad|wordpad)(\.exe)?$/i.test(String(r.app)) /* there a text that begins with an address is still a text, not a web page */, all = r.items.filter((i) => !(i[5] & (F.password | F.readonly)) && (i[1] === 'document' ? pad || !/^https?:/.test(i[3]) : i[1] === 'edit' && SHEET.test(i[2]))), on = all.filter((i) => i[5] & F.focus);
     const base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
     const t = await this.h.ask('text', { id: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // the helper says "" also when it could not read: then the list of controls may still know
   }

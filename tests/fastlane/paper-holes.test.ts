@@ -96,3 +96,14 @@ test('Notepad starts slowly: "open notepad" gives up waiting, the window comes a
   r.d.tab(pad(r), 0); const z = await r.say('type , tomorrow'); assert.ok(z.handled && z.ok, JSON.stringify(z)); assert.equal(tabs(r)[0]![1], `${NOTE}, tomorrow`);
 }));
 
+test('a document of the owner that begins with a web address is a document, not a web page: keys that write ask there too, and "open notepad and type hello" still begins a new tab', () => run(async (r) => {
+  const LINKS = 'https://bank.example/login\nuser sam, the door code is 4711 Quokka', w = r.d.notepad([['links.txt', LINKS]]), q = autoAnswer(r.app, false);
+  for (const chord of ['ctrl+a', 'f5', 'shift+tab']) { const n = q.length, out = await tool(r, 'tidy it up', [{ do: 'keys', chord }]); assert.match(out, /The owner said no/, chord); assert.equal(q.length, n + 1, chord); assert.match(q.at(-1)!.preview, /document of yours/, chord); assert.ok(!SECRET.test(q.at(-1)!.preview) && !/bank\.example/.test(q.at(-1)!.preview), chord); assert.ok(!r.d.log.includes(`key ${chord}`), chord); }
+  assert.ok((await r.say('select all')).ok); const n = q.length, x = await r.say('refresh'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.equal(q.length, n + 1); assert.match(q.at(-1)!.preview, /marked text of a document of yours/); assert.equal(tabs(r, w)[0]![1], LINKS);
+  r.d.wins = r.d.wins.filter((v) => v !== w); r.d.on1['app:Notepad'] = (d) => { d.notepad([['links.txt', LINKS]]); }; const y = await r.say('open notepad and type hello'); assert.ok(y.handled && y.ok, JSON.stringify(y)); assert.deepEqual(tabs(r), [['links.txt', LINKS], ['Untitled', 'hello']]); assert.equal(q.length, n + 1); q.off();
+}));
+test('an editor window with two documents: the one a step names is the owner\'s also when the other has the cursor, or none has it', () => run(async (r) => {
+  const NOTE = 'call Asha about the rent', a: Ctl = { ...r.d.edit('Text editor', ENV), role: 'document' }, b: Ctl = { ...r.d.edit('Text editor', NOTE), role: 'document' }, w = r.d.win('notepad.exe', '.env - Notepad', [a, b]), q = autoAnswer(r.app, false);
+  for (const focus of [a.id, 0]) { w.focus = focus; const n = q.length, out = await tool(r, 'write hello', [{ do: 'type', text: 'hello', ref: `d${b.id}` }]); assert.match(out, /The owner said no/, String(focus)); assert.equal(q.length, n + 1); assert.match(q.at(-1)!.preview, /document of yours/); assert.ok(!SECRET.test(q.at(-1)!.preview) && !/Asha/.test(q.at(-1)!.preview)); assert.equal(b.value, NOTE); }
+  q.off();
+}));

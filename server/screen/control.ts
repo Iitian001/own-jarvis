@@ -361,7 +361,7 @@ export class ScreenControl {
   /** The document of the editor in front, for a step that types, sends keys, presses or drags there. Read anew with every fact. undefined: no editor, or no document in this window (a window for saving), or nobody can tell which. */
   private async sheet(s: Step, f: Found, run: RunHandle, signal: AbortSignal): Promise<Policy['paper']> {
     if (f.lane !== 'desktop' || !['type', 'keys', 'press', 'drag'].includes(s.do) || !PADS.test(f.app)) return undefined;
-    const d = await this.desktop.sheet(signal); if (!d.ref || d.hwnd !== f.ticket.windowId) return undefined;
+    const d = await this.desktop.sheet(signal); if (d.hwnd !== f.ticket.windowId) return undefined; if (s.do !== 'press' && f.role === 'document' && `d${f.id}` !== d.ref) return { whose: 'other', here: true }; /* a second document in the window, or nobody can tell which is in front: not Jarvis's own */ if (!d.ref) return undefined;
     const o = this.own(d, run); if (o.whose === 'mine' && !bare(this.paper!.text)) this.fetched.delete(d.hwnd); /* what came to the front is what Jarvis wrote */ return { ...o, here: s.do !== 'press' && `d${f.id}` === d.ref };
   }
   /** This step would write the first letters into an editor that Jarvis fetched, and what is in front there is neither Jarvis's own nor new and empty. Text for another field of that window (the search box) owes nothing. */
