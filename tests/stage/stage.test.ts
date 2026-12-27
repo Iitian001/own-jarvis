@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from '../helpers.ts';
-import { CHAINS } from './chain.ts';
+import { CHAINS, took } from './chain.ts';
 import { Chrome, CHROMIUM } from './chrome.ts';
 import { grave, judge, StageHands } from './hands.ts';
 import { missing, Screen, xkey } from './screen.ts';
@@ -21,6 +21,7 @@ test('labels that always need a yes', () => {
   assert.equal(grave(c('link', 'Things to buy', 'https://www.youtube.com/watch?v=abc'), 'https://www.youtube.com/results'), undefined); assert.equal(grave(c('link', 'Things to buy', 'https://shop.example/watch?v=abc'), 'https://www.youtube.com/results'), 'pays for something');
 });
 test('keys have the names of X11, and every chain has a judge', () => { assert.equal(xkey('PageDown'), 'Next'); assert.equal(xkey('f5'), 'F5'); assert.equal(xkey('nonsense'), undefined); for (const c of Object.values(CHAINS)) for (const s of c) assert.ok(s.say && s.right); });
+test('a step Jarvis never took is wrong, whatever the page shows', () => { assert.equal(took(true, true), true); assert.equal(took(true, 'the video is not muted'), 'the video is not muted'); assert.match(String(took(false, true)), /never took/); }); // a typed sentence once went to the site instead, and its keys happened to do what the judge looked for
 
 const no = missing(); if (!fs.existsSync(CHROMIUM)) no.push('Chromium');
 test('a real window: nothing is pressed or typed without a ticket, and what is done is really done', { skip: no.length ? `needs ${no.join(', ')}` : false, timeout: 60_000 }, async () => {
