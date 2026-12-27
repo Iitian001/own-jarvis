@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const nap = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
-export type XWin = { id: number; pid: number; title: string; class: string; min: boolean; full: boolean; rect: [number, number, number, number] };
+export type XWin = { id: number; pid: number; title: string; class: string; min: boolean; full: boolean; rect: [number, number, number, number]; /** the window it belongs to, for a dialog */ of?: number; /** what X11 calls its kind */ type?: string };
 /** What the stage starts must be there. Said in one sentence, before anything runs. */
 export function missing(): string[] { return ['Xvfb', 'openbox', 'xdotool', 'wmctrl', 'xprop', 'xsetroot', 'ffmpeg'].filter((t) => spawnSync('which', [t]).status !== 0); }
 
@@ -39,9 +39,9 @@ export class Screen {
     const [root, list] = await Promise.all([this.tool('xprop', ['-root', '-notype', '_NET_ACTIVE_WINDOW', '_NET_CLIENT_LIST_STACKING']), this.tool('wmctrl', ['-lGpx'])]);
     const ids = (line: string): number[] => [...(new RegExp(`^${line}.*$`, 'm').exec(root)?.[0] ?? '').matchAll(/0x[0-9a-f]+/g)].map((m) => Number(m[0])); this.front = ids('_NET_ACTIVE_WINDOW')[0] ?? 0; const order = ids('_NET_CLIENT_LIST_STACKING').reverse();
     const all = await Promise.all(list.split('\n').flatMap((l) => { const m = /^(0x[0-9a-f]+)\s+\S+\s+(\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+(.*)$/.exec(l); return m ? [m] : []; }).map(async (m): Promise<XWin> => {
-      const [prop, geo] = await Promise.all([this.tool('xprop', ['-id', m[1]!, '-notype', '_NET_WM_STATE', 'WM_CLASS', '_NET_WM_NAME']), this.tool('xwininfo', ['-id', m[1]!])]), g = (k: string, or: string): number => Number(new RegExp(`${k}:\\s+(-?\\d+)`).exec(geo)?.[1] ?? or);
-      const title = /^_NET_WM_NAME = "(.*)"$/m.exec(prop)?.[1]?.replace(/\\(["\\])/g, '$1') ?? '', cls = [...(/^WM_CLASS = (.*)$/m.exec(prop)?.[1] ?? '').matchAll(/"([^"]*)"/g)].at(-1)?.[1] ?? '';
-      return { id: Number(m[1]), pid: Number(m[2]), title, class: cls, min: /_NET_WM_STATE_HIDDEN/.test(prop), full: /_NET_WM_STATE_FULLSCREEN/.test(prop), rect: [g('Absolute upper-left X', m[3]!), g('Absolute upper-left Y', m[4]!), g('Width', m[5]!), g('Height', m[6]!)] };
+      const [prop, geo] = await Promise.all([this.tool('xprop', ['-id', m[1]!, '-notype', '_NET_WM_STATE', 'WM_CLASS', '_NET_WM_NAME', 'WM_TRANSIENT_FOR', '_NET_WM_WINDOW_TYPE']), this.tool('xwininfo', ['-id', m[1]!])]), g = (k: string, or: string): number => Number(new RegExp(`${k}:\\s+(-?\\d+)`).exec(geo)?.[1] ?? or);
+      const title = /^_NET_WM_NAME = "(.*)"$/m.exec(prop)?.[1]?.replace(/\\(["\\])/g, '$1') ?? '', cls = [...(/^WM_CLASS = (.*)$/m.exec(prop)?.[1] ?? '').matchAll(/"([^"]*)"/g)].at(-1)?.[1] ?? '', of = Number(/^WM_TRANSIENT_FOR.*?(0x[0-9a-f]+)/m.exec(prop)?.[1] ?? 0), type = /^_NET_WM_WINDOW_TYPE.*?_TYPE_(\w+)/m.exec(prop)?.[1] ?? '';
+      return { id: Number(m[1]), pid: Number(m[2]), title, class: cls, min: /_NET_WM_STATE_HIDDEN/.test(prop), full: /_NET_WM_STATE_FULLSCREEN/.test(prop), rect: [g('Absolute upper-left X', m[3]!), g('Absolute upper-left Y', m[4]!), g('Width', m[5]!), g('Height', m[6]!)], ...(of ? { of } : {}), type };
     })); const at = (w: XWin): number => (w.id === this.front ? -1 : order.indexOf(w.id) < 0 ? 999 : order.indexOf(w.id));
     return all.sort((a, b) => at(a) - at(b));
   }
