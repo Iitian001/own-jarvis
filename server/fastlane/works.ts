@@ -95,7 +95,7 @@ export function inFront(t: string, raw: string, x: Ctx): Hit | undefined {
 }
 
 /** What the worker needs of the job it belongs to. */
-export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step, /** opens the menu again when the click on "Allow" closed it */ again?: () => Promise<string>): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void>; pause(ms: number): Promise<void> };
+export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step, /** opens the menu again when the click on "Allow" closed it */ again?: () => Promise<string>): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void>; pause(ms: number): Promise<void>; tool(name: string, input: unknown): Promise<{ ok: boolean; text: string }> };
 type P = [number, number];
 const on = (c?: Control): boolean => /\b(on|selected|ticked|checked)\b/.test(c?.role ?? ''), kind = (re: RegExp) => (c: Control): boolean => re.test(c.role), one = (s: string): string => s.replace(/\s+/g, ' ').trim(), still = (e: unknown): void => { if ((e as { code?: string }).code !== 'unchanged') throw e; };
 export class Worker {
@@ -104,7 +104,7 @@ export class Worker {
 
   async run(a: WorkAct): Promise<string | undefined> {
     switch (a.what) {
-      case 'order': case 'sum': case 'graph': case 'lift': case 'drop': return new Sheets(this.b, (a, all, l) => this.at(a, all, l)).run(a);
+      case 'grid': case 'stats': case 'order': case 'sum': case 'graph': case 'lift': case 'drop': return new Sheets(this.b, (a, all, l) => this.at(a, all, l)).run(a);
       case 'words': case 'leaf': case 'turn': case 'show': case 'twin': return new Slides(this.b).run(a);
       case 'menu': return this.menu(a.path); case 'right': return this.right(a.on, a.pick); case 'tick': return this.tick(a.name, a.on); case 'choose': return this.choose(a.item, a.list); case 'slide': return this.slide(a.name, a.to);
       case 'carry': return this.carry(a.from, a.onto); case 'draw': return this.draw(a.shape, a.colour); case 'fill': return this.fill(a.colour); case 'mark': await this.mark(a.part); return 'Done.'; case 'look': return this.dress(a);
@@ -199,7 +199,7 @@ export class Worker {
   private async at(a: string, all = a, l?: Look): Promise<Look> {
     if (!all.split(':').every((x) => cellAddr(x))) throw new Unsure('Say the cells as A1 to B4.'); l ??= await this.b.look(); locked(l); const n = nameBox(l), field = (l: Look): Control | undefined => (/^(go to|gehe zu|ir a|atteindre)$/i.test(l.title) ? l.controls.find((c) => /^edit\b/.test(c.role)) : undefined);
     if (n) await this.b.step({ do: 'type', into: { ref: n.ref }, text: all, replace: true }); else { await this.b.step({ do: 'keys', chord: 'f5' }); const g = field((await this.b.when((l) => !!field(l), 2000)) ?? l); if (!g) throw new Replan('I cannot find the Excel Name Box.'); await this.b.step({ do: 'type', into: { ref: g.ref }, text: all, replace: true }); } await this.b.step({ do: 'keys', chord: 'enter' });
-    const there = await this.b.when((l) => { const c = cell(l, a); return on(c) || !!c?.focused || nameBox(l)?.value?.toUpperCase() === a; }, 1500); if (!there) throw new Unsure(`Excel did not go to ${a}.`); return there;
+    const there = await this.b.when((l) => { const c = cell(l, a); return on(c) || !!c?.focused || nameBox(l)?.value?.toUpperCase() === a; }, 3000); if (!there) throw new Unsure(`Excel did not go to ${a}.`); return there;
   }
   private async total(from: string, to: string, into: string): Promise<string> {
     const n = (l: Look, a: string): number => parseFloat((cell(l, a)?.value ?? '').replace(/[,\s\u00a0₹$€£]/g, '')), l = await this.b.look(), list = cells(from, to), sum = list.reduce((s, a) => s + (Number.isNaN(n(l, a)) ? 0 : n(l, a)), 0);

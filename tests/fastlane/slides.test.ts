@@ -69,3 +69,9 @@ test('fields nobody knows by name, a slide that cannot be written: said, never "
   let k!: Deck; await on(false, (d) => { k = deck(d, { odd: true }); }, async (r) => { const a = await r.say('write the title Our trip'); assert.ok(!a.ok); assert.equal(k.s[0]!.title, ''); });
   await on(false, (d) => { k = deck(d, { deaf: true }); }, async (r) => { const a = await r.say('write the title Our trip'); assert.ok(!a.ok); assert.match(a.say, /something else|have a look/); });
 });
+test("typed on Jarvis's own page while the show runs: the show goes on, and ends", async () => {
+  let k!: Deck; await on(false, (d) => { k = deck(d); k.s.push({ title: 'Costs', body: '' }); }, async (r) => {
+    let a = await r.say('start the slide show'); assert.ok(a.ok, a.say); r.d.win('jarvis.exe', 'Jarvis', [r.d.edit('Ask Jarvis anything')]); a = await r.say('next slide'); assert.ok(a.ok, a.say); assert.equal(k.now, 1); assert.ok(k.show);
+    r.d.win('jarvis.exe', 'Jarvis', [r.d.edit('Ask Jarvis anything')]); a = await r.say('end the slide show'); assert.ok(a.ok, a.say); assert.ok(!k.show);
+  });
+});

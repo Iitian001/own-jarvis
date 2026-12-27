@@ -4,6 +4,7 @@
  * What stands on a slide is data: it is only compared with what was typed. When the slide cannot be read back, that is said, never "Done".
  */
 import type { Control, Look } from '../../shared/index.ts';
+import { isOwnPage } from '../screen/desktop.ts';
 import { Replan } from '../screen/types.ts';
 import type { Act, Ctx, Hit } from './grammar.ts';
 import { asSaid } from './text.ts';
@@ -53,8 +54,8 @@ export class Slides {
   private b: Bench; constructor(b: Bench) { this.b = b; }
   async run(a: SlideAct): Promise<string> { switch (a.what) { case 'words': return this.write(a.where, a.lines); case 'leaf': return this.leaf(a.title, a.points); case 'turn': return this.turn(a.to); case 'show': return this.show(a.how); case 'twin': return this.twin(); } }
   private key(k: string): Promise<unknown> { return this.b.step({ do: 'keys', chord: k }); }
-  /** The window the show runs in fills the screen and has a class of its own. */
-  private async running(): Promise<boolean> { const w = await this.b.control.desktop.windows(); return w.windows.some((x) => x.hwnd === w.front && /^screenclass$/i.test(x.class)); }
+  /** The window the show runs in fills the screen and has a class of its own. A typed order leaves Jarvis's own page in front: then the one behind it counts. */
+  private async running(): Promise<boolean> { const w = await this.b.control.desktop.windows(), top = w.windows.find((x) => x.hwnd === w.front), on = top && isOwnPage(top) ? w.windows.find((x) => !x.min && !isOwnPage(x)) : top; return !!on && /^screenclass$/i.test(on.class); }
   private async edits(): Promise<Look> { if (await this.running()) throw new Unsure('The slide show is running. End it first, then I can write.'); return this.b.look(); }
   /** The cursor into this field, by pressing it. */
   private async enter(w: SlideField, l: Look): Promise<Control> {

@@ -51,7 +51,7 @@ export class StageHands extends EventEmitter implements HandsApi {
   private prog(w: XWin): Program | undefined { return this.progs.find((p) => (p.owns ? p.owns(w) : p.chrome!.pid === w.pid)); }
   private named(w: XWin): { app: string; title: string; class: string; path: string; pkg: string } {
     const p = this.prog(w); if (!p) return { app: 'unknown.exe', title: w.title, class: w.class, path: '', pkg: '' };
-    return { app: p.app, title: p.title?.(w.title) ?? w.title, class: p.class ?? '', path: p.path, pkg: p.pkg ?? '' };
+    return { app: p.app, title: p.title?.(w.title) ?? w.title, class: p.app === 'powerpnt.exe' && /^Presenting: /.test(w.title) ? 'screenClass' : p.class ?? '', path: p.path, pkg: p.pkg ?? '' };
   }
   /** The empty desktop is a window too, as on Windows: it is in front when nothing else is. */
   private get empty(): XWin { return { id: DESKTOP, pid: 0, title: 'Program Manager', class: 'Progman', min: false, full: false, rect: [0, 0, this.x.size[0] - this.x.side, this.x.size[1] - this.x.low] }; } // what is left of Jarvis's column is the screen that windows are put on

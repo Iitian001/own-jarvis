@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import * as z from 'zod';
+import { defineTool } from '../../shared/index.ts';
 import fastlane from '../../server/fastlane/module.ts';
 import { instant, windowNames, type Ctx } from '../../server/fastlane/grammar.ts';
 import { table } from '../../server/fastlane/sheets.ts';
@@ -24,6 +26,12 @@ test('orders for a whole table, several in one sentence', () => {
   for (const s of ['Sort it by price, add up the total and make a chart.', 'sort the table by price and add the total and then make a chart of it', 'price ke hisaab se sort karo aur total nikalo aur chart banao']) assert.equal(acts(at(XL), s), 'order,by:price | sum | graph', s);
   for (const w of ['sought', 'short', 'sword']) { assert.equal(acts(at(XL), `${w} it by price, add up the total and make a chart.`), 'order,by:price | sum | graph', w); assert.equal(acts(at(PAD), `${w} it by price`), 'model'); } assert.equal(acts(at(XL), 'I thought it by myself'), 'model');
   assert.equal(acts(at(XL), 'sort it by price, largest first'), 'order,by:price,down:true'); assert.equal(acts(at(XL), 'add up the prices'), 'sum,of:prices'); assert.equal(acts(at(XL), 'sort it by price and send it to Ravi'), 'model'); assert.equal(acts(at(PAD), 'sort it by price'), 'model');
+});
+test('a whole table said in one sentence, and several figures under one', () => {
+  const T = 'grid,head:["Item","Amount"],rows:[["Rent","12000"],["Food","8000"],["Bus pass","950.50"]]';
+  for (const s of ['make a table: rent 12000, food 8000, bus pass 950.50', 'make a table rent 12,000 food 8,000 bus pass 950.50', 'Make a table with rent 12000, food 8000 and bus pass 950.50.', 'ek table banao rent 12000 food 8000 aur bus pass 950.50']) assert.equal(acts(at(XL), s), T, s);
+  assert.equal(acts(at(XL), 'make a table with name and price: tea 40, bread 25'), 'grid,head:["Name","Price"],rows:[["Tea","40"],["Bread","25"]]'); assert.equal(acts(at(XL), 'make a table: rent, food'), 'model'); assert.doesNotMatch(acts(at(PAD), 'make a table: rent 12000, food 8000'), /grid/);
+  for (const s of ['add the total, the average and the largest', 'write the total the average and the largest under it', 'total average aur largest nikalo']) assert.equal(acts(at(XL), s), 'stats,of:["total","average","largest"]', s); assert.equal(acts(at(XL), 'show the average'), 'stats,of:["average"]'); assert.equal(acts(at(XL), 'add up the total'), 'sum');
 });
 test('a figure into the letter, both files into one new folder, and a drawing in one breath', () => {
   for (const s of ['copy the total into the letter and make it bold', 'total word me daalo aur bold karo']) assert.equal(acts(at(WORD, XL), s), 'windowId:5 | lift | windowId:2 | drop,bold:true', s); assert.equal(acts(at(WORD), 'copy the total into the letter'), 'model');
@@ -51,6 +59,7 @@ async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk
   const d = new FakeDesk(); let ctx!: ModuleContext; const app = await (careful ? carefulApp : testApp)([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
+    ctx.tools.register(defineTool({ name: 'write_clipboard', title: 'Copy', description: 'test', input: z.object({ text: z.string() }), risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: () => '', run: (a) => { d.clip = a.text; return Promise.resolve('Copied.'); } }));
     await f({ d, few: (on) => { app.core.settings.ownerPatch({ asks: { few: on } }); }, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
   } finally { asks.off(); await app.close(); }
 }
@@ -165,4 +174,19 @@ const inCell = (d: FakeDesk, b: Book): Ctl => {
 };
 test('a formula bar that is not on show, or that takes no words from outside: the cell itself is written', async () => {
   for (const careful of [false, true]) for (const how of ['gone', 'deaf'] as const) { let b!: Book; await on(true, (d) => { b = book(d); const bar = inCell(d, b), w = d.front!; if (how === 'gone') w.ctl.splice(w.ctl.indexOf(bar), 1); else Object.defineProperty(bar, 'value', { get: () => '', set: () => {} }); }, async (r) => { const a = await r.say('add up the total'); assert.ok(a.ok, `${how}: ${a.say} [${r.asked.join()}]`); assert.equal(b.v.get('A5'), 'Total'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); assert.equal(r.asked.length > 0, careful, r.asked.join()); assert.ok(r.asked.every((x) => /^Press (f2|enter|tab)$/.test(x)), r.asked.join()); const one = await r.say('put 55 in cell C7'); assert.ok(one.ok, `${how}: ${one.say}`); assert.equal(b.v.get('C7'), '55'); }, careful); }
+});
+/** Pasting as Excel does it: one line for each row, a tab between the cells. */
+const pastes = (d: FakeDesk, b: Book): void => { const key = d.web!.key; d.web!.key = (k) => { if (k !== 'ctrl+v') return key(k); const m = /^([A-Z])(\d+)/.exec(b.here)!; d.clip.split('\n').forEach((r, i) => r.split('\t').forEach((x, j) => b.v.set(`${String.fromCharCode(m[1]!.charCodeAt(0) + j)}${+m[2]! + i}`, x))); return true; }; };
+test('a whole table goes in with one paste, and the figures under it; nothing that stands there is written over', async () => {
+  let b!: Book; await on(false, (d) => { b = book(d, []); pastes(d, b); }, async (r) => {
+    const a = await r.say('make a table: rent 12000, food 8000, taxi 950'); assert.ok(a.ok, a.say); assert.deepEqual(['A1', 'B1', 'A2', 'B2', 'A4', 'B4'].map((x) => b.v.get(x)), ['Item', 'Amount', 'Rent', '12000', 'Taxi', '950']); assert.deepEqual(r.asked, []); assert.equal(r.d.log.filter((x) => /^key ctrl\+v/.test(x)).length, 1);
+    const two = await r.say('make a table: tea 40, bread 25'); assert.ok(!two.ok); assert.match(two.say, /something stands/i); assert.equal(b.v.get('A2'), 'Rent');
+  });
+});
+test('total, average and largest in one breath, one paste; they are no rows of the table afterwards', async () => {
+  let b!: Book; await on(false, (d) => { b = book(d, TRIP); pastes(d, b); const sum: Record<string, (v: number[]) => number> = { SUM: (v) => v.reduce((x, y) => x + y, 0), AVERAGE: (v) => v.reduce((x, y) => x + y, 0) / v.length, MAX: (v) => Math.max(...v) };
+    d.front!.ctl = d.front!.ctl.map((c) => { if (!/^B\d$/.test(c.name)) return c; const n: Ctl = { ...c }; Object.defineProperty(n, 'state', Object.getOwnPropertyDescriptor(c, 'state')!); Object.defineProperty(n, 'value', { configurable: true, get: () => { const f = b.v.get(c.name) ?? '', m = /^=([A-Z]+)\(B(\d):B(\d)\)$/.exec(f); return m ? String(sum[m[1]!]!(Array.from({ length: +m[3]! - +m[2]! + 1 }, (_, i) => Number(b.v.get(`B${+m[2]! + i}`))))) : f; } }); return n; }); }, async (r) => {
+    const a = await r.say('add the total, the average and the largest'); assert.ok(a.ok, a.say); assert.match(a.say, /Total 72700, Average 18175, Largest 42000/); assert.deepEqual(['A6', 'B6', 'A7', 'B7', 'A8', 'B8'].map((x) => b.v.get(x)), ['Total', '=SUM(B2:B5)', 'Average', '=AVERAGE(B2:B5)', 'Largest', '=MAX(B2:B5)']); const t = table({ controls: r.d.front!.ctl.map((c) => ({ ref: '', role: c.role, name: c.name, value: c.value, automationId: c.aid })) } as unknown as Look)!; assert.equal(t.last, 5); assert.equal(t.foot, 6);
+    const g = await r.say('make a chart'); assert.ok(g.ok, g.say); assert.deepEqual(b.charts, ['A1:B5']); const s = await r.say('sort it by price'); assert.ok(!s.ok); assert.match(s.say, /under this table/);
+  });
 });
