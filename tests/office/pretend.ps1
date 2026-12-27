@@ -6,6 +6,7 @@ foreach ($f in $args[1], $args[2]) { Add-Type -Path $f -ReferencedAssemblies ([S
 function OfficeRunning($name) { if (-not $script:apps[$name]) { throw 'Operation unavailable' }; $script:apps[$name] }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $q = $line | ConvertFrom-Json; $script:apps = @{}; [Pretend.Excel]::Log.Clear(); [Pretend.Excel]::Editing = $false; [Pretend.Excel]::Break = ''
+  if ($q.PSObject.Properties['drive'] -and -not (Get-PSDrive C -ErrorAction SilentlyContinue)) { [void](New-PSDrive -Name C -PSProvider FileSystem -Root $q.drive -Scope Script) }
   if ($q.PSObject.Properties['letter'] -or $q.PSObject.Properties['deck']) {
     [PretendPaper.Word]::Break = ''; [PretendPaper.Point]::Break = ''; $said = @(); $w = $null; $p = $null; if ($q.PSObject.Properties['letter']) { $w = [PretendPaper.Word]::With([string]$q.letter); $script:apps['Word.Application'] = $w } else { $p = [PretendPaper.Point]::With(); $script:apps['PowerPoint.Application'] = $p }
     try {

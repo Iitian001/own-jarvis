@@ -282,7 +282,8 @@ A closed list of named operations in `server/tools/os/host.ps1`, used by `server
 
 - [x] Sort, total and chart in one request, read back, taken back one after the other (`tests/office/host.test.ts`, `tests/office/libre.test.ts`)
 - [x] Words at the end of a letter, the total into the sentence that waits for it, both files saved in a new folder, "undo that"
-- [ ] The other operations: table, column, looks, filter, freeze, colours by rule, new sheet, questions; Word: words that change their looks, replace, list, table; PowerPoint
+- [x] The other operations: table, column, looks, filter, freeze, colours by rule, new sheet, questions; Word: words that change their looks, replace, list, table; PowerPoint
+- [x] Slides seen by eye on the stage and put right: the show begins at the first slide, points with their dots, a table with a dark line of names and the numbers at the right, "make it look good", the newest picture; the judge of the stage reads the deck itself (`tests/stage/deck-look.py`)
 - [ ] On the laptop: `tests/windows/office-live.ts` with the real Office, every operation with its time
 
 ## ⬜ Faults that are known

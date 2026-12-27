@@ -564,15 +564,20 @@ def pp_table(x, o):
         for r, row in enumerate(l):
             m.Rows.getByIndex(r).Height = min(h, 1050 * len(l)) // len(l)
             for c, v in enumerate(row):
-                q = m.getCellByPosition(c, r); q.FillStyle = SOLID; q.FillColor = dark if r == 0 else (0xEAF0F9, 0xFFFFFF)[r % 2]; q.CharColor = 0xFFFFFF if r == 0 else 0x1B2A41; q.CharWeight = 150.0 if r == 0 else 100.0; q.TextVerticalAdjust = MIDDLE; q.BottomBorder = line
-                if len(l) > 1 and all(re.fullmatch(r'\W{0,3}\d[\d.,]*\s?\W{0,2}', z[c]) for z in l[1:]): k = q.createTextCursor(); k.gotoEnd(True); k.ParaAdjust = RIGHT
+                q = m.getCellByPosition(c, r); q.FillStyle = SOLID; q.FillColor = dark if r == 0 else (0xEAF0F9, 0xFFFFFF)[r % 2]; q.TextVerticalAdjust = MIDDLE; q.BottomBorder = line; k = q.createTextCursor(); k.gotoEnd(True)
+                if len(l) > 1 and all(re.fullmatch(r'\W{0,3}\d[\d.,]*\s?\W{0,2}', z[c]) for z in l[1:]): k.ParaAdjust = RIGHT
+                k.CharColor = 0xFFFFFF if r == 0 else 0x1B2A41; k.CharWeight = 150.0 if r == 0 else 100.0 # last: LibreOffice forgets the looks of a cell when its line is moved
+        for c in range(len(l[0])):
+            k = m.getCellByPosition(c, 0).createTextCursor(); k.gotoEnd(True)
+            if k.CharColor != 0xFFFFFF or k.CharWeight != 150.0: raise Stop('check', 'The names over the table do not look alike.')
         if m.getCellByPosition(len(l[0]) - 1, len(l) - 1).getString() != l[-1][-1]: raise Stop('check', 'The table did not come out as it should.')
     return change(x, 'Table', go, pp_state(x, p))
 def pp_picture(x, o):
-    v = text(o.get('path'), 260)
+    v = text(o.get('path'), 260); own = REAL.replace('/', '\\') # the stage finds a file under its real name; Windows has only the one
+    if v.startswith(own + '\\'): v = WIN + v[len(own):]
     if not re.fullmatch(r'[A-Za-z]:\\[^:*?"<>|/\n\t]+\.(png|jpe?g|gif|bmp)', v, re.I) or re.search(r'(^|\\)\.{1,2}(\\|$)', v) or not v.startswith(WIN + '\\'): raise Stop('cannot', 'That is not a picture I can put in.')
     f = REAL + v[len(WIN):].replace('\\', '/'); p = x.doc.DrawPages.getByIndex(pp_at(x) - 1); left, top, w, h = pp_room(p)
-    if not os.path.isfile(f): raise Stop('cannot', 'That is not a picture I can put in.')
+    if not os.path.isfile(f): raise Stop('cannot', 'I do not find that picture any more.')
     def go():
         g = ctx.ServiceManager.createInstanceWithContext('com.sun.star.graphic.GraphicProvider', ctx).queryGraphic((pv('URL', uno.systemPathToFileUrl(f)),)); s = x.doc.createInstance('com.sun.star.drawing.GraphicObjectShape'); s.Graphic = g; p.add(s); z = g.SizePixel; k = min(w / z.Width, h / z.Height); s.setSize(Size(int(z.Width * k), int(z.Height * k))); s.setPosition(Point(left + (w - int(z.Width * k)) // 2, top))
         if o.get('about') is not None: s.Description = text(o['about'], 200)
@@ -594,6 +599,9 @@ def pp_theme(x, o): # LibreOffice has no list of theme colours as PowerPoint doe
             o = getattr(h, k); free = k == 'CharColor' and h.getPropertyState(k).value == 'DEFAULT_VALUE'; was.append((h, k, plain(o.FillColor, o.FillStyle) if k == 'Background' and o is not None else o, free)); setattr(h, k, v) # the old ground is a living thing: a copy of it is kept
     def plain(c, how=SOLID): b = d.createInstance('com.sun.star.drawing.Background'); b.FillStyle = how; b.FillColor = c; return b
     bars = []
+    def line(m, t): # under the title; the first slide has a ground of the same colour, so it is not seen there
+        if t is None: return
+        b = d.createInstance('com.sun.star.drawing.RectangleShape'); m.add(b); b.Name = 'Jarvis line'; b.setSize(Size(t.Size.Width, 90)); b.setPosition(Point(t.Position.X, t.Position.Y + t.Size.Height + 60)); b.LineStyle = uno.Enum('com.sun.star.drawing.LineStyle', 'NONE'); b.FillStyle = SOLID; b.FillColor = head; bars.append((m, b))
     def back():
         for h, k, v, free in reversed(was):
             if free: h.setPropertyToDefault(k)
@@ -605,8 +613,10 @@ def pp_theme(x, o): # LibreOffice has no list of theme colours as PowerPoint doe
             s = d.StyleFamilies.getByName(m.Name)
             for n in s.ElementNames:
                 if n in ('title', 'subtitle') or n.startswith('outline'): put(s.getByName(n), CharColor=head if n == 'title' else ink)
-            if b is None: b = d.createInstance('com.sun.star.drawing.RectangleShape'); m.add(b); b.Name = 'Jarvis bar'; b.setSize(Size(int(m.Width * .014), m.Height)); b.setPosition(Point(0, 0)); b.LineStyle = uno.Enum('com.sun.star.drawing.LineStyle', 'NONE'); b.FillStyle = SOLID; b.FillColor = head; bars.append((m, b))
-            else: put(b, FillColor=head)
+            if b is None: b = d.createInstance('com.sun.star.drawing.RectangleShape'); m.add(b); b.Name = 'Jarvis bar'; b.setSize(Size(int(m.Width * .014), m.Height)); b.setPosition(Point(0, 0)); b.LineStyle = uno.Enum('com.sun.star.drawing.LineStyle', 'NONE'); b.FillStyle = SOLID; b.FillColor = head; bars.append((m, b)); t = next((h for h in shapes(m) if h.ShapeType == TITLE), None); line(m, t)
+            else:
+                for h in shapes(m):
+                    if h.Name in ('Jarvis bar', 'Jarvis line'): put(h, FillColor=head)
         for p in shapes(d.DrawPages):
             if p.Layout == 0:
                 put(p, Background=plain(head))
