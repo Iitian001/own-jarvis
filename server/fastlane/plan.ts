@@ -74,6 +74,8 @@ export class Job {
   }
   private async held(a: Extract<Step, { do: 'type' }>): Promise<void> {
     const was = a.into ? undefined : this.stood; this.stood = undefined; // the cursor need not stand at the end: see atCursor in pages.ts
+    const last = this.filled.at(-1); // nothing came between them (step empties the list): what is typed at the cursor right after a text at the cursor stands behind it, and the two are checked as one
+    if (!a.into && last && !last.name && last.replace && a.replace !== false) last.text += a.text; else
     this.filled.push({ text: a.text, replace: a.replace !== false, ...(was !== undefined ? { was } : {}), ...(a.into && 'name' in a.into ? { name: a.into.name } : {}) });
     await fieldsMatch(this.d.control, this.filled, this.signal, this.lane);
   }

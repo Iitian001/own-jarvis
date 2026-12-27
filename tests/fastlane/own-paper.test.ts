@@ -143,3 +143,9 @@ test('rule 5: what stands in a document or a field is in no error sentence and n
   const x = await r.say('type hello in text editor'); assert.ok(x.handled, JSON.stringify(x)); assert.ok(!SECRET.test(x.say ?? ''), x.say); untouched(r, w); assert.equal(r.asks.length, 1, 'the plan was asked, because the instant way did not work');
   const file = path.join(r.ctx.config.logsDir, 'jarvis.log'); let log = ''; for (const end = Date.now() + 3000; Date.now() < end && !/thinking again/.test(log); await sleep(50)) log = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''; assert.match(log, /thinking again after "type"/); assert.ok(!SECRET.test(log) && !/Two things match/.test(log), log);
 }, ['say I cannot do that', 'done']));
+test('two texts typed one right after the other, as a plan writes them: the second stands behind the first, and that is no fault', () => run(async (r) => {
+  laptop(r); await job(r, 'write my list', [{ do: 'app', name: 'Notepad' }, { do: 'blank' }, { do: 'type', text: 'milk' }, { do: 'type', text: ' and eggs' }, { do: 'type', text: ' and tea' }]); assert.deepEqual(made(r), ['milk and eggs and tea']); untouched(r);
+  // The first text went away under the second one: still seen.
+  const real = r.d.do.bind(r.d); r.d.do = async (s, m) => { const x = await real(s, m); if (s.some((y) => y.do === 'type' && y.text === 'two')) pad(r).ctl.find((c) => c.role === 'document')!.value = 'two'; return x; };
+  await assert.rejects(job(r, 'write my list', [{ do: 'app', name: 'Notepad' }, { do: 'blank' }, { do: 'type', text: 'one' }, { do: 'type', text: 'two' }]), /shows something else than I typed/);
+}));
