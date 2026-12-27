@@ -73,8 +73,8 @@ export const Settings = z.object({
   }).prefault({}),
   files: z.object({ folders: z.array(z.string().max(400)).max(20).default([]) }).prefault({}),
   screen: z.object({ enabled: z.boolean().default(true), browser: z.enum(['auto', 'chrome', 'msedge']).default('auto') }).prefault({}),
-  /** Owner only. When no rule knows a sentence or a button: who picks one that exists, before the big model is asked. off = nobody, as always. words = by its words, no model. jev, local = then also a small model that already runs on this computer at this port (docs/research/pick.md). */
-  pick: z.object({ way: z.enum(['off', 'words', 'jev', 'local']).default('off'), port: z.number().int().min(1024).max(65535).default(9931), limitMs: z.number().int().min(100).max(15_000).default(900) }).prefault({}),
+  /** Owner only. When no rule knows a sentence or a button: who picks one that exists, before the big model is asked. off = nobody, as always. words = by its words, no model. jev, local = then also a small model that already runs on this computer at that port (docs/research/pick.md). */
+  pick: z.object({ way: z.enum(['off', 'words', 'jev', 'local']).default('off'), jevPort: z.number().int().min(1024).max(65535).default(9931), localPort: z.number().int().min(1024).max(65535).default(9932), limitMs: z.number().int().min(100).max(15_000).default(900) }).prefault({}),
   /** On top of every program, only on Windows: the command bar and the glass display. */
   overlay: z.object({ bar: z.boolean().default(true), glass: z.boolean().default(true), keys: z.string().max(40).refine((k) => barKeys(k) === k, 'That shortcut cannot be used.').default(BAR_KEYS) }).prefault({}),
 });

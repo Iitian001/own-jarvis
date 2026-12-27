@@ -24,16 +24,26 @@ export const ASKS_BUTTON = /^(?:click|press|tap|select|hit|push)\b|\b(?:dabao|da
 const LAZY = 3, REST = 5 * 60_000, TEXT = /^(text|heading|status|image|window|pane|titlebar|document|statictext|group)\b/;
 export type Picked = { acts: Act[]; say: string; /** by its words, or by the model */ by: 'words' | 'model' };
 
+export type PickState = { way: Settings['pick']['way']; port: number; /** the model's own program says that it is ready */ answers: boolean; /** too slow three times, so left alone for five minutes */ resting: boolean; asked: number; picked: number; slow: number; lastMs?: number; medianMs?: number };
+
 export class Picker {
-  private get: () => Settings['pick']; private make: typeof asker; private slow = 0; private until = 0;
-  constructor(get: () => Settings['pick'], make: typeof asker = asker) { this.get = get; this.make = make; }
+  private get: () => Settings['pick']; private make: typeof asker; private log: (line: string) => void; private slow = 0; private until = 0;
+  constructor(get: () => Settings['pick'], log: (line: string) => void = () => {}, make: typeof asker = asker) { this.get = get; this.log = log; this.make = make; }
+  /** For the page: does the model answer, and how long did the last picks take. No sentence, no name. */
+  async state(): Promise<PickState> {
+    const { way } = this.get(), port = this.port(); let answers = false; if (port) try { answers = (await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500), redirect: 'error' })).ok; } catch { /* nobody there */ }
+    const t = this.times.map((x) => x.ms).sort((a, b) => a - b); return { way, port: port ?? 0, answers, resting: Date.now() < this.until, asked: this.times.length, picked: this.times.filter((x) => x.how === 'picked').length, slow: this.times.filter((x) => x.how === 'no answer').length, ...(t.length ? { lastMs: this.times.at(-1)!.ms, medianMs: t[Math.floor(t.length / 2)]! } : {}) };
+  }
+  private times: { ms: number; how: 'picked' | 'unsure' | 'no answer' }[] = [];
+  private port(): number | undefined { const s = this.get(); return s.way === 'jev' ? s.jevPort : s.way === 'local' ? s.localPort : undefined; }
   get on(): boolean { return this.get().way !== 'off'; }
   /** The model's sure choice. One that is too slow three times in a row is left alone for five minutes, so it never costs a second at every sentence. */
   private async ask(q: ReturnType<typeof forCommand>, what: 'command' | 'button', signal: AbortSignal): Promise<number | undefined> {
-    const { way, port, limitMs } = this.get(); if ((way !== 'jev' && way !== 'local') || Date.now() < this.until || q.options.length > MOST) return undefined;
+    const { way, limitMs } = this.get(), port = this.port(); if ((way !== 'jev' && way !== 'local') || !port || Date.now() < this.until || q.options.length > MOST) return undefined;
     const ask: Asker | undefined = this.make(way, port, limitMs), t = performance.now(), p = await ask?.(q, signal); signal.throwIfAborted();
-    if (!p) { if (performance.now() - t >= limitMs * 0.9 && ++this.slow >= LAZY) { this.slow = 0; this.until = Date.now() + REST; } return undefined; } this.slow = 0;
-    const i = winner(p, SURE[way][what]); return i === undefined || q.options[i] === NOT ? undefined : i;
+    const ms = Math.round(performance.now() - t), i = p && winner(p, SURE[way][what]), how = !p ? 'no answer' : i === undefined || q.options[i] === NOT ? 'unsure' : 'picked'; this.times = [...this.times.slice(-49), { ms, how }]; this.log(`[pick] ${way} ${what}: ${how} in ${ms} ms, ${q.options.length} options`); // never the sentence or a name
+    if (!p) { if (ms >= limitMs * 0.9 && ++this.slow >= LAZY) { this.slow = 0; this.until = Date.now() + REST; } return undefined; } this.slow = 0;
+    return how === 'picked' ? i : undefined;
   }
   /** Is this sentence for a picker at all? */
   private may(said: string): boolean { const t = command(said), n = t.split(' ').length; return this.on && !!t && n <= 14 && !notPlan(t) && !NO.test(t) && !HARM.test(t) && !MORE.test(t) && !/[\d@/\\]|["“”]/.test(said); }

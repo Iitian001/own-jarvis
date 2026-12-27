@@ -96,7 +96,7 @@ export default defineModule({
     };
 
     /** Which command or button is meant, when no rule knows. The page in front is looked at only when a button was asked for. */
-    const picker = new Picker(() => ctx.settings.get().pick), pick = async (text: string, key: string, signal: AbortSignal): Promise<{ hit: Extract<Hit, { kind: 'do' }>; saw?: Look } | undefined> => {
+    const picker = new Picker(() => ctx.settings.get().pick, (l) => ctx.log.info(l)), pick = async (text: string, key: string, signal: AbortSignal): Promise<{ hit: Extract<Hit, { kind: 'do' }>; saw?: Look } | undefined> => {
       const as = (acts: Act[], say: string) => ({ kind: 'do' as const, lane: 'instant' as const, acts, tag: 'pick', say }); if (!ASKS_BUTTON.test(key)) { const p = await picker.command(text, context(), signal); return p && { hit: as(p.acts, p.say) }; }
       const l = await control()!.look('desktop', { signal }).catch(() => undefined), b = l && (await picker.button(text, l, signal)); return b && { hit: as([{ do: 'press', at: { ref: b.hit.ref }, is: { name: b.hit.name } }], `I took this as the button "${b.hit.name.slice(0, 80)}".`), saw: l };
     };
@@ -219,6 +219,7 @@ export default defineModule({
         return c.use(run, a.goal.slice(0, 80), t.signal, async (signal) => { await windows(); const job = new Job({ control: c, brain: ctx.services.get('brain'), people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), prefer, own }, { run, text: a.goal, ownerText: ownerWords(ctx, run), signal, lane: a.lane }); try { const r = await job.plan(undefined, facts()); if (r.status === 'pass') return 'This is not a screen job. Use another tool.'; const page = await job.confirm(); return `Done.${page ? ` ${page}` : ''} Steps: ${r.lines.join('; ')}${r.say ? `\n${r.say}` : ''}`; } catch (e) { if (e instanceof Unsure || e instanceof Refused || e instanceof Replan) return /^Not finished:/.test(e.message) ? e.message : `Not finished: ${e.message}`; throw e; } });
       },
     }));
+    ctx.http.route('GET /api/pick', {}, () => picker.state());
     ctx.http.route('GET /api/web-versions', {}, () => { const apps = control()?.desktop.knownApps ?? []; return { sites: SITES.map((s) => ({ id: s.id, name: s.name, how: chosen.get(s.id) ?? 'auto', installed: apps.some((a) => isApp(s, a.name)) })) }; });
     ctx.http.route('PUT /api/web-versions', { body: z.object({ id: z.string().max(40).refine((i) => !!siteById(i), 'I do not know that service.'), how: z.enum(['auto', 'app', 'web']) }) }, (r) => { setChoice(r.body.id, r.body.how); ctx.audit.add('owner', 'web.choice', r.body); return { ok: true }; });
     ctx.http.route('GET /api/own-names', {}, () => ({ names: names.all().map((o) => ({ key: o.key, name: o.name, what: o.url ?? o.target! })) }));

@@ -42,7 +42,7 @@ async function desk(home: string, files: string): Promise<{ url: string; close()
   }); await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok); }); const a = s.address() as { port: number }; return { url: `http://127.0.0.1:${a.port}/`, close: () => { s.closeAllConnections(); s.close(); } };
 }
 
-export type StageOptions = { /** folder with the voice files */ models: string; /** the built page */ page: string; /** where lines of the owner are kept */ voices: string; hearing?: string; /** the made voice of the owner */ voice?: string; /** who picks when no rule knows a sentence (server/pick): off, words, jev or local, and the port of a model that runs already */ pick?: { way: string; port?: number; limitMs?: number } };
+export type StageOptions = { /** folder with the voice files */ models: string; /** the built page */ page: string; /** where lines of the owner are kept */ voices: string; hearing?: string; /** the made voice of the owner */ voice?: string; /** who picks when no rule knows a sentence (server/pick): off, words, jev or local, and the port of a model that runs already */ pick?: { way: string; jevPort?: number; localPort?: number; limitMs?: number } };
 export class Stage {
   readonly work: string; readonly screen: Screen; readonly sound: Sound; readonly owner: Owner; readonly hands: StageHands; readonly browser: Chrome; readonly events: PageEvent[] = []; private truth: Truth; private note: Truth; private files: string; private ends: (() => unknown)[] = []; private progs: Program[]; private api!: Awaited<ReturnType<typeof pairedPage>>['api']; private jarvis: Chrome;
   private constructor(work: string, screen: Screen, sound: Sound, o: StageOptions, desk: { url: string }, files: string) {

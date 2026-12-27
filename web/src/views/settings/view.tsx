@@ -12,6 +12,7 @@ import { ChatGpt, Privacy, Providers } from '../../parts/accounts.tsx';
 import { theCore } from '../../parts/stage.tsx';
 import { VoiceMore } from '../../voice/more.tsx';
 import { OwnNames } from './own-names.tsx';
+import { Picker } from './picker.tsx';
 import { WebVersions } from './web-versions.tsx';
 import { Mail } from './mail.tsx';
 import { OnTop } from './overlay.tsx';
@@ -56,10 +57,10 @@ function Voice() {
 }
 const SCREEN: Record<string, string> = { off: 'Off', ready: 'Ready', running: 'Working now', 'owner-has-control': 'You have control', 'waiting-for-ok': 'Waiting for your OK', stopped: 'Stopped', unavailable: 'Does not work here' };
 function Screen() {
-  const s = useStore((x) => x.settings!.screen), way = useStore((x) => x.settings!.pick.way), st = useStore((x) => x.screen);
+  const s = useStore((x) => x.settings!.screen), st = useStore((x) => x.screen);
   return <><p className="lead">Jarvis can click and type for you. Move the mouse to take over at any moment; press Esc twice to stop it.</p>{!st ? <Trouble what="Screen control is not available in this copy of Jarvis." /> : <><Switch label="Let Jarvis use the screen" on={s.enabled} set={(enabled) => save('screen', { enabled })} />
     <Pick label="Browser it works in" value={s.browser} set={(browser) => save('screen', { browser })} options={[['auto', 'Whichever is installed'], ['msedge', 'Microsoft Edge'], ['chrome', 'Google Chrome']]} />
-    <Pick label="When no rule knows a sentence" hint="Who picks a command or a button that exists, before the big model is asked. The two models must already run on this computer; without them nothing changes." value={way} set={(way) => save('pick', { way })} options={[['off', 'Nobody: ask the big model'], ['words', 'The words alone, no model'], ['jev', 'Jev, a small choosing model'], ['local', 'An ordinary small model']]} />
+    <Picker />
     <ul className="facts"><li><span>State</span><b className={st.state === 'unavailable' ? 'bad' : ''}>{SCREEN[st.state] ?? st.state}{st.note ? `. ${st.note}` : ''}</b></li><li><span>Watching for your mouse and Esc</span><b className={st.watchingOwner ? 'ok' : 'bad'}>{st.watchingOwner ? 'Yes' : 'No, so it will not start'}</b></li>{(['browser', 'desktop'] as const).map((l) => (st.lanes?.[l] ? <li key={l}><span>{l === 'browser' ? 'Web pages' : 'Windows programs'}</span><b className={st.lanes?.[l] === 'works' ? 'ok' : ''}>{st.lanes?.[l] === 'works' ? 'Works' : st.lanes?.[l]}</b></li> : null))}</ul></>}
     <WebVersions /><OwnNames /><Controls /><p className="muted">Passwords, payments, sending and deleting always ask first. <button className="link" onClick={() => go('settings', 'safety')}>See the rules</button></p></>;
 }

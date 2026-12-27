@@ -4,14 +4,15 @@ import { test } from 'node:test';
 import { byWords, buttonByWords } from '../../server/pick/words.ts';
 import { asker } from '../../server/pick/ask.ts';
 import { forCommand, NOT } from '../../server/pick/questions.ts';
-import { autoAnswer } from '../helpers.ts';
+import { Picker, type PickState } from '../../server/pick/picker.ts';
+import { autoAnswer, pairedPage } from '../helpers.ts';
 import { rig, type Rig } from '../screen/web-rig.ts';
 import { pretend, type Asked } from './pretend.ts';
 
 type Choose = Parameters<typeof pretend>[0];
 const APPS = ['Google Chrome', 'Calculator', 'Notepad', 'Spotify', 'Settings', 'File Explorer'];
 async function live(way: 'off' | 'words' | 'jev' | 'local', choose: Choose, f: (r: Rig, asked: Asked[]) => Promise<void>, limitMs = 900): Promise<void> {
-  const p = await pretend(choose), r = await rig(['pass'], APPS); r.app.core.settings.ownerPatch({ pick: { way, port: p.port, limitMs } }); try { await f(r, p.asked); } finally { await r.app.close(); await p.close(); }
+  const p = await pretend(choose), r = await rig(['pass'], APPS); r.app.core.settings.ownerPatch({ pick: { way, jevPort: p.port, localPort: p.port, limitMs } }); try { await f(r, p.asked); } finally { await r.app.close(); await p.close(); }
 }
 const sure = (option: string, p = 0.99): Choose => () => ({ option, p });
 const mail = (r: Rig, ...names: string[]) => r.d.win('mail.exe', 'Mail', names.map((n) => r.d.btn(n)));
@@ -35,7 +36,7 @@ test('what the grammar knows never reaches the picker, and ordinary talk does no
 test('unsure, none, slow, broken, gone or a strange answer: everything goes on as without it', async () => {
   const cases: [string, Choose][] = [['unsure', sure('sound louder', 0.5)], ['none', sure(NOT)], ['slow', () => 'silent'], ['broken', () => 'broken'], ['strange', () => 'strange']];
   for (const [name, c] of cases) for (const way of ['jev', 'local'] as const) await live(way, c, async (r) => { r.d.volume = 40; const t = performance.now(), x = await r.say('i can barely hear this'); assert.equal(x.handled, false, name); assert.equal(r.d.volume, 40, name); assert.ok(performance.now() - t < 1500, name); }, 200);
-  await live('jev', sure('sound louder'), async (r) => { r.app.core.settings.ownerPatch({ pick: { port: 1025 } }); assert.equal((await r.say('i can barely hear this')).handled, false); });
+  await live('jev', sure('sound louder'), async (r) => { r.app.core.settings.ownerPatch({ pick: { jevPort: 1025 } }); assert.equal((await r.say('i can barely hear this')).handled, false); });
 });
 test('a model that is too slow three times is left alone for a while', async () => {
   await live('jev', () => 'silent', async (r, asked) => { for (let i = 0; i < 6; i++) await r.say('i can barely hear this'); assert.equal(asked.length, 3); }, 150);
@@ -64,6 +65,14 @@ test('two buttons with the same name are never guessed between, and a sentence a
 test('names from the screen go out as short single lines, without quotes, and only to this computer', async () => {
   const q = forCommand('one "two"\nthree', ['a']); assert.equal(q.state, 'The owner said: "one two three"');
   for (const bad of [0, 80, 1.5, 70_000]) assert.equal(asker('jev', bad), undefined); assert.equal(asker('off', 9931), undefined); assert.equal(asker('words', 9931), undefined);
+});
+test('the page can see whether the model answers and how long it took, and never what was said', async () => {
+  await live('jev', sure('sound louder'), async (r) => {
+    await r.say('i can barely hear this'); const { api } = await pairedPage(r.app), x = (await api('GET', '/api/pick')).body as PickState; assert.equal(x.way, 'jev'); assert.equal(x.answers, true); assert.equal(x.asked, 1); assert.equal(x.picked, 1); assert.ok(x.medianMs! >= 0 && x.lastMs! < 900); assert.doesNotMatch(JSON.stringify(x), /hear|louder/);
+    r.app.core.settings.ownerPatch({ pick: { jevPort: 1025 } }); assert.equal(((await api('GET', '/api/pick')).body as PickState).answers, false);
+  });
+  const lines: string[] = [], p = await pretend(sure('sound louder')); try { const k = new Picker(() => ({ way: 'jev', jevPort: p.port, localPort: p.port, limitMs: 900 }), (l) => lines.push(l)); await k.command('i can barely hear this', { apps: [], brain: true } as never, new AbortController().signal); } finally { await p.close(); }
+  assert.equal(lines.length, 1); assert.match(lines[0]!, /^\[pick\] jev command: picked in \d+ ms, 6 options$/);
 });
 test('nothing of a sentence or a screen stands in the log', async () => {
   const seen: string[] = [], was = { log: console.log, info: console.info, warn: console.warn, error: console.error }; for (const k of Object.keys(was) as (keyof typeof was)[]) console[k] = (...a: unknown[]) => { seen.push(a.join(' ')); };
