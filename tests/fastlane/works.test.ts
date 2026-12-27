@@ -101,6 +101,10 @@ test('the sum of a block of cells: the formula, checked against the cells; never
   await on(false, excel, async (r) => { const a = await r.say('put the sum of A1 to A3 in A4'); assert.ok(a.ok, a.say); assert.equal(r.d.front!.ctl[1]!.value, '=SUM(A1:A3)'); assert.match(a.say, /A4 is 100/); assert.equal(r.asked.length, 0); const b = await r.say('put the sum of A1 to A3 in A4'); assert.ok(!b.ok); assert.match(b.say, /stands in A4 already/); });
   await on(false, (d) => excel(d, '99'), async (r) => { const a = await r.say('put the sum of A1 to A3 in A4'); assert.ok(!a.ok); assert.match(a.say, /shows 99, and I make it 100/); });
 });
+test("a new line in the text of a Word letter sends nothing, so the owner's own words for it are not asked about; anywhere else Enter still is", () => {
+  const f = (more: object = {}) => ({ ...nothing('desktop', 'winword.exe', 'a - Word'), role: 'document', name: 'Page 1 content', labels: ['Page 1 content'], editable: true, opaque: false, value: 'Dear Asha', ...more }), level = (x = f(), by: By = 'owner'): string => review({ do: 'keys', chord: 'enter' }, x, { ownerText: 'new paragraph', by, ownPort: 1 }).level;
+  assert.equal(level(), 'go'); assert.equal(level(f(), 'model'), 'ask'); assert.equal(level(f({ app: 'outlook.exe', title: 'Hi - Message' })), 'ask'); assert.equal(level(f({ role: 'edit', name: 'Reply' })), 'ask'); assert.equal(level(f({ app: 'chrome.exe', url: 'https://web.example.com' })), 'ask');
+});
 test('something in a folder below Documents opens by its place on the disk; a program there asks first', async () => {
   const dir = path.join(os.homedir(), 'Documents', 'Letters'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'old plan.txt'), 'x'); fs.writeFileSync(path.join(dir, 'helper.exe'), 'x');
   const win = (d: FakeDesk): unknown => d.win('explorer.exe', 'Letters - File Explorer', [d.btn('old plan.txt', undefined, 'item')]);

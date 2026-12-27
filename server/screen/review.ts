@@ -247,6 +247,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (k === 'enter' || k === 'space') {
     if (desk && (LAUNCH.test(app) || (/^explorer$/i.test(app) && (/^run$/i.test(f.title) || /address/i.test(f.name))))) return ask('shell', 'Enter here starts whatever is typed');
     if (desk && OFFICE.test(app) && k === 'enter' && (OFFICE_ENTER.test(f.automationId ?? '') || /^(name box|formula bar|font size|schriftgrad)$/i.test(f.name))) return GO;
+    if (desk && k === 'enter' && p.by === 'owner' && /^winword$/i.test(app) && f.role === 'document' && f.editable && !goes(f)) return GO; // the text of a letter: a new line, and nothing leaves
     if (k === 'space' && f.editable) return GO; if (!f.editable) return pressing(f.role === 'none' ? { ...f, opaque: true } : f); if (f.search) return GO;
     return ask('send', `Enter in "${f.name || 'this field'}" may send it`);
   }

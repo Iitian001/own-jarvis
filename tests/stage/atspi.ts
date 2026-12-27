@@ -74,6 +74,10 @@ export class Desk {
   private ask(m: object, ms = 6000): Promise<Raw | undefined> { return new Promise((ok) => { const n = ++this.n, t = setTimeout(() => { this.waits.delete(n); ok(undefined); }, ms); this.waits.set(n, (r) => { clearTimeout(t); ok(r); }); this.reader!.stdin!.write(JSON.stringify({ ...m, n }) + '\n'); }); }
   /** Everything in one window, in the words of Windows. */
   async read(w: XWin): Promise<{ ctls: Ctl[]; title?: string; class?: string }> {
+    // GTK looks at a name for a moment before Save can be pressed; on Windows it always can. So the window is read again until it can.
+    for (const end = Date.now() + 600; ; await new Promise((ok) => setTimeout(ok, 25))) { const r = await this.once(w); if (r.title !== 'Save as' || Date.now() > end || !r.ctls.some((c) => c.name === 'File name:' && c.full) || !r.ctls.some((c) => c.role === 'button' && c.name === 'Save' && !c.enabled)) return r; }
+  }
+  private async once(w: XWin): Promise<{ ctls: Ctl[]; title?: string; class?: string }> {
     const k = this.kind(w); if (!k) return { ctls: [] }; this.last = k; if (!w.of) this.titles.set(w.id, w.title); const office = k.cmd[0] === 'soffice', r = await this.ask({ pid: w.pid, title: w.title, rect: w.rect, letters: office }), l = r?.ctls ?? []; let title: string | undefined, cls: string | undefined; if (!r) return { ctls: [] };
     const aids = AIDS[k.app] ?? {}, size = Number(/[\d.]+/.exec(r.letters?.size ?? '')?.[0] ?? NaN);
     for (const c of l) {
@@ -83,6 +87,10 @@ export class Desk {
     if (k.app === 'explorer.exe' && /^(Create New Folder|Rename "|New Folder)/.test(w.title)) { // Explorer lets the name be written in the list itself; Thunar opens a small window for it
       const m = [...this.titles].findLast(([id]) => id === w.of)?.[1].replace(/ - Thunar$/, ' - File Explorer'), e = l.find((c) => c.role === 'edit'); if (e) { e.name = 'Name'; return { ctls: [e], title: m ?? 'File Explorer', class: k.class }; }
     }
+    if (this.wrote && l.some((c) => c.id === this.wrote!.id)) for (const c of l) c.focus = c.id === this.wrote.id; // the boxes of LibreOffice's tool bars do not tell that the cursor is in them
+    // A list or number box without a name is called after the words above or before it, as Windows does with old windows.
+    for (const c of l) if ((c.role === 'combo' && c.name === c.full || (c.role === 'spinner' || c.role === 'slider') && !c.name) && c.full) { const [x, y] = c.box, near = l.filter((t) => t.role === 'text' && t.name && (Math.abs(t.box[0] - x) < 40 && y - t.box[1] > 0 && y - t.box[1] < 45 || Math.abs(t.box[1] - y) < 14 && x > t.box[0] && x - t.box[0] - t.box[2] < 60)).sort((a, z) => Math.hypot(a.box[0] - x, a.box[1] - y) - Math.hypot(z.box[0] - x, z.box[1] - y))[0]; if (near) c.name = near.name; }
+    if (k.app === 'explorer.exe' && !w.of) for (const c of l) if (c.role === 'edit' && !c.name) c.name = 'Address Bar';
     if (w.of || /dialog/i.test(w.type ?? '')) { // a window that belongs to another one: a dialog
       cls = '#32770'; const field = l.find((c) => c.role === 'edit' && /^(name|file name):?$/i.test(c.name)), over = l.some((c) => c.role === 'text' && /already exists/i.test(c.name)) && l.find((c) => c.role === 'button' && /^_?(replace|overwrite|yes)!?$/i.test(c.name));
       if (over) { title = 'Confirm Save As'; over.name = 'Yes'; for (const c of l) if (c.role === 'button' && /^(cancel|no)$/i.test(c.name)) c.name = 'No'; } else if (field) { field.name = 'File name:'; if (/save/i.test(w.title)) title = 'Save as'; else if (/open/i.test(w.title)) title = 'Open'; }

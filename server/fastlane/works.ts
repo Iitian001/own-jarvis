@@ -83,7 +83,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
 /** "open old plan" with a folder in front, when no program, page or known file has that name: something in this folder is meant. Asked last, so it takes nothing away from the others. */
 export function inFront(t: string, raw: string, x: Ctx): Hit | undefined {
   if (!/^explorer(\.exe)?$/i.test(x.open.find((w) => !w.mine)?.app ?? '')) return undefined;
-  const m = /^(?:open|show) (?:the |my )?(?:file |folder )?(.+?)(?: file| folder)?$/.exec(t) ?? /^(.+?)(?: file| folder)? (?:kholo|khol do|open karo|dikhao)$/.exec(t), n = m && asSaid(raw, m[1]!); return n && n.length > 2 && n.length < 80 && !/ (?:and|then|aur|phir|in|on|from|with) /i.test(n) ? hit({ do: 'work', what: 'inside', name: n }) : undefined;
+  const m = /^(?:open|show) (?:the |my )?(?:file |folder )?(.+?)(?: file| folder)?$/.exec(t) ?? /^(.+?)(?: file| folder)? (?:kholo|khol do|open karo|dikhao)$/.exec(t), n = m && asSaid(raw, m[1]!); return n && n.length > 2 && n.length < 80 && !/\b(?:tabs?|windows?|pages?|wapas|back|again|last|closed)\b/i.test(n) && !/ (?:and|then|aur|phir|in|on|from|with) /i.test(n) ? hit({ do: 'work', what: 'inside', name: n }) : undefined;
 }
 
 /** What the worker needs of the job it belongs to. */

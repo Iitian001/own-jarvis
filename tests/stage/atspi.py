@@ -49,7 +49,7 @@ def label(a):
 
 
 class Window:
-    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None
+    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False
 
     def add(self, a, role, name, b, st, **k):
         c = dict(id=key(a), role=role, name=clean(name), value='', full='', state='', aid=clean(a.get_accessible_id() or ''), box=b, off=False, enabled=st.contains(S.ENABLED) or st.contains(S.SENSITIVE), focus=st.contains(S.FOCUSED), password=False, readonly=False, hasValue=False, press=False, expand=False, toggle=False, select=False, native=True)
@@ -141,7 +141,7 @@ class Window:
                 if not p: continue
                 t.append(whole(p) if p.get_role_name() not in ('table',) else clean(p.get_name())); f = f or p.get_state_set().contains(S.FOCUSED)
             self.add(a, 'document', 'Page 1 content', seen or b, st, full='\r'.join(t) + '\r', hasValue=False, focus=f, enabled=True, aid='Body'); return
-        if r == 'panel' and a.get_action_iface() and n: # a list box of LibreOffice in its tool bar. It tells its name, and nothing of what stands in it
+        if r == 'panel' and self.office and a.get_action_iface() and n: # a list box of LibreOffice in its tool bar. It tells its name, and nothing of what stands in it
             bar = a.get_parent().get_name() == 'Formula Tool Bar' if not label(a) else False; self.bars += bar
             if not off: self.add(a, 'combo', ('Name Box' if self.bars == 1 else 'Formula Bar') if bar else label(a), seen, st, expand=True, hasValue=True, state='closed', aid='letters')
             return
@@ -176,6 +176,7 @@ class Window:
             if role == 'combo': n = 0 if not st.contains(S.EXPANDED) else n
         elif role and off and r not in ('page tab', 'menu', 'menu item', 'page tab list', 'tool bar'): return
         elif r in ('filler', 'canvas', 'drawing area', 'panel') and not n and seen and not off and b[2] * b[3] > 40000 and st.contains(S.FOCUSABLE): self.add(a, 'custom', 'Canvas', seen, st) # the sheet of a drawing program, which has no name of its own
+        if r == 'menu': clip = [0, 0, 10000, 10000] # what a menu shows lies outside its bar, and often outside the window
         self.deep(a, n, clip, depth, inside if r in ('panel', 'filler') else r, b); self.dy = was
 
     def deep(self, a, n, clip, depth, r, b=None):
@@ -202,6 +203,7 @@ def app(pid):
 def read(m):
     a = app(m['pid']); x, y, w, h = m['rect']; q = Window(m['pid'], m['rect'])
     if not a: return dict(ctls=[], found=False)
+    q.office = 'office' in (a.get_name() or '').lower()
     tops = [t for t in (a.get_child_at_index(i) for i in range(min(60, a.get_child_count()))) if t]; frame = None; pops = []
     for t in tops:
         st = t.get_state_set(); r = t.get_role_name()

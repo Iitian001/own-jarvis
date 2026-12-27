@@ -24,7 +24,7 @@ export function word(n: Seen, f: string): Para[] {
 export function sheet(n: Seen, f: string): { cells: Record<string, string>; formulas: Record<string, string>; charts: number } {
   const xml = inside(n, f, 'xl/worksheets/sheet1.xml'), shared = [...inside(n, f, 'xl/sharedStrings.xml').matchAll(/<si>(.*?)<\/si>/gs)].map(([, s]) => [...s!.matchAll(/<t(?: [^>]*)?>([^<]*)</g)].map((x) => x[1]).join('')), cells: Record<string, string> = {}, formulas: Record<string, string> = {};
   for (const [, at, rest, body] of xml.matchAll(/<c r="([A-Z]+\d+)"([^>]*?)(?:\/>|>(.*?)<\/c>)/gs)) { const v = /<v>([^<]*)</.exec(body ?? '')?.[1]; if (v !== undefined) cells[at!] = / t="s"/.test(rest!) ? shared[+v]! : v; const g = /<f[^>]*>([^<]*)</.exec(body ?? '')?.[1]; if (g) formulas[at!] = g; }
-  return { cells, formulas, charts: there(n, f) ? run('unzip', ['-l', file(n, f)]).toString().trimEnd().split('\r').filter((l) => /xl\/charts\/chart\d+\.xml/.test(l)).length : 0 };
+  return { cells, formulas, charts: there(n, f) ? run('unzip', ['-l', file(n, f)]).toString().split('\n').filter((l) => /xl\/charts\/chart\d+\.xml/.test(l)).length : 0 };
 }
 /** How much of a picture has a colour, in parts of a hundred. */
 export function colours(f: string): { size: [number, number]; part(r: number, g: number, b: number): number } {
@@ -51,7 +51,7 @@ export const SETUP: Record<string, (home: string) => void> = {
 };
 
 export const APPS: Record<string, Step[]> = {
-  letter: [open('open Word', 'Word'), holds('type Garden party', /^Garden party\.?$/i), { say: 'new paragraph', right: (n, w) => is((n.desk?.items.filter((i) => i.role === 'document').map((i) => i.value).join('\n').trimEnd().split('\r').length ?? 0) > (w.desk?.items.filter((i) => i.role === 'document').map((i) => i.value).join('\n').trimEnd().split('\r').length ?? 0), 'there is still one line') }, holds('type we meet on Sunday at five', /garden party\.? we meet on sunday at (five|5)\.?$/i),
+  letter: [open('open Word', 'Word'), holds('type Garden party', /^Garden party\.?$/i), { say: 'new paragraph', right: (n, w) => is((n.desk?.text.split('\r').length ?? 0) > (w.desk?.text.split('\r').length ?? 0), 'there is still one line') }, holds('type we meet on Sunday at five', /garden party\.? we meet on sunday at (five|5)\.?$/i),
     { say: 'make the title bold and bigger', right: (n) => is(front(n) === 'Word', 'Word is not in front') }, { say: 'save it as garden party', settle: 6000, right: (n) => para(n, 'Documents/garden party.docx', 0, /^garden party\.?$/i, { bold: true, size: 12 }, 1) }],
   table: [open('open Excel', 'Excel'), cell('put 40 in A1', 'A1', '40'), cell('put 25 in A2', 'A2', '25'), cell('put 35 in A3', 'A3', '35'), cell('put the sum of A1 to A3 in A4', 'A4', '100'), allow({ say: 'sort A1 to A3', settle: 3000, right: (n) => { const v = ['A1', 'A2', 'A3', 'A4'].map((a) => item(n, /^(item|cell)/, new RegExp(`^${a}$`))?.value).join(' '); return is(v === '25 35 40 100', `the cells show ${v}`); } }),
     { say: 'save it as costs', settle: 6000, right: (n) => { const t = sheet(n, 'Documents/costs.xlsx'); return is(['A1', 'A2', 'A3', 'A4'].map((a) => t.cells[a]).join(' ') === '25 35 40 100' && /^SUM\(A1:A3\)$/.test(t.formulas.A4 ?? ''), `the folder holds ${list(n, 'Documents')}, the table ${JSON.stringify(t)}`); } }],
