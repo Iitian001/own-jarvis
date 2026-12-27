@@ -11,7 +11,7 @@ export type LoopInput = {
   tools?: () => ToolDef[]; exec?: (c: ToolCall) => Promise<ToolResult>;
   /** After each round of tools, before the model sees the results. */ afterTools?: () => void;
   signal: AbortSignal; effort?: Effort; maxSteps?: number; /** total for the whole loop */ maxTokens?: number; /** for one answer */ maxAnswer?: number; schema?: object; cacheKey?: string;
-  /** Helper agents and background work wait for a place, and do not try while the plan is used up. */ humble?: boolean; search?: boolean;
+  /** Helper agents and background work wait for a place, and do not try while the plan is used up. */ humble?: boolean; search?: boolean; /** Somebody else tries again when nothing comes, so this one does not. */ once?: boolean;
 };
 export type LoopResult = { reason: Extract<BrainEvent, { type: 'end' }>['reason']; error?: BrainError; text: string; usage: Usage; msgs: Msg[]; route?: Route; sources: { title: string; url: string }[] };
 
@@ -45,7 +45,7 @@ async function* steps(p: Providers, o: LoopInput, seat: Seat): AsyncGenerator<Br
   const sit = (r: Route): BrainEvent => { route = r; seat.leave?.(); if (o.humble) seat.leave = p.join(r); return { type: 'model', providerId: r.provider, label: r.label, model: r.model }; }; yield sit(route);
   const max = o.maxSteps ?? 24;
   for (let n = 0; n < max; n++) {
-    let tries = 0, waited = false, done: Extract<StepEvent, { t: 'done' }> | undefined, now = '';
+    let tries = 0, waited = !!o.once || p.silent(route!), done: Extract<StepEvent, { t: 'done' }> | undefined, now = '';
     while (!done) {
       if (o.signal.aborted) return yield* finish('aborted');
       if (!may(route!)) { // it read something private on the way: only a model that may see it goes on

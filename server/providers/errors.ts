@@ -31,7 +31,7 @@ export function toBrainError(e: unknown, p: { id: string; label: string; plan: b
   const blocked = find(e, (x) => x instanceof BlockedAddress); if (blocked) return p.plan ? make('network', `Something in this network answers instead of ChatGPT. ${PORTAL} Then ask again.`) : make('blocked-address', `${blocked.message}${/^(?:The server wants to send|\S+ now points)/.test(blocked.message) ? ` ${PORTAL}` : ''}`);
   if (!(e instanceof WireError)) {
     const c = find(e, (x) => !!x.code)?.code ?? '';
-    if (/^E[A-Z]+|^UND_|^CERT|^ERR_TLS|^ERR_SSL|^ERR_PROXY|^HPE_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO/.test(c)) return make('network', /CERT|SELF_SIGNED|UNABLE_TO|ERR_TLS|ERR_SSL|EPROTO|ERR_PROXY/.test(c) ? `I did not send anything to ${p.label}. ${netWords(e)}` : c === 'ECONNREFUSED' ? `Nothing answers at ${p.label}. Is it running?` : /ENOTFOUND|EAI_AGAIN/.test(c) ? `I cannot reach ${p.label}. Check the internet connection.` : `The connection to ${p.label} failed (${c}).`);
+    if (/^E[A-Z]+|^UND_|^CERT|^ERR_TLS|^ERR_SSL|^ERR_PROXY|^HPE_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO/.test(c)) return make('network', /CERT|SELF_SIGNED|UNABLE_TO|ERR_TLS|ERR_SSL|EPROTO|ERR_PROXY/.test(c) ? `I did not send anything to ${p.label}. ${netWords(e)}` : c === 'ECONNREFUSED' ? `Nothing answers at ${p.label}. Is it running?` : /ENOTFOUND|EAI_AGAIN/.test(c) ? `I cannot reach ${p.label}. Check the internet connection.` : `The connection to ${p.label} failed (${c}). The internet may be breaking off. Try again.`);
     return make('unknown', e instanceof Error ? e.message : String(e));
   }
   const { status, code, message: m, retryAfterMs } = e, x = { status, ...(retryAfterMs ? { retryAfterMs } : {}) }; const say = `${p.label}: ${m}`;

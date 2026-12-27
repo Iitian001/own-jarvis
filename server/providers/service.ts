@@ -121,7 +121,7 @@ export class Providers {
       if (plan) { try { return { authorization: `Bearer ${await this.c.services.get('auth').accessToken(signal, force)}` }; } catch (e) { signal.throwIfAborted(); const x = e as { again?: boolean; message: string }; throw new BrainFailure({ kind: x.again ? 'signed-out' : 'network', message: x.message, providerId: id }); } }
       const key = this.key(r); if (r.kind === 'anthropic') return { 'anthropic-version': '2023-06-01', ...(key ? { 'x-api-key': key } : {}) }; return key ? { authorization: `Bearer ${key}` } : {};
     };
-    return { kind: WIRE[r.kind], plan, origin, headers, ...(plan ? { firstMs: this.o.idleMs ?? 45_000 } : {}), idleMs: this.o.idleMs ?? (x.net === 'loopback' || x.net === 'lan' ? 600_000 : 120_000) };
+    return { kind: WIRE[r.kind], plan, origin, headers, ...(plan ? { firstMs: this.o.idleMs ?? 25_000 /* a started answer is told at once, also when the model thinks long */ } : {}), idleMs: this.o.idleMs ?? (x.net === 'loopback' || x.net === 'lan' ? 600_000 : 120_000) };
   }
   async models(id: string, signal: AbortSignal = AbortSignal.timeout(15_000)): Promise<ModelInfo[]> {
     const r = this.row(id), w = this.wire(id); const get = async (p: string) => { let res = await w.origin.request(p, { headers: await w.headers(false, signal), signal }); if (res.status === 401 && w.plan) { res.body.resume(); res = await w.origin.request(p, { headers: await w.headers(true, signal), signal }); } const t = await res.text(8_000_000); if (res.status !== 200 || !/^\s*[[{]/.test(t)) throw fromBody(res.status, t, res.headers['retry-after']); return JSON.parse(t) as unknown; };
@@ -166,6 +166,8 @@ export class Providers {
   /** Lowest reasoning effort this live model accepts. Spoken turns use this. Without a model there is nothing to ask; the turn then says that none is connected. */
   spokenEffort(x: Route | undefined): Effort { return lowestEffort(x?.efforts, x && this.quirks.get(x.by)); }
   error(e: unknown, x: Route, aborted = false): BrainError { return toBrainError(e, { id: x.provider, label: x.label, plan: x.plan }, this.redact, aborted); }
+  /** It said nothing at all a few seconds ago, so for this wish it was already waited for. */
+  silent(x: Route): boolean { const c = this.cool.get(x.provider); return !!c?.error.silent && c.until - this.now() > 25_000; }
   failed(x: Route, e: BrainError): void {
     if (['aborted', 'bad-request', 'context-too-long', 'unsupported', 'unknown', 'budget'].includes(e.kind)) return;
     if (used(e.kind)) {

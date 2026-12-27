@@ -139,9 +139,9 @@ export class Chat implements BrainService {
   /* ---------- for the other parts ---------- */
   private mayWorkAlone(): void { if (!this.c.settings.get().background.enabled) throw new BrainFailure({ kind: 'budget', message: 'Background work is off. The owner can turn it on in Settings.', providerId: '' }); }
   private role(tier: Tier | undefined, input: string | Block[], other: Role = tier === 'smart' ? 'chat' : 'fast'): Role { return typeof input !== 'string' && input.some((b) => b.type === 'image') ? 'vision' : other; }
-  private async *one(o: Omit<CompleteOptions, 'onText'>): AsyncGenerator<BrainEvent, LoopResult> {
+  private async *one(o: Omit<CompleteOptions, 'onText'>, once = false): AsyncGenerator<BrainEvent, LoopResult> {
     this.c.safety.check(); if (o.background) this.mayWorkAlone();
-    return yield* loop(this.p, { chain: await this.p.chainFor(this.role(o.tier, o.input), o.signal), instructions: o.system, before: [], input: { role: 'user', parts: typeof o.input === 'string' ? [{ type: 'text', text: o.input }] : o.input }, signal: AbortSignal.any([o.signal, this.c.safety.signal]), effort: o.effort ?? (o.tier === 'smart' ? this.c.settings.get().brain.effort : 'none'), schema: o.schema, maxAnswer: o.maxTokens, maxSteps: 1, humble: o.background || o.helper, private: () => o.private !== false });
+    return yield* loop(this.p, { chain: await this.p.chainFor(this.role(o.tier, o.input), o.signal), instructions: o.system, before: [], input: { role: 'user', parts: typeof o.input === 'string' ? [{ type: 'text', text: o.input }] : o.input }, signal: AbortSignal.any([o.signal, this.c.safety.signal]), effort: o.effort ?? (o.tier === 'smart' ? this.c.settings.get().brain.effort : 'none'), schema: o.schema, maxAnswer: o.maxTokens, maxSteps: 1, once, humble: o.background || o.helper, private: () => o.private !== false });
   }
   async complete(o: CompleteOptions): Promise<CompleteResult> {
     for (let again = false; ; again = true) {
@@ -151,7 +151,7 @@ export class Chat implements BrainService {
       return { text: r.text, ...(json === undefined ? {} : { json }), usage: r.usage, providerId: r.route!.provider, model: r.route!.model };
     }
   }
-  async *stream(o: Omit<CompleteOptions, 'onText'>): AsyncIterable<BrainEvent> { yield* this.one(o); }
+  async *stream(o: Omit<CompleteOptions, 'onText'>): AsyncIterable<BrainEvent> { yield* this.one(o, true); /* a plan for the screen that never comes goes to the chat, which asks once more */ }
   async agent(o: Parameters<BrainService['agent']>[0]): Promise<{ status: 'done' | 'failed' | 'stopped' | 'budget'; text: string; usage: Usage; error?: string }> {
     const { run } = o, helper = !!(run.agentId ?? run.missionId), alone = !helper && run.origin !== 'owner' && run.origin !== 'voice', kit = this.kit(run, `run:${run.id}`, o.tools), once = new Once();
     const exec: LoopInput['exec'] = async (c) => { const { tool, kind, input } = this.seenAs(c.name, c.input), no = once.refuse(c.name, kind, input); if (no) return { ok: false, refused: 'rule', content: [{ type: 'text', text: no }] }; const r = await kit.exec!(c); once.saw(c.name, kind, input, r); return r; };
