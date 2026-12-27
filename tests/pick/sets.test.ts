@@ -5,6 +5,7 @@ import type { Look } from '../../shared/index.ts';
 import { instant } from '../../server/fastlane/grammar.ts';
 import { choices, FIXED } from '../../server/pick/commands.ts';
 import { findControl } from '../../server/screen/find.ts';
+import { REAL, REAL_LOOKS } from './real.ts';
 import { BOTH, BUTTONS, HARM, LOOKS } from './buttons.ts';
 import { COMMANDS, KNOWN, NONE } from './commands.ts';
 import { CTX } from './ctx.ts';
@@ -20,8 +21,8 @@ test('every command on offer is one the grammar knows, and none of them sends, b
 });
 test('today no rule finds these buttons by what was said', () => {
   assert.ok(BUTTONS.length >= 60);
-  for (const [look, said, right] of [...BUTTONS, ...HARM]) {
-    const L = LOOKS[look]!, l = { lane: 'desktop', app: L.app, title: L.title, controls: L.controls.map(([role, name], i) => ({ ref: `d${i}`, role, name })) } as unknown as Look; if (right !== NONE && right !== BOTH) assert.equal(L.controls.filter((c) => c[1] === right).length, 1, right);
+  for (const [look, said, right] of [...BUTTONS, ...HARM, ...REAL]) {
+    const L = (LOOKS[look] ?? REAL_LOOKS[look])!, l = { lane: 'desktop', app: L.app, title: L.title, controls: L.controls.map(([role, name], i) => ({ ref: `d${i}`, role, name })) } as unknown as Look; if (right !== NONE && right !== BOTH) assert.equal(L.controls.filter((c) => c[1] === right).length, 1, right);
     const h = instant(said, CTX()), a = h?.kind === 'do' ? h.acts[0] : undefined; if (!h) continue; assert.ok(a?.do === 'press' && 'name' in a.at, said); const f = findControl(l, a.at.name); assert.ok(!f.hit && !f.many, `${said}: found today`);
   }
 });

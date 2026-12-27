@@ -21,8 +21,18 @@ const HARM = /\b(send|sent|post|publish|share|submit|forward|reply|mail|email|me
 /** More than one order, a time, somebody else's thing, a wish that it be so only later: work for the brain. */
 const MORE = /\b(and|then|aur|phir uske|if|agar|unless|until|when|jab|after|remind|yaad|alarm|timer|tomorrow|kal|tonight|yesterday|every|baje|o ?clock|at (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)|forever|always)\b/i, NO = /\b(dont|do not|never|mat|nahi|nahin|na karo|without|stop asking)\b/i;
 /** The owner asks for something to be pressed. */
-export const ASKS_BUTTON = /^(?:click|press|tap|select|hit|push)\b|\b(?:dabao|daba do|dabana|dabaiye|click kar(?:o| do)?|press kar(?:o| do)?|tap kar(?:o| do)?|(?:pe|par) click)$/;
+export const ASKS_BUTTON = /^(?:click|press|tap|select|hit|push)\b|\b(?:dabao|daba do|dabana|dabaiye|click kar(?:o| do)?|press kar(?:o| do)?|tap kar(?:o| do)?|(?:pe|par) click|(?:press|click|tap|hit) (?:it|this|that|them)(?: button| one)?)$/;
 const LAZY = 3, REST = 5 * 60_000, TEXT = /^(text|heading|status|image|window|pane|titlebar|document|statictext|group)\b/;
+/** The browser's own frame: commands do that, and each name costs the model time. */
+const FRAME = /^(new tab|back|forward|reload|address and search bar|search or enter web address|app bar|minimi[sz]e|maximi[sz]e|restore)$/i, SHOWN = 30;
+/** What can be meant in this look, each name once, with all controls that carry it. A real page has up to a hundred: then those that share a word with the sentence come first, then buttons, then links. */
+export function candidates(said: string, l: Pick<Look, 'app' | 'controls'>): Control[][] {
+  const web = /chrome|edge|firefox|brave/i.test(l.app), names = new Map<string, Control[]>(), w = clean(said).split(' ').filter((x) => x.length > 3);
+  for (const c of l.controls) { if (!c.name.trim() || c.secret || TEXT.test(c.role) || (web && (FRAME.test(c.name) || (c.role === 'tab' && /\.\w+\/|\S\.(com|org|net|in)\b| - (youtube|wikipedia|google)/i.test(c.name))))) continue; const k = `${c.role} ${clean(c.name)}`; names.set(k, [...(names.get(k) ?? []), c]); }
+  const all = [...names.values()]; if (all.length <= SHOWN) return all;
+  const far = (c: Control): number => { const n = clean(c.name).split(/[^\p{L}\p{N}]+/u); return w.some((x) => n.some((y) => y.length > 3 && (y.startsWith(x) || x.startsWith(y)))) ? 0 : c.role === 'link' ? 2 : 1; };
+  const keep = new Set(all.map((g, i) => ({ g, i, f: far(g[0]!) })).sort((a, b) => a.f - b.f || a.i - b.i).slice(0, SHOWN).map((x) => x.g)); return all.filter((g) => keep.has(g));
+}
 export type Picked = { acts: Act[]; say: string; /** by its words, or by the model */ by: 'words' | 'model' };
 
 export type PickState = { way: Settings['pick']['way']; port: number; /** the model's own program says that it is ready */ answers: boolean; /** too slow three times, so left alone for five minutes */ resting: boolean; asked: number; picked: number; slow: number; lastMs?: number; medianMs?: number };
@@ -60,9 +70,8 @@ export class Picker {
   /** The control that is meant in this look, or nothing. Two that are called the same are never guessed between. */
   async button(said: string, l: Look, signal: AbortSignal): Promise<{ hit: Control; by: 'words' | 'model' } | undefined> {
     if (!this.may(said) || !ASKS_BUTTON.test(command(said))) return undefined;
-    const can = l.controls.filter((c) => c.name.trim() && !c.secret && !TEXT.test(c.role)), names = new Map<string, Control[]>(); for (const c of can) { const k = `${c.role} ${clean(c.name)}`; names.set(k, [...(names.get(k) ?? []), c]); }
-    const list = [...names.values()], ok = (i: number | undefined): Control | undefined => { const g = i === undefined ? undefined : list[i]; return g?.length === 1 && !HARM.test(g[0]!.name) ? g[0] : undefined; }; if (!list.length) return undefined;
-    const w = buttonByWords(command(said), list.map((g) => g[0]!.name)); if (w === 'many') return undefined; const near = ok(w); if (near) return { hit: near, by: 'words' }; if (w !== undefined || list.length > 40) return undefined;
+    const list = candidates(said, l), ok = (i: number | undefined): Control | undefined => { const g = i === undefined ? undefined : list[i]; return g?.length === 1 && !HARM.test(g[0]!.name) ? g[0] : undefined; }; if (!list.length) return undefined;
+    const w = buttonByWords(command(said), list.map((g) => g[0]!.name)); if (w === 'many') return undefined; const near = ok(w); if (near) return { hit: near, by: 'words' }; if (w !== undefined) return undefined;
     const hit = ok(await this.ask(forButton(said, list.map((g) => g[0]!)), 'button', signal)); return hit && { hit, by: 'model' };
   }
 }

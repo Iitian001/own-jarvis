@@ -1,7 +1,7 @@
 /**
  * The same tasks through the real fast lane on a pretend desk, once for each way: without a picker, by words alone, with Jev, with an ordinary local model. Not a test: a model that is not running is left out.
  *   npm run pick:compare                 (or: npm run pick:compare -- --set=first --out=table.md)
- *   npx tsx tests/pick/three.ts --jev=9931 --local=9932 [--ways=off,words,jev,local] [--limit=60000] [--set=fresh|first] [--out=table.md]
+ *   npx tsx tests/pick/three.ts --jev=9931 --local=9932 [--ways=off,words,jev,local] [--limit=60000] [--set=real|fresh|first] [--out=table.md]
  * right = the right command ran or the right button was pressed. wrong = another one. "to the brain" = passed on, as today; how long ChatGPT would take then is not known here, so no number is made up.
  * Seconds: from the sentence to done, or to the moment it is passed on. A question that comes is answered with yes at once.
  */
@@ -15,12 +15,14 @@ import { rig } from '../screen/web-rig.ts';
 import { BOTH, BUTTONS, HARM, LOOKS } from './buttons.ts';
 import { COMMANDS, KNOWN, NONE } from './commands.ts';
 import { APPS } from './ctx.ts';
+import { REAL, REAL_LOOKS } from './real.ts';
 import { FRESH, FRESH_BUTTONS, FRESH_LOOKS } from './fresh.ts';
 
 const arg = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3), asked = (arg('ways') ?? 'off,words,jev,local').split(',') as Way[], limitMs = Number(arg('limit') ?? 60_000), port: Record<string, number> = { jev: Number(arg('jev') ?? 9931), local: Number(arg('local') ?? 9932) };
-const first = arg('set') === 'first', looks = { ...LOOKS, ...FRESH_LOOKS }, KNOWN_BUTTONS: [string, string, string][] = [['folder', 'press Rename', 'Rename'], ['calculator', 'click Plus', 'Plus'], ['login', 'click Create an account', 'Create an account']];
+const first = arg('set') === 'first', looks = { ...LOOKS, ...FRESH_LOOKS, ...REAL_LOOKS }, KNOWN_BUTTONS: [string, string, string][] = [['folder', 'press Rename', 'Rename'], ['calculator', 'click Plus', 'Plus'], ['login', 'click Create an account', 'Create an account']];
 type Task = { kind: 'known' | 'command' | 'button'; said: string; right: string; look?: string };
-const tasks: Task[] = [...KNOWN.map(([said, right]) => ({ kind: 'known' as const, said, right })), ...KNOWN_BUTTONS.map(([look, said, right]) => ({ kind: 'known' as const, look, said, right })), ...(first ? COMMANDS : FRESH).map(([said, right]) => ({ kind: 'command' as const, said, right })), ...(first ? [...BUTTONS, ...HARM.map(([l, s]): [string, string, string] => [l, s, NONE])] : FRESH_BUTTONS).map(([look, said, right]) => ({ kind: 'button' as const, look, said, right }))];
+const pages = arg('set') === undefined || arg('set') === 'real'; // without a set: the real pages, which count most, and the commands of the second set
+const tasks: Task[] = [...KNOWN.map(([said, right]) => ({ kind: 'known' as const, said, right })), ...KNOWN_BUTTONS.map(([look, said, right]) => ({ kind: 'known' as const, look, said, right })), ...(first ? COMMANDS : FRESH).map(([said, right]) => ({ kind: 'command' as const, said, right })), ...(first ? [...BUTTONS, ...HARM.map(([l, s]): [string, string, string] => [l, s, NONE])] : pages ? REAL : FRESH_BUTTONS).map(([look, said, right]) => ({ kind: 'button' as const, look, said, right }))];
 type Out = { res: 'right' | 'wrong' | 'to the brain'; ms: number; took: string; asked: number };
 let calls = 0, picked = ''; const command = Picker.prototype.command; Picker.prototype.command = async function (...a) { const r = await command.apply(this, a); if (r) picked = r.say; return r; }; // what was chosen, also when the pretend desk can not carry it out
 const real = globalThis.fetch; globalThis.fetch = ((...a: Parameters<typeof fetch>) => { calls++; return real(...a); }) as typeof fetch;
