@@ -259,8 +259,11 @@ export class Job {
   private async saveAs(a: Extract<Act, { do: 'saveAs' }>, by: By): Promise<void> {
     let l = await this.see1(), app = l.app.toLowerCase(), folder = a.folder; if (!folder && /^\W*(untitled|document ?\d*|book ?\d*|presentation ?\d*)( - |$)/i.test(l.title)) folder = 'Documents'; // a new one has no place yet
     const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`); // asked first, so that no window for saving is left open
-    if (!Job.saving(l)) { await this.calm({ do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
-    await this.named({ do: 'type', into: { name: 'File name:' }, text: dir + a.name, replace: true }, by, 5000); await this.named({ do: 'press', at: { name: 'Save', role: 'button' } }, by, 3000);
+    if (!Job.saving(l)) { await this.calm({ do: 'keys', chord: /^(notepad|wordpad|testapp|mspaint)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
+    // Windows writes a name of its own into this field a moment after the window opened; what was typed before that stands in front of it ("list.txtUntitled.txt"). So it is read back, and Save is pressed only when it is right.
+    const text = dir + a.name, field = (l: Look): string | undefined => l.controls.find((c) => /^edit\b/.test(c.role) && /^file name:?$/i.test(c.name))?.value, right = (l: Look): boolean => { const v = field(l); return v === undefined || v === text || (v.endsWith('…') && text.startsWith(v.slice(0, -1))); };
+    for (let n = 0; ; n++) { await this.named({ do: 'type', into: { name: 'File name:' }, text, replace: true }, by, 5000); if (await this.when(right, 500)) break; if (n > 2) throw new Unsure(`Not saved: the field for the name shows something else than ${a.name}. Please look at the window for saving.`); }
+    await this.named({ do: 'press', at: { name: 'Save', role: 'button' } }, by, 3000);
     const after = await this.when((l) => !Job.saving(l) || l.controls.some((c) => /already exists/i.test(c.name)), 5000); if (!after) throw new Unsure('The window for saving is still open. Please look at what it says.');
     if (/^confirm save as$/i.test(after.title) || after.controls.some((c) => /already exists/i.test(c.name))) {
       // Back to the document: nothing is replaced, and no half-open window is left behind.
