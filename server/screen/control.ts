@@ -1,5 +1,5 @@
 /** The one way to the mouse, the keyboard and Jarvis's browser: fact -> review -> gate -> act. Nothing outside this file calls a driver's emit(). */
-import { ALWAYS_ASK, type Control, type GateAction, type Lane, type Look, type RunHandle, type ScreenState, type ScreenStatus } from '../../shared/index.ts';
+import { ALWAYS_ASK, type Control, type GateAction, type Lane, type Look, type RunHandle, type ScreenState, type ScreenStatus, type Verdict } from '../../shared/index.ts';
 import { normalUrl } from '../core/gate.ts';
 import type { ModuleContext, ServiceMap } from '../core/module.ts';
 import type { HandsApi, Msg } from './hands.ts';
@@ -7,7 +7,7 @@ import { Desktop, isOwnPage, maybeDone, type Strip, type Tab, type Win } from '.
 import { extras, fields } from './extras.ts';
 import { findPlace } from './find.ts';
 import { programId } from './programs.ts';
-import { block, BROWSERS, chord, describe, fileName, goes, inFolder, gateAction, host, norm, OFFICE, offLimits, one, review, theirs, type Policy } from './review.ts';
+import { block, BROWSERS, chord, describe, fileName, goes, inFolder, gateAction, host, norm, OFFICE, offLimits, one, ownWords, review, theirs, type Policy } from './review.ts';
 import { Moved, OwnerMoved, Pressed, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
 
 const SETTINGS = /^(applicationframehost|systemsettings)\.exe$/i;
@@ -450,7 +450,7 @@ export class ScreenControl {
     // An editor Jarvis fetched still shows what was there before. Its first letter goes into a document that is Jarvis's own or new and empty, or nowhere. Asked again with the newest fact, at the last moment.
     if (this.owes(s, f, run, policy.paper)) { const ref = await this.blank(who).catch((e: unknown) => { this.cover = undefined; throw e; }); this.came = Date.now(); if (s.do === 'type' && s.into) { if (ref) s.into = { ref }; } else await this.cursor(who); f = await fact(); if (this.owes(s, f, run, policy.paper)) throw new Refused('now', NO_PAPER(f.app)); }
     let covered = this.covers(run, s, f); const build = (f: Found, again = false): GateAction => this.judge(s, f, policy, run, covered, again);
-    let ok = false, asked = false, handed = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels).do === 'ask';
+    let ok = false, asked = false, handed = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels, undefined, run.origin).do === 'ask';
     try {
       let a = build(f); asked = asks(a);
       if (asked && !covered && who.ahead && (await this.askTogether(s, f, lane, who, policy))) { f = await fact(true); covered = this.covers(run, s, f); a = build(f); asked = asks(a); }
@@ -486,7 +486,7 @@ export class ScreenControl {
         if (['press', 'type', 'keys', 'scroll'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
         if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); // before the field is judged, never after
         const f = await this.identify(await this.known(s, lane, signal)); policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (this.owes(s, f, run, policy.paper) || (ready.length && policy.paper?.here)) break; /* act() gets the new document first; and a step before it can bring another tab, so whose document it is, is read after that step */ if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
-        if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels).do !== 'run') break;
+        if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels, undefined, run.origin).do !== 'run') break;
         ready.push({ s, f, a, p: policy.paper }); if (s.do === 'type' && who.by !== 'owner') policy.ownLeft! -= s.text.length;
       } catch (e) { if (e instanceof Moved || e instanceof OwnerMoved || e instanceof Stopped || e instanceof Refused) throw e; if (!ready.length) throw e; break; }
     }
@@ -531,7 +531,7 @@ export class ScreenControl {
   }
   /** Looks which of the coming steps are already clear: same window, control on screen, nothing that sends, pays, deletes, runs or changes the computer. Asks once for all of them. */
   private async askTogether(s: Step, f0: Found, lane: Lane, who: Who, p: Policy): Promise<boolean> {
-    const { run, signal } = who, d = this.driver(lane), first = review(s, f0, p); if (f0.mustAsk) return false; if (first.level === 'ask' ? !first.group : first.level !== 'go' || s.do !== 'type') return false;
+    const { run, signal } = who, d = this.driver(lane), first = this.view(s, f0, p, run); if (f0.mustAsk) return false; if (first.level === 'ask' ? !first.group : first.level !== 'go' || s.do !== 'type') return false;
     const next = await who.ahead!(); if (!next.length) return false; signal.throwIfAborted();
     const l = await d.look({ signal }); this.labels(run, l); const list = [{ s, f: f0 }]; let asks = 1, last = 1, focus: Found | 'unknown' = f0.editable ? f0 : 'unknown';
     for (const raw of next.slice(0, 40)) {
@@ -540,15 +540,15 @@ export class ScreenControl {
       if (at && ('name' in at || 'automationId' in at)) { const c = findPlace(l, at, { type: raw.do === 'type' }).hit; if (!c) break; t = raw.do === 'press' ? { ...raw, at: { ref: c.ref } } : { ...(raw as Extract<Step, { do: 'type' }>), into: { ref: c.ref } }; }
       if (!at && (t.do === 'type' || t.do === 'keys')) { if (focus === 'unknown') break; f = focus; } else try { f = await this.identify(await d.fact(t, signal)); } catch (e) { if (e instanceof Replan) break; throw e; }
       if (f.disabled || f.mustAsk || f.ticket.windowId !== f0.ticket.windowId || f.url !== f0.url || f.app !== f0.app) break;
-      const v = review(t, f, p); if (v.level !== 'go' && !(v.level === 'ask' && v.group)) break; const say = this.x.gate.decide(gateAction(t, f, { level: 'go' }, p), run.labels).do; if (say === 'refuse' || (say === 'ask' && t.do !== 'type')) break; // the question shows the text and where it goes, so it can cover typing
+      const v = this.view(t, f, p, run); if (v.level !== 'go' && !(v.level === 'ask' && v.group)) break; const say = this.x.gate.decide(gateAction(t, f, { level: 'go' }, p), run.labels, undefined, run.origin).do; if (say === 'refuse' || (say === 'ask' && t.do !== 'type')) break; // the question shows the text and where it goes, so it can cover typing
       list.push({ s: t, f }); if (say === 'ask' || (v.level === 'ask' && !(v.trust && this.trusted(f)))) { asks++; last = list.length; }
       if (t.do === 'press' || (t.do === 'type' && at)) focus = f.editable ? f : 'unknown'; else if (t.do === 'keys' && /tab|esc|ctrl/.test(t.chord.toLowerCase())) focus = 'unknown';
     }
     if (asks < 2) return false; list.length = last; // what comes after the last unclear step needs no question
-    for (const x of list) { const v = review(x.s, x.f, p); if (v.level === 'ask' && v.trust) this.remember(x.f); }
+    for (const x of list) { const v = this.view(x.s, x.f, p, run); if (v.level === 'ask' && v.trust) this.remember(x.f); }
     const quick = lines(f0.content); list[0]!.f = await this.identify(await d.fact(s, signal, true)); // the full reading of the form: what the question shows and what is compared after it
     const name = calmTitle(f0.title) || f0.app, make = (): GateAction => {
-      const g = gateAction(s, list[0]!.f, { level: 'go' }, p), why = [...new Set(list.filter((x) => review(x.s, x.f, p).level === 'ask').map((x) => `"${norm(x.f.name)}"`))];
+      const g = gateAction(s, list[0]!.f, { level: 'go' }, p), why = [...new Set(list.filter((x) => this.view(x.s, x.f, p, run).level === 'ask').map((x) => `"${norm(x.f.name)}"`))];
       return { ...g, args: { plan: list.map((x) => ({ step: x.s, on: x.f.name })), lane, app: f0.app }, kind: 'unclear', risk: 2, reversible: false, flow: undefined, target: undefined, steps: list.map((x) => ({ text: describe(x.s, x.f), ...(x.s.do === 'type' ? { detail: block(x.s.text) } : {}) })), binding: JSON.stringify([list.map((x) => [deed(x.s), spot(x.f)]), calmTitle(list[0]!.f.title), list[0]!.f.content ?? '']),
         preview: [`In: ${[f0.url ?? one(f0.title), one(f0.app)].filter(Boolean).join(' · ')}`, ...list.map((x, i) => `${i + 1}. ${describe(x.s, x.f)}${x.s.do === 'type' ? `: ${block(x.s.text)}` : ''}`), why.length > 0 && `Why I ask: I do not know what ${why.length === 1 ? 'this button does' : 'these buttons do'}: ${why.join(', ')}`, list[0]!.f.content && !theirs(p) && `Filled in now:\n${list[0]!.f.content}`, 'Your yes covers exactly these steps, in this order, in this window. Anything different asks again.'].filter(Boolean).join('\n') };
     };
@@ -557,9 +557,14 @@ export class ScreenControl {
     }, { title: list.length < 7 && list.every((x) => /^(Tick|Untick|Choose) /.test(describe(x.s, x.f))) ? `${ticks(list.map((x) => describe(x.s, x.f)))}?` : `Do these ${list.length} steps in ${name.slice(0, 80)}?`, ttlMs: this.askMs, recheck: async () => { await this.back(lane, f0, signal); for (const x of list) { if (!('at' in x.s || ('into' in x.s && x.s.into)) && x !== list[0]) continue; x.f = await this.identify(await d.fact(x.s, signal, x === list[0])); } return make(); } });
     return true;
   }
+  /** The review, and the owner's own choice on top (setting `asks.few`): their own order needs no question where the review marked the step `free`. When a model picked the step, only a button the owner called by its name. What the helper itself holds back is never let through here. */
+  private view(s: Step, f: Found, p: Policy, run: RunHandle): Verdict {
+    const v = review(s, f, p); if (v.level !== 'ask' || v.kind !== 'unclear' || !v.free || f.mustAsk || !this.x.settings.get().asks.few || (run.origin !== 'owner' && run.origin !== 'voice')) return v;
+    const name = norm(f.name); return p.by === 'owner' || (v.trust && s.do === 'press' && /\p{L}{3}/u.test(name) && ownWords(p.ownerText, name)) ? { level: 'go' } : v;
+  }
   private judge(s: Step, f: Found, p: Policy, run: RunHandle, covered = false, again = false): GateAction {
     if (f.disabled) throw new Replan(`"${f.name}" is switched off right now.`);
-    let v = review(s, f, p);
+    let v = this.view(s, f, p, run);
     // A new address made by the model, with room in it to carry something out. Plain site addresses, addresses the owner gave and links already seen do not ask. "unclear" and not "external": it can never be allowed for 30 days.
     if (v.level === 'go' && s.do === 'open' && !s.built && p.by !== 'owner' && /^https?:/i.test(s.url)) { const u = new URL(s.url); if ((u.search || u.hash.length > 1 || u.pathname.length > 60) && !run.labels.urls.includes(normalUrl(s.url)!)) v = { level: 'ask', kind: 'unclear', why: 'nobody gave me this exact address, and it carries extra text' }; }
     if (v.level === 'block' || v.level === 'handoff') { this.x.audit.add(run.agentId ?? run.origin, 'refused', { why: v.why, step: describe(s, f) }, { runId: run.id, tool: 'screen' }); throw new Refused(v.level, v.why); }

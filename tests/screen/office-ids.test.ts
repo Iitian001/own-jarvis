@@ -134,12 +134,12 @@ test('Excel puts a value in B4 by Name Box and formula bar, then reads it back',
   } finally { await bad.app.close(); }
 });
 
-test('overwrite in Word asks; no means the old text stays', async () => {
+test('adding to a letter that says something: the owner\'s own words go to its end and nothing is lost; with the setting off it asks, and no leaves it alone', async () => {
   const r = await rig(); try {
-    wordWin(r.d, 'old letter');
-    const q = autoAnswer(r.app, false); const x = await r.say('type Hello office in word');
-    assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.equal(q.length, 1); assert.match(q[0]!.preview, /overwrite|Hello office|old letter/i);
-    assert.equal(r.d.front!.ctl.find((c) => c.aid === 'Document')?.value, 'old letter'); q.off();
+    wordWin(r.d, 'old letter'); const text = (): string | undefined => r.d.front!.ctl.find((c) => c.aid === 'Document')?.value;
+    r.app.core.settings.ownerPatch({ asks: { few: false } }); const q = autoAnswer(r.app, false); const x = await r.say('type Hello office in word');
+    assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.equal(q.length, 1); assert.match(q[0]!.preview, /Hello office|old letter/i); assert.equal(text(), 'old letter');
+    r.app.core.settings.ownerPatch({ asks: { few: true } }); const y = await r.say('type Hello office in word'); assert.ok(y.handled && y.ok, JSON.stringify(y)); assert.equal(q.length, 1); assert.match(text() ?? '', /^old letter\s*Hello office$/); q.off();
   } finally { await r.app.close(); }
 });
 

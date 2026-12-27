@@ -190,7 +190,7 @@ export default defineModule({
       let ok = false, say: string | undefined, why: Exclude<FastResult, { handled: false }>['why'], pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
         /** An address that was heard, not typed: said back before it is opened. */
-        const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
+        const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, free: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
         const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
         if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {

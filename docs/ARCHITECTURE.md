@@ -93,6 +93,12 @@ Every action goes `run.exec(call)` -> `gate.execute(action, ctx, fn)`. Screen co
 4. Outside text in context: risk 2, saving something lasting, or sending to an address nobody mentioned: **ask**.
 5. Risk 0 and 1: **run**. Risk 2: runs with a grant, or in `auto` when reversible; otherwise asks.
 
+**Fewer questions (setting `asks.few`, on by default; the owner decided it on 27 Dec).** Only for work the owner's own message started (origin `owner` or `voice`):
+- What can be taken back runs at once: risk 2, and risk 3 of kind `write` when the tool says `free` (sorting Downloads). Changing the owner's own program folder (Workshop) still shows every line and asks. Not when outside text is in use.
+- An `unclear` step runs at once when code marked it `free`: our own code built it from the owner's own sentence, and it does not delete, overwrite, send, pay or run a command. `review.ts` marks its verdicts (`keeps`, `KEY_FREE`), other parts set `free: true` on the `GateAction`. Never set it from anything a model or a page wrote.
+- When a model picked the button, it is free only if the owner said its name.
+- Still asking, whatever is marked: `delete`, `send`, `buy`, `secret`, `shell`, risk 3, buttons without a name or with words like OK, Yes, Replace, Empty, clicks at a point of a picture, sending a form, closing Word or Excel with work in it, writing over a cell.
+
 An OK is tied to SHA-256 of tool + exact arguments + binding, is used up in one database update before running, ends after 10 minutes, and rules are checked again after it. While `ctx.gate.pending > 0`, screen control must not act. Answering, modes, grants, settings and releasing the kill switch exist only in `core/routes.ts`, for the paired page; `ctx` does not offer them. Text from any model, page or message can never approve.
 
 ## Runs

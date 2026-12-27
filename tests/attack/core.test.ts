@@ -6,7 +6,7 @@ import { after, mock, test } from 'node:test';
 import * as z from 'zod';
 import { digest } from '../../server/core/gate.ts';
 import { defineTool, type ActionKind, type GateAction, type Labels } from '../../shared/index.ts';
-import { autoAnswer, pairedPage, tempDir, testApp } from '../helpers.ts';
+import { autoAnswer, pairedPage, tempDir, carefulApp as testApp } from '../helpers.ts';
 
 const L = (x: Partial<Labels> = {}): Labels => ({ untrusted: false, private: false, urls: [], sites: [], ...x }), sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const A = (x: Partial<GateAction> = {}): GateAction => ({ tool: 't', args: {}, risk: 2, kind: 'write', reversible: true, preview: 'p', ...x });

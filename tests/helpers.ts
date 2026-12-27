@@ -49,3 +49,5 @@ export async function browser(args: string[] = []): Promise<import('playwright-c
   for (const m of ['playwright', process.env.PLAYWRIGHT_DIR ?? '/opt/node22/lib/node_modules/playwright']) { let pw: PW; try { pw = need(m) as PW; } catch { continue; } return pw.chromium.launch({ args: flags }); }
   return (need('playwright-core') as PW).chromium.launch({ args: flags, channel: process.platform === 'win32' ? 'msedge' : 'chrome' });
 }
+/** The same app with the owner's setting for fewer questions switched off: for tests about the questions themselves. */
+export const carefulApp: typeof testApp = async (...a) => { const app = await testApp(...a); app.core.settings.ownerPatch({ asks: { few: false } }); return app; };
