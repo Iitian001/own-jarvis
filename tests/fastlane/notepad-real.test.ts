@@ -64,3 +64,7 @@ test('the first words of a note that was never saved stand in the title of the w
   for (const steps of [[{ do: 'type', text: 'x' }], [{ do: 'keys', chord: 'ctrl+a' }], [{ do: 'keys', chord: 'ctrl+s' }]]) { const n = q.length; await tool(r, 'tidy up my note and save it', steps); assert.equal(q.length, n + 1, JSON.stringify(steps)); assert.match(q.at(-1)!.preview, /document of yours/); assert.ok(!SECRET.test(q.at(-1)!.preview + q.at(-1)!.title), q.at(-1)!.preview); assert.match(q.at(-1)!.preview, /notepad/i, 'the program is still told'); }
   assert.equal(tabs(r, w)[0]![1], ENV); q.off();
 }));
+test('"new tab" with Notepad in front makes a tab whichever key that Notepad takes, and never presses the one that loses a document', () => run(async (r) => {
+  for (const noT of [false, true]) for (const say of ['new tab', 'open a new tab', 'naya tab kholo']) { r.d.wins = r.d.wins.filter((w) => !w.pad); const w = r.d.notepad([['.env', ENV]]); w.pad!.noT = noT; const x = await r.say(say); assert.ok(x.handled && x.ok, `${say}: ${JSON.stringify(x)}`); assert.deepEqual(tabs(r, w), [['.env', ENV], ['Untitled', '']], say); }
+  r.d.wins = r.d.wins.filter((w) => !w.pad); const old = r.d.notepad([['.env', ENV]]); old.pad!.fixed = true; const x = await r.say('new tab'); assert.ok(x.handled && !x.ok, 'an older Notepad has no tabs, and that is said'); assert.deepEqual(r.d.effects, []); assert.deepEqual(tabs(r, old), [['.env', ENV]]);
+}));

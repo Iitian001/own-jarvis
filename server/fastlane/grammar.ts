@@ -8,7 +8,7 @@ import { BROWSERS } from '../screen/types.ts';
 import { address, asked, choose, flat, isApp, searchUrl, siteNamed, SITES, type Choice } from './sites.ts';
 import { ANY_SONG, hostOf, keyOf, naming, type Own } from './names.ts';
 import { programs } from './programs.ts';
-import { everyday } from './everyday.ts';
+import { everyday, newTab } from './everyday.ts';
 import { officeRefuse } from './office.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
 
@@ -168,7 +168,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
   if (R(/^(?:scroll|page) (down|up)(?: (?:a )?(?:bit|little|more))?$/) || R(/^(neeche|niche|upar) (?:jao|karo|scroll karo)$/)) return one([{ do: 'scroll', dy: /up/.test(m[1]!) ? -600 : 600 }], 'scroll');
   if (R(/^(?:scroll|go) all the way (up|down)$/)) return one([{ do: 'keys', chord: m[1] === 'up' ? 'ctrl+home' : 'ctrl+end' }], 'scroll');
   if (R(/^(?:scroll|go) to (?:the )?(top|bottom)(?: of (?:the |this )?page| here)?$/)) return one([{ do: 'keys', chord: m[1] === 'top' ? 'ctrl+home' : 'ctrl+end' }], 'scroll');
-  if (R(/^(?:open )?(?:a |another )?new tab(?:by)?$/)) return one([{ do: 'keys', chord: 'ctrl+t' }], 'tab');
+  if (R(/^(?:open )?(?:a |another )?new tab(?:by)?$/)) return newTab(x) ?? null;
   if (R(/^wapas (?:jao|chalo)$/)) return one([{ do: 'keys', chord: 'alt+left' }], 'tab');
   if (R(/^(?:go )?(back|forward)$/) || R(/^(refresh|reload)(?: (?:the |this )?page)?$/)) return one([{ do: 'keys', chord: { back: 'alt+left', forward: 'alt+right' }[m[1]!] ?? 'f5' }], 'tab');
   if (R(/^(minimi[sz]e|maximi[sz]e)(?: (?:this|the window|window|it))?$/)) return one([{ do: 'window', what: m[1]!.startsWith('min') ? 'min' : 'max' }], 'window');

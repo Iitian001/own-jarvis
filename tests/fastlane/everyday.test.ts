@@ -47,7 +47,8 @@ test('pause, go on, the next and the one before', () => {
   all(at(WEB), 'model', 'continue', 'carry on', 'roko'); // these also answer Jarvis itself
 });
 test('tabs, refresh and zoom go only where the key means that', () => {
-  for (const x of [at(WEB), at(PAD), at(DIR)]) { all(x, 'ctrl+tab', 'next tab', 'Next tab.', 'go to the next tab', 'switch to the next tab', 'agla tab', 'tab badlo'); all(x, 'ctrl+shift+tab', 'previous tab', 'go to the previous tab', 'go back to the previous tab', 'pichla tab'); all(x, 'ctrl+t', 'new tab', 'open a new tab', 'naya tab', 'naya tab kholo', 'ek naya tab kholo'); }
+  for (const x of [at(WEB), at(PAD), at(DIR)]) { all(x, 'ctrl+tab', 'next tab', 'Next tab.', 'go to the next tab', 'switch to the next tab', 'agla tab', 'tab badlo'); all(x, 'ctrl+shift+tab', 'previous tab', 'go to the previous tab', 'go back to the previous tab', 'pichla tab'); all(x, x.open[0] === PAD ? 'blank' : 'ctrl+t', 'new tab', 'open a new tab', 'naya tab', 'naya tab kholo', 'ek naya tab kholo'); }
+  for (const x of [at(WORD), at(EXCEL)]) all(x, 'model', 'new tab', 'open a new tab'); // there Ctrl+T moves the paragraph, or makes a table
   for (const x of [at(WORD), at(EXCEL), at(CODE), at()]) all(x, 'model', 'next tab', 'previous tab', 'naya tab kholo', 'zoom in', 'zoom out', 'reset the zoom', 'make the text bigger', 'refresh this', 'refresh karo', 'peeche jao', 'new line');
   all(at(WEB), 'ctrl+shift+t', 'reopen the closed tab', 'Reopen the closed tab.', 'reopen closed tab', 'reopen the tab', 'reopen the last tab', 'open the tab I just closed', 'bring back the tab', 'bring that tab back', 'undo close tab', 'restore the closed tab', 'band kiya hua tab wapas kholo', 'tab wapas kholo');
   for (const x of [at(PAD), at(WORD), at(DIR), at(CODE), at()]) all(x, 'model', 'reopen the closed tab', 'undo close tab', 'tab wapas kholo'); all(at(WEB), 'model', 'last tab', 'duplicate this tab', 'open a new window', 'reopen it', 'bring it back');

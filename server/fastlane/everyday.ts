@@ -27,6 +27,12 @@ export function playerWords(t: string): PlayerAct | undefined {
   return undefined;
 }
 
+/** "New tab". A Notepad gets it as a new, empty document (ScreenControl.blank): which key its tabs take is not known for sure, and an older one has none. In Word and WordPad Ctrl+T moves the paragraph, in Excel it makes a table: never pressed there. */
+export function newTab(x: Ctx): Hit | undefined {
+  const front = (x.open.find((w) => !w.mine)?.app ?? '').toLowerCase().replace(/\.exe$/, ''); if (/^(winword|excel|powerpnt|wordpad)$/.test(front)) return undefined;
+  return act(front === 'notepad' ? [{ do: 'blank' }] : [{ do: 'keys', chord: 'ctrl+t' }], 'tab');
+}
+
 export function everyday(t: string, x: Ctx): Hit | undefined {
   const p = playerWords(t); if (p) return act([p], 'player');
   let m: RegExpExecArray | null = null; const R = (re: string): boolean => !!(m = new RegExp(`^(?:${re})$`).exec(t)), key = (chord: string, tag: string): Hit => act([{ do: 'keys', chord }], tag);
@@ -44,7 +50,7 @@ export function everyday(t: string, x: Ctx): Hit | undefined {
   if (web || pad || dir) {
     if (R(`(?:(?:go|switch|move|change) to |open |show )?(?:the )?next tab(?:oo)?|agla tab|agle tab (?:pe|par|me|mein) (?:jao|chalo)|tab (?:badlo|badal do|change ${KARO})|(?:switch|change) tabs?`)) return key('ctrl+tab', 'tab');
     if (R(`(?:(?:go|switch|move|change)(?: back)? to |open |show )?(?:the )?(?:previous|prev) tab(?:oo)?|(?:pichla|pichhla) tab|pichle tab (?:pe|par|me|mein) (?:jao|chalo)`)) return key('ctrl+shift+tab', 'tab');
-    if (R(`(?:ek )?(?:naya|nayi|nai) tab(?: (?:kholo|khol do|open ${KARO}|banao))?|new tab (?:kholo|khol do|open ${KARO})|(?:open )?(?:a |another )?new tab(?:oo|ber|er)`)) return key('ctrl+t', 'tab'); // "new tab" as the engines often write it
+    if (R(`(?:ek )?(?:naya|nayi|nai) tab(?: (?:kholo|khol do|open ${KARO}|banao))?|new tab (?:kholo|khol do|open ${KARO})|(?:open )?(?:a |another )?new tab(?:oo|ber|er)`)) return newTab(x); // "new tab" as the engines often write it
   }
   // Ctrl+Shift+T brings the last closed tab back in a browser, and means other things elsewhere.
   if (web && R(`(?:reopen|re-open|restore|bring back) (?:the |that |my )?(?:last closed |last |closed )?tab|open the tab i just closed|bring (?:the |that )tab back|undo (?:close|closing)(?: the)? tab|(?:band kiya hua |band hua )?tab (?:wapas|phir se) (?:kholo|khol do|lao|le aao)`)) return key('ctrl+shift+t', 'tab');
