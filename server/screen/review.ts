@@ -130,7 +130,7 @@ const PLAYER_NAMES: [PlayerWord, RegExp][] = [['play', /^(play|play video|resume
 export const playerName = (name: string): PlayerWord | undefined => { const n = norm(name).replace(/ ?\([a-z]\)$/i, ''); return PLAYER_NAMES.find(([, re]) => re.test(n))?.[0]; };
 const SAYS: Record<PlayerWord, RegExp> = { play: /\b(play|resume|continue|start|watch|unpause|run|chal\w*|baja\w*)\b/i, pause: /\b(paused?|stop|hold|roko|ruko|rok do)\b/i, mute: PLAYER.m!, unmute: PLAYER.m!, full: PLAYER.f!, window: PLAYER.f! };
 /** The same buttons on another site than YouTube, for the owner's own sentence about exactly that: no field, nothing that sends a form, every name of it a known one. */
-const plainPlayer = (f: Seen, p: Policy): boolean => { const w = f.labels.map(norm).filter(Boolean).map(playerName); return p.by === 'owner' && f.lane === 'desktop' && f.role === 'button' && /^https:/.test(f.url ?? '') && !!w[0] && w.every((x) => x === w[0]) && wants(SAYS[w[0]], p.ownerText); };
+const plainPlayer = (f: Seen, p: Policy): boolean => { const w = f.labels.map(norm).filter(Boolean).map((l) => (/\)$/.test(l) ? undefined : playerName(l))); return p.by === 'owner' && f.lane === 'desktop' && f.role === 'button' && /^https:/.test(f.url ?? '') && !!w[0] && w.every((x) => x === w[0]) && wants(SAYS[w[0]], p.ownerText); };
 /** What pressing this control would do. Same answer whether it is reached by name, by pixel, by Enter or by Space. */
 export function pressing(f: Seen): Verdict {
   const desk = f.lane === 'desktop', app = f.app.replace(/\.exe$/i, ''), web = !desk || !!f.url;
