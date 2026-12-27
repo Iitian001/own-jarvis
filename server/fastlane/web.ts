@@ -148,7 +148,7 @@ export class Web {
   async open(id: string, by: By): Promise<boolean> {
     const x = this.site(id); this.opened = undefined; if (!x) throw new Replan(`I do not know the site "${id}".`); if (await this.c.visit(looks(x), this.d.who(by))) return true;
     if (by !== 'owner') this.d.who(by).run.mark({ urls: [x.url] }); // a front page from our own list: whoever asked for it, it carries nothing
-    await this.act({ do: 'open', url: x.url, built: true }, by); this.opened = x.url; return false;
+    await this.act({ do: 'open', url: x.url, built: true, here: true }, by); this.opened = x.url; return false;
   }
   async close(id: string, by: By): Promise<string> {
     const x = this.site(id)!, r = await this.c.closeTab(looks(x), this.d.who(by)); if (r === 'closed') return `Closed ${x.name}.`;

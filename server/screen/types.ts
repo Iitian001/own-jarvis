@@ -10,7 +10,7 @@ export type Step =
   | { do: 'keys'; chord: string }
   | { do: 'scroll'; dy: number }
   /** built: the address comes from our own recipe code. No tool input or plan line can set it, and control.ts drops it once the run holds private or outside data. */
-  | { do: 'open'; url: string; built?: boolean }
+  | { do: 'open'; url: string; built?: boolean; /** go there in the tab in front when it is on that site already, or is an empty new one. Only for a built address. */ here?: boolean }
   | { do: 'app'; name: string }
   | { do: 'path'; path: string }
   | { do: 'focus'; windowId: string }

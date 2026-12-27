@@ -23,7 +23,7 @@ test('open YouTube, search, scroll, play the first, back, play the second, searc
   await ok('scroll down'); await ok('go to the top'); assert.match(await ok('play the first video'), /Doomsday trailer one/); assert.deepEqual(watched(r), ['watch realreal001'], 'the advertisement above it does not count');
   back(r, results); assert.match(await ok('open the second one'), /Doomsday trailer two/); assert.deepEqual(watched(r), ['watch realreal001', 'watch realreal002']);
   back(r, results); await ok('scroll down'); await ok('search for storm sounds instead'); assert.match(r.b.tab!.url, /search_query=storm%20sounds$/);
-  const n = r.b.tabs.length, front = r.b.tab!; assert.ok(r.b.tabs.filter((t) => /youtube/.test(t.url)).length > 1, 'as in real life, there are more YouTube tabs');
+  assert.equal(r.b.tabs.filter((t) => /youtube/.test(t.url)).length, 1, 'all of it in one YouTube tab'); r.b.add('https://www.youtube.com/watch?v=ownvideo001', 'Of the owner - YouTube', undefined, false); const n = r.b.tabs.length, front = r.b.tab!; // the owner has one more
   await ok('close the tab'); assert.equal(r.b.tabs.length, n - 1, 'one tab, not more'); assert.ok(!r.b.tabs.includes(front), 'the one in front'); assert.equal(r.asks.length, 0, 'no model was needed'); assert.deepEqual(r.d.effects, []);
 }));
 test('"the first video" is never a search for these words, and a video that is not there is not guessed', () => run(async (r) => {
