@@ -1,6 +1,6 @@
 # A small helper that picks a command or a button
 
-27 Dec 2026. Jarvis works without any of this. It is OFF until you turn it on.
+27 Dec 2026. Jarvis works without any of this. **Word matching of commands is ON by itself** (no download, no model, no time). The two models and all picks among buttons are OFF until you turn them on.
 
 ## What it does
 Most sentences are known by rules and are done at once. When no rule knows a sentence, Jarvis asks ChatGPT. The helper sits between the two: it may pick ONE command or ONE button that really exists. If it is unsure, slow or missing, ChatGPT is asked, as always.
@@ -12,12 +12,14 @@ Settings, Screen control, "When no rule knows a sentence":
 
 | Choice | What it is | You must download |
 |---|---|---|
-| Off | as always | nothing |
+| Off | every unknown sentence goes to ChatGPT | nothing |
 | Word matching | your words in any order, and usual names of pictures (gear, microphone, thumbs up). No model | nothing |
 | Jev | a small model that can only choose | 1.08 GB |
 | Local model | an ordinary small chat model (qwen3.5-4b) | 2.74 GB |
 
-With Jev and Local model, word matching goes first, because it takes no time.
+With Jev and Local model, word matching goes first, because it takes no time. The switch "Also for buttons" lets the helper pick a button too; it is off at first.
+
+Word matching alone never goes back a page (typed text could be lost) and never sets the full volume (it could hurt your ears), unless a rule knows your sentence.
 
 **Is it the real Jev?** No. The real Jev is made by the company TypeSafe and runs only on their computers. It can not be downloaded, and your words would leave the laptop. What we use:
 - `vllm-d3-lite` (0.8B): made by others, the same kind of model with the same way of asking. Not Jev. It is the one to try first, because it is the fastest usable one.
@@ -119,9 +121,19 @@ Sentences that a rule knows never reach a helper: 19 of 19 were the same with al
 
 Be careful with the word matching numbers. The same person wrote its word lists and the sentences. On a second set, written after the lists were done, it found 11 of 37 commands and 1 of 15 buttons, none wrong. The list of picture names was written after the real pages were read, so 21 is too good.
 
+**Word matching was made wider** after these numbers (the tables above show it before). It was tuned on the two old sets and on 163 sentences of our own, two thirds of them traps like "keep it down" or "put it on the desktop". The third set of 90 spoken sentences was written first and not used for tuning:
+
+| Set | Right before | Right after | Wrong before | Wrong after |
+|---|---|---|---|---|
+| First, 125 sentences, 85 with a right answer (tuned on) | 22 | 63 | 0 | 0 |
+| Second, 56 sentences, 37 with a right answer (tuned on) | 11 | 27 | 0 | 0 |
+| **Third, spoken, 90 sentences, 62 with a right answer** | 24 | 39 | 1 | 0 |
+
+Be careful with the third set too: the same person wrote it and the words. One wrong pick of it was seen by accident before the change ("video shuru se chala"), and its total was seen once in the middle. About 8000 other sentences from our tests and texts, which no rule knows, were tried as well; the few wrong picks among them were repaired. Try it yourself: `npx tsx tests/pick/words-count.ts count-spoken`.
+
 ## What we think
 - For buttons, which count most, the small Jev-like model is weak: when it must be sure, it finds fewer than one in five. When it need not be sure, it presses wrong things.
 - For commands it finds about half. That can save a trip to ChatGPT, if your laptop is fast enough.
 - The local model is slower than the Jev-like one and finds less. There is no reason to take it for this work.
 - When it is unsure, its time is lost, because ChatGPT is asked after that.
-- Word matching costs nothing and was never wrong. So the better way is to make word matching wider first, with sentences that you really said and that no rule knew.
+- Word matching costs nothing and picked one wrong command in all sets, before it was made wider. So word matching was made wider, and it is on for commands. It can grow further with sentences that you really said and that no rule knew.
