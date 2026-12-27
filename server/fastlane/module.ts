@@ -36,6 +36,7 @@ class Files {
   private list: { names: string[]; path: string }[] = []; private at = 0; private busy = false; /** something changed while looking */ private stale = false;
   get(): { names: string[]; path: string }[] { if (!this.busy && Date.now() - this.at > 60_000) void this.scan(); return this.list; }
   private folder: (name: string) => string | undefined; private learn: () => Promise<void>; private learned?: Promise<void>; constructor(folder: (name: string) => string | undefined, learn: () => Promise<void>) { this.folder = folder; this.learn = learn; }
+  async fresh(): Promise<void> { if (Date.now() - this.at > 1000) await this.scan(); }
   async scan(): Promise<void> {
     if (this.busy) { this.stale = true; return; } this.busy = true; this.at = Date.now(); await (this.learned ??= this.learn()); const dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => this.folder(d) ?? []); const out = new Map<string, { names: string[]; path: string }>();
     for (const d of new Set(dirs)) for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) { if (e.isDirectory() && !/^[.$]/.test(e.name) && out.size < 3000) { out.set(path.join(d, e.name), { names: [e.name], path: path.join(d, e.name) + path.sep }); continue; } if (!e.isFile() || !DOCS.test(e.name) || out.size > 3000) continue; const n = path.parse(e.name).name.replace(/[_\-.]+/g, ' ').trim(); if (n.length > 2) out.set(path.join(d, e.name), { names: [n, e.name], path: path.join(d, e.name) }); }
@@ -148,6 +149,8 @@ export default defineModule({
       }
       if (!queue && Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
       const side = await sides.prepare(o.text, context(), c!); if (side) { drop(); queue = here = undefined; } // one screen, split: sides.ts
+      // A file that another program saved a moment ago is not in the list yet: when "open …" finds nothing, the folders are read again before anybody says so.
+      if (!queue && !side && !here && /^(?:open|show) |\b(?:kholo|khol do|dikhao)$/.test(o.text.trim().toLowerCase().replace(/^(?:hey )?jarvis,? |[.!?]+$/g, '')) && !instant(o.text, context())) await files.fresh();
       const usual: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context());
       // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
       const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));

@@ -1,16 +1,17 @@
 /**
  * The stage held open, for trying sentences one by one without voice and film:
- *   npx tsx tests/stage/live.ts <file> --models=<folder> [--programs]      then add lines to the file: a sentence | :view | :shot <file> | :end
+ *   npx tsx tests/stage/live.ts <file> --models=<folder> [--programs] [--clean] [--setup=<chain>]      then add lines to the file: a sentence | :view | :shot <file> | :end
  * TESTS ONLY.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { builtPage } from '../ui/drive.ts';
+import { SETUP } from './apps.ts';
 import { nap } from './screen.ts';
 import { Stage } from './stage.ts';
 
 const arg = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3), file = process.argv[2]!;
-const page = builtPage(), s = await Stage.open({ models: arg('models')!, page, voices: path.join(path.dirname(file), 'voices'), programs: process.argv.includes('--programs'), size: [2040, 900] }); console.log('ready');
+const page = builtPage(), s = await Stage.open({ models: arg('models')!, page, voices: path.join(path.dirname(file), 'voices'), programs: process.argv.includes('--programs'), ...(process.argv.includes('--clean') ? { desk: true, silent: true } : {}), size: [2040, 900] }); if (arg('setup')) SETUP[arg('setup')!]?.(s.home); console.log('ready');
 for (let on = true, n = 0; on; await nap(60)) for (const l of fs.readFileSync(file, 'utf8').split('\n').slice(n, -1)) {
   n++;
   const [cmd, rest = ''] = l.startsWith(':') ? [l.split(' ')[0]!, l.slice(l.indexOf(' ') + 1)] : ['', l]; if (!l.trim()) continue;

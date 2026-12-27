@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import fastlane from '../../server/fastlane/module.ts';
 import { instant, windowNames, type Ctx } from '../../server/fastlane/grammar.ts';
@@ -13,7 +16,7 @@ import { autoAnswer, testApp } from '../helpers.ts';
 import { FakeDesk, type Ctl } from '../screen/fake-desk.ts';
 
 const win = (hwnd: string, app: string, title: string) => ({ hwnd, app, names: windowNames(app, title) }), XL = win('5', 'excel.exe', 'Book1 - Excel'), WORD = win('2', 'winword.exe', 'Letter - Word'), PAINT = win('6', 'mspaint.exe', 'Untitled - Paint'), PAD = win('1', 'notepad.exe', 'Untitled - Notepad');
-const at = (...open: Ctx['open']): Ctx => ({ apps: ['Notepad', 'Word', 'Excel', 'Paint'], open, people: () => [], files: [{ names: ['Goa'], path: 'C:\\Users\\Sam\\Documents\\Goa\\' }] });
+const at = (...open: Ctx['open']): Ctx => ({ apps: ['Notepad', 'Word', 'Excel', 'Paint'], open, people: () => [], files: [{ names: ['Goa'], path: 'C:\\Users\\Sam\\Documents\\Goa\\' }, ...['prices.xlsx', 'prices.txt', 'plan.docx'].map((f) => ({ names: [f.replace(/\..*/, ''), f], path: `C:\\Users\\Sam\\Documents\\${f}` }))] });
 const acts = (x: Ctx, s: string): string => { const h = instant(s, x); return h?.kind === 'do' ? h.acts.map((a) => Object.entries(a).filter(([k]) => k !== 'do').map(([k, v]) => (k === 'what' ? v : `${k}:${typeof v === 'object' ? JSON.stringify(v) : v}`)).join(',')).join(' | ') : 'model'; };
 
 test('orders for a whole table, several in one sentence', () => {
@@ -71,4 +74,11 @@ test('only a figure leaves the table: words that stand where the total should be
 test('Alt and F1 makes a chart without a question only in Excel, on the owner\'s own word for a chart', () => {
   const f = (app = 'excel.exe') => ({ ...nothing('desktop', app, 'Book1 - Excel') }), level = (by: By = 'owner', ownerText = 'make a chart', app?: string): string => review({ do: 'keys', chord: 'alt+f1' }, f(app), { ownerText, by, ownPort: 1 }).level;
   assert.equal(level(), 'go'); assert.equal(level('owner', 'iska chart banao'), 'go'); assert.equal(level('model'), 'ask'); assert.equal(level('owner', 'sort it by price'), 'ask'); assert.equal(level('owner', 'make a chart', 'winword.exe'), 'ask');
+});
+test('"the file prices" and "prices in Excel" can only be a file', () => {
+  assert.equal(acts(at(PAD), 'open the file plan'), 'path:C:\\Users\\Sam\\Documents\\plan.docx'); assert.equal(acts(at(PAD), 'open prices in Excel'), 'path:C:\\Users\\Sam\\Documents\\prices.xlsx'); assert.equal(acts(at(PAD), 'open prices with notepad'), 'path:C:\\Users\\Sam\\Documents\\prices.txt'); assert.equal(acts(at(PAD), 'open the file nothing'), 'model'); assert.equal((instant('open the file prices', at(PAD)) as { kind: string }).kind, 'which');
+});
+test('a file that another program saved a moment ago is known at once', async () => {
+  const docs = path.join(os.homedir(), 'Documents'), f = path.join(docs, 'late costs.xlsx'); fs.mkdirSync(docs, { recursive: true });
+  try { await on(true, (d) => { d.on1[f] = (x) => { x.win('excel.exe', 'late costs - Excel', []); }; }, async (r) => { await r.say('open the file late costs'); await new Promise((ok) => setTimeout(ok, 1100)); fs.writeFileSync(f, 'x'); const a = await r.say('Open the file late costs.'); assert.ok(a.ok, a.say); assert.ok(r.d.log.some((l) => l.includes('late costs.xlsx')), r.d.log.join()); }); } finally { fs.rmSync(f, { force: true }); }
 });
