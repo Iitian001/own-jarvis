@@ -40,7 +40,7 @@ class Truth {
 
 const dots = (work: string): string => { const d = path.join(work, 'dots'); fs.mkdirSync(d); return d; };
 /** Every real part of the server, with the stand-in for the Windows helper put into the screen part. */
-async function parts(hands: StageHands): Promise<JarvisModule[]> { const root = path.resolve(import.meta.dirname, '../../server'), out: JarvisModule[] = []; for (const d of fs.readdirSync(root).sort()) { const f = path.join(root, d, 'module.ts'); if (d === 'core' || !fs.existsSync(f)) continue; out.push(d === 'screen' ? screenModule({ hands: () => hands }) : ((await import(pathToFileURL(f).href)) as { default: JarvisModule }).default); } return out; }
+async function parts(hands: StageHands): Promise<JarvisModule[]> { const root = path.resolve(import.meta.dirname, '../../server'), out: JarvisModule[] = []; for (const d of fs.readdirSync(root).sort()) { const f = path.join(root, d, 'module.ts'); if (d === 'core' || !fs.existsSync(f)) continue; out.push(d === 'screen' ? screenModule({ hands: () => hands, clip: hands.clip }) : ((await import(pathToFileURL(f).href)) as { default: JarvisModule }).default); } return out; }
 /** The home folder of the pretend owner, as Windows would call it. */
 const HOME = 'C:\\Users\\Sam';
 /** The programs fill the desktop, as on a laptop; the rest of the screen belongs to Jarvis's window. Their small windows keep their own size. */

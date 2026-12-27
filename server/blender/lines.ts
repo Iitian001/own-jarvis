@@ -20,7 +20,7 @@ export type Line =
   /** one new thing, in its place, sized, turned (degrees) and coloured */ | { t: 'add'; shape: string; at: V3; size: V3; turn: V3; colour: string; surface: string; smooth: boolean }
   | { t: 'colour'; colour: string } | { t: 'surface'; surface: string } | { t: 'smooth'; on: boolean }
   | { t: 'show'; as: keyof typeof VIEW } | { t: 'choose'; kind: string; which: 'first' | 'last' }
-  | { t: 'mark'; what: keyof typeof WHAT; frame: number } | { t: 'spin'; frames: number; turns: number } | { t: 'frame'; n: number } | { t: 'length'; n: number }
+  | /** at the frame Blender stands on */ { t: 'mark'; what: keyof typeof WHAT } | { t: 'spin'; frames: number; turns: number } | { t: 'frame'; n: number } | { t: 'length'; n: number }
   | { t: 'lamp'; kind: keyof typeof LAMP; at: V3; turn: V3; strength: number; colour: string } | { t: 'brighter'; by: number } | { t: 'sky'; colour: string; strength: number }
   /** the camera goes where it sees everything */ | { t: 'camera'; from: V3 }
   | { t: 'faces'; side: string; how: keyof typeof FACE; by: number }
@@ -61,7 +61,7 @@ function body(l: Line): string[] {
     case 'smooth': only(l, ['on']); return [`[${polish('o', yes(l.on))} for o in ${MESH}]`];
     case 'show': only(l, ['as']); return [`[setattr(s.shading,'type','${of(VIEW, l.as, 'view')}') for a in C.screen.areas for s in a.spaces if s.type=='VIEW_3D']`];
     case 'choose': { only(l, ['kind', 'which']); const at = of({ first: '0', last: '-1' }, l.which, 'place'); return [HELP.o, `_l=[o for o in C.scene.objects if o.name.split('.')[0]=='${of(BASE, l.kind, 'kind')}' and o.visible_get()]`, '_l and [o.select_set(False) for o in C.selected_objects]', `_l and (_l[${at}].select_set(True),setattr(C.view_layer.objects,'active',_l[${at}]))`]; }
-    case 'mark': only(l, ['what', 'frame']); return [`C.scene.frame_set(${num(l.frame, 0, 10_000, true)})`, `[o.keyframe_insert('${of(WHAT, l.what, 'value')}') for o in C.selected_objects]`];
+    case 'mark': only(l, ['what']); return [`1/int(all([o.keyframe_insert('${of(WHAT, l.what, 'value')}') for o in C.selected_objects]))`]; // Blender says for each whether it took it; if not, the line ends here and there is no answer
     case 'spin': only(l, ['frames', 'turns']); return [`_e=${num(l.frames, 2, 10_000, true)}`, `[(o.keyframe_insert('rotation_euler',frame=1),setattr(o.rotation_euler,'z',o.rotation_euler.z+radians(360*${num(l.turns, -100, 100)})),o.keyframe_insert('rotation_euler',frame=_e)) for o in C.selected_objects]`, 'C.scene.frame_end=_e', 'C.scene.frame_set(1)'];
     case 'frame': only(l, ['n']); return [`C.scene.frame_set(${num(l.n, 0, 10_000, true)})`];
     case 'length': only(l, ['n']); return [`C.scene.frame_end=${num(l.n, 1, 10_000, true)}`];
@@ -91,11 +91,12 @@ const COUNT = ["_t=lambda:','.join(str(v) for v in (len(C.scene.objects),sum(len
 const SEE = ["_y=lambda:','.join('%.4f'%v for n in (C.scene.world.node_tree.nodes if C.scene.world and C.scene.world.node_tree else []) if n.type=='BACKGROUND' for v in n.inputs[0].default_value[:3])","_w=([a.spaces[1].type for a in C.screen.areas if a==C.area and len(a.spaces)>1]+['-'])[:1]+([a.spaces.active.shading.type for a in C.screen.areas if a.type=='VIEW_3D']+['-'])[:1]+([a.spaces.active.region_3d.view_perspective for a in C.screen.areas if a.type=='VIEW_3D']+['-'])[:1]", "_q=lambda o:(lambda n:[*n.inputs['Base Color'].default_value[:3],n.inputs['Metallic'].default_value,n.inputs['Roughness'].default_value] if n else [])(_n(o.active_material))"];
 const NEVER = /import|__|\bopen\b|exec|eval|compile|globals|getattr|subprocess|\bos\b|\bsys\b|socket|urllib|script|preferences|wm\.|\.remove|delete|quit|save|load|\\|\n|\r/;
 
+/** Undo: the console adds a step of its own after each line, but takes the last one away first when it has the same name ("Console Execute"). With our own step of that name right before it, each line is one step of its own, and one Ctrl+Z takes back one line. */
 /** The one text for these values. `id`: twelve letters made for this one line; the answer carries it. */
 export function render(l: Line, id: string): string {
   if (!/^[0-9a-f]{12}$/.test(id)) throw new Wrong('its number'); if (!l || typeof l !== 'object') throw new Wrong('no line'); l = JSON.parse(JSON.stringify(l)) as Line; /* plain values that cannot change between the look and the use */ const b = body(l), have = b.includes(HELP.n), quiet = l.t === 'look' || l.t === 'picture' || l.t === 'show' || l.t === 'frame';
   const tell = l.t === 'picture' ? [`bpy.app.timers.register(lambda:.2 if bpy.app.is_job_running('RENDER') else ${TELL(id)},first_interval=.4)`] : [TELL(id)];
-  const text = [...(have ? [] : [HELP.n]), H, ...COUNT, ...b, ...(quiet ? [] : ["bpy.ops.ed.undo_push(message='Jarvis')"]), ...SEE, ...tell].join(';'); if (NEVER.test(text) || !/^[\x20-\x7e]+$/.test(text)) throw new Wrong('something that never stands there'); return text;
+  const text = [...(have ? [] : [HELP.n]), H, ...COUNT, ...b, ...(quiet ? [] : ["bpy.ops.ed.undo_push(message='Console Execute')"]), ...SEE, ...tell].join(';'); if (NEVER.test(text) || !/^[\x20-\x7e]+$/.test(text)) throw new Wrong('something that never stands there'); return text;
 }
 
 /* ---------- the answer ---------- */
@@ -120,7 +121,7 @@ export function right(l: Line, s: Scene): true | string {
     case 'colour': return !solid.length ? none : solid.every((o) => dyed(o, l.colour)) || nope; case 'surface': return !solid.length ? none : solid.every((o) => fined(o, l.surface)) || nope;
     case 'smooth': return !mesh ? none : on.every((o) => o.type !== 'MESH' || o.smooth === l.on) || nope;
     case 'show': return s.view === VIEW[l.as] || nope; case 'choose': return (on.length === 1 && act?.chosen && act.name.split('.')[0] === BASE[l.kind]) || `I do not see any ${l.kind} in this scene.`;
-    case 'mark': return !on.length ? 'Nothing is selected in Blender.' : (s.frame === l.frame && on.every((o) => o.moves)) || nope; case 'spin': return !on.length ? 'Nothing is selected in Blender.' : (s.end === l.frames && on.every((o) => o.moves)) || nope;
+    case 'mark': return !on.length ? 'Nothing is selected in Blender.' : on.every((o) => o.moves) || nope; case 'spin': return !on.length ? 'Nothing is selected in Blender.' : (s.end === l.frames && on.every((o) => o.moves)) || nope;
     case 'frame': return s.frame === l.n || nope; case 'length': return s.end === l.n || nope; case 'lamp': return (more(0) === 1 && act?.type === 'LIGHT' && l.at.every((v, i) => near(act.at[i], v))) || nope;
     case 'brighter': return !s.things.some((o) => o.type === 'LIGHT') ? 'There is no light in this scene.' : more(2) !== 0 || nope; case 'sky': return !s.sky.length ? 'This scene has no background to colour.' : linear(HEX[l.colour]!).every((v, i) => near(s.sky[i], v)) || nope; case 'camera': return !s.things.some((o) => o.type === 'CAMERA') ? 'There is no camera in this scene.' : s.from === 'CAMERA' || nope;
     case 'faces': return act?.type !== 'MESH' ? none : more(1) > 0 || nope; case 'round': case 'mirror': case 'row': case 'thick': case 'soft': return !mesh ? none : more(3) > 0 || nope;
@@ -133,7 +134,7 @@ export function told(l: Line): string {
   const at = (v: V3): string => v.map((x) => +x.toFixed(2)).join(', ');
   switch (l.t) {
     case 'look': return 'look at the scene'; case 'add': return `add a ${l.surface === 'plain' ? '' : `${l.surface} `}${l.colour} ${l.shape} at ${at(l.at)}`; case 'colour': return `colour it ${l.colour}`; case 'surface': return `make it ${l.surface}`; case 'smooth': return l.on ? 'make it smooth' : 'make it flat'; case 'show': return `show it: ${l.as}`; case 'choose': return `choose the ${l.which} ${l.kind}`;
-    case 'mark': return `remember its ${l.what} at frame ${l.frame}`; case 'spin': return `turn it ${l.turns} times in ${l.frames} frames`; case 'frame': return `go to frame ${l.n}`; case 'length': return `end the animation at frame ${l.n}`; case 'lamp': return `add a ${l.colour} ${l.kind} light at ${at(l.at)}`; case 'brighter': return `light times ${l.by}`; case 'sky': return `${l.colour} background`; case 'camera': return 'put the camera where it sees everything';
+    case 'mark': return `remember its ${l.what} at this moment`; case 'spin': return `turn it ${l.turns} times in ${l.frames} frames`; case 'frame': return `go to frame ${l.n}`; case 'length': return `end the animation at frame ${l.n}`; case 'lamp': return `add a ${l.colour} ${l.kind} light at ${at(l.at)}`; case 'brighter': return `light times ${l.by}`; case 'sky': return `${l.colour} background`; case 'camera': return 'put the camera where it sees everything';
     case 'faces': return `${l.how} the ${l.side} side by ${l.by}`; case 'round': return 'round it off'; case 'mirror': return 'mirror it'; case 'row': return `${l.count} in a row`; case 'thick': return `make it ${l.by} thick`; case 'soft': return `soft edges, ${l.by}`; case 'apply': return 'apply its modifiers'; case 'hole': return 'cut it out of the other one'; case 'join': return 'join them'; case 'body': return l.kind === 'falls' ? 'let it fall' : 'let it stand firm'; case 'picture': return 'make a picture';
   }
 }

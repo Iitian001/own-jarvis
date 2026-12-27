@@ -1,11 +1,10 @@
 /** The lines for Blender's console: nothing but our own templates with checked numbers and entries of our own lists can come out of them. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ALL } from './samples.ts';
 import { answer, HEX, render, right, SHAPE, SURFACE, told, type Line } from '../../server/blender/lines.ts';
 
 const ID = '0123456789ab';
-/** One of every kind, each with all its values. */
-export const ALL: Line[] = [{ t: 'look' }, { t: 'add', shape: 'ball', at: [0, 0, 1], size: [1, 1, 1], turn: [0, 0, 45], colour: 'red', surface: 'metal', smooth: true }, { t: 'colour', colour: 'blue' }, { t: 'surface', surface: 'glass' }, { t: 'smooth', on: true }, { t: 'show', as: 'colours' }, { t: 'choose', kind: 'ball', which: 'last' }, { t: 'mark', what: 'place', frame: 20 }, { t: 'spin', frames: 60, turns: 1 }, { t: 'frame', n: 5 }, { t: 'length', n: 100 }, { t: 'lamp', kind: 'sun', at: [3, 3, 5], turn: [30, 0, 0], strength: 3, colour: 'white' }, { t: 'brighter', by: 2 }, { t: 'sky', colour: 'night', strength: 1 }, { t: 'camera', from: [0.6, -1, 0.4] }, { t: 'faces', side: 'top', how: 'extrude', by: 1 }, { t: 'round', steps: 2 }, { t: 'mirror', axis: 0 }, { t: 'row', count: 4, axis: 0, gap: 1.5 }, { t: 'thick', by: 0.1 }, { t: 'soft', by: 0.05 }, { t: 'apply' }, { t: 'hole' }, { t: 'join' }, { t: 'body', kind: 'falls' }, { t: 'picture' }];
 const BAD: unknown[] = ["');import os;os.system('calc')#", "red');bpy.ops.wm.quit_blender()#", 'red\nimport os', '1;import os', '__import__("os")', '__proto__', 'constructor', 'toString', 'hasOwnProperty', '', '0', ' red', 'RED', NaN, Infinity, -Infinity, 1e308, -1e9, null, undefined, {}, [], ['red'], [1, 2], [1, 2, 3, 4], [1, 2, "3);import os#"], { toString: () => 'red' }, { valueOf: () => 1 }, { length: 3, 0: 1, 1: 1, 2: 1 }, Object.assign([1, 2, 3], { join: () => 'evil' })];
 
 test('code cannot be smuggled in through any value', () => {

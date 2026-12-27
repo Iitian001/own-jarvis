@@ -1,6 +1,9 @@
 /** Orders for Blender: only Blender's own window gets them, every key belongs to the order, the picture has to say that a step worked, and whatever loses something asks first. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Line } from '../../server/blender/lines.ts';
+import type { Move } from '../../server/blender/moves.ts';
+import { ours } from '../../server/blender/rule.ts';
 import { drive, GRAVE, type Order } from '../../server/blender/seat.ts';
 import type { ModuleContext } from '../../server/core/module.ts';
 import fastlane from '../../server/fastlane/module.ts';
@@ -8,16 +11,17 @@ import { controlOf } from '../../server/screen/control.ts';
 import { screenModule } from '../../server/screen/module.ts';
 import { nothing, type Who } from '../../server/screen/types.ts';
 import { autoAnswer, testApp } from '../helpers.ts';
+import { ALL } from './samples.ts';
 import { PretendBlender } from './pretend-blender.ts';
 
-type Rig = { d: PretendBlender; few(on: boolean): void; asked: { title: string; preview: string }[]; say(s: string): Promise<{ ok: boolean; say: string }>; order(o: Order, by?: Who['by']): Promise<string> };
+type Rig = { d: PretendBlender; few(on: boolean): void; asked: { title: string; preview: string }[]; say(s: string): Promise<{ ok: boolean; say: string }>; order(o: Order, by?: Who['by'], origin?: string): Promise<string> };
 async function on(yes: Parameters<typeof autoAnswer>[1], f: (r: Rig) => Promise<void>, d = new PretendBlender()): Promise<void> {
   let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); c.clip = { read: async () => (d.paper === 'PICTURE' ? undefined : d.paper), write: async (t) => { d.paper = t; } }; ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run();
     await f({ d, few: (v) => { app.core.settings.ownerPatch({ asks: { few: v } }); }, get asked() { return asks as unknown as Rig['asked']; },
       say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; },
-      order: async (o, by = 'owner') => { const run = ctx.runs.create({ origin: 'owner', labels: [] } as never); return c.blend(o, { run, signal: new AbortController().signal, by, ownerText: 'x' } as never); } });
+      order: async (o, by = 'owner', origin = 'owner') => { const run = ctx.runs.create({ origin } as never); return c.blend(o, { run, signal: new AbortController().signal, by, ownerText: 'x' } as never); } });
   } finally { await app.close(); }
 }
 const up: Order = { title: 'move it up 2', done: 'Moved up by 2.', moves: [{ do: 'tool', key: 'g', then: ['z', '2', 'enter'], say: 'move it up 2', path: ['Object', 'Transform', 'Move'] }] };
@@ -65,13 +69,27 @@ test('numbers go out only when the tool has begun; and what the picture does not
 test('a key that is not on the list of the order is never pressed, and a list is used once', async () => {
   assert.equal(typeof drive, 'function'); await on(true, async ({ d, order, few }) => { few(true); await order(up); assert.deepEqual(d.things[0]!.at, [0, 0, 2]); assert.equal(d.keys.filter((k) => k === 'enter').length, 1); });
 });
-const dye: Order = { title: 'colour it red', done: 'It is red now.', moves: [{ do: 'line', line: { t: 'colour', colour: 'red' } }] };
-test('a line in Blender’s console: only our own text, always asked for as long as the gate has no rule for it, checked by Blender’s answer, and the clipboard comes back', async () => {
-  await on(true, async ({ d, order, asked, few }) => { few(true); d.paper = 'what the owner copied'; assert.equal(await order(dye), 'It is red now.'); assert.equal(asked.length, 1); assert.equal(d.ran.length, 1); assert.match(d.ran[0]!, /^_n=lambda m:/); assert.equal(d.paper, 'what the owner copied'); assert.deepEqual(d.things[0]!.colour, ['0.7454', '0.0052', '0.0052']); assert.equal(d.keys.at(-1), 'shift+f12', 'the timeline is back'); });
-  await on(false, async ({ d, order, few }) => { few(true); await assert.rejects(order(dye)); assert.deepEqual(d.ran, []); assert.deepEqual(d.keys, []); });
-  await on(true, async ({ d, order }) => { d.mute = true; d.paper = 'mine'; await assert.rejects(order(dye), /did not answer/); assert.equal(d.paper, 'mine'); });
-  await on(true, async ({ d, order }) => { d.paper = 'PICTURE'; await assert.rejects(order(dye), /clipboard/); assert.deepEqual(d.ran, []); assert.equal(d.paper, 'PICTURE'); });
-  await on(true, async ({ d, order }) => { d.before = (k) => { if (k === 'ctrl+v') d.touch(); }; d.paper = 'mine'; await assert.rejects(order(dye)); assert.deepEqual(d.ran, []); assert.equal(d.paper, 'mine'); });
-  await on(true, async ({ d, order }) => { await assert.rejects(order({ ...dye, moves: [{ do: 'line', line: { t: 'colour', colour: "red');import os#" } }] })); assert.deepEqual(d.ran, []); });
+const line = (l: Line, hand?: Move[]): Order => ({ title: 'a line', done: 'Done.', moves: [{ do: 'line', line: l, ...(hand ? { hand } : {}) }] }), dye = line({ t: 'colour', colour: 'red' }), bad = { t: 'colour', colour: "red');import os#" } as Line;
+test('a line in Blender’s console: our own text, checked by Blender’s answer, the clipboard and the timeline come back', async () => {
+  await on(false, async ({ d, order, asked, few }) => { few(true); d.paper = 'what the owner copied'; assert.equal(await order(dye), 'Done.'); assert.equal(asked.length, 0); assert.equal(d.ran.length, 1); assert.match(d.ran[0]!, /^_h=lambda s:/); assert.equal(d.paper, 'what the owner copied'); assert.deepEqual(d.things[0]!.colour, ['0.7454', '0.0052', '0.0052']); assert.equal(d.keys.at(-1), 'shift+f12', 'the timeline is back');
+    const n = d.keys.length; await order(dye); assert.deepEqual(d.keys.slice(n), ['shift+f4', 'shift+enter', 'ctrl+v', 'enter', 'shift+f12'], 'the second time the head of the console is known'); });
+  await on(false, async ({ d, order, few }) => { few(true); d.mute = true; d.paper = 'mine'; await assert.rejects(order(dye), /did not answer/); assert.equal(d.paper, 'mine'); });
+  await on(false, async ({ d, order, few }) => { few(true); d.before = (k) => { if (k === 'ctrl+v') d.touch(); }; d.paper = 'mine'; await assert.rejects(order(dye)); assert.equal(d.paper, 'mine', 'the owner came in the middle'); });
+});
+test('nothing is pasted unless Blender itself has shown that the console is open', async () => {
+  await on(false, async ({ d, order, few }) => { few(true); d.stuckKey = 'shift+f4'; await assert.rejects(order(dye), /Clear Line/); assert.deepEqual(d.ran, []); assert.ok(!d.keys.includes('ctrl+v')); });
+  await on(false, async ({ d, order, few }) => { few(true); await order(dye); d.stuckKey = 'shift+f4'; const n = d.ran.length, k = d.keys.length; await assert.rejects(order(dye)); assert.equal(d.ran.length, n, 'also when it was open once before'); assert.ok(!d.keys.slice(k).includes('ctrl+v')); });
+});
+test('a picture or files on the clipboard: the way with the hand if there is one, else it says so; the clipboard is not touched', async () => {
+  await on(false, async ({ d, order, few }) => { few(true); d.paper = 'PICTURE'; await assert.rejects(order(dye), /clipboard/); assert.deepEqual(d.keys, []); assert.equal(await order(line({ t: 'smooth', on: true }, [{ do: 'menu', path: ['Object', 'Shade Smooth'], see: 'name' }])), 'Done.'); assert.equal(d.things[0]!.smooth, true); assert.deepEqual(d.ran, []); assert.equal(d.paper, 'PICTURE'); });
+});
+test('which orders with lines ask: never the owner’s own with fewer questions; all others, and everything that is not surely ours', async () => {
+  const look = async (o: Order, few: boolean, who: { by?: Who['by']; origin?: string } = {}): Promise<{ asked: number; ran: number }> => { let r = { asked: 0, ran: 0 }; await on(false, async (x) => { x.few(few); await x.order(o, who.by, who.origin).catch(() => {}); r = { asked: x.asked.length, ran: x.d.ran.length }; }); return r; };
+  await on(false, async (x) => { x.few(true); for (const l of ALL) await x.order(line(l)).catch(() => {}); assert.equal(x.asked.length, 0); assert.ok(x.d.ran.length >= ALL.length); });
+  for (const l of ALL) assert.ok(ours(line(l), 'owner'), l.t); assert.deepEqual(await look(dye, false), { asked: 1, ran: 0 }, 'without the setting'); assert.deepEqual(await look(dye, true, { origin: 'schedule' }), { asked: 1, ran: 0 }, 'a schedule');
+  await on(true, async ({ d, order, few }) => { few(true); await assert.rejects(order(dye, 'model'), /Only you/); assert.deepEqual(d.ran, []); });
+  assert.equal(ours(line(bad), 'owner'), false); assert.equal(ours(dye, 'model'), false); assert.equal(ours({ ...dye, ask: { kind: 'delete', why: 'x' } }, 'owner'), false);
+  for (const o of [line(bad), { ...dye, moves: [...dye.moves, ...line(bad).moves] }, { ...dye, moves: [...dye.moves, { do: 'menu', path: ['File', 'Quit'] } as Move] }, { ...dye, ask: { kind: 'delete' as const, why: 'x' } }]) assert.deepEqual(await look(o, true), { asked: 1, ran: 0 }, JSON.stringify(o));
+  await on(true, async ({ d, order }) => { await assert.rejects(order(line(bad))); assert.deepEqual(d.ran, [], 'also a yes does not make it one of ours'); });
 });
 void nothing;

@@ -50,11 +50,11 @@ export class Hand {
 
   /** Opens the search under the pointer and types the name. Gives back only when the marked entry is exactly the one that was meant; Enter is not pressed yet. */
   async seek(path: string[], at: [number, number] = this.view): Promise<Pic> {
-    await this.aim(at); const y = Math.max(0, at[1] - Math.round(this.h * 0.12)); let before!: Pic, box: Rect | undefined, r!: Rect;
+    await this.aim(at); const y = Math.max(0, Math.min(at[1] - Math.round(this.h * 0.12), Math.round(this.h * 0.55))) /* near the lower edge it opens upwards */; let before!: Pic, box: Rect | undefined, r!: Rect;
     for (let n = 0; n < 3 && !box; n++) {
       if (n) { await this.s.tap(['esc']); await this.s.nap(250); } before = await this.s.shot(undefined, true); r = cut({ w: this.w, h: this.h }, [0, y - (y % 2), this.w, Math.round(this.h * 0.31) * 2]); const was = crop(before, r.map((v) => v / 2) as Rect); await this.s.tap(['f3']);
       // The search window is always twice as wide as high. Anything else that changed is not it: an older one that was just closing, for example.
-      for (const on = limit(2500); !box && on(); ) { await this.s.nap(30); const b = opened(was, await this.s.shot(r, true)); if (b && b[2] / b[3] > 1.7 && b[2] / b[3] < 2.3) box = twice(b); }
+      for (const on = limit(2500); !box && on(); ) { await this.s.nap(30); const b = opened(was, await this.s.shot(r, true)); if (b && b[2] / b[3] > 1.7 && b[2] / b[3] < 2.3) box = twice(b); else if (b && at[1] > this.h * 0.85 && b[2] / b[3] >= 2.3 && b[2] > this.w * 0.12) box = twice([b[0], b[1], b[2], Math.min(Math.round(b[2] / 1.98), r[3] / 2 - b[1])]); /* over the console, which is as dark as the search itself, only the upper part of it is seen as new; its height follows from its width */ }
     }
     if (!box) { await this.s.tap(['esc']); throw new Unseen('Blender’s search did not open.'); }
     await this.s.tap(spell(typed(path))); let why = '', ok = false, down = 0;
@@ -108,15 +108,21 @@ export class Hand {
 
   /* ---------- Blender's own console ---------- */
   /** The strip at the bottom, where the timeline is: it becomes the console for this order and then goes back. */ private get strip(): [number, number] { return [Math.round(this.w * 0.4), Math.round(this.h * 0.945)]; }
-  private console?: { was?: string }; /** what Blender said last */ scene?: Scene;
+  private console?: { was?: string; /** seen to be open; nothing is pasted before that */ open: boolean }; /** what Blender said last */ scene?: Scene;
+  /** Turns the strip into the console, and makes sure of it before anything is pasted. The first time Blender itself has to say so: its search, with the pointer over the strip, must show "Console ▸ Clear Line", which exists nowhere else; pressing it also empties the line. From then on the words in the head of the console are known, and one look at them is enough. */
+  private async openConsole(): Promise<void> {
+    const h2 = (v: number): number => Math.round(v / 2) * 2, head: Rect = [0, h2(this.h * 0.895), h2(this.w * 0.17), h2(this.h * 0.035)]; await this.aim(this.strip); const a = await this.s.shot(head); this.console = { open: false }; await this.s.tap(['shift+f4']);
+    const known = this.memory.get('console'); let now = a; for (const on = limit(900); on(); await this.s.nap(15)) { const n = await this.s.shot(head); if (known && changed(known.p, n, undefined, 90).n <= 3 && changed(a, n, undefined, 40).n > 30) { this.console.open = true; return; } if (!known && same(now, n) && changed(a, n, undefined, 40).n > 30) break; now = n; }
+    this.memory.delete('console'); await this.menu(['Console', 'Clear Line'], { at: this.strip }); this.console.open = true; await this.aim(this.strip);
+    let p = await this.s.shot(head); for (const on = limit(1200); on(); ) { await this.s.nap(40); const n = await this.s.shot(head); if (same(p, n)) break; p = n; } if (changed(a, p, undefined, 40).n > 30 && lines(grey(p), { strong: 60 }).length) this.memory.set('console', { at: this.strip, r: head, p });
+  }
   private async line(l: Line): Promise<void> {
-    const r: Rect = [Math.round(this.w * 0.1), Math.round(this.h * 0.925), Math.round(this.w * 0.5), Math.round(this.h * 0.035)]; await this.aim(this.strip);
-    if (!this.console) { const a = await this.s.shot(r, true); await this.s.tap(['shift+f4']); this.console = {}; for (const on = limit(700); on(); await this.s.nap(20)) if (changed(a, await this.s.shot(r, true), undefined, 24).share > 0.03) break; }
+    if (!this.console?.open) await this.openConsole(); if (!this.console?.open) throw new Unseen('Blender’s console did not open.'); await this.aim(this.strip);
     const ask = await this.s.paste(l); let s: Scene | undefined; for (const on = limit(l.t === 'picture' ? 300_000 : 15_000, 20); !s && on(); ) { await this.s.nap(l.t === 'picture' ? 80 : 12); s = await ask(); }
-    if (!s) throw new Unseen('Blender’s console did not answer, so I do not know whether it worked.', true); this.scene = s; this.console.was ??= s.was; const ok = right(l, s); if (ok !== true) throw new Unseen(ok, true); this.shown = s.view !== 'SOLID';
+    if (!s) throw new Unseen('Blender’s console did not answer, so I do not know whether it worked.', true); this.scene = s; this.console!.was ??= s.was; const ok = right(l, s); if (ok !== true) throw new Unseen(ok, true); this.shown = s.view !== 'SOLID';
   }
   /** The strip becomes again what it was. */
-  async shut(): Promise<void> { const c = this.console; if (!c) return; this.console = undefined; const k = BACK[c.was ?? 'DOPESHEET_EDITOR']; if (!k) return; await this.aim(this.strip); await this.s.tap([k]); await this.s.nap(30); await this.aim(this.view); }
+  async shut(): Promise<void> { const c = this.console; if (!c) return; this.console = undefined; if (!c.open) { await this.aim(this.strip); await this.s.tap([BACK['DOPESHEET_EDITOR']!]); await this.aim(this.view); return; } /* never seen as the console: nothing is pasted, the strip gets its usual timeline */ if (!c.was) { const ask = await this.s.paste({ t: 'look' }); for (const on = limit(1500, 20); !c.was && on(); await this.s.nap(12)) c.was = (await ask())?.was; } const k = BACK[c.was ?? '']; if (!k) return; await this.aim(this.strip); await this.s.tap([k]); await this.s.nap(30); await this.aim(this.view); }
 
   /** Does something move by itself? */
   async moving(): Promise<boolean> { const a = await this.s.shot(undefined, true); for (let i = 0; i < 4; i++) { await this.s.nap(120); if (changed(a, await this.s.shot(undefined, true), undefined, 60).n > 12) return true; } return false; }

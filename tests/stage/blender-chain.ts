@@ -33,5 +33,15 @@ const task = (what: string, ...steps: Step[]): Task => ({ what, setup, steps });
 export const BLEND: Record<string, Task> = {
   /** The first one: the plain orders. */
   blender: task('Blender by voice', open, moves('move it up 2', [0, 0, 2]), adds('add a ball', /^Sphere/), moves('move it to the right 3', [3, 0, 0]), smooth, paints('colour it red', 'E01010'), sizes('make it twice as big', 2), adds('add a cone', /^Cone/), moves('move it left 3', [-3, 0, 0]), paints('colour it yellow', 'F0C010'), looks('look through the camera', 'CAMERA'), picture(), saves('save it as first try', 'first try')),
+  /** For the film: a rocket at night over a planet, built, lit and rendered from spoken orders. All of it is in view of the camera at the end. */
+  blenderscene: task('A rocket at night', open, { say: 'delete the cube', settle: 5000, yes: true, right: (n) => is(!objs(n).some((o) => o.n === 'Cube'), 'the cube is still there') } as Step,
+    { say: 'build a rocket', settle: 12_000, right: (n, w) => is(objs(n).length === objs(w).length + 7 && has(act(n), 'F06010'), `there were ${objs(w).length} things, now ${objs(n).length}`) },
+    { say: 'show it with colours', settle: 8000, right: (n) => is(scene(n)?.view.sh === 'MATERIAL', `shown as ${scene(n)?.view.sh}`) },
+    adds('add a big blue ball', /^Sphere/, { hex: '1040E0', size: 2 }), moves('move it to the back 6', [0, 6, 0]), moves('move it to the left 5', [-5, 0, 0]),
+    adds('add a yellow donut', /^Torus/, { hex: 'F0C010' }), sizes('make it twice as big', 2), moves('move it down 1', [0, 0, -1]),
+    { say: 'make it metal', settle: 3000, right: (n) => is(act(n)?.mat?.metal === 1, tell(act(n))) },
+    { say: 'make the background dark blue', settle: 3000, right: (n) => is(lin('081050').every((v, i) => near(v, (scene(n) as unknown as { bg: number[] }).bg[i]!, 0.02)), `the background is ${JSON.stringify((scene(n) as unknown as { bg: number[] }).bg)}`) },
+    { say: 'make the light much brighter', settle: 3000, right: (n, w) => { const e = (x: Seen): number => Number((objs(x).find((o) => o.t === 'LIGHT') as unknown as { light: [string, number] } | undefined)?.light[1] ?? 0); return is(e(n) > e(w) * 1.5, `the light went from ${e(w)} to ${e(n)}`); } },
+    looks('point the camera at everything', 'CAMERA'), picture(), saves('save it as rocket', 'rocket')),
   blenderhindi: task('Blender in Hinglish', ...[open, adds('ek gola banao', /^Sphere/), moves('isko upar 2 karo', [0, 0, 2]), paints('isko laal karo', 'E01010'), adds('ek cube banao', /^Cube/), moves('daaye 3 le jao', [3, 0, 0]), sizes('isko bada karo', 1.5), looks('camera se dekho', 'CAMERA')].map((x) => ({ ...x, typed: true as const }))),
 };

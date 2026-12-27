@@ -19,6 +19,8 @@ const KEY: Record<string, string> = { enter: 'Return', return: 'Return', esc: 'E
 export const xkey = (k: string): string | undefined => { const n = k.trim().toLowerCase(); return KEY[n] ?? (/^f([1-9]|1\d|2[0-4])$/.test(n) ? n.toUpperCase() : /^[a-z0-9]$/.test(n) ? n : { '+': 'plus', '-': 'minus', '=': 'equal', ',': 'comma', '.': 'period', '/': 'slash', '(': 'parenleft', ')': 'parenright', '&': 'ampersand', _: 'underscore', '*': 'asterisk' }[n]); };
 
 const SYM: Record<string, number> = { enter: 0xff0d, return: 0xff0d, esc: 0xff1b, tab: 0xff09, backspace: 0xff08, delete: 0xffff, home: 0xff50, left: 0xff51, up: 0xff52, right: 0xff53, down: 0xff54, end: 0xff57, shift: 0xffe1, ctrl: 0xffe3, alt: 0xffe9 };
+/** X11's numbers for the keys of a chord. 0: there is no such key. */
+export const syms = (keys: string): number[] => keys.split('+').map((k) => { const n = k.trim().toLowerCase(), f = /^f(\d+)$/.exec(n), c = { space: ' ', period: '.', minus: '-', comma: ',' }[n] ?? n; return SYM[n] ?? (f ? 0xffbd + +f[1]! : c.length === 1 ? c.codePointAt(0)! : 0); });
 export class Screen {
   readonly name: string; readonly env: NodeJS.ProcessEnv; readonly size: readonly [number, number]; /** kept free at the right for Jarvis's own window; a maximised window stops there */ readonly side: number;
   /** the height of the taskbar, 0 without one */ low = 0;
@@ -67,7 +69,9 @@ export class Screen {
   /** False: there is no such key. */
   async chord(keys: string): Promise<boolean> { const k = keys.split('+').map(xkey); if (k.some((x) => !x)) return false; await this.tool('xdotool', ['key', '--clearmodifiers', k.join('+')]); return true; }
   /** The same without starting a program for it: hundreds of keys in a row, as the real helper sends them. */
-  async quick(keys: string): Promise<boolean> { const l = keys.split('+').map((k) => { const n = k.trim().toLowerCase(), f = /^f(\d+)$/.exec(n), c = { space: ' ', period: '.', minus: '-', comma: ',' }[n] ?? n; return SYM[n] ?? (f ? 0xffbd + +f[1]! : c.length === 1 ? c.codePointAt(0)! : 0); }); return (l.every(Boolean) && !!this.line && !this.line.gone && (await this.line.chord(l))) || this.chord(keys); }
+  async quick(keys: string): Promise<boolean> { const l = syms(keys); return (l.every(Boolean) && !!this.line && !this.line.gone && (await this.line.chord(l))) || this.chord(keys); }
+  /** What was copied on this screen. */
+  readonly clip = { read: (): Promise<string> => this.tool('xclip', ['-selection', 'clipboard', '-o']), write: (t: string): Promise<void> => new Promise((ok) => { const p = spawn('xclip', ['-selection', 'clipboard', '-i'], { env: this.env, stdio: ['pipe', 'ignore', 'ignore'] }); p.on('error', () => ok()); p.on('exit', () => ok()); p.stdin.on('error', () => {}); p.stdin.end(t); }) };
   async point(x: number, y: number): Promise<void> { if (this.line && !this.line.gone) await this.line.move(x, y); else await this.tool('xdotool', ['mousemove', String(x), String(y)]); }
   async type(text: string): Promise<void> { for (const [i, l] of text.split('\n').entries()) { if (i) await this.tool('xdotool', ['key', 'Return']); if (l && !(this.line && !this.line.gone && (await this.line.type(l)))) await this.tool('xdotool', ['type', '--clearmodifiers', '--delay', '14', '--', l], 5000 + l.length * 60); } }
 

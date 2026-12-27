@@ -18,6 +18,7 @@ import type { Rect } from './eyes.ts';
 import { Hand, Taken, Unseen, type Memory, type Seat } from './hand.ts';
 import { readJpeg } from './jpeg.ts';
 import { answer, render, type Line, type Scene } from './lines.ts';
+import { ours } from './rule.ts';
 import { BACK, script, told, type Move } from './moves.ts';
 
 /** One order. title: in plain words, for the question. done: what is said when all of it was seen to work. ask: something is lost by it, so the owner is always asked. */
@@ -35,8 +36,11 @@ const QUIET = new Set<string>(['Object|Convert|Mesh']);
 export const isBlender = (w: { app: string; path?: string }): boolean => /^blender(\.exe)?$/i.test(w.app) && (!w.path || /[\\/]blender(\.exe)?$/i.test(w.path));
 const MAIN = / - Blender( \d|$)|^Blender( \d[\d.]*)?( LTS)?$/, SIDE = /^Blender (File View|Render)$/;
 
+const FULL = 'Your clipboard holds a picture or files. I need it for a moment for this step in Blender and could not put them back. Copy some text first, then say it again.';
 export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
   if (who.by !== 'owner') throw new Refused('block', 'Only you can give orders in Blender like this.');
+  // The console needs the clipboard for a moment. A picture or files in it could not be put back: then the way with the hand, if this order has one.
+  let code = o.moves.some((m) => m.do === 'line'); if (code && (await rig.clip.read()) === undefined) { if (o.moves.some((m) => m.do === 'line' && !m.hand)) throw new Refused('now', FULL); o = { ...o, moves: o.moves.flatMap((m) => (m.do === 'line' ? m.hand! : [m])) }; code = false; }
   const { run, signal } = who, { desktop: d } = rig, wins = async (): Promise<{ front: number; windows: Win[] }> => (await d.windows()) as unknown as { front: number; windows: Win[] };
   const w = await wins(), all = w.windows.filter((x) => isBlender(x) && !SIDE.test(x.title)), main = all.find((x) => x.hwnd === w.front) ?? all.find((x) => MAIN.test(x.title)); if (!main) throw new Refused('now', 'Blender is not open. Say "open Blender" first.');
   const ctx = { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId };
@@ -47,14 +51,14 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
   const mine = (f: Found): boolean => isBlender({ app: f.app, ...(f.program?.path ? { path: f.program.path } : {}) }); if (!mine(first) || Number(first.ticket.windowId) !== main.hwnd) throw new Replan('Blender did not come to the front.');
   const judge = (s: Step, f: Found): boolean => { const v = review(s, f, rig.policy); if (v.level === 'block' || v.level === 'handoff') throw new Refused(v.level, v.why); if (f.mustAsk || (v.level === 'ask' && v.kind !== 'unclear')) throw new Refused('block', `I do not press ${s.do === 'keys' ? s.chord : 'that'} in Blender by myself.`); return v.level === 'go'; };
   let plain = true; for (const c of chords) plain = judge({ do: 'keys', chord: c }, first) && plain; if (lists.some((l) => l.click)) plain = judge({ do: 'press', at: { x: 1, y: 1 } }, { ...first, role: 'none', name: '', labels: [], opaque: true }) && plain;
-  const keys = o.moves.map((m, i) => `${i + 1}. ${told(m)}   [${lists[i]!.keys.map((l) => l.join(' ')).join(' | ')}]`), risky = grave(o), code = o.moves.some((m) => m.do === 'line') /* a line in Blender's console is code, though only from our own list: the gate asks for it until its rule for them says otherwise */, action = (): GateAction => ({
-    tool: 'blender', args: { order: o.title, moves: o.moves }, risk: risky || o.ask || code ? 2 : plain ? 1 : 2, kind: o.ask?.kind ?? (code ? 'shell' : risky ? 'unclear' : plain ? 'local' : 'unclear'), reversible: !risky, ...(!risky && !o.ask && !code ? { free: true as const } : {}),
+  const keys = o.moves.map((m, i) => `${i + 1}. ${told(m)}   [${lists[i]!.keys.map((l) => l.join(' ')).join(' | ')}]`), risky = grave(o), raw = code && !ours(o, who.by) /* text for Blender's console that is not surely our own: the gate treats it as code and always asks */, action = (): GateAction => ({
+    tool: 'blender', args: { order: o.title, moves: o.moves }, risk: risky || o.ask || code ? 2 : plain ? 1 : 2, kind: o.ask?.kind ?? (raw ? 'shell' : risky || code ? 'unclear' : plain ? 'local' : 'unclear'), reversible: !risky && !raw, ...(!risky && !o.ask && !raw ? { free: true as const } : {}),
     preview: [`Blender: ${o.title}`, ...(o.ask ? [o.ask.why] : []), 'These keys, and no others:', ...keys, 'Only in this window of Blender, and only this once. Esc twice stops it.'].join('\n'), steps: o.moves.map((m) => ({ text: told(m) })), binding: JSON.stringify([main.hwnd, main.path ?? '', o.title, lists.map((l) => [l.keys, !!l.click])]),
   });
   let used = false, at = 0;
   try { return await rig.gate.execute(action(), ctx, async () => {
     if (used) throw new Refused('block', 'This yes was used already.'); used = true; await fetch();
-    const kept = code ? await rig.clip.read() : ''; if (kept === undefined) throw new Refused('now', 'Your clipboard holds a picture or files. I need it for a moment for this step in Blender and could not put them back. Copy some text first, then say it again.');
+    const kept = code ? await rig.clip.read() : ''; if (kept === undefined) throw new Refused('now', FULL);
     const seat = new Keys(main, rig, who, wins, judge, mine), hand = new Hand(seat, () => {}, rig.memory);
     try {
       await hand.ready(o.moves[0]?.do === 'play');
@@ -62,7 +66,7 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
       return o.done;
     } catch (e) {
       await seat.back().catch(() => {}); if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
-      if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: Object.values(BACK).map((k) => [k]) }); await hand.shut().catch(() => {}); throw new Refused('now', e.message); } throw e;
+      if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: [['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] }); await hand.shut().catch(() => {}); throw new Refused('now', e.message); } throw e;
     } finally { if (code) await seat.putBack(kept).catch(() => {}); }
   }, { title: `${o.title[0]!.toUpperCase()}${o.title.slice(1)} in Blender?`, ttlMs: rig.ttlMs, recheck: async () => { await rig.quiet(signal); await fetch(); const now = (await wins()).windows.find((x) => x.hwnd === main.hwnd); if (!now || !isBlender(now)) throw new Replan('That window of Blender is gone.'); return action(); } }); } catch (e) {
     // A file with that name is there. Writing over it is a question of its own, never part of another order.
@@ -108,7 +112,7 @@ class Keys implements Seat {
   private mark = '';
   /** The text comes from lines.ts and from these values alone, and it is what stands on the clipboard at the moment of the key. */
   async paste(l: Line): Promise<() => Promise<Scene | undefined>> {
-    const id = randomBytes(6).toString('hex'), text = render(l, id); this.mark = id; await this.sure(); await this.rig.clip.write(text); if ((await this.rig.clip.read())?.trimEnd() !== text) throw new Refused('now', 'The clipboard was busy, so I stopped.'); await this.tap(['shift+enter', 'ctrl+v', 'enter']); return async () => answer(await this.rig.clip.read(), id);
+    const id = randomBytes(6).toString('hex'), text = render(l, id); this.mark = id; await this.sure(); await this.rig.clip.write(text); if ((await this.rig.clip.read())?.trimEnd() !== text) throw new Refused('now', 'The clipboard was busy, so I stopped.'); await this.tap(['shift+enter', 'ctrl+v', 'enter']) /* Shift+Enter: what the owner may have typed there is not mixed with it */; return async () => answer(await this.rig.clip.read(), id);
   }
   /** What the owner had copied comes back, unless something new was copied in the meantime. */
   async putBack(kept: string): Promise<void> { if (!this.mark) return; const now = await this.rig.clip.read(); if (now !== undefined && (now === '' || now.includes(this.mark))) await this.rig.clip.write(kept); }

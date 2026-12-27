@@ -12,7 +12,7 @@ export type Move =
   /** A number in the panel on the right. */ | { do: 'field'; name: string; value: string }
   /** Writes down a value at this moment of the animation: the name of the field in the panel, and what to type to find it. */ | { do: 'mark'; name: string }
   /** A colour in the panel on the right, as six letters. */ | { do: 'paint'; name: string; hex: string }
-  /** One of the lines in lines.ts, in Blender's own console, with Blender's answer. */ | { do: 'line'; line: Line }
+  /** One of the lines in lines.ts, in Blender's own console, with Blender's answer. */ | { do: 'line'; line: Line; /** the same with keys and the pointer, when the clipboard cannot be used */ hand?: Move[] }
   | { do: 'render' } | { do: 'save'; name: string; /** the owner said yes to writing over the file with this name */ over?: true };
 
 /** The key for one letter. Blender gets real keys, not text: letters that only exist as text do not reach it. Signs above the numbers are pressed with Shift, as on an English or Indian keyboard. */
@@ -36,7 +36,7 @@ export function script(m: Move): { keys: string[][]; click?: true } {
     case 'field': return { keys: [...panel(m.name), ['ctrl+a', ...spell(m.value), 'enter']] };
     case 'mark': return { keys: [...panel(m.name), ['i']] };
     case 'paint': return { keys: [...panel(m.name), ...panel('New'), ['enter'], ['enter'], ['enter'], ['ctrl+a', ...spell(m.hex), 'enter']] };
-    case 'line': return { keys: [['shift+f4'], ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] };
+    case 'line': return { keys: [['shift+f4'], ...search(['Console', 'Clear Line']), ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] };
     case 'render': return { keys: [...search(['Render', 'Render Image']), ['home']] };
     case 'save': return { keys: [...search(['File', 'Save As...']), ['ctrl+a', ...spell(m.name), 'enter']], click: true };
   }
