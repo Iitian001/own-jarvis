@@ -9,6 +9,7 @@ import { GateRefused } from '../core/gate.ts';
 import { HttpError } from '../core/http.ts';
 import { defineModule } from '../core/module.ts';
 import { instant, notPlan, type Ctx } from '../fastlane/grammar.ts';
+import { orders } from '../fastlane/orders.ts';
 import { splits } from '../fastlane/split.ts';
 import { webTasks } from '../fastlane/web-tasks.ts';
 import { command } from '../fastlane/text.ts';
@@ -93,7 +94,7 @@ create table protocol_runs(id text primary key, protocol_id text not null, start
       const h = hear(o.text, x, known(), tz());
       if (!h) {
         if (web) return undefined;
-        if (splits(o.text, x)) return undefined; // two sides of one screen: the fast lane starts them and remembers which window is where
+        if (splits(o.text, x) || orders(o.text, x)) return undefined; // two sides of one screen: the fast lane starts them and remembers which window is where
         const p = together(o.text, x);
         return p && go(p);
       }
