@@ -159,6 +159,9 @@ export class Job {
     return missed;
   }
 
+  /** Steps that a picker chose for a sentence (server/pick): judged like steps a model planned. */
+  async modelActions(acts: Act[]): Promise<undefined> { for (const a of acts) { this.signal.throwIfAborted(); await this.act(a, 'model'); } return undefined; }
+
   async act(a: Act, by: By): Promise<void> {
     this.signal.throwIfAborted();
     switch (a.do) {
