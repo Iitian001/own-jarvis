@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plain } from './plain.mjs';
 import { dataFolder } from './versions.mjs';
+import { reach, systemProxy } from './way.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), win = process.platform === 'win32', quick = process.argv.includes('--quick'), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let bad = 0; const good = (t) => console.log(`  works      ${t}`), no = (t, fix) => { bad++; console.log(`  PROBLEM    ${t}${fix ? `\n             What to do: ${fix}` : ''}`); }, note = (t) => console.log(`  note       ${t}`), head = (t) => console.log(`\n${t}`);
@@ -38,6 +39,14 @@ else {
 }
 try { const r = JSON.parse(fs.readFileSync(path.join(data, 'run.json'), 'utf8')); await fetch(`http://127.0.0.1:${r.port}/`, { signal: AbortSignal.timeout(3000) }); good('Jarvis is running right now'); } catch { note('Jarvis is not running right now'); }
 if (win) { const at = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean), have = [['Edge', 'Microsoft/Edge/Application/msedge.exe'], ['Chrome', 'Google/Chrome/Application/chrome.exe']].filter(([, f]) => at.some((d) => fs.existsSync(path.join(d, f)))).map(([n]) => n); if (have.length) good(`Browser found: ${have.join(' and ')}`); else no('Neither Edge nor Chrome was found.', 'Install one of them for the web versions of apps.'); }
+
+head('Internet');
+{
+  const proxy = systemProxy(); if (proxy) note('This network uses a proxy, and Jarvis uses it too (the one Windows has under Settings, Network, Proxy). Only mail does not go through it.');
+  if (win && reg('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings', 'AutoConfigURL')) note('Windows gets its proxy from a script here. Jarvis cannot read such a script. If ChatGPT cannot be reached below, use another network.');
+  const all = await Promise.all([['ChatGPT', 'https://api.openai.com/v1/models'], ['GitHub, for updates', 'https://github.com'], ['The packages, for updates', 'https://registry.npmjs.org/tsx']].map(async ([name, url]) => [name, await reach(url, proxy)]));
+  if (all.every(([, why]) => why) && new Set(all.map(([, why]) => why)).size === 1) no('Nothing on the internet can be reached.', all[0][1]); else for (const [name, why] of all) if (why) no(`${name}: cannot be reached.`, why); else good(`${name}: can be reached`);
+}
 
 head('Start');
 if (win) {

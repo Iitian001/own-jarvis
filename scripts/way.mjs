@@ -1,5 +1,5 @@
 // The way to the internet: which proxy this laptop uses, and one plain sentence for what went wrong. Plain Node, no packages.
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 
 const KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
 /** What Windows has under Settings, Network, Proxy (the answer of "reg query"). The browser uses the same. null = no proxy. */
@@ -19,6 +19,12 @@ export const wayEnv = (p = systemProxy()) => (p ? { HTTPS_PROXY: p.url, HTTP_PRO
 
 /** For the server (server/core/way.ts): Node's own fetch then goes through the proxy too. Read again at every start of the server. */
 export const serverWay = (p = systemProxy()) => (p ? { ...wayEnv(p), NODE_USE_ENV_PROXY: '1', JARVIS_PROXY: p.url, JARVIS_NO_PROXY: [...HERE, ...p.no].join(',') } : {});
+
+/** Can this address be reached, the way the server would do it? '' = yes, else one sentence. Sends nothing but the question itself; any real answer counts, also "no such page". */
+export const reach = (url, p = systemProxy()) => new Promise((done) => {
+  const code = "fetch(process.argv[1],{method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(12000)}).then((r)=>{if(r.status===407||r.status===511)throw Error('proxy auth 407');process.exit(0)}).catch((e)=>{for(let x=e;x;x=x.cause)console.log(x.code??'',x.message);process.exit(1)})";
+  execFile(process.execPath, ['-e', code, url], { env: { ...process.env, ...serverWay(p), NODE_NO_WARNINGS: '1' }, windowsHide: true, timeout: 20_000, encoding: 'utf8' }, (e, out) => done(e ? netWords(out || 'timed out') ?? 'It did not answer in the right way.' : ''));
+});
 
 /** One plain sentence for an error of git, npm or Node, or undefined when the network is not the reason. */
 export function netWords(e) {
