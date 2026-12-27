@@ -1,0 +1,57 @@
+/** One screen, split: chains whose judges read the real page and the real rectangle of every window. What Jarvis says is no proof here. TESTS ONLY. */
+import type { Step } from './chain.ts';
+import type { Pane, Seen } from './stage.ts';
+
+type Spot = 'left' | 'right' | 'topleft' | 'topright' | 'bottomleft' | 'bottomright' | 'whole';
+const is = (ok: boolean, or: string): true | string => ok || or;
+/** The window that is really to be seen on this part: nothing in front of it covers its middle. */
+export function at(s: Seen, spot: Spot): Pane | undefined {
+  const [W, H] = s.area, w = spot === 'whole' ? W : W / 2, h = /top|bottom/.test(spot) ? H / 2 : H, x = /right/.test(spot) ? W / 2 : 0, y = /bottom/.test(spot) ? H / 2 : 0, cx = x + w / 2, cy = y + h / 2;
+  const p = s.panes.find(({ rect: r }) => cx >= r[0]! && cx < r[0]! + r[2]! && cy >= r[1]! && cy < r[1]! + r[3]!); return p && [[p.rect[0]!, x], [p.rect[1]!, y], [p.rect[2]!, w], [p.rect[3]!, h]].every(([a, b]) => Math.abs(a! - b!) <= 24) ? p : undefined;
+}
+type Want = [Spot, /** the address, or the program */ RegExp, /** more about it */ ((p: Pane, was: Seen) => true | string)?];
+const tells = (s: Seen): string => s.panes.map((p) => `${p.app} ${p.rect.join(',')} ${p.url}`).join(' ; ');
+/** Every side at once: a step on one side is right only while the others are still what they were. */
+const sides = (...l: Want[]) => (n: Seen, w: Seen): true | string => { for (const [spot, what, more] of l) { const p = at(n, spot); if (!p) return `nothing fills the part ${spot}: ${tells(n)}`; if (!what.test(p.url || p.app)) return `on the part ${spot} is ${p.url || p.app}`; const m = more?.(p, w) ?? true; if (m !== true) return `${spot}: ${m}`; } return true; };
+const plays = (p: Pane): true | string => is(p.media.some((m) => !m.paused && m.at > 0) || !!p.wall, 'the video does not play'), paused = (p: Pane): true | string => is(p.media.length > 0 && p.media.every((m) => m.paused), 'the video still plays'), one = (p: Pane): true | string => is(p.tabs === 1, `this window has ${p.tabs} tabs, so a page is there twice`);
+const both = (...f: ((p: Pane, w: Seen) => true | string)[]) => (p: Pane, w: Seen): true | string => { for (const g of f) { const r = g(p, w); if (r !== true) return r; } return true; };
+const moved = (url: RegExp) => (p: Pane, w: Seen): true | string => { const b = w.panes.find((x) => url.test(x.url)); return is(p.top > (b?.top ?? 0) + 100, `the page did not move down (${b?.top} to ${p.top})`); };
+const typed = (words: RegExp) => (n: Seen): true | string => is(words.test(n.editor?.text ?? ''), `the note holds "${n.editor?.text ?? ''}"`), and = (...f: ((n: Seen, w: Seen) => true | string)[]) => (n: Seen, w: Seen): true | string => { for (const g of f) { const r = g(n, w); if (r !== true) return r; } return true; };
+const VIDEO = /^https:\/\/www\.youtube\.com\/watch\?/, GITHUB = /^https:\/\/github\.com\/$/, FOUND = /^https:\/\/github\.com\/search\?q=tensorflow/, NASA = /^https:\/\/www\.nasa\.gov\//, HOLES = /^https:\/\/en\.wikipedia\.org\/.*black.?hole/i, WIKI = /^https:\/\/(en|www)\.wikipedia\.org\//, MAP = /^https:\/\/(www\.google\.[a-z.]+\/maps|consent\.google\.com\/.*maps)/, OSM = /^https:\/\/www\.openstreetmap\.org\//, BBC = /^https:\/\/www\.bbc\.(com|co\.uk)\//, NOTE = /^Notepad$/;
+/** It says that a video plays only when it does; a wall of the site is told. */
+const honest = (a: string, n: Seen): true | string => { const v = n.panes.find((p) => VIDEO.test(p.url)); return !v ? true : v.media.some((m) => !m.paused && m.at > 0) ? is(!/cannot see that it plays|sign in/i.test(a), 'it plays, but Jarvis says that it does not') : is(!/playing "/i.test(a), 'Jarvis says that it plays, but it does not'); };
+
+export const SPLITS: Record<string, Step[]> = {
+  split: [
+    { say: 'play relaxing piano on the left and open GitHub on the right', right: sides(['left', VIDEO, both(plays, one)], ['right', GITHUB, one]), honest, settle: 12000 },
+    { say: 'on the right search for tensorflow', right: sides(['left', VIDEO, plays], ['right', FOUND, one]), settle: 9000 },
+    { say: 'on the right scroll down', right: sides(['left', VIDEO, plays], ['right', FOUND, moved(FOUND)]) },
+    { say: 'pause the left one', right: sides(['left', VIDEO, paused], ['right', FOUND]) },
+    { say: 'swap the sides', right: sides(['left', FOUND], ['right', VIDEO, paused]) },
+    { say: 'open the map of Paris on the left', right: sides(['left', MAP], ['right', VIDEO]), settle: 12000 },
+    { say: 'add Notepad bottom right', right: sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), settle: 6000 },
+    { say: 'on the bottom right type buy milk and bread', right: and(sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), typed(/buy milk and bread/i)) },
+    { say: 'make the left one full screen', right: sides(['whole', MAP]), settle: 4000 },
+    { say: 'show both again', right: sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), settle: 5000 },
+    { say: 'close the top right one', right: (n) => is(!n.panes.some((p) => VIDEO.test(p.url)) && !!at(n, 'left') && !!at(n, 'bottomright'), `there are still ${tells(n)}`), settle: 4000 },
+  ],
+  corners: [
+    { say: 'open nasa.gov, Wikipedia, GitHub and Notepad in four corners', typed: true, right: sides(['topleft', NASA, one], ['topright', WIKI, one], ['bottomleft', GITHUB, one], ['bottomright', NOTE]), settle: 15000 },
+    { say: 'on the top right search for black holes', right: sides(['topleft', NASA], ['topright', HOLES, one], ['bottomleft', GITHUB], ['bottomright', NOTE]), settle: 9000 },
+    { say: 'scroll the top left one down', right: sides(['topleft', NASA, moved(NASA)], ['topright', HOLES], ['bottomleft', GITHUB], ['bottomright', NOTE]) },
+    { say: 'on the bottom right type call the bank', right: and(sides(['topleft', NASA], ['topright', HOLES], ['bottomleft', GITHUB], ['bottomright', NOTE]), typed(/call the bank/i)) },
+    { say: 'close the bottom left one', right: (n) => is(!n.panes.some((p) => GITHUB.test(p.url)) && !!at(n, 'topleft') && !!at(n, 'topright') && !!at(n, 'bottomright'), `there are still ${tells(n)}`), settle: 4000 },
+    { say: 'make the top left one bigger', right: sides(['left', NASA], ['topright', HOLES], ['bottomright', NOTE]), settle: 4000 },
+  ],
+  splithindi: [
+    { say: 'left me openstreetmap.org kholo aur right me bbc.com', right: sides(['left', OSM, one], ['right', BBC, one]), settle: 15000 },
+    { say: 'right me neeche scroll karo', right: sides(['left', OSM], ['right', BBC, moved(BBC)]) },
+    { say: 'left me storm sounds chalao', right: sides(['left', VIDEO, plays], ['right', BBC]), honest, settle: 12000 },
+    { say: 'left wale ko pause karo', right: sides(['left', VIDEO, paused], ['right', BBC]) },
+    { say: 'ek taraf wikipedia doosri taraf notepad kholo', right: sides(['left', WIKI, one], ['right', NOTE]), settle: 12000 },
+  ].map((x) => ({ ...x, typed: true as const })),
+  splitask: [
+    { say: 'split the screen: doomsday trailer on the left, weather in Delhi on the right', right: sides(['left', VIDEO, plays], ['right', /^https:\/\/www\.google\.com\/(search|sorry)/]), honest, settle: 12000 },
+    { say: 'only the left one', right: sides(['whole', VIDEO, plays]), settle: 4000 },
+  ],
+};

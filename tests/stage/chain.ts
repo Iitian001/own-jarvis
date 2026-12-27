@@ -10,6 +10,7 @@ import path from 'node:path';
 import { builtPage } from '../ui/drive.ts';
 import { Film } from './film.ts';
 import { missing, nap } from './screen.ts';
+import { SPLITS } from './split.ts';
 import { Stage, type PageEvent, type Seen } from './stage.ts';
 
 /** `right` gets the real page after and before the step: true, or what is wrong. */
@@ -41,6 +42,7 @@ const pause = (say: string): Step => ({ say, right: (n, w) => is(n.url === w.url
 const asked = (s: Seen, q: string): boolean => s.query.trim().toLowerCase() === q;
 const zoom = (say: string, to: (now: number, was: number) => boolean): Step => ({ say, right: (n, w) => is(n.url === w.url && to(n.zoom, w.zoom), `the zoom went from ${w.zoom} to ${n.zoom} percent`) });
 export const CHAINS: Record<string, Step[]> = {
+  ...SPLITS,
   short: [openYoutube, search('doomsday trailer'), down, top],
   owner: [openYoutube, search('doomsday trailer'), down, top, video('play the first video', 1), back(), video('open the second one', 2), back(), { ...search('storm sounds'), say: 'search for storm sounds instead' }, closeTab],
   youtube: [openYoutube, search('doomsday trailer'), down, { ...down, say: 'scroll down more' }, up, top, video('play the first video', 1), back(), search('relaxing piano'), closeTab],
