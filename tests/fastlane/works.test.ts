@@ -146,3 +146,8 @@ test('Word makes capitals by itself: what was heard as "dear ravi" and stands th
   await on(false, page(caps), async (r) => { const t = Date.now(), a = await r.say('type dear ravi we meet on sunday'); assert.ok(a.ok, a.say); assert.equal(r.d.front!.ctl[0]!.value, 'Dear ravi we meet on Sunday'); assert.ok(Date.now() - t < 1200, 'at once'); });
   for (const bad of [(s: string) => s.toUpperCase(), (s: string) => s.replace('ravi', 'rani'), (s: string) => s.replace('Leh', 'leh')]) await on(false, page(bad), async (r) => { const a = await r.say('type dear ravi see you in Leh'); assert.ok(!a.ok, r.d.front!.ctl[0]!.value); });
 });
+test('a colour in Paint that is picked without the screen telling it: the house is filled all the same and the answer is honest; a picker that says "not chosen" fills nothing', async () => {
+  const mute = (d: FakeDesk): void => { paint(d); const c = d.front!.ctl.find((x) => x.name === 'Red')!; c.still = true; c.on = () => {}; };
+  await on(false, mute, async (r) => { const a = await r.say('draw a house and colour it red'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.log.filter((x) => /^press (Red|Fill)|^drag/.test(x)).slice(-3), ['press Red', 'press Fill', 'drag Canvas > Canvas']); assert.match(a.say, /does not tell me/); });
+  await on(false, (d) => { mute(d); const l = d.front!.ctl; l.find((x) => x.name === 'Red')!.state = 'off'; l.find((x) => x.name === 'Yellow')!.state = 'on'; }, async (r) => { const a = await r.say('colour it red'); assert.ok(!a.ok); assert.ok(!r.d.log.some((x) => /^drag/.test(x)), r.d.log.join()); });
+});
