@@ -169,6 +169,7 @@ export default defineModule({
         const back = last.was && instant(o.text, context()), was = last.was; if (was && back && back.kind === 'do' && back.acts.length === 1 && back.acts[0]!.do === 'keys' && back.acts[0]!.chord === 'ctrl+z' && (await c!.untouched())) { drop(); return inTurn(['undo that', was], o, ms); }
         const fix = corrected(o.text, last.act, context()); if (fix) { drop(); await windows(); const undo = fix.undo && /^excel/i.test(wins.find((w) => !w.mine)?.app ?? '') && (await c!.untouched()); const old = last.act, r = await inTurn([...(undo ? ['undo that'] : []), fix.text], o, ms); if (undo && r.handled && r.ok && last && old.do === 'office' && old.act === 'cell') last.was = `put ${old.text} in ${old.cell} in Excel`; return r; } // something of the owner came in between: then nothing is taken back, and writing over a full cell asks as always
       }
+      if (!o.one) last = undefined; // an order came in between, also one that was not understood: "no, 35" is about that one, and never puts an older one right
       if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       // "Open A, search for B, open the third picture and download it as C": every piece is an order a rule knows.
