@@ -56,7 +56,8 @@ export function cutForm(raw: string, l: Look): { items: Item[]; /** what the pag
       const end = words[j0 + n - 1]!.end, name = raw.slice(words[j0]!.at, end).replace(/[:=]+$/, ''); if (/[,;]/.test(name)) continue; const s = called(name, list.filter((x) => (x.how !== 'tick') && !taken(x)), !strong || long); if (!s) continue;
       const from = end + (IS.exec(raw.slice(end))?.[0].length ?? 0); if (last && !last.text) last.text = tidy(raw.slice(last.from, words[i]!.at)); out.push({ s, from, text: '' }); ticks = undefined; i = j0 + n - 1; break;
     }
-    if (strong && ticks !== undefined && out.at(-1) === last && !lone.some((o) => o.s.name === few(plain(seg)))) { lost.push(seg.replace(TICK, '')); const to = words[i]!.at + (stop?.index ?? part.length); while (i + 1 < words.length && words[i + 1]!.end <= to) i++; }
+    // Words that no field takes: after a choice nothing before them is still open, so they are told, not dropped.
+    if (strong && (ticks !== undefined || (last ? !!last.text : lone.length > 0)) && out.at(-1) === last && !lone.some((o) => o.s.name === few(plain(seg)))) { lost.push(seg.replace(TICK, '')); const to = words[i]!.at + (stop?.index ?? part.length); while (i + 1 < words.length && words[i + 1]!.end <= to) i++; }
   }
   const z = out.at(-1); if (z && !z.text) z.text = tidy(raw.slice(z.from)); return { lost, items: [...out.filter((o) => o.text).map((o): Item => (o.s.how === 'date' ? { c: o.s.c, text: o.text, how: 'date', parts: o.s.parts! } : { c: o.s.c, text: o.text, how: o.s.how as 'write' })), ...lone.map(({ s, on }): Item => ({ c: s.c, text: s.name, how: 'tick', on }))] };
 }

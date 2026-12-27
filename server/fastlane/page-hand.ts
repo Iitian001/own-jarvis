@@ -9,6 +9,7 @@ import { answerWords, formRest, mailText, pageWords, type PageAct, type Part, ty
 import { labelOf, pictures, reading, resolve, rollTo, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
 import { pick } from './text.ts';
 import { barOf } from './any-player.ts';
+import { LongPage } from './long-page.ts';
 import { page, Unsure } from './web.ts';
 
 /** What a job lends for this: its look, its steps and its labels. */
@@ -21,7 +22,7 @@ const USUAL = /^(?:your |full |first |last )?(?:name|e-?mail|message|subject|pho
 const spoken = (text: string, name: string): string => (/\b(?:sur|first |last |full |your )?name\b/i.test(name) && !/[@\d]/.test(text) ? text.replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase()) : /message|comment|note|feedback/i.test(name) ? text.replace(/^\p{Ll}/u, (x) => x.toUpperCase()) : text);
 
 export class PageHand {
-  private last?: { ref: string; name: string }; private open?: Open; private asked?: { l: Look; at: number }; private stood?: string; private ear = false;
+  private last?: { ref: string; name: string }; private open?: Open; private asked?: { l: Look; at: number }; private stood?: string; private ear = false; /** the page in front, when it goes on below the window */ private far?: LongPage;
   /** Is this sentence about the page in front? Only when the page has what it names, or when the words can mean nothing else. */
   async wish(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }, look: () => Promise<Look | undefined>, other: boolean): Promise<PageAct | undefined> {
     const q = this.open?.conversation === o.conversationId && this.open.until > Date.now() ? this.open : undefined; this.open = undefined;
@@ -29,7 +30,7 @@ export class PageHand {
     if (!a || !CAN.has(a.act) || (other && !a.sure)) return undefined; if (o.source === 'voice') a = heard(a);
     const slot = NEEDS[a.act], s = slot ? (a as never as Record<string, Spot>)[slot]! : undefined, usual = a.act === 'form' || (a.act === 'fill' && USUAL.test(s!.name ?? ''));
     for (const end = Date.now() + (usual ? 900 : 0); ; ) {
-      const l = await look(); if (!l?.url || !BROWSERS.test(l.app)) return undefined; this.asked = { l, at: Date.now() }; this.stood ??= l.url;
+      const now = await look(); if (!now?.url || !BROWSERS.test(now.app)) return undefined; this.asked = { l: now, at: Date.now() }; if (this.far?.url !== now.url) this.far = undefined; else this.far!.see(now); const l = this.far?.whole() ?? now; this.stood ??= l.url;
       const f = a.act === 'form' && !(a.rest && cutForm(a.rest, l).items.length) ? a.parts.map((p) => resolve(l, p.into, 'form')).find((x) => !('none' in x)) ?? { none: true } : a.act === 'fix' ? (a.pairs.some((p) => fieldOf(p.name, p.text, l)) || (a.ticks ?? []).some((t) => 'hit' in resolve(l, { name: t.name }, 'tick')) ? { hit: true } : { none: true }) : a.act === 'choose' ? (this.options(l, a.option).length || combos(l, a.from).length ? { hit: true } : { none: true }) : s ? resolve(l, s, a.act, this.last) : { hit: true };
       if (!('none' in f) || (a.act === 'play' && s && below(s) && !pictures(page(l).all).length)) return a; if (Date.now() >= end) return a.sure || more ? a : undefined; await sleep(80, o.signal);
     }
@@ -38,7 +39,13 @@ export class PageHand {
   private async find(r: Reach, s: Spot, want: Want, wait = WAIT): Promise<{ c: Control; l: Look }> {
     let l = this.asked && Date.now() - this.asked.at < 250 ? this.asked.l : await r.look(), f: Found; this.asked = undefined;
     for (const end = Date.now() + wait; ; ) { f = resolve(l, s, want, this.last); if (!('none' in f) || Date.now() > end) break; await sleep(60, r.signal); l = await r.look(); }
-    r.mark(l); if ('hit' in f) return { c: f.hit, l }; if ('many' in f) throw new Many(said(s), f.many.map((m) => m.near)); throw new Unsure(`I do not see ${said(s)} on this page.`);
+    r.mark(l); if ('hit' in f) return { c: f.hit, l };
+    if ('none' in f && FURTHER.test(want) && (s.name || s.nth)) { const x = await this.further(r, l, (w) => { const g = resolve(w, s, want, this.last); return 'hit' in g ? g.hit : undefined; }); if (x) return x; }
+    if ('many' in f) throw new Many(said(s), f.many.map((m) => m.near)); throw new Unsure(`I do not see ${said(s)} on this page.`);
+  }
+  /** Not on the screen: it can stand further down or up on the same page. Looked for there, and brought into view. */
+  private async further(r: Reach, l: Look, which: (whole: Look) => Control | undefined): Promise<{ c: Control; l: Look } | undefined> {
+    const far = (this.far = this.far?.url === l.url ? this.far! : new LongPage(l)); far.see(l); const has = (): boolean => !!which(far.whole()); if (!has()) await far.read(r, has); if (!has()) await far.rise(r, has); const c = which(far.whole()); return c && far.bring(r, c.ref);
   }
   /** "Play the first video" on a page that shows none yet: they begin further down, so it is scrolled until the first ones come, and counted from there. */
   private async lower(r: Reach, s: Spot): Promise<{ c: Control; l: Look }> {
@@ -65,9 +72,11 @@ export class PageHand {
       case 'fill': { const { c, l } = await this.find(r, a.into, 'fill'); if (/^combo/.test(c.role) && !/edit/.test(c.role) && a.text && await this.fromList(r, c, { name: a.text })) return undefined; await this.put(r, c, l, a.text); return undefined; }
       case 'form': return (a.rest && await this.whole(r, a.rest, a.parts)) || this.form(r, a.parts);
       case 'fix': {
-        const l = await r.look(); r.mark(l); const items: Item[] = [], no: string[] = [], add = (name: string, i: Item | undefined): void => { if (i) items.push(i); else no.push(name); };
+        let l = await r.look(); r.mark(l); const all = (w: Look): boolean => a.pairs.every((p) => fieldOf(p.name, p.text, w)) && (a.ticks ?? []).every((t) => 'hit' in resolve(w, { name: t.name }, 'tick'));
+        const far = !all(l) ? (this.far = this.far?.url === l.url ? this.far! : new LongPage(l)) : undefined; if (far) { far.see(l); const ok = (): boolean => all(far.whole()); if (!ok()) await far.read(r, ok); if (!ok()) await far.rise(r, ok); l = far.whole(); }
+        const items: Item[] = [], no: string[] = [], add = (name: string, i: Item | undefined): void => { if (i) items.push(i); else no.push(name); };
         for (const p of a.pairs) add(p.name, fieldOf(p.name, p.text, l)); for (const t of a.ticks ?? []) { const f = resolve(l, { name: t.name }, 'tick'); add(t.name, 'hit' in f ? { c: f.hit, text: t.name, how: 'tick', on: t.on } : undefined); }
-        if (no.length) throw new Unsure(`I do not see ${no.map((n) => `"${n}"`).join(' and ')} on this page, so I changed nothing.`); await this.fillIn(r, items, l); return undefined;
+        if (no.length) throw new Unsure(`I do not see ${no.map((n) => `"${n}"`).join(' and ')} on this page, so I changed nothing.`); await (far ? this.along(r, items, far) : this.fillIn(r, items, l)); return undefined;
       }
       case 'slide': { const { c } = await this.find(r, a.what, 'slide'), v = Number(c.value); await this.slide(r, c, a.to !== undefined ? { to: a.to } : a.percent !== undefined ? { percent: a.percent } : { to: v + (a.by ?? 0) }); return undefined; }
       case 'tick': { const { c } = await this.find(r, a.what, 'tick'); if (ticked(c) === a.on) { this.last = { ref: c.ref, name: c.name }; return `It is ${a.on ? 'ticked' : 'not ticked'} already.`; } await this.tick(r, c, a.on); return undefined; }
@@ -118,11 +127,19 @@ export class PageHand {
     const ticks = items.flatMap((i) => (i.how === 'tick' ? [i] : [])), k = ticks.length ? (await r.look()).controls : [], left = ticks.flatMap((i) => { const c = k.find((x) => x.ref === i.c.ref) ?? i.c; return ticked(c) === i.on ? [] : [{ c, on: i.on }]; });
     for (const [n, i] of left.entries()) await this.tick(r, await now(i.c), i.on, left.slice(n + 1).map((x) => ({ do: 'press', at: { ref: x.c.ref } })));
   }
+  /** The same on a page longer than its window: what is on the screen now, then the next part. Ticks last, those that show together in one question. */
+  private async along(r: Reach, items: Item[], far: LongPage): Promise<void> {
+    for (let left = [...items]; left.length; ) {
+      far.see(await r.look()); const rest = left.filter((i) => i.how !== 'tick'), pool = rest.length ? rest : left, first = [...pool].sort((a, b) => far.off(a.c.ref) - far.off(b.c.ref))[0]!;
+      const at = await far.bring(r, first.c.ref); if (!at) throw new Unsure(`Not finished: I cannot scroll to ${first.c.name || 'the next field'}.`); const here = pool.filter((i) => far.shows(i.c.ref, at.l)); await this.fillIn(r, here.map((i) => ({ ...i, c: at.l.controls.find((c) => c.ref === i.c.ref)! })), at.l); left = left.filter((i) => !here.includes(i));
+    }
+  }
   /** "Fill the form: ..." with everything the page asks for, also lists, ticks, days and sliders. undefined: only plain fields, which form() does and tells better. */
   private async whole(r: Reach, rest: string, parts: Part[]): Promise<string | undefined> {
     let l = this.asked && Date.now() - this.asked.at < 250 ? this.asked.l : await r.look(), cut = cutForm(rest, l); this.asked = undefined; for (const end = Date.now() + WAIT; !cut.items.length && !parts.length && Date.now() < end; ) { await sleep(60, r.signal); l = await r.look(); cut = cutForm(rest, l); }
-    if (cut.items.length <= parts.length && cut.items.every((i) => i.how === 'write')) return undefined; r.mark(l); const no = [...cut.lost, ...parts.filter((p) => !cut.items.some((i) => { const f = resolve(l, p.into, 'form'); return !('hit' in f) || f.hit.ref === i.c.ref; })).map((p) => p.into.name!)];
-    await this.fillIn(r, cut.items, l); return `The form is filled in${no.length ? ' as far as I could' : ''}.${no.length ? ` I found no place for ${no.join(' and ')}.` : ''} I have not sent it.`;
+    r.mark(l); let far: LongPage | undefined; if (cut.items.length && !clean(cut)) { far = this.far = new LongPage(l); await far.read(r, () => clean(cutForm(rest, far!.whole()))); l = far.whole(); cut = cutForm(rest, l); } // the form goes on below the window: its other names say where each answer ends
+    if (cut.items.length <= parts.length && cut.items.every((i) => i.how === 'write') && !far) return undefined; const no = [...cut.lost, ...parts.filter((p) => !cut.items.some((i) => { const f = resolve(l, p.into, 'form'); return !('hit' in f) || f.hit.ref === i.c.ref; })).map((p) => p.into.name!)];
+    await (far ? this.along(r, cut.items, far) : this.fillIn(r, cut.items, l)); return `The form is filled in${no.length ? ' as far as I could' : ''}.${no.length ? ` I found no place for ${no.join(' and ')}.` : ''} I have not sent it.`;
   }
   private async put(r: Reach, c: Control, l: Look, text: string): Promise<void> {
     this.last = { ref: c.ref, name: c.name }; const mail = isMail(c, l) ? mailText(text) : text; await r.write(c.ref, mail, l.title); await this.holds(r, [{ ref: c.ref, text: mail }]);
@@ -161,6 +178,10 @@ export class PageHand {
   }
 }
 const isMail = (c: Control, l: Look): boolean => /e-?mail/i.test(`${c.name} ${c.automationId ?? ''} ${labelOf(c, l.controls)}`);
+/** What is asked for in a form, and may be scrolled away. A button that is not in view is told, not looked for. */
+const FURTHER = /^(fill|tick|slide)$/;
+/** Did every answer end where the next name began? A comma or "and" inside a short answer means that a name was not on the screen. */
+const clean = (cut: ReturnType<typeof cutForm>): boolean => !cut.lost.length && cut.items.every((i) => i.how === 'tick' || /message|comment|note|feedback|request|description|remark|address/i.test(i.c.name) || (!/[,;]|\b(?:and|aur|tick)\b/i.test(i.text) && i.text.split(' ').length < 7));
 const NUMBER = /^spinner$/, ticked = (c: Control): boolean => /\b(on|selected)\b/.test(stateOf(c));
 /** What the ear writes for a number that stands alone. */
 const SOUNDS: Record<string, string> = { for: 'four', fore: 'four', to: 'two', too: 'two', won: 'one', ate: 'eight', tree: 'three', ek: 'one', do: 'two', teen: 'three', char: 'four', chaar: 'four', paanch: 'five' };
