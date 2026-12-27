@@ -38,3 +38,10 @@ test('a remark, a question and the text of a message are left alone', () => {
   for (const s of ['the first video was good yaar', 'map of delhi is wrong', 'open source software kya hota hai', 'mera video peeche reh gaya', 'cookies khana hai', 'he said pause kar do', 'naam rakho mera sunset', 'zoom meeting kab hai', 'the second one is better', 'maine tab band kar diya', 'is video me kaun hai', 'notepad kya hota hai', 'send Rahul a message that the forst video is good', 'delete the first one', 'what is the first video?', 'tell mummy main ghar aa raha hu', 'The first photo.'])
     assert.equal(loosen(s), s);
 });
+/* What is dictated is different: there everything that follows is the text. */
+test('a line is for one order: what follows it, a place on the screen or a second order, is never swallowed', () => {
+  const four = 'open the map of Tokyo on the top left. Blend a video on the top right. BBC.com on the bottom left and notepad on the bottom right.'; assert.equal(loosen(four), four); assert.match(means(four), /place:topleft.*place:topright.*place:bottomleft.*place:bottomright/);
+  for (const s of ['open the map of Delhi', 'show me the map of Pune', 'delhi ka map dikhao', 'search in google hotels in goa', 'google pe dhundo cricket score', 'find on google best phone', 'youtube pe kesariya laga', 'mumbai se pune kitna door hai'])
+    for (const more of [' on the top left. Notepad on the bottom right', ' on the left and notepad on the right', ', then open notepad', ' and open notepad', ' aur notepad kholo', ' and then play the first video', '. Close the tab']) assert.equal(loosen(s + more), s + more);
+  assert.equal(loosen('open the map of Trinidad and Tobago'), 'search for Trinidad and Tobago on Google Maps'); assert.equal(loosen('open the notepad and right milk, bread and open questions'), 'open the notepad and write milk, bread and open questions'); assert.equal(means('open the map of delhi and open notepad'), 'site maps delhi + front notepad.exe notepad');
+});

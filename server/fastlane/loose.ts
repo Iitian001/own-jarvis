@@ -39,11 +39,13 @@ const LINES: [RegExp, string | ((...m: string[]) => string)][] = [
   [re(`(?:yeh |ye |is |iss |isko )?(?:page|site|tab)?(?: ko)? ?(?:refresh|reload) (?:maaro|maro|${DO})`), 'refresh the page'],
   [re('((?:open|start|launch) (?:the |a )?note ?pad (?:and|then|and then)) (?:right|wright|rite) (.+)'), '$1 write $2'], [re('(?:open|show|show me) (?:the |a )?map (?:of|for) (.+)'), 'search for $1 on Google Maps'], [re(`(.+?) ka (?:map|naksha|nakshaa) (?:dikhao|dikha ?do|kholo|khol ?do)`), 'search for $1 on Google Maps'],
 ];
+/** A free part of a line that goes on with a place on the screen, a second sentence or a second order: the line is for ONE order, so it would swallow the rest ("open the map of Tokyo on the top left. Notepad on the right"). */
+const MORE = /\b(?:on|in|to|at) (?:the )?(?:(?:top|bottom|upper|lower) ?)?(?:left|right|top|bottom)\b|\b(?:left|right) (?:side|half|me|mein|pe|par|wale|wala)\b|[.!?;] \S|(?:, ?|\b(?:and|then|aur|or|phir|fir|uske baad)(?: then| phir)? )(?:then |and |aur |phir )?(?:please )?(?:open|close|play|pause|search|find|click|press|type|write|scroll|download|save|copy|paste|show|go|make|put|turn|mute|set|start|launch|google|zoom|call|name|rename|move|delete|send|tell|read|tick|untick|fill|\S+ (?:\S+ )?(?:kholo|khol ?do|band karo|chalao|chala ?do|likho|dikhao|karo|kar ?do))\b/i;
 /** `text` in known words, or as it was. */
 export function loosen(text: string): string {
   const said = text.trim(), head = /^(?:(?:hey|ok|okay|hi)[,.]? )?jarvis[,.!]? /i.exec(said)?.[0] ?? ''; if (said.length > 300 || said.includes('\n') || /\?$/.test(said)) return text;
   let s = said.slice(head.length).replace(/^(?:please|zara|bhai|yaar|arre|arrey|suno|accha|acha)[, ]+/i, '').replace(/^jarvis[, ]+/i, '').replace(/[.!]+$/, '').replace(/(?:[, ]+(?:na|yaar|please|bhai|zara|plz|ji))+$/i, '');
   const joined = /^open((?:[a-z0-9-]+\.)+[a-z]{2,})$/i.exec(s); if (joined && !OPENS.test(s)) return `${head}open ${joined[1]}`; // "open gov.uk" is one word for the ear
   const heard = s; s = s.replace(new RegExp(`\\b(${Object.keys(ORDINAL).join('|')})(?= ${PIC}\\b)`, 'gi'), (w) => ORDINAL[w.toLowerCase()]!);
-  for (const [r, to] of LINES) if (r.test(s)) return head + s.replace(r, to as string); return s !== heard && /^(?:open|play|click|press|show|download|save|copy|pause|close)\b/i.test(s) ? head + s : text;
+  for (const [r, to] of LINES) { const m = r.exec(s); if (m && (/\b(?:write|likho)\b/.test(String(to)) || !m.slice(1).some((g) => g && MORE.test(g)))) return head + s.replace(r, to as string); } return s !== heard && /^(?:open|play|click|press|show|download|save|copy|pause|close)\b/i.test(s) ? head + s : text;
 }
