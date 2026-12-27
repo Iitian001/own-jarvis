@@ -121,8 +121,8 @@ class Keys implements Seat {
   }
   private got = '';
   /** What Blender copied from the field under the pointer. A mark of ours goes there first: an old copy never counts as a new one. */
-  async copied(one = false): Promise<string | undefined> {
-    const key = [one ? 'ctrl+c' : 'ctrl+alt+c'];
+  async copied(): Promise<string | undefined> {
+    const key = ['ctrl+c'];
     const read = async (): Promise<string | undefined> => (await this.rig.clip.read())?.trimEnd(), mark = `JV-${randomBytes(6).toString('hex')}`; if ((await read()) === undefined) return undefined; this.mark = mark; await this.sure(); await this.rig.clip.write(mark);
     for (const ms of [140, 300, 2000]) /* copying twice does no harm */ { await this.tap(key); for (const end = Date.now() + ms; Date.now() < end; await this.nap(8)) { const t = await read(); if (t && t !== mark) return (this.got = t); } } return '';
   }

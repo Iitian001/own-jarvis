@@ -18,7 +18,7 @@ export interface Seat {
   /** Waits for a window that Blender opened (saving, a finished picture) and works in that one. */ other(name: RegExp, ms: number): Promise<boolean>;
   /** Back to Blender's main window. */ home(): Promise<void>;
   /** Puts the text of this line, made by lines.ts and by nothing else, on the clipboard and into Blender's console. Gives a look for the answer to exactly this line. */ paste(l: Line): Promise<() => Promise<Scene | undefined>>;
-  /** Ctrl+Alt+C over a field: what Blender put on the clipboard. undefined: the clipboard cannot be used. */ copied(/** one number, not three: Ctrl+C */ one?: boolean): Promise<string | undefined>;
+  /** Ctrl+C over a field: what Blender put on the clipboard. undefined: the clipboard cannot be used. */ copied(): Promise<string | undefined>;
   /** Ctrl+V over a field: numbers alone, never words. */ dip(numbers: string): Promise<void>;
   nap(ms: number): Promise<void>;
 }
@@ -99,9 +99,9 @@ export class Hand {
       case 'menu': {
         if (m.when === 'colourless' && this.shown) return; const { before } = await this.menu(m.path, { modal: !!m.then }); if (m.then) await this.s.tap(m.then);
         await this.s.nap(30); if (m.see === 'nothing') { await this.calm(undefined, m.slow ?? 1500); return; } let now = await this.s.shot(undefined, true);
-        const diff = (p: Pic): number => changed(before, p, [0, Math.round(this.h * 0.05), this.w / 2, Math.round(this.h * 0.43)], 45).n; let seen = false;
+        const look = m.path[0] === 'Shading' /* an empty scene looks the same in every way of showing it: only the button in the head of the view changes */, top = Math.round(this.h * (look ? 0.024 : 0.05)), still = Date.now() + 2500; const diff = (p: Pic): number => changed(before, p, [0, top, this.w / 2, Math.round(this.h * 0.48) - top], 45).n; let seen = false;
         // Until the search is gone and the step is there: its name in the corner, or (steps without anything to set have no name there) a picture that has come to rest and is another one.
-        for (const on = limit(m.slow ?? 4000); !seen && on(); ) { seen = m.see === 'name' && (await this.named(this.last)) && diff(await this.s.shot(undefined, true)) >= 8 /* the same name can still stand there from the step before */; if (seen) break; const n = await this.s.shot(undefined, true); seen = same(now, n) && diff(n) >= 8; now = n; if (!seen) await this.s.nap(30); }
+        for (const on = limit(m.slow ?? 4000); !seen && on(); ) { seen = m.see === 'name' && (await this.named(this.last)) && diff(await this.s.shot(undefined, true)) >= 8 /* the same name can still stand there from the step before */; if (seen) break; const n = await this.s.shot(undefined, true); seen = same(now, n) && (diff(n) >= 8 || (look && Date.now() > still) /* it was shown like that already */); now = n; if (!seen) await this.s.nap(30); }
         if (!seen) throw new Unseen(`I pressed "${m.path.at(-1)}" in Blender, but nothing in its picture changed.`, true); return;
       }
       case 'tool': {
