@@ -557,10 +557,10 @@ export class ScreenControl {
     }, { title: list.length < 7 && list.every((x) => /^(Tick|Untick|Choose) /.test(describe(x.s, x.f))) ? `${ticks(list.map((x) => describe(x.s, x.f)))}?` : `Do these ${list.length} steps in ${name.slice(0, 80)}?`, ttlMs: this.askMs, recheck: async () => { await this.back(lane, f0, signal); for (const x of list) { if (!('at' in x.s || ('into' in x.s && x.s.into)) && x !== list[0]) continue; x.f = await this.identify(await d.fact(x.s, signal, x === list[0])); } return make(); } });
     return true;
   }
-  /** The review, and the owner's own choice on top (setting `asks.few`): their own order needs no question where the review marked the step `free`. When a model picked the step, only a button the owner called by its name. What the helper itself holds back is never let through here. */
+  /** The review, and the owner's own choice on top (setting `asks.few`): their own order needs no question where the review marked the step `free`. When a model picked the step: a button that could also be allowed for good (`trust`), in a desktop program; on a web page only one the owner called by its name, because a page can write its buttons to mislead a model. What the helper itself holds back is never let through here. */
   private view(s: Step, f: Found, p: Policy, run: RunHandle): Verdict {
     const v = review(s, f, p); if (v.level !== 'ask' || v.kind !== 'unclear' || !v.free || f.mustAsk || !this.x.settings.get().asks.few || (run.origin !== 'owner' && run.origin !== 'voice')) return v;
-    const name = norm(f.name); return p.by === 'owner' || (v.trust && s.do === 'press' && /\p{L}{3}/u.test(name) && ownWords(p.ownerText, name)) ? { level: 'go' } : v;
+    const name = norm(f.name); return p.by === 'owner' || (v.trust && s.do === 'press' && s.count !== 2 && s.button !== 'right' && ((f.lane === 'desktop' && !f.url && !BROWSERS.test(f.app.replace(/\.exe$/i, ''))) || (/\p{L}{3}/u.test(name) && ownWords(p.ownerText, name)))) ? { level: 'go' } : v;
   }
   private judge(s: Step, f: Found, p: Policy, run: RunHandle, covered = false, again = false): GateAction {
     if (f.disabled) throw new Replan(`"${f.name}" is switched off right now.`);

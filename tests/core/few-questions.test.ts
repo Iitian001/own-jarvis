@@ -38,3 +38,12 @@ test('Excel: opening a cell and Enter in it are free for the owner, and only the
   assert.equal(free({ do: 'type', text: '7', into: { ref: 'a' } } as Step, X({ ...edit, value: '12' }) as never), 'asks', 'over something that stands there');
   const model = review({ do: 'keys', chord: 'enter' }, X(edit) as never, { ...P, by: 'model' }); assert.ok(model.level === 'ask' && !model.free);
 });
+test('PowerPoint: the next point and the next field of a slide are free for the owner, a comment never is', () => {
+  const X = (name: string, o: object = {}) => ({ ...F(name), app: 'powerpnt.exe', title: 'a - PowerPoint', role: 'edit', editable: true, ...o }) as never;
+  for (const k of ['enter', 'ctrl+enter']) {
+    for (const n of ['Title 1', 'Subtitle 2', 'Content Placeholder 2', 'TextBox 5']) assert.equal(free({ do: 'keys', chord: k }, X(n)), 'free', `${k} ${n}`);
+    for (const n of ['Comment', 'Reply', '@mention or reply', 'Slide comment', 'Start a conversation', 'Search', '']) assert.equal(free({ do: 'keys', chord: k }, X(n)), 'asks', `${k} ${n}`);
+    assert.equal(free({ do: 'keys', chord: k }, X('Title 1', { automationId: 'CommentBox' })), 'asks'); assert.equal(free({ do: 'keys', chord: k }, X('Title 1', { app: 'other.exe' })), 'asks'); assert.notEqual(free({ do: 'keys', chord: k }, X('Title 1', { editable: false, role: 'none' })), 'free');
+    const m = review({ do: 'keys', chord: k }, X('Title 1'), { ...P, by: 'model' }), over = review({ do: 'keys', chord: k }, X('Title 1'), { ...P, marked: true }); for (const v of [m, over]) assert.ok(v.level === 'ask' && !v.free, k);
+  }
+});
