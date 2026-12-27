@@ -65,6 +65,8 @@ export class ScreenControl {
   /** How long the owner has to answer a question about the screen, and how long a yes for several steps lasts. */ askMs = 2 * 60_000;
   private cover?: Cover;
   /** Something was just opened from this window. Until the new window is in front, nothing may be pressed or typed: it would land in the old one. */
+  /** An address, a program or a file is on its way and its window is not here yet. */ get coming(): boolean { return !!this.opening; }
+  /** Its address was seen in the window it belongs to: nothing waits for it any more. */ here(): void { if (this.opening?.web) { this.opening = this.late = undefined; this.came = Date.now(); } }
   private opening?: { what: string; web: boolean; /** the address that was asked for */ url?: string; /** a page of Windows Settings */ settings: boolean; path: boolean; hwnd: number; title: string; /** the windows that were there before, with their titles */ had: Map<number, string>; /** how often and when we fetched its window from behind another */ tries: number; next: number; /** when it was opened */ at: number; /** the browser windows that were there before were gone through once */ swept?: boolean; /** the conversation that started a program by its name */ talk?: string }; /** when something last came to the front because of us */ private came = 0;
   /** A page that did not come while one look waited: its browser may need longer, so each later look tries once more. */ private late?: ScreenControl['opening'];
   /** Windows kept another window in front of the browser that got the page opened last. Whoever tells the owner says so. */ kept = false; /** the run that just opened the name of a file or folder for writing, and did nothing but type since */ private naming?: RunHandle;

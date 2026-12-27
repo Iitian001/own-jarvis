@@ -9,7 +9,7 @@ import { norm, VIDEO } from '../screen/review.ts';
 import { BROWSERS, OwnerMoved, Refused, Replan, sleep, Stopped, type Step, type Who } from '../screen/types.ts';
 import { GateRefused } from '../core/gate.ts';
 import type { Ctx } from './grammar.ts';
-import { loaded } from './pages.ts';
+import { loaded, NO_PAGE, stood } from './pages.ts';
 import type { Job } from './plan.ts';
 import { onSite, searchUrl, SITES, titled } from './sites.ts';
 import { OTHER, placeName, split, task, type Place, type Task } from './split.ts';
@@ -83,15 +83,16 @@ export class Sides {
   /** Puts a window on its side, sees where it went, and remembers that. All sides are on one screen: that of the first window. */
   private async put(d: Deps, h: number, p: Place, o: { ours?: boolean; home?: number[] } = {}): Promise<void> {
     const { signal } = d.who, rect = async (): Promise<number[]> => (await d.control.desktop.windows()).windows.find((x) => x.hwnd === h)?.rect ?? [], now = async (): Promise<number[]> => { let r = await rect(); for (const end = Date.now() + 700; Date.now() < end; ) { await sleep(60, signal); const n = await rect(); if (same(n, r) && sideOf(n, a.screens) !== undefined) return n; r = n; } return r; };
-    const a = await this.around(d.control); await this.step(d, { do: 'window', what: p, windowId: String(h) }); let r = await now(); const on = (m: number[] | undefined): boolean => !m || (r[0]! + r[2]! / 2 >= m[0]! && r[0]! + r[2]! / 2 < m[0]! + m[2]! && r[1]! + r[3]! / 2 >= m[1]! && r[1]! + r[3]! / 2 < m[1]! + m[3]!);
+    const a = await this.around(d.control), is = a.windows.find((x) => x.hwnd === h), m0 = this.was.get(h); if (is && !is.min && sideOf(is.rect, a.screens) === p && (!o.home || inside(is.rect, o.home))) { this.was.set(h, { place: p, rect: is.rect, ours: o.ours ?? m0?.ours ?? false }); return; } // it stands there already
+    await this.step(d, { do: 'window', what: p, windowId: String(h) }); let r = await now(); const on = (m: number[] | undefined): boolean => !m || inside(r, m);
     if (a.screens.length === 2 && r.length > 3 && !on(o.home)) { await this.step(d, { do: 'window', what: 'next', windowId: String(h) }); await this.step(d, { do: 'window', what: p, windowId: String(h) }); r = await now(); }
     this.was.set(h, { place: p, rect: r, ours: o.ours ?? this.was.get(h)?.ours ?? false });
   }
   /** A browser window of its own for a side: that browser started once more. undefined: no browser is open yet, and the address itself starts the owner's own one. */
-  private async fresh(d: Deps): Promise<number | undefined> {
+  private async fresh(d: Deps): Promise<Win | undefined> {
     const { signal } = d.who, c = d.control, w = await c.desktop.windows(), b = w.windows.filter((x) => BROWSERS.test(x.app)), exe = (b.find((x) => !isOwnPage(x)) ?? b[0])?.app; if (!exe) return undefined; const name = STARTS.find(([r]) => r.test(exe))?.[1], app = name && (await c.desktop.apps()).find((x) => name.test(x.name))?.name; if (!app) throw new Refused('now', 'I do not know how to open a second window of your browser.');
     const had = new Set(w.windows.map((x) => x.hwnd)); await this.step(d, { do: 'app', name: app });
-    for (const end = Date.now() + c.openWaitMs; ; await sleep(50, signal)) { const n = (await c.desktop.windows()).windows.find((x) => !had.has(x.hwnd) && BROWSERS.test(x.app) && x.title); if (n) { await this.raise(d, n.hwnd); return n.hwnd; } if (Date.now() > end) throw new Refused('now', 'Your browser did not open a second window.'); }
+    for (const end = Date.now() + c.openWaitMs; ; await sleep(50, signal)) { const n = (await c.desktop.windows()).windows.find((x) => !had.has(x.hwnd) && BROWSERS.test(x.app) && x.title); if (n) { await this.raise(d, n.hwnd); return n; } if (Date.now() > end) throw new Refused('now', 'Your browser did not open a second window.'); }
   }
 
   /* ---------- several tasks, each on its side ---------- */
@@ -100,7 +101,7 @@ export class Sides {
     // One side that does not work never stops another. A stop, a no, and the owner's own hands end everything.
     const part = async (i: Item, f: () => Promise<void>): Promise<void> => { signal.throwIfAborted(); try { await f(); } catch (e) { signal.throwIfAborted(); if (e instanceof Stopped || e instanceof OwnerMoved || e instanceof GateRefused || !(e instanceof Unsure || e instanceof Refused || e instanceof Replan)) throw e; i.ok = false; i.line = e.message; saw ||= d.who.run.labels.untrusted; } };
     const place = async (i: Item, ours: boolean): Promise<void> => { taken.add(i.hwnd!); await this.put(d, i.hwnd!, i.place, { ...(ours || this.was.get(i.hwnd!)?.ours ? { ours: true } : {}), ...(home ? { home } : {}) }); if (!home) { const r = this.was.get(i.hwnd!)!.rect, a = await this.around(c); home = a.screens.find((m) => r[0]! + r[2]! / 2 >= m[0]! && r[0]! + r[2]! / 2 < m[0]! + m[2]!); } };
-    const start = async (i: Item): Promise<void> => {
+    const start = async (i: Item, more: boolean): Promise<void> => {
       const t = i.task; if (!t) throw new Unsure(`I do not know what to do for "${i.words.slice(0, 80)}".`); if (t.kind === 'which') throw new Unsure(`Which one do you mean: ${t.choices.join(', ')}?`);
       if (t.kind === 'this') { const w = a0.windows.find((x) => x.hwnd === a0.front) ?? a0.windows.find((x) => !x.min); if (!w || w.admin) throw new Refused('now', 'I see no window in front that I could put there.'); i.hwnd = w.hwnd; return place(i, false); }
       if (t.kind === 'app') {
@@ -114,26 +115,28 @@ export class Sides {
       // A page. The window: the one of this side if Jarvis opened it, one of the owner's that shows the service they named, or a new one.
       const a = await this.around(c), mine = this.find(i.place, a); let h = typeof mine === 'object' && !taken.has(mine.hwnd) && BROWSERS.test(mine.app) && this.was.get(mine.hwnd)?.ours ? mine.hwnd : undefined, url = t.url;
       if (h === undefined && t.named && t.site) for (const x of a.windows.filter((x) => BROWSERS.test(x.app) && !x.admin && !x.min && !taken.has(x.hwnd) && titled(t.site!, x.title)).slice(0, 2)) { await this.raise(d, x.hwnd); const s = await c.desktop.strip(signal).catch(() => undefined); if (s?.hwnd === x.hwnd && onSite(t.site, s.url)) { h = x.hwnd; if (!t.q && !t.queue) url = ''; break; } }
-      const ours = h === undefined || !!this.was.get(h)?.ours, first = h === undefined && (h = await this.fresh(d)) === undefined;
+      const ours = h === undefined || !!this.was.get(h)?.ours, made = h === undefined ? await this.fresh(d) : undefined, first = h === undefined && !made; h ??= made?.hwnd;
       if (first) { const had = new Set((await c.desktop.windows()).windows.map((x) => x.hwnd)); await this.step(d, { do: 'open', url, built: true }); for (const end = Date.now() + c.openWaitMs; h === undefined; await sleep(50, signal)) { h = (await c.desktop.windows()).windows.find((x) => !had.has(x.hwnd) && BROWSERS.test(x.app) && x.title)?.hwnd; if (h === undefined && Date.now() > end) throw new Refused('now', 'No browser window came.'); } }
       i.hwnd = h!; await this.raise(d, h!); await place(i, ours); if (first || !url) return; // it is on its way, or it is there already
-      const s = await c.desktop.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); i.was = s?.url ?? 'about:blank'; i.title = s?.title ?? ''; await this.step(d, { do: 'open', url, built: true, here: true });
+      if (made) { i.was = 'about:blank'; i.title = made.title; } else if (i.title === undefined) { const s = await c.desktop.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); i.was = s?.url ?? 'about:blank'; i.title = s?.title ?? ''; } // a new window shows nothing yet, so nothing is read in it
+      await this.step(d, { do: 'open', url, built: true, here: true });
       // A page that is not opened in this tab comes as a new one, in the browser window used last. Until it is there no other window may come forward, or it would land on the wrong side.
-      for (const end = Date.now() + 1500; Date.now() < end; await sleep(40, signal)) { const n = (await c.desktop.windows()).windows.find((x) => x.hwnd === h); if (!n || n.title !== i.title) break; }
+      for (const end = Date.now() + 1500; more && c.coming && Date.now() < end; await sleep(40, signal)) { const n = (await c.desktop.windows()).windows.find((x) => x.hwnd === h); if (!n || n.title !== i.title) break; }
     };
     const finish = async (i: Item): Promise<void> => {
       const t = i.task as Exclude<Task, { kind: 'which' }>; await this.raise(d, i.hwnd!); const job = d.job(playing);
       if (t.kind === 'web') {
         const play = t.then.some((x) => x.do === 'play' || x.do === 'playHere'); if (t.queue) { for (const q of t.queue) i.line = await job.webTask(q, true); saw = true; i.ok = true; return; }
-        if (!play) { const note = await loaded(c, t.url, signal, 'desktop', i.was ?? 'about:blank'); if (note) throw new Unsure(note); for (const end = Date.now() + 1500; t.q && Date.now() < end && NO_PAGE.test((await c.desktop.windows()).windows.find((x) => x.hwnd === i.hwnd)?.title ?? ''); ) await sleep(60, signal); /* a page without a name is still on its way to another one */ if (WALL.test((await c.desktop.strip(signal).catch(() => undefined))?.url ?? '')) throw new Unsure('Google wants to know first whether you are a person. Please answer that yourself.'); i.line = t.q ? `Opened ${t.name}.` : `${cap(t.name)} is open.`; }
+        if (!play) i.line = t.q ? `Opened ${t.name}.` : `${cap(t.name)} is open.`;
+        if (!play && !(i.title !== undefined && (await stood(c, t.url, i.hwnd!, i.was, signal)))) { const note = await loaded(c, t.url, signal, 'desktop', i.was ?? 'about:blank'); if (note) throw new Unsure(note); for (const end = Date.now() + 1500; t.q && Date.now() < end && NO_PAGE.test((await c.desktop.windows()).windows.find((x) => x.hwnd === i.hwnd)?.title ?? ''); ) await sleep(60, signal); /* a page without a name is still on its way to another one */ if (WALL.test((await c.desktop.strip(signal).catch(() => undefined))?.url ?? '')) throw new Unsure('Google wants to know first whether you are a person. Please answer that yourself.'); }
         for (const x of t.then) { await job.act(x, 'owner'); if (job.saidBack) i.line = [x.do === 'play' ? undefined : i.line, job.saidBack].filter(Boolean).join(' '); } if (play) { playing = true; saw = true; }
       } else { if (t.kind === 'app') { for (const x of t.then) await job.act(x, 'owner'); await job.confirm(); } i.line = job.saidBack ?? `${cap(t.name)} is open.`; if (t.kind === 'this') i.line = 'This window is here now.'; else if (t.then.some((x) => x.do === 'type')) i.line = `Wrote it in ${t.name}.`; }
       i.ok = true;
     };
     const rank = (i: Item): number => (i.task?.kind === 'this' ? 0 : i.task?.kind === 'web' ? 1 : 2); // pages first: they load while programs start
-    for (const i of [...items].sort((a, b) => rank(a) - rank(b))) await part(i, () => start(i));
+    const order = [...items].sort((a, b) => rank(a) - rank(b)), last = order.at(-1); for (const i of order) await part(i, () => start(i, i !== last));
     for (let left = items.filter((i) => i.ok === undefined), since = Date.now(); left.length; ) { // whatever is there first is finished first
-      const w = (await c.desktop.windows()).windows, there = (i: Item): boolean => i.task!.kind !== 'web' || i.title === undefined || ((n) => !!n && n !== i.title && !NO_PAGE.test(n))(w.find((x) => x.hwnd === i.hwnd)?.title), next = left.find(there) ?? (left.length === 1 || Date.now() - since > 2500 ? left[0] : undefined);
+      const { windows: w, front } = await c.desktop.windows(), there = (i: Item): boolean => i.task!.kind !== 'web' || i.title === undefined || ((n) => !!n && n !== i.title && !NO_PAGE.test(n))(w.find((x) => x.hwnd === i.hwnd)?.title), next = left.find((i) => i.hwnd === front && there(i)) ?? left.find(there) /* the one in front first: nothing has to be changed for it */ ?? (left.length === 1 || Date.now() - since > 2500 ? left[0] : undefined);
       if (!next) { await sleep(80, signal); await c.clear(signal); continue; } await part(next, () => finish(next)); left = left.filter((i) => i !== next); since = Date.now();
     }
     // Where they really stand now, never where they were sent.
@@ -147,8 +150,8 @@ export class Sides {
     if (!w) { if (!t) return this.none(p); await this.room(d, p); return this.go(d, [{ place: p, words, task: t }]); }
     const web = BROWSERS.test(w.app), seek = web ? (SEEK.exec(k) ?? SEEK_HI.exec(k))?.[1] : undefined;
     if (seek && !(t?.kind === 'web' && t.named)) { // "search for ..." on a side means the service that is there now, by its real address
-      await this.raise(d, w.hwnd); const url = (await c.desktop.strip(signal).catch(() => undefined))?.url, s = SITES.find((x) => x.search && onSite(x, url)), q = asSaid(words, seek);
-      if (s) { this.claim(w, p); const { ours } = this.was.get(w.hwnd)!; this.was.get(w.hwnd)!.ours = true; try { return await this.go(d, [{ place: p, words, task: { kind: 'web', name: `"${q}" on ${s.name}`, url: searchUrl(s, q)!, site: s, named: true, q, then: [] } }]); } finally { const m = this.was.get(w.hwnd); if (m) m.ours = ours; } }
+      await this.raise(d, w.hwnd); const now = await c.desktop.strip(signal).catch(() => undefined), url = now?.url, s = SITES.find((x) => x.search && onSite(x, url)), q = asSaid(words, seek);
+      if (s) { this.claim(w, p); const { ours } = this.was.get(w.hwnd)!; this.was.get(w.hwnd)!.ours = true; try { return await this.go(d, [{ place: p, words, task: { kind: 'web', name: `"${q}" on ${s.name}`, url: searchUrl(s, q)!, site: s, named: true, q, then: [] }, ...(now ? { title: now.title, was: url ?? 'about:blank' } : {}) }]); } finally { const m = this.was.get(w.hwnd); if (m) m.ours = ours; } }
     }
     if (t && t.kind !== 'this') { await this.room(d, p); return this.go(d, [{ place: p, words, task: t }]); }
     this.claim(w, p); await this.raise(d, w.hwnd); const stop = /^(?:pause|stop|roko|ruko|rok do|pause karo|pause kar do|paused)(?: (?:it|the video|the music|video))?$/.test(k), run = /^(?:play|resume|continue|unpause|play karo|chalao|chala do)(?: (?:it|the video|the music|video))?$/.test(k);
@@ -169,9 +172,12 @@ export class Sides {
   private async swap(d: Deps): Promise<Done> {
     const l = this.shown(await this.around(d.control)); if (!l.length) return { ok: false, why: 'unclear', say: 'I see no windows side by side.' }; for (const o of l) await this.put(d, o.win.hwnd, OTHER[o.place]); return { ok: true, say: l.length === 1 ? `Moved it to the ${placeName(OTHER[l[0]!.place])}.` : 'Swapped the sides.' };
   }
-  private async back(d: Deps): Promise<Done> { const a = await this.around(d.control), l = [...this.was].filter(([h]) => a.windows.some((x) => x.hwnd === h)); for (const [h, m] of l) { await this.raise(d, h); await this.put(d, h, m.place); } return { ok: l.length > 0, say: l.length > 2 ? 'All sides are back.' : l.length > 1 ? 'Both sides are back.' : 'It is back on its side.' }; }
+  private async back(d: Deps): Promise<Done> { const a = await this.around(d.control), l = [...this.was].filter(([h]) => a.windows.some((x) => x.hwnd === h)); for (const [h, m] of l) { if (a.windows.find((x) => x.hwnd === h)?.min) await this.raise(d, h); await this.put(d, h, m.place); } const n = (await this.around(d.control)).windows, over = (x: number[], y: number[]): boolean => Math.min(x[0]! + x[2]!, y[0]! + y[2]!) - Math.max(x[0]!, y[0]!) > 24 && Math.min(x[1]! + x[3]!, y[1]! + y[3]!) - Math.max(x[1]!, y[1]!) > 24;
+    for (const [h] of l) { const at = n.findIndex((x) => x.hwnd === h); if (at >= 0 && (n[at]!.min || n.slice(0, at).some((x) => !x.min && !l.some(([k]) => k === x.hwnd) && over(x.rect, n[at]!.rect)))) await this.raise(d, h); } // only what something else covers
+    return { ok: l.length > 0, say: l.length > 2 ? 'All sides are back.' : l.length > 1 ? 'Both sides are back.' : 'It is back on its side.' }; }
   private async shut(d: Deps, p: Place, w: Win): Promise<Done> {
     if (BROWSERS.test(w.app) && !this.was.get(w.hwnd)?.ours) { await this.raise(d, w.hwnd); const n = (await d.control.desktop.strip(d.who.signal).catch(() => undefined))?.tabs.length ?? 0; if (n > 1) return { ok: false, say: `The browser window on the ${placeName(p)} is one of yours and has ${n} tabs, so I left it open. Close it yourself, or tell me which page to close.` }; }
+    await this.raise(d, w.hwnd); // in front, so its question about unsaved work can be seen
     await d.job(false).act({ do: 'window', what: 'close', windowId: String(w.hwnd) }, 'owner'); this.was.delete(w.hwnd); return { ok: true, say: `Closed the ${placeName(p)} one.` };
   }
   /** The helper knows quarters, halves and the whole screen. What that means is said. */
@@ -183,10 +189,9 @@ export class Sides {
     return { ok: true, say: `${how === 'big' ? 'The next size after a half is the whole screen, so' : 'The'} ${how === 'big' ? 'the ' : ''}${placeName(p)} one has the whole screen now. Say "show both again" to see both.` };
   }
 }
-/** The title of a browser window that has no page with a name yet. */
-const NO_PAGE = /^(new tab|untitled|about:blank|loading)|^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?( [-–—] |$)/i;
 /** Google asks for a captcha. Jarvis never answers one. */
 const WALL = /^https:\/\/www\.google\.[a-z.]+\/sorry\//;
+const inside = (r: number[], m: number[]): boolean => { const x = r[0]! + r[2]! / 2, y = r[1]! + r[3]! / 2; return x >= m[0]! && x < m[0]! + m[2]! && y >= m[1]! && y < m[1]! + m[3]!; };
 const OTHERS_IN_COLUMN = { topleft: 'bottomleft', bottomleft: 'topleft', topright: 'bottomright', bottomright: 'topright' } as const;
 const of = (t: Task | undefined): { task?: Task } => (t ? { task: t } : {});
 /** Good enough to call it that side: some programs cannot be as small as a quarter, so only the middle and the edge are looked at. */

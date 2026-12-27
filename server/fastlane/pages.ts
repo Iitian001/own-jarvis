@@ -28,6 +28,15 @@ export function sorry(l: Look): string | undefined {
   if (!inBrowser(l)) return undefined; const names = seen(l).map((c) => c.name.trim()).filter(Boolean), text = names.join(' '); if (names.length > 25 || text.length > 1500) return undefined;
   const top = [l.title.replace(/ [-–—] [^-–—]*$/, ''), ...names.slice(0, 4)]; return SORRY.find(([r]) => r.test(text) && top.some((t) => t.length < 90 && /^((\w+ )?error|[45]\d\d|(page )?not found|too many requests|access denied|forbidden|bad gateway|service (temporarily )?unavailable|internal server error)\b/i.test(t)))?.[1];
 }
+/** The title of a browser window that has no page with a name yet. */
+export const NO_PAGE = /^(new tab|untitled|about:blank|loading)|^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?( [-–—] |$)/i;
+/** Titles that may be a page about a failure, or a check for robots: such a page is looked at with care. */
+const DOUBT = /error|denied|forbidden|not found|unavailable|too many|blocked|captcha|are you|human|moment|attention|verify|privacy|security|problem|can[’']t|cannot|unsafe|warning|offline|sign ?in|log ?in|\b[45]\d\d\b/i;
+/** The page that was asked for is there: this window's own address says so, and the page has given it a proper name, whatever pictures still come. One short look, much cheaper than `loaded`. False: not proven this way, then `loaded` looks at the page itself. */
+export async function stood(c: ScreenControl, url: string, hwnd: number, before: string | undefined, signal: AbortSignal): Promise<boolean> {
+  const s = await c.desktop.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), title = s?.title.replace(/ [-–—] [^-–—]*$/, '') ?? ''; if (!s?.url || s.hwnd !== hwnd || s.url === before || !title || NO_PAGE.test(title) || DOUBT.test(title)) return false;
+  const want = hostOf(url), h = hostOf(s.url); if (h !== want && !h.endsWith('.' + want) && !want.endsWith('.' + h)) return false; c.here(); return true;
+}
 /** Waits until a fresh look shows the page that was asked for. Throws when it did not open or never came to the front. A text: the address is right, but nothing on the page can be seen, and the owner hears that. `before`: the address in front before the opening. Without it nobody can tell the page from before and a page the site sent the browser to apart, and the text says so. `quick`: in the middle of a job the right address is enough, because the next step looks for what it needs. The owner may use the mouse meanwhile; nothing is touched here. */
 export async function loaded(c: ScreenControl, url: string, signal: AbortSignal, lane: Lane = 'desktop', before?: string, quick = false): Promise<string | undefined> {
   const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, saw = false, arrived = false, last = '', blind = false;

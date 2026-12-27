@@ -72,6 +72,13 @@ test('going on with one side: the other one stays as it is', () => run(async (r)
   await sure(r, 'close the bottom right one'); assert.ok(!r.d.wins.some((w) => /Calculator/.test(w.title))); await sure(r, 'make the right one bigger'); assert.deepEqual(left.rect, [800, 0, 800, 900], 'a quarter with room below it becomes a half');
   await sure(r, 'close the right side'); assert.ok(!r.d.wins.includes(left)); assert.ok(r.d.wins.includes(right)); assert.ok(r.d.wins.includes(r.b.w));
 }));
+test('quick, but not blind: the right address with an error on the page is not called open', () => run(async (r) => {
+  await sure(r, 'open Wikipedia on the left and GitHub on the right'); const x = await r.say('on the right search for denied'); assert.match(r.url(...R)!, /github\.com\/search\?q=denied/); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say!, /^Not finished: github\.com did not open: the site does not let me in/);
+}));
+test('nothing is done twice: a window that stands on its side is not placed again, and a page is read once when its address and its name are there', () => run(async (r) => {
+  await sure(r, 'open Wikipedia on the left and GitHub on the right'); r.d.log.length = 0; let reads = 0; const ask = r.d.ask.bind(r.d); r.d.ask = (op, m) => { if (op === 'list') reads++; return ask(op, m); };
+  await sure(r, 'on the right search for black holes'); assert.ok(!r.d.log.some((x) => x.startsWith('win')), r.d.log.join(' | ')); assert.ok(reads <= 12, `${reads} reads`); r.d.log.length = 0; await sure(r, 'only the left one'); await sure(r, 'show both again'); assert.deepEqual(r.d.log.filter((x) => x.startsWith('win')), ['win max', 'win left']);
+}));
 test('two videos at the same time, and one of them is paused', () => run(async (r) => {
   await sure(r, 'play lofi on the left and play doomsday trailer on the right'); const a = r.browser(r.at(...L)), b = r.browser(r.at(...R)); assert.ok(plays(a) && plays(b)); assert.notEqual(a, b); await sure(r, 'pause the right one'); assert.ok(plays(a)); assert.ok(!plays(b));
 }));
