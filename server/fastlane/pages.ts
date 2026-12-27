@@ -49,7 +49,7 @@ export async function loaded(c: ScreenControl, url: string, signal: AbortSignal,
   throw new Unsure(`Not finished: I asked your browser to open ${host}, but no browser window came to the front. It may still be starting, or be on another desktop. If nothing opened, check which default browser is set in Windows.`);
 }
 
-export type Filled = { name?: string; text: string; replace: boolean };
+export type Filled = { name?: string; text: string; replace: boolean; /** words typed at the cursor, into no named field: what the field held just before */ was?: string };
 /** One space for every gap, and the straight form of quotes and dashes that programs make round by themselves. */
 export const even = (s: string): string => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
 /** A look shows only the first 200 letters of a field, with a … after them. */
@@ -61,7 +61,13 @@ function meant(l: Look, want: Filled): Control[] {
   return named.length ? named : boxes.filter((c) => c.focused);
 }
 const cutOff = (raw: string): boolean => [...raw].length === CUT + 1 && raw.endsWith('…');
-const shows = (raw: string, want: Filled): boolean => { const v = even(raw), t = even(want.text); return !t || (want.replace ? v === t || v.endsWith(t) : v.includes(t)); };
+/** Words typed at the cursor stand where the cursor was, and that is not always the end (Notepad brings back a tab with the cursor at its start). Right is: the field as it was just before, with the words in one place; text that was marked is gone for them. A field that changed in any other way stays a fault. */
+const atCursor = (was: string | undefined, v: string, t: string): boolean => {
+  if (was === undefined || cutOff(was)) return false; const w = even(was);
+  for (let i = v.indexOf(t); i >= 0; i = v.indexOf(t, i + 1)) { const a = v.slice(0, i).trimEnd(), b = v.slice(i + t.length).trimStart(); if (a.length + b.length <= w.length && w.startsWith(a) && w.endsWith(b)) return true; }
+  return false;
+};
+const shows = (raw: string, want: Filled): boolean => { const v = even(raw), t = even(want.text); return !t || (want.replace ? v === t || v.endsWith(t) || atCursor(want.was, v, t) : v.includes(t)); };
 /** As far as a look shows it. Cut off, a field that was replaced must begin with the new text; for words added to a long text a look cannot tell, but the helper compared them itself while typing. */
 const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (cutOff(raw) && (!want.replace || even(want.text).startsWith(even(raw.slice(0, -1)))));
 /** True when a fresh look shows the typed text in the field, as far as a look can show it. */

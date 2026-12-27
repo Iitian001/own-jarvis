@@ -163,7 +163,8 @@ export class Gate {
   /** In the order they were asked, as every page shows them. Not by the clock: that can be put back. */
   open(): Approval[] {
     if (!this.db.open) return []; // closed: a key or a helper that reports late finds no question
-    this.sweep(); return (this.db.prepare("select * from approvals where status='pending' order by rowid").all() as Record<string, unknown>[]).filter((r) => this.waiting.has(r.id as string)).map((r) => ({
+    this.sweep(); if (!this.waiting.size) return []; // nothing waits, so nothing is open
+    return (this.db.prepare("select * from approvals where status='pending' order by rowid").all() as Record<string, unknown>[]).filter((r) => this.waiting.has(r.id as string)).map((r) => ({
       id: r.id, runId: r.run_id, agentId: r.agent_id ?? undefined, origin: r.origin, tool: r.tool, title: r.title, preview: r.preview, reason: r.reason, kind: r.kind, risk: r.risk, reversible: !!r.reversible, digest: r.digest, args: JSON.parse(r.args as string), created: r.created, expires: r.expires, status: r.status, ...(r.extra ? JSON.parse(r.extra as string) as object : {}) }) as Approval);
   }
 

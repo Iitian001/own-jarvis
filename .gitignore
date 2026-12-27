@@ -7,6 +7,7 @@ dist/
 *.log
 *.sqlite*
 /models/
+/pictures/
 web/dist/
 # reports of the journal: put one in by hand with "git add -f" if you want to
 /reports/

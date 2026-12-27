@@ -52,7 +52,7 @@ export class Job {
   private d: Deps; private run: RunHandle; private text: string; private signal: AbortSignal; private lane: Lane; private last?: Final & { args: Args; stop?(l: Look): string | undefined }; saidBack?: string; /** saidBack holds words from a page */ fromPage = false; private web: Web;
   /** The address this job opened last, as long as nothing else was done after it, and the address that was in front before that open. */ private page?: string; private before?: string;
   /** The browser may still show the page from before. Then nothing is pressed or typed in it. */ private doubt?: string;
-  /** Fields this job typed, until something else happens that can empty them. */ private filled: Filled[] = [];
+  /** Fields this job typed, until something else happens that can empty them. */ private filled: Filled[] = []; /** what the field with the cursor held just before words were typed at the cursor */ private stood: string | undefined;
   /** The owner's own words. For a job the chat model wrote, that is not the text of the job: words of the model never count as the owner's. */ private ownerText: string;
   /** The steps after the running one, as far as they are single steps in the same place. */ private ahead?: () => Promise<Step[]>;
   private desk: DeskChat; private office: Office;
@@ -63,7 +63,7 @@ export class Job {
   private async step(s: Step, by: By): Promise<unknown> {
     if (s.do !== 'type') this.filled = []; // a later step can empty a field; only the typing itself is checked again at the end
     this.sure(s); this.page = undefined; if (s.do === 'open') this.before = await this.was();
-    const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && /^https?:/i.test(s.url)) this.page = s.url; return f;
+    const f = await this.d.control.act(s, this.lane, this.who(by)); if (s.do === 'open' && /^https?:/i.test(s.url)) this.page = s.url; if (s.do === 'type' && !s.into) this.stood = f.value; return f;
   }
   /** Loose typing and keys: see ScreenControl.calm. */
   private async calm(s: Step, by: By): Promise<void> { await this.d.control.calm(s, this.lane, () => this.step(s, by)); }
@@ -73,7 +73,8 @@ export class Job {
     if (this.filled.length) await fieldsMatch(this.d.control, this.filled, this.signal, this.lane); return note;
   }
   private async held(a: Extract<Step, { do: 'type' }>): Promise<void> {
-    this.filled.push({ text: a.text, replace: a.replace !== false, ...(a.into && 'name' in a.into ? { name: a.into.name } : {}) });
+    const was = a.into ? undefined : this.stood; this.stood = undefined; // the cursor need not stand at the end: see atCursor in pages.ts
+    this.filled.push({ text: a.text, replace: a.replace !== false, ...(was !== undefined ? { was } : {}), ...(a.into && 'name' in a.into ? { name: a.into.name } : {}) });
     await fieldsMatch(this.d.control, this.filled, this.signal, this.lane);
   }
   /** In the middle of a job: the browser must be at the address before anything else is done. What is on the page is looked at in the end. */
@@ -285,7 +286,7 @@ export class Job {
     const aliases = KEY_ALIASES[k] ?? [k];
     for (const end = Date.now() + 6000; ; ) {
       const l = await this.see1(), hit = calcHit(l, k);
-      if (hit) { try { await this.step({ do: 'press', at: { ref: hit.ref } }, by); return; } catch (e) { if (!(e instanceof Moved)) throw e; } }
+      if (hit) { try { await this.step({ do: 'press', at: { ref: hit.ref } }, by); return; } catch (e) { if (await this.cameLate(e, l)) return; if (!(e instanceof Moved)) throw e; } }
       const many = aliases.flatMap((a) => l.controls.filter((c) => /^button\b/.test(c.role) && sameName(c.name, a)).map((c) => c.name));
       if (many.length > 1) throw new Unsure(`I see more than one "${aliases[0]}" on the calculator. I stopped.`);
       const named = l.controls.filter((c) => /^button\b/.test(c.role) && c.name.trim()).length;
@@ -293,6 +294,12 @@ export class Job {
       if (Date.now() > end) throw new Refused('now', named ? `I cannot work this out: this calculator has no button called ${aliases[0]}. I stopped.` : `I cannot work this out: this calculator's buttons have no names I can press. I stopped.`);
       await sleep(40, this.signal); await this.d.control.clear(this.signal);
     }
+  }
+
+  /** The helper waits 80 ms after a press and then says that the screen did not change. On a busy laptop the Calculator's new figure came later than that (26 Dec 2026), and the sum ended after its first key. The key was pressed, so it is never pressed again: when a fresh look shows something else than before the press, the sum goes on. The answer is read from the Calculator at the end as always, so a key that did not land cannot give a wrong "= 42". */
+  private async cameLate(e: unknown, was: Look): Promise<boolean> {
+    if ((e as { code?: string }).code !== 'unchanged') return false; const shown = (l: Look): string => l.controls.map((c) => `${c.role}\u0000${c.name}`).join('\n');
+    for (const end = Date.now() + 700; ; await sleep(50, this.signal)) { if (shown(await this.see1()) !== shown(was)) return true; if (Date.now() > end) return false; }
   }
 
   private async oldCalculator(): Promise<boolean> { const w = await this.d.control.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front) as { path?: string; pkg?: string } | undefined; return harmlessProgram(f)?.file === 'win32calc.exe'; }
