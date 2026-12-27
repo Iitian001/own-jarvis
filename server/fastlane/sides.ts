@@ -5,10 +5,11 @@
  */
 import type { ScreenControl } from '../screen/control.ts';
 import { isOwnPage, type Win } from '../screen/desktop.ts';
-import { norm, VIDEO } from '../screen/review.ts';
-import { BROWSERS, OwnerMoved, Refused, Replan, sleep, Stopped, type Step, type Who } from '../screen/types.ts';
+import { norm, offLimits, VIDEO } from '../screen/review.ts';
+import { BROWSERS, OwnerMoved, Refused, Replan, sleep, Stopped, type Program, type Step, type Who } from '../screen/types.ts';
 import { GateRefused } from '../core/gate.ts';
 import type { Ctx } from './grammar.ts';
+import { hostOf } from './names.ts';
 import { loaded, NO_PAGE, stood } from './pages.ts';
 import type { Job } from './plan.ts';
 import { onSite, searchUrl, SITES, titled } from './sites.ts';
@@ -95,6 +96,13 @@ export class Sides {
     for (const end = Date.now() + c.openWaitMs; ; await sleep(50, signal)) { const n = (await c.desktop.windows()).windows.find((x) => !had.has(x.hwnd) && BROWSERS.test(x.app) && x.title); if (n) { await this.raise(d, n.hwnd); return n; } if (Date.now() > end) throw new Refused('now', 'Your browser did not open a second window.'); }
   }
 
+  /** Something was put on one half while one window filled the whole screen: that window takes the other half, or the owner would see no split at all. Only when it is exactly one, so nobody can wonder which. */
+  private async aside(d: Deps, a0: Around, i: Item, n: number, home: number[] | undefined): Promise<string | undefined> {
+    const fills = (x: Win): boolean => { const cx = x.rect[0]! + x.rect[2]! / 2, m = a0.screens.find((q) => cx >= q[0]! && cx < q[0]! + q[2]!); return !x.min && !!m && (!home || m === home || same(m, home)) && x.rect[2]! >= m[2]! * 0.96 && x.rect[3]! >= m[3]! * 0.88; };
+    if (n !== 1 || i.hwnd === undefined || i.ok === false) return undefined; const l = a0.windows.filter(fills), w = l[0]; if (l.length !== 1 || !w || w.hwnd === i.hwnd || w.admin || offLimits({ ...w, program: w as Program })) return undefined;
+    const p: Place = /left/.test(i.place) ? 'right' : /right/.test(i.place) ? 'left' : i.place === 'top' ? 'bottom' : 'top'; try { await this.put(d, w.hwnd, p, home ? { home } : {}); } catch (e) { if (!(e instanceof Refused || e instanceof Replan) || e instanceof Stopped || e instanceof OwnerMoved) throw e; return undefined; } return `The window that filled the screen is on the ${placeName(p)} now.`;
+  }
+
   /* ---------- several tasks, each on its side ---------- */
   private async go(d: Deps, items: Item[]): Promise<Done> {
     const { signal } = d.who, c = d.control, a0 = await this.around(c), taken = new Set<number>(); let home: number[] | undefined, saw = false, playing = false;
@@ -117,9 +125,9 @@ export class Sides {
       if (h === undefined && t.named && t.site) for (const x of a.windows.filter((x) => BROWSERS.test(x.app) && !x.admin && !x.min && !taken.has(x.hwnd) && titled(t.site!, x.title)).slice(0, 2)) { await this.raise(d, x.hwnd); const s = await c.desktop.strip(signal).catch(() => undefined); if (s?.hwnd === x.hwnd && onSite(t.site, s.url)) { h = x.hwnd; if (!t.q && !t.queue) url = ''; break; } }
       const ours = h === undefined || !!this.was.get(h)?.ours, made = h === undefined ? await this.fresh(d) : undefined, first = h === undefined && !made; h ??= made?.hwnd;
       if (first) { const had = new Set((await c.desktop.windows()).windows.map((x) => x.hwnd)); await this.step(d, { do: 'open', url, built: true }); for (const end = Date.now() + c.openWaitMs; h === undefined; await sleep(50, signal)) { h = (await c.desktop.windows()).windows.find((x) => !had.has(x.hwnd) && BROWSERS.test(x.app) && x.title)?.hwnd; if (h === undefined && Date.now() > end) throw new Refused('now', 'No browser window came.'); } }
-      i.hwnd = h!; await this.raise(d, h!); await place(i, ours); if (first || !url) return; // it is on its way, or it is there already
+      i.hwnd = h!; await this.raise(d, h!); await place(i, ours); if (first) { i.was = 'about:blank'; i.title = ''; } if (first || !url) return; // it is on its way, or it is there already
       if (made) { i.was = 'about:blank'; i.title = made.title; } else if (i.title === undefined) { const s = await c.desktop.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); i.was = s?.url ?? 'about:blank'; i.title = s?.title ?? ''; } // a new window shows nothing yet, so nothing is read in it
-      await this.step(d, { do: 'open', url, built: true, here: true });
+      const near = i.was === 'about:blank' || ((x, y) => x === y || x.endsWith('.' + y) || y.endsWith('.' + x))(hostOf(i.was!), hostOf(url)); await this.step(d, { do: 'open', url, built: true, ...(near ? { here: true } : {}) }); // another site gets a tab of its own, and nobody has to read this page once more to know it
       // A page that is not opened in this tab comes as a new one, in the browser window used last. Until it is there no other window may come forward, or it would land on the wrong side.
       for (const end = Date.now() + 1500; more && c.coming && Date.now() < end; await sleep(40, signal)) { const n = (await c.desktop.windows()).windows.find((x) => x.hwnd === h); if (!n || n.title !== i.title) break; }
     };
@@ -128,20 +136,23 @@ export class Sides {
       if (t.kind === 'web') {
         const play = t.then.some((x) => x.do === 'play' || x.do === 'playHere'); if (t.queue) { for (const q of t.queue) i.line = await job.webTask(q, true); saw = true; i.ok = true; return; }
         if (!play) i.line = t.q ? `Opened ${t.name}.` : `${cap(t.name)} is open.`;
-        if (!play && !(i.title !== undefined && (await stood(c, t.url, i.hwnd!, i.was, signal)))) { const note = await loaded(c, t.url, signal, 'desktop', i.was ?? 'about:blank'); if (note) throw new Unsure(note); for (const end = Date.now() + 1500; t.q && Date.now() < end && NO_PAGE.test((await c.desktop.windows()).windows.find((x) => x.hwnd === i.hwnd)?.title ?? ''); ) await sleep(60, signal); /* a page without a name is still on its way to another one */ if (WALL.test((await c.desktop.strip(signal).catch(() => undefined))?.url ?? '')) throw new Unsure('Google wants to know first whether you are a person. Please answer that yourself.'); }
+        if (!play && !(await stood(c, t.url, i.hwnd!, i.was, signal))) { const note = await loaded(c, t.url, signal, 'desktop', i.was ?? 'about:blank'); if (note) throw new Unsure(note); for (const end = Date.now() + 1500; t.q && Date.now() < end && NO_PAGE.test((await c.desktop.windows()).windows.find((x) => x.hwnd === i.hwnd)?.title ?? ''); ) await sleep(60, signal); /* a page without a name is still on its way to another one */ if (WALL.test((await c.desktop.strip(signal).catch(() => undefined))?.url ?? '')) throw new Unsure('Google wants to know first whether you are a person. Please answer that yourself.'); }
         for (const x of t.then) { await job.act(x, 'owner'); if (job.saidBack) i.line = [x.do === 'play' ? undefined : i.line, job.saidBack].filter(Boolean).join(' '); } if (play) { playing = true; saw = true; }
       } else { if (t.kind === 'app') { for (const x of t.then) await job.act(x, 'owner'); await job.confirm(); } i.line = job.saidBack ?? `${cap(t.name)} is open.`; if (t.kind === 'this') i.line = 'This window is here now.'; else if (t.then.some((x) => x.do === 'type')) i.line = `Wrote it in ${t.name}.`; }
       i.ok = true;
     };
     const rank = (i: Item): number => (i.task?.kind === 'this' ? 0 : i.task?.kind === 'web' ? 1 : 2); // pages first: they load while programs start
     const order = [...items].sort((a, b) => rank(a) - rank(b)), last = order.at(-1); for (const i of order) await part(i, () => start(i, i !== last));
-    for (let left = items.filter((i) => i.ok === undefined), since = Date.now(); left.length; ) { // whatever is there first is finished first
-      const { windows: w, front } = await c.desktop.windows(), there = (i: Item): boolean => i.task!.kind !== 'web' || i.title === undefined || ((n) => !!n && n !== i.title && !NO_PAGE.test(n))(w.find((x) => x.hwnd === i.hwnd)?.title), next = left.find((i) => i.hwnd === front && there(i)) ?? left.find(there) /* the one in front first: nothing has to be changed for it */ ?? (left.length === 1 || Date.now() - since > 2500 ? left[0] : undefined);
+    const aside = await this.aside(d, a0, items[0]!, items.length, home);
+    for (let left = items.filter((i) => i.ok === undefined), since = Date.now(), moved = 0; left.length; ) { // whatever is there first is finished first
+      /** The last page may have the same name as the one before it: then its new address counts, once it has stood for a moment. */
+      const named = async (l: Item[], f: number): Promise<boolean> => { const [i] = l; if (l.length !== 1 || !i?.title || i.hwnd !== f) return false; const u = (await c.desktop.strip(signal).catch(() => undefined))?.url; if (!u || u === i.was) return false; moved ||= Date.now(); return Date.now() - moved > 400; };
+      const { windows: w, front } = await c.desktop.windows(), there = (i: Item): boolean => i.task!.kind !== 'web' || i.title === undefined || ((n) => !!n && n !== i.title && !NO_PAGE.test(n))(w.find((x) => x.hwnd === i.hwnd)?.title), next = left.find((i) => i.hwnd === front && there(i)) ?? left.find(there) /* the one in front first: nothing has to be changed for it */ ?? (Date.now() - since > (left.length === 1 ? 1500 : 2500) || (await named(left, front)) ? left[0] : undefined);
       if (!next) { await sleep(80, signal); await c.clear(signal); continue; } await part(next, () => finish(next)); left = left.filter((i) => i !== next); since = Date.now();
     }
     // Where they really stand now, never where they were sent.
     const a = await this.around(c); for (const i of items) { const w = i.hwnd !== undefined ? a.windows.find((x) => x.hwnd === i.hwnd) : undefined; if (w && i.ok && a.screens.length && !stands(w.rect, i.place, a.screens)) { i.ok = false; i.line = `${i.line} But its window did not go to the ${placeName(i.place)}.`; } const m = w && this.was.get(w.hwnd); if (m && w) m.rect = w.rect; }
-    return { ok: items.every((i) => i.ok), say: items.length === 1 ? cap(items[0]!.line ?? '') : items.map((i) => `${cap(placeName(i.place))}: ${i.line ?? ''}`).join('\n'), saw: saw || d.who.run.labels.untrusted };
+    return { ok: items.every((i) => i.ok), say: items.length === 1 ? [cap(items[0]!.line ?? ''), aside].filter(Boolean).join(' ') : items.map((i) => `${cap(placeName(i.place))}: ${i.line ?? ''}`).join('\n'), saw: saw || d.who.run.labels.untrusted };
   }
 
   /* ---------- going on with one side ---------- */

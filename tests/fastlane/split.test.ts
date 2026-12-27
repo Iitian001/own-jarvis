@@ -72,6 +72,20 @@ test('going on with one side: the other one stays as it is', () => run(async (r)
   await sure(r, 'close the bottom right one'); assert.ok(!r.d.wins.some((w) => /Calculator/.test(w.title))); await sure(r, 'make the right one bigger'); assert.deepEqual(left.rect, [800, 0, 800, 900], 'a quarter with room below it becomes a half');
   await sure(r, 'close the right side'); assert.ok(!r.d.wins.includes(left)); assert.ok(r.d.wins.includes(right)); assert.ok(r.d.wins.includes(r.b.w));
 }));
+const LINE = /The window that filled the screen is on the (left|top) now\./;
+test('one window fills the screen: it goes to the other half, that is said, and it can be big again', () => run(async (r) => {
+  r.b.w.rect = [-8, -8, 1616, 876]; assert.match(await sure(r, 'open Wikipedia on the right'), LINE); assert.equal(r.at(...L), r.b.w); assert.deepEqual(r.b.w.rect, [0, 0, 800, 900]); assert.equal(r.url(...R), 'https://en.wikipedia.org/'); assert.equal(r.b.tabs.length, 1);
+  await sure(r, 'only the left one'); assert.deepEqual(r.b.w.rect, [0, 0, 1600, 900]); await sure(r, 'show both again'); assert.equal(r.at(...L), r.b.w); assert.equal(r.url(...R), 'https://en.wikipedia.org/'); assert.doesNotMatch(await sure(r, 'open GitHub on the right'), LINE);
+}));
+test('the same for a corner and for a program', () => run(async (r) => { r.b.w.rect = [0, 0, 1600, 900]; assert.match(await sure(r, 'open calculator on the top right'), LINE); assert.deepEqual(r.b.w.rect, [0, 0, 800, 900]); assert.match(r.at(1200, 200)!.title, /Calculator/); }));
+test('it stays where it is: two windows fill the screen, it fills only a part, it is off limits or runs with higher rights, it is the one that was named, or nothing was opened', async () => {
+  const big = [0, 0, 1600, 900] as [number, number, number, number];
+  await run(async (r) => { r.b.w.rect = [...big]; const n = r.d.win('winword.exe', 'Letter - Word', [], { rect: [...big] }); assert.doesNotMatch(await sure(r, 'open calculator on the right'), LINE); assert.deepEqual([r.b.w.rect, n.rect], [big, big]); });
+  await run(async (r) => { const w = [...r.b.w.rect!]; assert.doesNotMatch(await sure(r, 'open calculator on the right'), LINE); assert.deepEqual(r.b.w.rect, w); });
+  for (const [app, more] of [['keepass.exe', {}], ['mmc.exe', { admin: true }]] as const) await run(async (r) => { const n = r.d.win(app, 'Some program', [], { rect: [...big], ...more }); assert.doesNotMatch(await sure(r, 'open calculator on the right'), LINE, app); assert.deepEqual(n.rect, big, app); });
+  await run(async (r) => { r.b.add('https://github.com/', 'GitHub'); r.b.w.rect = [...big]; assert.doesNotMatch(await sure(r, 'open github on the right'), LINE); assert.equal(r.at(...R), r.b.w); });
+  await run(async (r) => { r.b.w.rect = [...big]; const x = await r.say('open my homework folder on the right'); assert.ok(!x.handled || !x.ok); assert.deepEqual(r.b.w.rect, big); });
+});
 test('quick, but not blind: the right address with an error on the page is not called open', () => run(async (r) => {
   await sure(r, 'open Wikipedia on the left and GitHub on the right'); const x = await r.say('on the right search for denied'); assert.match(r.url(...R)!, /github\.com\/search\?q=denied/); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say!, /^Not finished: github\.com did not open: the site does not let me in/);
 }));
