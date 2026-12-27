@@ -27,10 +27,14 @@ export function changed(a: Pic, b: Pic, r?: Rect, tol = 30): { n: number; share:
   for (let j = y; j < y + h; j++) for (let i = x, s = (j * a.w + x) * 3; i < x + w; i++, s += 3) if (Math.abs(a.d[s]! - b.d[s]!) + Math.abs(a.d[s + 1]! - b.d[s + 1]!) + Math.abs(a.d[s + 2]! - b.d[s + 2]!) > tol) { n++; if (i < l) l = i; if (i >= R) R = i + 1; if (j < t) t = j; if (j >= B) B = j + 1; }
   return { n, share: n / Math.max(1, w * h), ...(n ? { box: [l, t, R - l, B - t] as Rect } : {}) };
 }
-/** The highest line in which two pictures differ, so what changes further down at the same time does not matter. */
-export function firstChange(a: Pic, b: Pic, tol = 60): Rect | undefined {
-  const n = Math.min(a.w, b.w), hit = (j: number): [number, number] | undefined => { let l = -1, r = 0; for (let i = 0, s = j * a.w * 3; i < n; i++, s += 3) if (Math.abs(a.d[s]! - b.d[s]!) + Math.abs(a.d[s + 1]! - b.d[s + 1]!) + Math.abs(a.d[s + 2]! - b.d[s + 2]!) > tol) { if (l < 0) l = i; r = i + 1; } return l < 0 ? undefined : [l, r]; };
-  let t = 0, x: [number, number] | undefined; while (t < a.h && !(x = hit(t))) t++; if (!x) return undefined; let [l, r] = x, e = t + 1, gap = 0; for (let j = t + 1; j < a.h && gap < 4; j++) { const q = hit(j); if (!q) { gap++; continue; } gap = 0; e = j + 1; l = Math.min(l, q[0]); r = Math.max(r, q[1]); } return [l, t, r - l, e - t];
+/** Everything that differs between two pictures, from top to bottom, as boxes with quiet lines between them. */
+export function changes(a: Pic, b: Pic, tol = 60): Rect[] {
+  const w = Math.min(a.w, b.w), h = Math.min(a.h, b.h), out: Rect[] = []; let l = w, r = 0, t = -1, end = 0;
+  for (let j = 0; j <= h; j++) {
+    let f = -1, e = 0; if (j < h) for (let i = 0, p = j * a.w * 3, q = j * b.w * 3; i < w; i++, p += 3, q += 3) if (Math.abs(a.d[p]! - b.d[q]!) + Math.abs(a.d[p + 1]! - b.d[q + 1]!) + Math.abs(a.d[p + 2]! - b.d[q + 2]!) > tol) { if (f < 0) f = i; e = i + 1; }
+    if (f >= 0) { if (t < 0) t = j; end = j + 1; l = Math.min(l, f); r = Math.max(r, e); } else if (t >= 0 && (j - end > 3 || j === h)) { out.push([l, t, r - l, end - t]); t = -1; l = w; r = 0; }
+  }
+  return out;
 }
 /** A list or window that opened between two pictures: rows and columns of which most dots are new. */
 export function opened(a: Pic, b: Pic): Rect | undefined {
@@ -84,7 +88,7 @@ export function find(k: Word, g: Grey, o: { score?: number; weak?: number; dark?
 }
 
 /** What stands in Blender's search window: the words typed at the top as patterns, and whether the marked entry says exactly them. */
-export type Found = { /** the pattern of each part of the path */ parts: Word[]; /** the entry that Enter would take is the one that was meant */ right: boolean; why: string; /** the middle of that entry */ at?: [number, number]; score?: number; weak?: number };
+export type Found = { /** the pattern of each part of the path */ parts: Word[]; /** the entry that Enter would take is the one that was meant */ right: boolean; why: string; /** the name stands so many lines further down */ down?: number; /** the middle of that entry */ at?: [number, number]; score?: number; weak?: number };
 /** `path`: the parts of the entry as they were typed, "Object", "Transform", "Move". `g`: the search window. */
 export function entry(p: Pic, box: Rect, path: string[]): Found {
   const no = (why: string, parts: Word[] = []): Found => ({ parts, right: false, why }), g = grey(p, box), rows = lines(g, { from: 6, to: g.w - 6 }); if (!rows.length) return no('nothing is written in the search window');
@@ -92,11 +96,17 @@ export function entry(p: Pic, box: Rect, path: string[]): Found {
   const [t, b] = rows[0]!, base = ground(grab(g, 0, t, g.w, b - t)); for (let y = Math.max(0, t - 3); y < Math.min(g.h, b + 3); y++) for (let x = 0; x < g.w; x++) { const [R, G, B] = colour(p, g.x + x, g.y + y); if (Math.max(R, G, B) - Math.min(R, G, B) > 34) g.d[y * g.w + x] = base; }
   const count = path.flatMap((s) => s.split(' ')), l = pieces(groups(g, [t, b]).filter(([a, e]) => a > 5 && e < g.w - 5), count.length + 1); if (!l) return no('the typed name is not all there'); const words = l.slice(1), parts: Word[] = [], spans: [number, number][] = []; let i = 0;
   for (const s of path) { const n = s.split(' ').length, a = words[i]![0], e = words[i + n - 1]![1]; i += n; spans.push([a, e]); parts.push(word(g, a, t, e - a, b - t)); }
-  const dark = base > 140, high = Math.max(...parts.map((x) => x.h)), next = rows.slice(1).find((r) => r[1] - r[0] >= high * 0.5); if (!next) return no('there is no such entry', parts);
-  const y0 = Math.max(b + 1, next[0] - Math.round(high * 0.6)), y1 = Math.min(g.h, next[1] + Math.round(high * 0.6)), row = grab(g, 0, y0, g.w, y1 - y0); let from = 0; const at: Hit[] = [];
-  for (const [n, k] of parts.entries()) { const rest = grab(row, from, 0, row.w - from, row.h), h = find(k, rest, { dark, score: 0.72, weak: 0.5 }).sort((a, c) => a.x - c.x)[0]; if (!h) return no(`the entry does not say "${path[n]}"`, parts); at.push(h); from = h.x - row.x + h.w; }
-  // After the name there must be nothing for a while: "Move" is not "Move Texture Space". The shortcut stands far away at the right end.
-  const last = at.at(-1)!, end = last.x - row.x + last.w, gap = Math.round(high * 1.1), sub = grab(row, end + 1, 0, Math.min(gap, row.w - end - 1), row.h), floor = ground(row); let dots = 0; for (const v of sub.d) if (Math.abs(v - floor) > 60) dots++; if (dots > 1) return no('the entry says more than that', parts);
-  if (at[0]!.x - g.x > high * 2.2) return no('the entry begins with something else', parts); if (Math.abs(floor - ground(grab(g, 0, Math.min(g.h - 3, y1 + 2), g.w, 1))) < 6 && rows.length > 2) return no('the entry is not marked', parts);
+  const dark = base > 140, high = Math.max(...parts.map((x) => x.h)), list = rows.slice(1).filter((r) => r[1] - r[0] >= high * 0.5).slice(0, 6); if (!list.length) return no('there is no such entry', parts);
+  /** Does this line say the name, all of it and nothing more? */
+  const says = ([p0, p1]: [number, number]): Hit[] | string => {
+    const y0 = Math.max(b + 1, p0 - Math.round(high * 0.6)), y1 = Math.min(g.h, p1 + Math.round(high * 0.6)), row = grab(g, 0, y0, g.w, y1 - y0); let from = 0; const at: Hit[] = [];
+    for (const [n, k] of parts.entries()) { const rest = grab(row, from, 0, row.w - from, row.h), h = find(k, rest, { dark, score: 0.72, weak: 0.5 }).sort((a, c) => a.x - c.x)[0]; if (!h) return `the entry does not say "${path[n]}"`; at.push(h); from = h.x - row.x + h.w; }
+    // After the name there must be nothing for a while: "Move" is not "Move Texture Space". The shortcut stands far away at the right end.
+    const last = at.at(-1)!, end = last.x - row.x + last.w, gap = Math.round(high * 1.1), sub = grab(row, end + 1, 0, Math.min(gap, row.w - end - 1), row.h), floor = ground(row); let dots = 0; for (const v of sub.d) if (Math.abs(v - floor) > 60) dots++; if (dots > 1) return 'the entry says more than that';
+    if (at[0]!.x - g.x > high * 2.2) return 'the entry begins with something else'; return at;
+  };
+  // The line Enter would take has another ground than the others.
+  const floors = list.map(([p0, p1]) => ground(grab(g, 0, p0, g.w, p1 - p0))), under = ground(grab(g, 0, Math.min(g.h - 3, list[0]![1] + Math.round(high * 0.6) + 2), g.w, 1)), lone = list.length < 3 ? -1 : floors.findIndex((f, i) => floors.every((q, j) => j === i || Math.abs(q - f) >= 6)), on = lone >= 0 ? lone : Math.abs(floors[0]! - under) >= 6 ? 0 : -1; if (on < 0) return no('the entry is not marked', parts);
+  const at = says(list[on]!); if (typeof at === 'string') { const i = list.findIndex((r, i) => i > on && typeof says(r) !== 'string'); return { ...no(at, parts), ...(i > 0 ? { down: i - on } : {}) }; } const last = at.at(-1)!;
   return { parts, right: true, why: '', at: [Math.round(last.x + last.w / 2), Math.round(last.y + last.h / 2)], score: Math.min(...at.map((h) => h.score)), weak: Math.min(...at.map((h) => h.weak)) };
 }

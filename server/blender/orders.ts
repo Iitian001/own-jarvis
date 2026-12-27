@@ -1,0 +1,145 @@
+/**
+ * What the owner says while Blender is in front, as the steps of `moves.ts`. English, Hinglish, and what the ear makes of them ("ad a cube", "a cute", "a bawl").
+ * As everywhere in this lane every word has to be explained, or the sentence goes on to the others. Numbers are checked, names of entries come from the lists below and never from the sentence.
+ */
+import type { Ctx, Hit } from '../fastlane/grammar.ts';
+import { asSaid } from '../fastlane/text.ts';
+import type { Order } from './seat.ts';
+import { spell, type Move } from './moves.ts';
+
+export type BlendAct = { do: 'blend'; order: Order };
+
+/* ---------- words ---------- */
+type Thing = { say: string; path: string[]; /** its name in Blender's list */ name: string };
+const mesh = (say: string, entry: string, name: string): Thing => ({ say, path: ['Add', 'Mesh', entry], name });
+const BALL = mesh('ball', 'UV Sphere', 'Sphere'), CUBE = mesh('cube', 'Cube', 'Cube'), THINGS: [string, Thing][] = [
+  ['cube|cubes|cute|box|block|queue|q|dabba|dibba', CUBE], ['ball|bawl|bal|bowl|sphere|spear|globe|gola|gend|gaind', BALL], ['cylinder|cylender|silinder|pipe|khamba', mesh('cylinder', 'Cylinder', 'Cylinder')], ['cone|corn|con|coan|shanku', mesh('cone', 'Cone', 'Cone')],
+  ['torus|taurus|donut|doughnut|do nut|ring|tourist', mesh('ring', 'Torus', 'Torus')], ['monkey|monkey head|suzanne|bandar', mesh('monkey', 'Monkey', 'Suzanne')], ['plane|plain|floor|ground|zameen|farsh', mesh('plane', 'Plane', 'Plane')], ['circle|gol|chakkar', mesh('circle', 'Circle', 'Circle')],
+  ['text|some text|word', { say: 'text', path: ['Add', 'Text'], name: 'Text' }], ['camera', { say: 'camera', path: ['Add', 'Camera'], name: 'Camera' }], ['sun|sun light|sunlight|suraj', { say: 'sun', path: ['Add', 'Light', 'Sun'], name: 'Sun' }],
+  ['light|lamp|point light|bulb|batti', { say: 'light', path: ['Add', 'Light', 'Point'], name: 'Point' }], ['area light|soft light', { say: 'area light', path: ['Add', 'Light', 'Area'], name: 'Area' }], ['spot|spot light|spotlight', { say: 'spot light', path: ['Add', 'Light', 'Spot'], name: 'Spot' }],
+];
+const NAMES = new Map(THINGS.flatMap(([w, t]) => w.split('|').map((n) => [n, t] as const))), THING = [...NAMES.keys()].sort((a, b) => b.length - a.length).join('|');
+const HEX: Record<string, string> = { red: 'E01010', blue: '1040E0', green: '10A020', yellow: 'F0C010', orange: 'F06010', purple: '7020C0', pink: 'F060A0', white: 'F0F0F0', black: '080808', brown: '603010', grey: '808080', 'light blue': '50B0F0', 'sky blue': '50B0F0', 'dark blue': '081050', 'dark green': '084010', 'dark red': '700808', turquoise: '10B0A0', gold: 'F0B030', golden: 'F0B030', silver: 'C0C0C8' };
+const ALSO: Record<string, string> = { read: 'red', gray: 'grey', laal: 'red', lal: 'red', neela: 'blue', nila: 'blue', blew: 'blue', hara: 'green', peela: 'yellow', pila: 'yellow', kaala: 'black', kala: 'black', bhura: 'brown', gulabi: 'pink', safed: 'white', narangi: 'orange', baingani: 'purple', sunehra: 'gold' };
+const COLOUR = [...Object.keys(HEX), ...Object.keys(ALSO)].sort((a, b) => b.length - a.length).join('|'), hex = (w: string): string => HEX[ALSO[w] ?? w]!, colourName = (w: string): string => ALSO[w] ?? w;
+/** Kinds of surface: what to set, one after the other. Only fields that both Blender 4 and 5 show at the top of the material. */
+const FINISH: Record<string, { say: string; set: [string, string][] }> = { shiny: { say: 'shiny', set: [['Metallic', '0'], ['Rough', '0.1']] }, metal: { say: 'metal', set: [['Metallic', '1'], ['Rough', '0.2']] }, rough: { say: 'rough', set: [['Rough', '0.9']] } };
+const FINE: Record<string, keyof typeof FINISH> = { shiny: 'shiny', glossy: 'shiny', polished: 'shiny', chamakta: 'shiny', chamakdar: 'shiny', metal: 'metal', metallic: 'metal', 'like metal': 'metal', 'of metal': 'metal', steel: 'metal', rough: 'rough', matte: 'rough', dull: 'rough', matt: 'rough' }, FIN = Object.keys(FINE).sort((a, b) => b.length - a.length).join('|');
+const DIR: Record<string, { axis: 'x' | 'y' | 'z'; sign: 1 | -1; say: string }> = { left: { axis: 'x', sign: -1, say: 'to the left' }, right: { axis: 'x', sign: 1, say: 'to the right' }, up: { axis: 'z', sign: 1, say: 'up' }, down: { axis: 'z', sign: -1, say: 'down' }, forward: { axis: 'y', sign: -1, say: 'to the front' }, back: { axis: 'y', sign: 1, say: 'to the back' } };
+const WAYS: Record<string, keyof typeof DIR> = { left: 'left', 'to the left': 'left', 'to left': 'left', baaye: 'left', baen: 'left', baayi: 'left', right: 'right', 'to the right': 'right', 'to right': 'right', write: 'right', daaye: 'right', daen: 'right', daayi: 'right', up: 'up', upwards: 'up', higher: 'up', upar: 'up', uper: 'up', down: 'down', downwards: 'down', lower: 'down', neeche: 'down', niche: 'down', forward: 'forward', forwards: 'forward', 'to the front': 'forward', aage: 'forward', back: 'back', backwards: 'back', backward: 'back', 'to the back': 'back', peeche: 'back', piche: 'back' };
+const WAY = Object.keys(WAYS).sort((a, b) => b.length - a.length).join('|'), IT = '(?:it|this|that|eat|isko|ise|ye|yeh|usko|use|the selected (?:thing|object)|the object|them)', DO = '(?:karo|kar do|kardo|kar de|karna)', UNIT = '(?: (?:meters?|metres?|units?|steps?|blocks?|m))?';
+const SMALL = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'], TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'], HINDI: Record<string, number> = { ek: 1, do: 2, teen: 3, tin: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, saat: 7, aath: 8, nau: 9, das: 10 };
+/** "two", "2.5", "two and a half", "one point five", "ninety". The ear writes "to" and "too" for "two", "for" for "four". */
+export function amount(s: string): number | undefined {
+  s = s.trim(); const half = / and a half$/.exec(s); if (half) { const n = amount(s.slice(0, half.index)); return n === undefined ? undefined : n + 0.5; } if (/^(?:(?:a )?half|aadha)$/.test(s)) return 0.5; const p = /^(.+) point (.+)$/.exec(s); if (p) { const a = amount(p[1]!), b = p[2]!.split(' ').map(amount); return a === undefined || b.some((x) => x === undefined || x > 9 || x % 1) ? undefined : +`${a}.${b.join('')}`; }
+  if (/^\d{1,4}(?:\.\d{1,3})?$/.test(s)) return +s; const one = ({ to: 2, too: 2, for: 4, a: 1, an: 1, won: 1 } as Record<string, number>)[s] ?? HINDI[s]; if (one !== undefined) return one; let all = 0, ok = false;
+  for (const w of s.replace(/-/g, ' ').split(' ')) { const i = SMALL.indexOf(w), t = TENS.indexOf(w); if (w === 'and' && ok) continue; if (i >= 0) { if (all % 10 || (all % 100 && i > 9)) return undefined; all += i; } else if (t > 1) { if (all % 100) return undefined; all += t * 10; } else if (w === 'hundred' && (all || !ok)) all = (all || 1) * 100; else return undefined; ok = true; } return ok ? all : undefined;
+}
+const N = '([a-z0-9.\\- ]+?)', show = (n: number): string => String(+n.toFixed(3)), BIT = '(?:a (?:little )?bit|a little|a bit more|thoda|thoda sa|thoda aur|slightly|little bit)', LOT = '(?:a lot|a lot more|far|much|bahut|zyada)';
+
+/* ---------- steps ---------- */
+export const tool = {
+  move: (v: Partial<Record<'x' | 'y' | 'z', number>>, say: string): Move => ({ do: 'tool', key: 'g', then: [...axis(v)], say, path: ['Object', 'Transform', 'Move'] }),
+  turn: (ax: 'x' | 'y' | 'z', deg: number, say: string): Move => ({ do: 'tool', key: 'r', then: [ax, ...spell(show(deg)), 'enter'], say, path: ['Object', 'Transform', 'Rotate'] }),
+  size: (by: number, say: string, ax?: 'x' | 'y' | 'z'): Move => ({ do: 'tool', key: 's', then: [...(ax ? [ax] : []), ...spell(show(by)), 'enter'], say, path: ['Object', 'Transform', 'Scale'] }),
+  copy: (ax: 'x' | 'y' | 'z', by: number, say: string): Move => ({ do: 'tool', key: 'shift+d', then: [ax, ...spell(show(by)), 'enter'], say, path: ['Object', 'Duplicate Objects'] }),
+};
+/** One direction: the axis and the number. Two or three: Tab goes from one to the next. */
+function axis(v: Partial<Record<'x' | 'y' | 'z', number>>): string[] { const on = (['x', 'y', 'z'] as const).filter((a) => v[a]); return on.length === 1 ? [on[0]!, ...spell(show(v[on[0]!]!)), 'enter'] : [...spell(show(v.x ?? 0)), 'tab', ...spell(show(v.y ?? 0)), 'tab', ...spell(show(v.z ?? 0)), 'enter']; }
+const menu = (...path: string[]): Move => ({ do: 'menu', path }), named = (...path: string[]): Move => ({ do: 'menu', path, see: 'name' }), add = (t: Thing): Move => named(...t.path);
+const COLOURS: Move = { do: 'menu', path: ['Shading', 'Material Preview'], slow: 60_000 };
+export const paint = (h: string): Move[] => [{ do: 'paint', name: 'Base Color', hex: h }, { ...COLOURS, when: 'colourless' }];
+const finish = (f: keyof typeof FINISH): Move[] => FINISH[f]!.set.map(([name, value]) => ({ do: 'field', name, value }));
+type Part = { title: string; done: string; moves: Move[]; ask?: Order['ask'] };
+const p = (title: string, done: string, ...moves: Move[]): Part => ({ title, done, moves });
+
+/** Whole things made from the same checked steps, one after the other. All are plain Add, Move, Scale and colour steps. */
+type Bit = { t: Thing; size?: number | [number, number, number]; at: [number, number, number]; turn?: ['x' | 'y' | 'z', number]; hex: string };
+const ring = mesh('ring', 'Torus', 'Torus'), cyl = mesh('cylinder', 'Cylinder', 'Cylinder'), cone = mesh('cone', 'Cone', 'Cone');
+export const BUILDS: Record<string, { say: string; bits: Bit[] }> = {
+  snowman: { say: 'a snowman', bits: [{ t: BALL, size: 1.2, at: [0, 0, 1.1], hex: 'F0F0F0' }, { t: BALL, size: 0.85, at: [0, 0, 2.7], hex: 'F0F0F0' }, { t: BALL, size: 0.6, at: [0, 0, 3.9], hex: 'F0F0F0' }, { t: cone, size: [0.12, 0.12, 0.4], turn: ['x', 90], at: [0, -0.9, 3.9], hex: 'F06010' }, { t: cyl, size: [0.5, 0.5, 0.35], at: [0, 0, 4.7], hex: '080808' }] },
+  table: { say: 'a table with a ball on it', bits: [{ t: CUBE, size: [2, 1.2, 0.1], at: [0, 0, 2], hex: '603010' }, ...([[-1.7, -0.9], [1.7, -0.9], [-1.7, 0.9], [1.7, 0.9]] as const).map(([x, y]): Bit => ({ t: CUBE, size: [0.1, 0.1, 1], at: [x, y, 1], hex: '603010' })), { t: BALL, size: 0.5, at: [0, 0, 2.6], hex: 'E01010' }] },
+  house: { say: 'a small house', bits: [{ t: CUBE, at: [0, 0, 1], size: [1.5, 1.2, 1], hex: 'F0C010' }, { t: cone, at: [0, 0, 2.7], size: [2, 1.8, 0.7], hex: 'E01010' }, { t: CUBE, at: [0, -1.2, 0.55], size: [0.3, 0.05, 0.55], hex: '603010' }] },
+};
+function build(b: (typeof BUILDS)[string]): Move[] { return b.bits.flatMap((x) => [add(x.t), ...(x.size === undefined ? [] : [Array.isArray(x.size) ? sizes(x.size) : tool.size(x.size, `make it ${show(x.size)} times as big`)]), ...(x.turn ? [tool.turn(x.turn[0], x.turn[1], `turn it ${x.turn[1]} degrees`)] : []), tool.move({ x: x.at[0], y: x.at[1], z: x.at[2] }, `move it to its place`), ...paint(x.hex)]); }
+const sizes = ([x, y, z]: [number, number, number]): Move => ({ do: 'tool', key: 's', then: [...spell(show(x)), 'tab', ...spell(show(y)), 'tab', ...spell(show(z)), 'enter'], say: `size it ${show(x)} by ${show(y)} by ${show(z)}`, path: ['Object', 'Transform', 'Scale'] });
+
+const SIDES: Record<string, string> = { front: 'Front', back: 'Back', behind: 'Back', left: 'Left', 'the left': 'Left', right: 'Right', 'the right': 'Right', side: 'Right', top: 'Top', above: 'Top', bottom: 'Bottom', below: 'Bottom', 'left side': 'Left', 'right side': 'Right', saamne: 'Front', samne: 'Front', peeche: 'Back', upar: 'Top', neeche: 'Bottom' }, SIDE = Object.keys(SIDES).sort((a, b) => b.length - a.length).join('|');
+
+/** One order without "and". `raw`: as it was said, for names. undefined: not one of these. */
+function one(t: string, raw: string): Part | undefined {
+  let m!: RegExpExecArray; const R = (re: string): boolean => { const k = new RegExp(`^(?:${re})$`).exec(t); if (k) m = k; return !!k; };
+  t = t.replace(/^(?:in|on) (?:blender|blend her|blendr) /, '').replace(/ (?:in|on) (?:blender|blend her|the scene|this scene|the picture)$/, '').replace(/^(?:blender|blend her) (?:me|mein|main|pe) /, '').replace(/ here$/, '');
+
+  /* add */
+  if (R(`(?:(?:add|ad|at|had|and|insert|make|create|put|place|give me|draw)(?: in)?|new) (?:me )?(?:a |an |the |one |another |some |new )*(?:(big|large|huge|small|little|tiny) )?(?:(${COLOUR}) )?(?:(${FIN}) )?(${THING})`) || R(`(?:ek |aur ek |ek aur )?(?:(bada|badi|chhota|chota|chhoti) )?(?:(${COLOUR}) )?(?:(${FIN}) )?(${THING}) (?:banao|bana do|banana|daalo|dalo|daal do|add ${DO}|lagao|laga do|rakho|rakh do)`) || R(`()()()(?:a|an|one|another) (${THING})`)) {
+    const x = NAMES.get(m[4]!)!, big = m[1], c = m[2], f = m[3]; if ((c || f) && x.path[1] !== 'Mesh' && x.name !== 'Text') return undefined; const k = !big ? 0 : /^(?:big|large|bad)/.test(big) ? 2 : big === 'huge' ? 4 : big === 'tiny' ? 0.25 : 0.5, floor = x.name === 'Plane' && /^(?:floor|ground|zameen|farsh)$/.test(m[4]!);
+    const say = [big && (k > 1 ? 'big' : 'small'), c && colourName(c), f && FINISH[FINE[f]!]!.say, floor ? 'floor' : x.say].filter(Boolean).join(' '), art = /^[aeiou]/.test(say) ? 'an' : 'a', what = x.name === 'Text' ? 'text' : `${art} ${say}`;
+    return p(`add ${what}`, `I added ${what}.`, add(x), ...(floor && !k ? [tool.size(5, 'make it 5 times as big')] : k ? [tool.size(k * (floor ? 5 : 1), `make it ${show(k * (floor ? 5 : 1))} times as big`)] : []), ...(c ? paint(hex(c)) : []), ...(f ? finish(FINE[f]!) : []));
+  }
+  /* choose */
+  if (R(`(?:select|choose|pick|mark|take) (?:everything|all|all of (?:it|them)|every thing)`) || R(`(?:sab|sab kuch|sabko|saare?) (?:select|choose) ${DO}`)) return p('select everything', 'Everything is selected.', menu('Select', 'All'));
+  if (R(`(?:select|choose|pick|mark) nothing|deselect(?: (?:it|all|everything))?|unselect(?: (?:it|all|everything))?`) || R(`kuch (?:bhi )?select mat karo`)) return p('select nothing', 'Nothing is selected now.', menu('Select', 'None'));
+  if (R(`(?:select|choose|pick|take|go to|mark) (?:the |my )?(?:(first|last|newest|new) )?(${THING})(?: again)?`) || R(`(?:(pehla|pehle wala|aakhri|last) )?(${THING}) (?:ko )?(?:select|choose|pakdo|chuno)(?: ${DO})?`)) { const x = NAMES.get(m[2]!)!, name = x.name === 'Point' ? 'Light' : x.name, first = /^(?:first|pehl)/.test(m[1] ?? ''); return p(`select the ${x.say}`, `The ${x.say} is selected.`, { do: 'pick', name, which: first ? 'first' : 'last' }); }
+  /* move */
+  if (R(`(?:move|mov|push|pull|shift|slide|put|bring|take|lift|raise|drop) (?:(?:${IT}|the (?:${THING})) )?(${WAY})(?: by)?(?: (${BIT}|${LOT}|${N}))?${UNIT}`) || R(`(?:move|push|pull|shift|slide|lift|raise) (?:${IT} )?(?:by )?(${BIT}|${LOT}|${N})${UNIT} (${WAY})`) || R(`(?:${IT} |(?:${THING}) )?(?:ko )?(?:(${BIT}|${LOT}|${N})${UNIT} )?(${WAY})(?: ki taraf| ki or)?(?: (${BIT}|${LOT}|${N})${UNIT})? (?:karo|kar do|kardo|le jao|khiskao|le aao|move ${DO}|utha do|uthao|rakho)`)) {
+    const way = m.slice(1).find((x) => x !== undefined && Object.hasOwn(WAYS, x))!, much = m.slice(1).find((x) => x !== undefined && !Object.hasOwn(WAYS, x)), d = DIR[WAYS[way]!]!, n = much === undefined ? 1 : new RegExp(`^${BIT}$`).test(much) ? 0.5 : new RegExp(`^${LOT}$`).test(much) ? 4 : amount(much);
+    if (n === undefined || n <= 0 || n > 1000) return undefined; const say = `move it ${d.say === 'up' || d.say === 'down' ? d.say : d.say} ${show(n)}`; return p(say, `Moved ${d.say} by ${show(n)}.`, tool.move({ [d.axis]: d.sign * n }, say)); }
+  /* size */
+  const bit = `(?:(${BIT}|much|a lot|thoda|bahut) )?`;
+  if (R(`(?:make|scale|get) (?:${IT} |the (?:${THING}) )?${bit}(bigger|larger|smaller|tinier|taller|higher|longer|shorter|flatter|wider|thinner|narrower|deeper)(?: ${N} times| by ${N} times)?`) || R(`(?:${IT} )?(?:ko )?${bit}(bada|badi|bade|chhota|chota|chhoti|choti|lamba|lambi|ooncha|uncha|chauda|patla) (?:karo|kar do|kardo|banao|bana do)`)) {
+    const w = m[2]!, k = m[1], times = m[3] ?? m[4], n = times ? amount(times) : undefined; if (times && (!n || n > 100)) return undefined; const up = /^(?:bigger|larger|taller|higher|longer|wider|deeper|bad|lamb|oonch|unch|chaud)/.test(w), by = n ?? (!k ? 1.5 : /^(?:much|a lot|bahut)$/.test(k) ? 3 : 1.2), f = up ? by : 1 / by, ax = /^(?:taller|higher|shorter|flatter|lamb|oonch|unch)/.test(w) ? 'z' : /^(?:wider|longer|chaud|thinner|narrower|patl)/.test(w) ? 'x' : w === 'deeper' ? 'y' : undefined, word = /^[a-z]+er$/.test(w) ? w : up ? 'bigger' : 'smaller';
+    return p(`make it ${word}`, `It is ${word} now.`, tool.size(+f.toFixed(3), `make it ${show(f)} times as ${ax === 'z' ? 'high' : ax === 'x' ? 'wide' : ax === 'y' ? 'deep' : 'big'}`, ax)); }
+  if (R(`(?:make|scale) (?:${IT} |the (?:${THING}) )?(twice|double|half|${N} times)(?: as (?:big|large)| the size| its size| bigger| larger| as big as now)?`) || R(`(?:double|scale) (?:the size of )?${IT}?(?: by ()${N})?`) || R(`(?:${IT} )?(?:ko )?(double|dugna|aadha|half|${N} guna)(?: bada| size)? (?:karo|kar do|kardo|banao)`)) {
+    const w = m[1] || m[3], by = w === undefined || w === '' ? (m[2] ? amount(m[2]) : 2) : /^(?:twice|double|dugna)$/.test(w) ? 2 : /^(?:half|aadha)$/.test(w) ? 0.5 : amount((m[2] ?? w).replace(/ (?:times|guna)$/, '')); if (!by || by > 100) return undefined; return p(`make it ${show(by)} times as big`, `It is ${show(by)} times as big now.`, tool.size(by, `make it ${show(by)} times as big`)); }
+  /* turn */
+  if (R(`(?:turn|rotate|rotated|spin|tilt|tilted) (?:(?:${IT}|the (?:${THING})) )?(?:(left|right|around|sideways|forward|back|over) )?(?:by )?(?:${N} (?:degrees?|degree|deg|°))?(?: (?:to the )?(left|right|around|sideways|forward|back))?`) || R(`(?:${IT} )?(?:ko )?()(?:${N} (?:degrees?|degree|deg))?(?: )?()(?:ghumao|ghuma do|rotate ${DO}|turn ${DO})`)) {
+    const w = m[1] || m[3], n = m[2] ? amount(m[2]) : w === 'around' || w === 'over' ? 180 : 45; if (n === undefined || n <= 0 || n > 3600) return undefined; const tilt = /^tilt/.test(t) || w === 'forward' || w === 'back' || w === 'over', ax = w === 'sideways' ? 'y' : tilt && (w === 'left' || w === 'right') ? 'y' : tilt ? 'x' : 'z', sign = (ax === 'z' && w === 'right') || (ax === 'x' && w === 'back') || (ax === 'y' && w === 'left') ? -1 : 1;
+    const say = `${tilt ? 'tilt' : 'turn'} it ${show(n)} degrees${w && w !== 'around' ? ` ${w}` : ''}`; return p(say, `Turned by ${show(n)} degrees.`, tool.turn(ax, sign * n, say)); }
+  /* copy */
+  if (R(`(?:copy|duplicate|clone|double) (?:${IT}|the (?:${THING}))(?: (?:to the |to )?(left|right|up|down|back|front))?|(?:make|create) (?:a|one|another) copy(?: of ${IT})?`) || R(`(?:${IT} ki |iski )(?:ek )?copy (?:banao|bana do|${DO})`) || R(`${IT} (?:ko )?(?:copy|duplicate) ${DO}`)) { const d = DIR[({ front: 'forward' } as Record<string, string>)[m[1] ?? ''] ?? m[1] ?? 'right']!; return p(`copy it ${d.say}`, 'I made a copy beside it. The copy is selected.', tool.copy(d.axis, d.sign * 3, `copy it, 3 ${d.say}`)); }
+  /* look of the thing */
+  if (R(`(?:make|get) (?:${IT} |the (?:${THING}) )?smooth|smooth (?:it|this|that)|(?:shade )?smooth`) || R(`(?:${IT} )?(?:ko )?(?:smooth|chikna) (?:${DO}|banao|bana do)`)) return p('make it smooth', 'It is smooth now.', named('Object', 'Shade Smooth'));
+  if (R(`(?:make|get) (?:${IT} |the (?:${THING}) )?(?:round|rounder|softer|soft)|round (?:it|this)(?: off)?`) || R(`(?:${IT} )?(?:ko )?gol ${DO}`)) return p('make it round', 'It is round now.', { do: 'keys', keys: ['ctrl+2'], say: 'round it off (Ctrl+2, a subdivision surface)' }, named('Object', 'Shade Smooth'));
+  if (R(`(?:colou?r|paint|make|turn|collar|caller) (?:(?:${IT}|the (?:${THING})) )?(?:in |with |to )?(${COLOUR})(?: colou?r)?`) || R(`(?:give|set) (?:it|its colou?r|the colou?r) (?:a |to )?(${COLOUR})(?: colou?r)?`) || R(`(?:${IT} |(?:${THING}) )?(?:ko )?(${COLOUR})(?: rang| colou?r)?(?: ka| mein| me)? (?:${DO}|rang do|rango|banao|bana do)`)) return p(`colour it ${colourName(m[1]!)}`, `It is ${colourName(m[1]!)} now.`, ...paint(hex(m[1]!)));
+  if (R(`(?:make|turn) (?:${IT} |the (?:${THING}) )?(?:look )?(?:into )?(${FIN})`) || R(`(?:${IT} )?(?:ko )?(${FIN})(?: ka| jaisa)? (?:${DO}|banao|bana do)`)) { const f = FINISH[FINE[m[1]!]!]!; return p(`make it ${f.say}`, `It is ${f.say} now.`, ...finish(FINE[m[1]!]!)); }
+  /* view */
+  if (R(`(?:look|show (?:it|me|this)|view|see it|go|see)(?: at (?:it|this))? (?:through|thru|threw|from|to|in) (?:the |my )?camera(?: view)?|camera view`) || R(`camera se (?:dekho|dikhao|dekhao)`)) return p('look through the camera', 'This is what the camera sees.', menu('View', 'Viewpoint', 'Camera'));
+  if (R(`(?:look|show (?:it|me|this)|view|see|see it)(?: at (?:it|this))? (?:from|at) (?:the )?(${SIDE})(?: side| view)?|(?:the )?(front|top|side|back|bottom|left|right) view`) || R(`(${SIDE}) se (?:dekho|dikhao|dekhao)`)) { const s = SIDES[m[1] ?? m[2] ?? m[3]!]!; return p(`look from the ${s.toLowerCase()}`, `You see it from the ${s === 'Top' || s === 'Bottom' ? s.toLowerCase() : s === 'Back' || s === 'Front' ? s.toLowerCase() : `${s.toLowerCase()} side`}.`, menu('View', 'Viewpoint', s)); }
+  if (R(`(?:show|see|frame|zoom to|look at) (?:me )?(?:everything|all|the whole (?:thing|scene)|the scene)`) || R(`(?:sab|sab kuch|poora|pura) dikhao`)) return p('show everything', 'You see everything.', menu('View', 'Frame All'));
+  if (R(`(?:zoom (?:in )?(?:to|on)|show|frame|go to|focus on|look at) (?:me )?(?:${IT}|the selected (?:one|thing))(?: closer| closely)?|come closer to ${IT}`)) return p('go to it', 'Here it is, up close.', menu('View', 'Frame Selected'));
+  if (R(`(?:point|put|set|move|bring|align) (?:the |my )?camera (?:to (?:this|the|my) view|here|to what i see|where i am)|camera to view|use this view for the camera`) || R(`camera (?:yahan|idhar) (?:lagao|laga do|rakho|${DO})`)) return p('put the camera where you look from', 'The camera sees what you see now.', named('View', 'Align View', 'Align Active Camera to View'));
+  if (R(`(?:show|see)(?: (?:it|me|this))? (?:with |in |the )?(?:colou?rs?|colou?red|materials?)|(?:colou?r|material|preview) (?:view|mode)|material preview`) || R(`(?:rang|colou?r)(?: mein| me| ke saath)? dikhao`)) return p('show it with colours', 'You see the colours now.', COLOURS);
+  if (R(`(?:show|see|switch to|go to)?(?: ?(?:it|me|this))? ?(?:the |in |as )?(?:rendered|render|final|real)(?: view| mode| look)`) || R(`(?:rendered|render) view (?:dikhao|${DO})`)) return p('show it as the finished picture', 'This is how the picture will look.', { do: 'menu', path: ['Shading', 'Rendered'], slow: 60_000 });
+  if (R(`(?:show|see|switch to|go to)?(?: ?(?:it|me|this))? ?(?:the |in |as )?(solid|wire ?frame)(?: view| mode| look)?`)) return p(`show it ${m[1] === 'solid' ? 'plain' : 'as lines'}`, m[1] === 'solid' ? 'You see it plain, without colours.' : 'You see the lines.', menu('Shading', m[1] === 'solid' ? 'Solid' : 'Wireframe'));
+  /* time */
+  if (R(`(?:play|start|run)(?: (?:it|this|the animation|animation|the movie))?`) || R(`animation (?:chalao|chala do|play ${DO})`)) return p('play the animation', 'It plays.', { do: 'play', on: true });
+  if (R(`(?:pause|stop|end) (?:the )?(?:animation|playing|playback|movie)|pause(?: it)?`) || R(`animation (?:roko|rok do|band ${DO})`)) return p('stop the animation', 'It stands still.', { do: 'play', on: false });
+  if (R(`(?:go|jump|move) to (?:the )?(?:(?:frame|time) (?:number )?${N}|(start|beginning))`) || R(`frame ${N}(?: ()(?:par|pe) jao)?`)) { const n = m[2] ? 1 : amount(m[1] ?? m[3]!); if (!n || n % 1 || n < 1 || n > 600) return undefined; return p(`go to frame ${n}`, `You are at frame ${n}.`, frame(n)); }
+  if (R(`(?:remember|keep|save|set|add|insert|make) (?:a |the |this |its )?(?:key ?frame|key|position|place|location)(?: (?:here|now|for (?:the )?(?:place|position|location)))?`) || R(`key ?frame (?:lagao|laga do|set ${DO}|daalo)`)) return p('remember its place at this moment', 'I set a keyframe for its place here.', { do: 'mark', name: 'Locat' });
+  if (R(`(?:remember|set|add|insert|make) (?:a |the |its )?(?:key ?frame|key)? ?(?:for )?(?:the |its )?(turn|rotation|size|scale)(?: here| now)?`)) { const r = /^(?:turn|rotation)$/.test(m[1]!); return p(`remember its ${r ? 'turn' : 'size'} at this moment`, `I set a keyframe for its ${r ? 'turn' : 'size'} here.`, { do: 'mark', name: r ? 'Rotat' : 'Scale' }); }
+  if (R(`(?:make|let) (?:${IT} |the (?:${THING}) )?(?:spin|turn around|rotate)(?: around| by itself)?|animate (?:${IT} )?(?:turning|spinning)`) || R(`(?:${IT} )?(?:ko )?ghoomta hua (?:${DO}|banao)`)) return p('let it turn by itself', 'It turns by itself now. Say "play" to see it.', frame(1), { do: 'mark', name: 'Rotat' }, frame(60), tool.turn('z', 180, 'turn it 180 degrees'), { do: 'mark', name: 'Rotat' }, frame(1));
+  /* back, picture, files */
+  if (R(`undo(?: (?:it|that|this|the last (?:step|one)))?|take (?:it|that) back|(?:ye |ise |isko )?(?:wapas|undo) (?:${DO}|le lo)`)) return p('undo', 'I took the last step back.', { do: 'keys', keys: ['ctrl+z'], say: 'undo', none: 'There is nothing to take back, or it does not show in the picture.' });
+  if (R(`redo(?: (?:it|that|this))?|(?:do|phir se) (?:it|that) again|redo ${DO}`)) return p('redo', 'I did it again.', { do: 'keys', keys: ['ctrl+shift+z'], say: 'redo', none: 'There is nothing to do again, or it does not show in the picture.' });
+  if (R(`(?:(?:render|make|take|create|do|show me)(?: me)? (?:it|this|(?:a |the )?(?:finished |final |rendered )?(?:picture|image|photo|render|rendering|scene))|render)(?: (?:of it|now))?`) || R(`(?:picture|photo|image|render) (?:banao|bana do|nikalo|lo|${DO})`)) return p('make a picture', 'The picture is finished.', { do: 'render' });
+  if (R(`save (?:it|this|the (?:file|scene|project)|everything)? ?(?:as|under(?: the name)?|with the name|called) (.+)`) || R(`(?:isko |ise |ye )?(.+?) (?:naam se|ke naam se|name se) save ${DO}`)) {
+    const said = asSaid(raw, m[1]!).replace(/^(?:the name |a )/i, '').replace(/\.blend$/i, '').trim(), name = said.replace(/[^A-Za-z0-9 _-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!name || name !== said) return undefined; return p(`save it as "${name}"`, `Saved as ${name}.`, { do: 'save', name: `${name}.blend` }); }
+  /* gone */
+  if (R(`(?:delete|remove|erase|clear) (?:${IT}|the (?:selected )?(?:thing|object)s?)|(?:${IT} )?(?:ko )?(?:delete ${DO}|hatao|hata do|mita do)`)) return { ...p('delete what is selected', 'It is gone. Ctrl+Z brings it back.', named('Object', 'Delete')), ask: { kind: 'delete', why: 'This deletes everything that is selected in Blender now.' } };
+  if (R(`(?:delete|remove|erase) (?:the |my )?(${THING})|(${THING}) (?:ko )?(?:delete ${DO}|hatao|hata do)`)) { const x = NAMES.get(m[1] ?? m[2]!)!; return { ...p(`delete the ${x.say}`, `The ${x.say} is gone. Ctrl+Z brings it back.`, { do: 'pick', name: x.name === 'Point' ? 'Light' : x.name, which: 'last' }, named('Object', 'Delete')), ask: { kind: 'delete', why: `This deletes the ${x.say} in Blender. If there are several, the last one in Blender’s list.` } }; }
+  /* one whole thing */
+  if (R(`(?:make|build|create|draw|add) (?:me )?(?:a |an |the )?(?:small |little |simple |nice )?(snowman|snow man|table|house|hut|home)(?: with a ball on (?:it|top))?`) || R(`(?:ek )?(?:chhota |chota )?(snowman|snow man|table|mez|ghar) (?:banao|bana do)`)) { const b = BUILDS[/^snow/.test(m[1]!) ? 'snowman' : /^(?:table|mez)$/.test(m[1]!) ? 'table' : 'house']!; return p(`make ${b.say}`, `Here is ${b.say}.`, ...build(b)); }
+  return undefined;
+}
+/** To the first frame, then in steps of ten and of one. Blender's own keys. */
+export const frame = (n: number): Move => ({ do: 'keys', keys: ['shift+left', ...Array.from({ length: Math.floor((n - 1) / 10) }, () => 'shift+up'), ...Array.from({ length: (n - 1) % 10 }, () => 'right')], say: `go to frame ${n}`, see: 'nothing' });
+
+const AND = / (?:and then|and|then|aur phir|aur|phir) /;
+/** Is Blender the window the owner works in, or does the sentence name it while it is open? */
+export function blender(t: string, raw: string, x: Ctx): Hit | undefined {
+  const real = x.open.filter((w) => !w.mine), is = (a?: string): boolean => /^blender(\.exe)?$/i.test(a ?? ''), front = is(real[0]?.app), named = /^(?:in|on) (?:blender|blend her) | (?:in|on) (?:blender|blend her)$|^(?:blender|blend her) (?:me|mein|main|pe) /.test(t); if (!front && !(named && real.some((w) => is(w.app)))) return undefined;
+  const parts: Part[] = []; for (let l = t.split(AND); l.length; ) { let k = l.length, hit: Part | undefined; /* the longest piece first: "two and a half" stays together */ for (; k > 0 && !hit; k--) hit = one(l.slice(0, k).join(' and '), raw); if (!hit) return undefined; parts.push(hit); l = l.slice(k + 1); }
+  if (parts.length > 6 || (parts.length > 1 && parts.some((q) => q.ask))) return undefined; // what deletes is asked for alone
+  const order: Order = { title: parts.map((q) => q.title).join(', '), moves: parts.flatMap((q) => q.moves), done: parts.map((q) => q.done).join(' '), ...(parts[0]!.ask ? { ask: parts[0]!.ask } : {}) }; return { kind: 'do', lane: 'instant', acts: [{ do: 'blend', order }], tag: 'blender' };
+}

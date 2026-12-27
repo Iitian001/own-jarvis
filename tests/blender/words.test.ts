@@ -1,0 +1,31 @@
+/** What the owner says about Blender, and which steps it becomes. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { amount } from '../../server/blender/orders.ts';
+import { instant, windowNames, type Ctx } from '../../server/fastlane/grammar.ts';
+
+const win = (hwnd: string, app: string, title: string): Ctx['open'][number] => ({ hwnd, app, names: windowNames(app, title) }), BL = win('1', 'blender.exe', '(Unsaved) - Blender 5.0'), PAD = win('2', 'notepad.exe', 'Untitled - Notepad');
+const at = (...open: Ctx['open']): Ctx => ({ apps: ['Google Chrome', 'Notepad', 'Blender', 'Word', 'Paint'], open, people: () => [], files: [] });
+const got = (s: string, x: Ctx = at(BL)): string => { const h = instant(s, x); return !h ? 'model' : h.kind !== 'do' ? h.kind : h.acts.map((a) => (a.do === 'blend' ? (a.order.ask ? 'ASKS ' : '') + a.order.title : a.do)).join(' + '); };
+const all = (want: string, ...say: string[]): void => assert.deepEqual(say.map((s) => `${s} -> ${got(s)}`), say.map((s) => `${s} -> ${want}`));
+
+test('adding things, also as the ear writes it', () => {
+  all('add a cube', 'add a cube', 'ad a cube', 'add a cute', 'a cube', 'make a cube', 'ek cube banao', 'in Blender add a cube', 'blend her me ek cube banao'); all('add a ball', 'add a ball', 'add a sphere', 'add a bawl', 'ek gola banao', 'add another ball');
+  all('add a red ball', 'add a red ball', 'ek laal gola banao'); all('add a monkey', 'add a monkey', 'ek bandar banao'); all('add a plane', 'add a plane', 'add a plain'); all('add text', 'add some text'); all('add a cone', 'add a cone', 'add a corn'); all('add a ring', 'add a donut', 'add a torus');
+});
+test('moving, sizing and turning, with numbers as words', () => {
+  all('move it up 2', 'move it up 2', 'move it up by two', 'move it 2 up', 'isko upar 2 karo', 'move it up to'); all('move it to the left 0.5', 'move it a bit to the left', 'isko thoda baaye karo'); all('move it to the right 3', 'move it right three', 'daaye 3 le jao');
+  all('make it bigger', 'make it bigger', 'isko bada karo'); all('make it 2 times as big', 'make it twice as big', 'double it', 'make it two times bigger'); all('turn it 90 degrees', 'turn it by 90 degrees', 'rotate it ninety degrees', 'isko 90 degree ghumao');
+  assert.deepEqual(['two and a half', 'one point five', 'ninety', 'forty five', 'half', 'to', 'banana', 'two banana'].map(amount), [2.5, 1.5, 90, 45, 0.5, 2, undefined, undefined]);
+});
+test('colour, view, animation, picture', () => {
+  all('colour it red', 'colour it red', 'color it red', 'make it red', 'paint it red', 'isko laal karo'); all('make it smooth', 'make it smooth', 'shade smooth', 'isko smooth karo'); all('look through the camera', 'look through the camera', 'camera view', 'camera se dekho'); all('look from the top', 'look from the top', 'top view', 'upar se dekho');
+  all('show it with colours', 'show the colours', 'show it with colours'); all('play the animation', 'play the animation', 'animation chalao'); all('stop the animation', 'stop the animation', 'animation roko'); all('make a picture', 'render a picture', 'render it');
+});
+test('several things in one sentence, at most six; and deleting only alone, with a question', () => {
+  all('add a ball, move it up 2, colour it red', 'add a ball and move it up 2 and colour it red', 'ek gola banao aur isko upar 2 karo aur isko laal karo'); all('ASKS delete what is selected', 'delete it', 'isko delete karo'); assert.equal(got('add a ball and delete it'), 'add a ball + ASKS delete what is selected', 'the question is one of its own'); assert.ok(!/^delete/.test(got('delete it and quit')));
+});
+test('it is for Blender only, and what is not explained goes on to the others', () => {
+  assert.equal(got('add a cube', at(PAD)), 'model'); assert.equal(got('move it up 2', at(PAD, BL)), 'model'); assert.equal(got('in Blender add a cube', at(PAD, BL)), 'add a cube'); assert.equal(got('add a cube'), 'add a cube');
+  all('model', 'add a cube of the kind my boss likes', 'run this script in Blender', 'install the add-on', 'open the python console and type hello', 'move it up a million'); assert.notEqual(got('open blend her', at(PAD)), 'model');
+});

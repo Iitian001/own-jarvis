@@ -1,8 +1,11 @@
 /** The one way to the mouse, the keyboard and Jarvis's browser: fact -> review -> gate -> act. Nothing outside this file calls a driver's emit(). */
+import type { Memory } from '../blender/hand.ts';
+import { drive, type Clip, type Order } from '../blender/seat.ts';
 import { ALWAYS_ASK, type Control, type GateAction, type Lane, type Look, type RunHandle, type ScreenState, type ScreenStatus, type Verdict } from '../../shared/index.ts';
 import { normalUrl } from '../core/gate.ts';
 import type { ModuleContext, ServiceMap } from '../core/module.ts';
 import type { HandsApi, Msg } from './hands.ts';
+import { laptop } from '../tools/os/os.ts';
 import { Desktop, isOwnPage, maybeDone, type Strip, type Tab, type Win } from './desktop.ts';
 import { extras, fields } from './extras.ts';
 import { findPlace } from './find.ts';
@@ -269,6 +272,14 @@ export class ScreenControl {
     const { run, signal } = who, d = this.desktop, go = <R>(preview: string, f: () => Promise<R>) => this.x.gate.execute({ tool: 'screen', args: { step: { do: 'tab' }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, f);
     const was = await go('Go back to the tab I worked in', async () => { await this.quiet(signal); await this.clear(signal); const w = await d.strip(signal).catch(() => undefined); await d.bring({ title: /./, tab }, signal); return w; }), on = was?.tabs.find((t) => t.on);
     try { return await fn(); } finally { if (was && (was.hwnd !== tab.hwnd || (on && on.id !== tab.id))) await go('Go back to your tab', async () => { await this.clear(signal); await d.raise(was.hwnd, signal); if (on && was.hwnd === tab.hwnd) await d.showTab(on.id, () => true, signal, 300); }).catch(() => {}); }
+  }
+  /** What was found in Blender's window before: places of buttons, looked at again before each use. */ private bench: Memory = new Map();
+  /** The owner's clipboard, for Blender's console. */ clip: Clip = { read: async () => { const c = await laptop().readClipboard(); return c.kind === 'text' ? c.text ?? '' : c.kind === 'empty' ? '' : undefined; }, write: (t) => laptop().writeClipboard(t) };
+  /** One order in Blender, from the owner's own sentence. One step for the gate, and every key of it is watched over in server/blender/seat.ts. */
+  async blend(o: Order, who: Who): Promise<string> {
+    if (await this.clear(who.signal) === 'owner') throw new Moved(); if (this.opening) await this.arrived(who.signal, this.openWaitMs); this.cover = undefined; const t0 = performance.now(); let ok = false;
+    try { const say = await drive(o, who, { desktop: this.desktop, hands: this.hands, gate: this.x.gate, policy: { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port }, clear: (s) => this.clear(s), quiet: (s) => this.quiet(s), identify: (f) => this.identify(f), ttlMs: this.askMs, memory: this.bench, clip: this.clip, note: (run, text, ms, good) => { this.x.bus.emit({ type: 'screen.action', runId: run.id, text, ms: Math.round(ms), ok: good }); } }); ok = true; return say; }
+    finally { this.time('blender', who.by, performance.now() - t0, ok); }
   }
   /** Waits until what was just opened is really in front. False: it did not come. */
   private async arrived(signal: AbortSignal, ms: number, /** only something new counts, not what was in front before */ sure = false): Promise<boolean> {
