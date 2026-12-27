@@ -12,7 +12,7 @@ import { barOf } from './any-player.ts';
 import { page, Unsure } from './web.ts';
 
 /** What a job lends for this: its look, its steps and its labels. */
-export type Reach = { look(): Promise<Look>; step(s: Step): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; /** one picture of the page as a file; the words that say how it went */ save?(p: { page: string; picture: string; nth: number; name?: string; /** the page that was in front when the owner said it */ was?: string }): Promise<string>; mark(l: Look): void; signal: AbortSignal };
+export type Reach = { look(): Promise<Look>; step(s: Step, /** what comes right after it, so that one question can cover all of it */ next?: Step[]): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; /** one picture of the page as a file; the words that say how it went */ save?(p: { page: string; picture: string; nth: number; name?: string; /** the page that was in front when the owner said it */ was?: string }): Promise<string>; mark(l: Look): void; signal: AbortSignal };
 type Open = { act: PageAct; slot: string; conversation: string; until: number };
 const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option', save: 'what', slide: 'what', play: 'what' };
 /** The names nearly every form uses. Such a field may still be on its way when the page was just opened. */
@@ -80,8 +80,8 @@ export class PageHand {
       default: throw new Unsure('I cannot do that on a page yet.');
     }
   }
-  private async tick(r: Reach, c: Control, on: boolean): Promise<void> {
-    this.last = { ref: c.ref, name: c.name }; if (ticked(c) === on) return; await r.step({ do: 'press', at: { ref: c.ref } });
+  private async tick(r: Reach, c: Control, on: boolean, next: Step[] = []): Promise<void> {
+    this.last = { ref: c.ref, name: c.name }; if (ticked(c) === on) return; await r.step({ do: 'press', at: { ref: c.ref } }, next);
     for (const end = Date.now() + WAIT; ; await sleep(60, r.signal)) { const now = (await r.look()).controls.find((x) => x.ref === c.ref); if (!now || ticked(now) === on) return; if (Date.now() > end) throw new Unsure(`Not finished: I pressed it, but it is still ${on ? 'not ticked' : 'ticked'}.`); }
   }
   /** Where a value stands on a slider only the slider knows: pressed once or twice to learn its scale, the last bit with the arrow keys. */
@@ -103,11 +103,13 @@ export class PageHand {
     const text = items.filter((i) => i.how === 'write').map((i) => ({ ref: i.c.ref, text: isMail(i.c, l) ? mailText(i.text) : NUMBER.test(roleOf(i.c)) ? figure(i.text) : this.ear ? spoken(i.text, i.c.name) : i.text })), n = text.length > 1 ? await r.all?.(text) ?? 0 : 0; for (const t of text.slice(n)) await r.write(t.ref, t.text, l.title); if (text.length) await this.holds(r, text);
     const now = async (c: Control): Promise<Control> => { const x = await r.look(); return x.controls.find((k) => k.ref === c.ref) ?? c; };
     for (const i of items) {
-      if (i.how === 'tick') await this.tick(r, await now(i.c), i.on);
-      else if (i.how === 'choose') { if (!(await this.fromList(r, await now(i.c), { name: i.text }))) throw new Unsure(`I do not see "${i.text}" in the list ${i.c.name}.`); }
+      if (i.how === 'choose') { if (!(await this.fromList(r, await now(i.c), { name: i.text }))) throw new Unsure(`I do not see "${i.text}" in the list ${i.c.name}.`); }
       else if (i.how === 'slide') { const v = Number(figure(i.text).replace(/[^\d.-]/g, '')); if (!/\d/.test(i.text) || !Number.isFinite(v)) throw new Unsure(`I need a number for ${i.c.name}.`); await this.slide(r, await now(i.c), /%|percent/i.test(i.text) ? { percent: v } : { to: v }); }
       else if (i.how === 'date') { const d = dayOf(i.text); if (!d) throw new Unsure(`"${i.text}" is no day I know.`); const want = (['day', 'month', 'year'] as const).flatMap((k) => (i.parts[k] ? [{ ref: i.parts[k].ref, text: String(d[k]) }] : [])); for (const w of want) await r.write(w.ref, w.text, l.title); await this.holds(r, want); }
     }
+    // Ticks last and one behind the other: when they need the owner's yes, it is one question that names all of them.
+    const ticks = items.flatMap((i) => (i.how === 'tick' ? [i] : [])), k = ticks.length ? (await r.look()).controls : [], left = ticks.flatMap((i) => { const c = k.find((x) => x.ref === i.c.ref) ?? i.c; return ticked(c) === i.on ? [] : [{ c, on: i.on }]; });
+    for (const [n, i] of left.entries()) await this.tick(r, await now(i.c), i.on, left.slice(n + 1).map((x) => ({ do: 'press', at: { ref: x.c.ref } })));
   }
   /** "Fill the form: ..." with everything the page asks for, also lists, ticks, days and sliders. undefined: only plain fields, which form() does and tells better. */
   private async whole(r: Reach, rest: string, parts: Part[]): Promise<string | undefined> {

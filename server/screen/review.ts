@@ -105,7 +105,7 @@ const playerKey = (k: string, f: Seen, p: Policy): boolean => p.by === 'owner' &
 const ALIAS: Record<string, string> = { control: 'ctrl', cmd: 'win', command: 'win', meta: 'win', super: 'win', option: 'alt', return: 'enter', escape: 'esc', ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 export const chord = (s: string): string => { const k = s.trim().toLowerCase().replace(/(^|\+)\+$/, '$1plus').split('+').map((x) => x.trim() || 'plus').map((x) => ALIAS[x] ?? x); const mods = ['ctrl', 'alt', 'shift', 'win']; return [...mods.filter((m) => k.includes(m)), ...k.filter((x) => !mods.includes(x))].join('+'); };
 
-type Seen = Fact & { program?: Program; class?: string; within?: boolean; saveAs?: string; value?: string; automationId?: string; deep?: boolean; unread?: boolean };
+type Seen = Fact & { program?: Program; class?: string; within?: boolean; saveAs?: string; value?: string; automationId?: string; deep?: boolean; unread?: boolean; ticked?: boolean };
 export const OFFICE = /^(winword|excel|powerpnt)$/i;
 /** Fields of Excel that only say where to go. */
 export const goes = (f: { automationId?: string; name: string }): boolean => /^(NameBox|Box)$/i.test(f.automationId ?? '') || /^(name box|namenfeld)$/i.test(f.name);
@@ -276,8 +276,8 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
 }
 
 const RISK: Partial<Record<ActionKind, 2 | 3>> = { buy: 3, delete: 3, shell: 3, secret: 3 };
-const title = (a: Step, f: Fact): string => { const on = `"${one(f.name) || 'something without a name'}"`, there = one(f.title); switch (a.do) {
-  case 'press': return `${a.button === 'right' ? 'Right-click' : a.count === 2 ? 'Double-click' : 'Press'} ${on}`; case 'type': return `Type into ${on}`; case 'keys': return `Press ${chord(a.chord)}`; case 'scroll': return 'Scroll';
+const title = (a: Step, f: Fact & { ticked?: boolean }): string => { const on = `"${one(f.name) || 'something without a name'}"`, there = one(f.title); switch (a.do) {
+  case 'press': return `${a.button === 'right' ? 'Right-click' : a.count === 2 ? 'Double-click' : f.ticked === undefined ? 'Press' : f.role === 'radio' ? 'Choose' : f.ticked ? 'Untick' : 'Tick'} ${on}`; case 'type': return `Type into ${on}`; case 'keys': return `Press ${chord(a.chord)}`; case 'scroll': return 'Scroll';
   case 'open': return `Open ${a.url.replace(/\s+/g, ' ')}`; case 'app': return `Open ${one(a.name)}`; case 'path': return `Open ${a.path.replace(/\s+/g, ' ')}`; case 'focus': return `Switch to ${there}`; case 'drag': return `Drag ${on}${'x' in a.from && 'x' in a.to ? ` from ${Math.round(a.from.x)},${Math.round(a.from.y)} to ${Math.round(a.to.x)},${Math.round(a.to.y)}` : ''}`; case 'window': return a.what === 'desktop' ? 'Show desktop' : a.what in PLACE ? `Move ${there} ${PLACE[a.what]}` : `${{ min: 'Minimise', max: 'Maximise', restore: 'Restore', close: 'Close' }[a.what as 'min']} ${there}`; } };
 const PLACE: Record<string, string> = { left: 'to the left half', right: 'to the right half', top: 'to the top half', bottom: 'to the bottom half', topleft: 'to the top left corner', topright: 'to the top right corner', bottomleft: 'to the bottom left corner', bottomright: 'to the bottom right corner', center: 'to the middle', next: 'to the other screen' };
 export const describe = title;

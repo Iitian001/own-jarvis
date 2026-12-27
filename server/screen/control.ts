@@ -23,7 +23,9 @@ const pageTitle = (t: string): string => t.replace(/ [-–—] (Google Chrome|Mo
 /** The window's title without a number of new messages or a "changed" star in front. */
 const calmTitle = (t: string): string => t.replace(/^[*•]?\s*(\(\d+\+?\)\s*)?/, '');
 /** The same control in the same place of the same window. */
-const spot = (f: Found): string => JSON.stringify([f.lane, f.app, f.program?.pkg ?? '', f.program?.path ?? '', f.ticket.windowId ?? '', f.url ?? '', f.id, f.role, f.labels, f.href ?? '', f.secret, f.editable, f.opaque]);
+/** "Tick Breakfast and Airport pickup, untick Parking": every box, and what it becomes. */
+const ticks = (l: string[]): string => { const by = new Map<string, string[]>(); for (const x of l) { const [, how, name] = /^(\w+) "(.*)"$/s.exec(x)!; by.set(how!, [...(by.get(how!) ?? []), name!.slice(0, 40)]); } return [...by].map(([how, n], i) => `${i ? how.toLowerCase() : how} ${n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0]}`).join(', '); };
+const spot = (f: Found): string => JSON.stringify([f.lane, f.app, f.program?.pkg ?? '', f.program?.path ?? '', f.ticket.windowId ?? '', f.url ?? '', f.id, f.role, f.labels, f.href ?? '', f.secret, f.editable, f.opaque, ...(f.ticked === undefined ? [] : [f.ticked])]);
 /** What a step does, apart from where. */
 const deed = (s: Step): string => { switch (s.do) { case 'press': return `press ${s.button ?? 'left'} ${s.count ?? 1}`; case 'type': return `type ${s.replace !== false && !!s.into} ${s.text}`; case 'keys': return `keys ${s.chord}`; case 'scroll': return `scroll ${s.dy}`; default: return JSON.stringify(s); } };
 const lines = (c = ''): string[] => c.split('\n').filter(Boolean);
@@ -552,7 +554,7 @@ export class ScreenControl {
     };
     this.publish(); await this.x.gate.execute(make(), { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, () => {
       this.cover = { run, list, i: 0, until: Date.now() + this.askMs, seen: new Set([...quick, ...lines(list[0]!.f.content)]), title: calmTitle(list[0]!.f.title), typed: [] };
-    }, { title: `Do these ${list.length} steps in ${name.slice(0, 80)}?`, ttlMs: this.askMs, recheck: async () => { await this.back(lane, f0, signal); for (const x of list) { if (!('at' in x.s || ('into' in x.s && x.s.into)) && x !== list[0]) continue; x.f = await this.identify(await d.fact(x.s, signal, x === list[0])); } return make(); } });
+    }, { title: list.length < 7 && list.every((x) => /^(Tick|Untick|Choose) /.test(describe(x.s, x.f))) ? `${ticks(list.map((x) => describe(x.s, x.f)))}?` : `Do these ${list.length} steps in ${name.slice(0, 80)}?`, ttlMs: this.askMs, recheck: async () => { await this.back(lane, f0, signal); for (const x of list) { if (!('at' in x.s || ('into' in x.s && x.s.into)) && x !== list[0]) continue; x.f = await this.identify(await d.fact(x.s, signal, x === list[0])); } return make(); } });
     return true;
   }
   private judge(s: Step, f: Found, p: Policy, run: RunHandle, covered = false, again = false): GateAction {

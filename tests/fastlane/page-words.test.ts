@@ -68,6 +68,8 @@ test('the second result is the second title in the list, not the second link of 
 test('the third picture: its link when it is to be opened, the picture itself for a right click', () => {
   const l = look(c('image', 'Logo', 20, 95, 60, 30), ...[0, 1, 2].flatMap((i) => [c('link', `Photo ${i}`, 40 + i * 300, 200, 280, 200, { value: `https://practice.example/p${i}` }), c('image', `Photo ${i}`, 42 + i * 300, 202, 270, 190)]));
   assert.equal(at(resolve(l, { nth: 3, kind: 'picture' }, 'click')), 'link Photo 2 @640,200'); assert.equal(at(resolve(l, { nth: 3, kind: 'picture' }, 'copy')), 'image Photo 2 @642,202');
+  const to = (y: number, site: string, n: number) => Array.from({ length: n }, (_, i) => c('link', `${site} ${i}`, 40 + i * 300, y, 280, 150, { value: `https://${site}/p${i}` })), ads = look(...to(150, 'stock.example', 4), ...to(400, 'practice.example', 4));
+  assert.equal(at(resolve(ads, { nth: 3, kind: 'picture' }, 'click')), 'link practice.example 2 @640,400', 'a row that leads to another site is an advertisement'); assert.equal(at(resolve(look(...to(150, 'stock.example', 4)), { nth: 3, kind: 'picture' }, 'click')), 'link stock.example 2 @640,150', 'a page of pictures from elsewhere has only those');
 });
 test('download: this picture is the large one, a number is counted, and a file is the button of the page', () => {
   const w = (s: string) => { const { do: _, sure: __, ...a } = pageWords(s) ?? ({} as never); return a; };
