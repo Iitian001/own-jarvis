@@ -13,7 +13,7 @@ skills/packs/<group>/<name>/<part>.md    optional longer parts: at most 14, each
 skills/packs/licences/<source>.txt       whole licence texts
 ```
 
-Groups: `developer`, `designer`, `security`, `founder`. Names are unique over all groups, and no guide is called like a group. A skill of the owner's own with the same name wins.
+Groups: `developer`, `designer`, `security`, `founder`, `creator` (videos and 3D models). Names are unique over all groups, and no guide is called like a group. A skill of the owner's own with the same name wins.
 
 ## Header
 
@@ -73,6 +73,7 @@ Only these names may stand in backticks like a tool name. Other code words with 
 | Bigger work | `start_mission`, `mission_report`, `ask_council` |
 | Showing and keeping | `show_card`, `save_note`, `find_notes`, `change_note`, `remind`, `create_event`, `create_routine`, `watch` |
 | Mail | `mail_search`, `mail_read`, `mail_thread`, `mail_draft`, `mail_send` (asks), `mail_reply` (asks) |
+| Videos | `look_at_video`, `make_video`. The whole format: `docs/VIDEO.md` |
 | Laptop and numbers | `system_status`, `calculate`, `convert_currency`, `markets`, `news` |
 | Other guides and parts | `use_skill` |
 

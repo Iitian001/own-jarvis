@@ -33,6 +33,7 @@ The page knows it is in the program by `web/src/lib/app.ts` and can say two thin
 | SCREEN | `server/screen`, `server/fastlane`, `server/office`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
 | ROUTINES | `server/protocols`, `web/src/views/protocols`, `web/src/parts/doing.tsx` | | protocols, protocol_runs | `protocols` |
 | POSTER | `server/poster`, `tests/poster` | | none, posters go to Pictures/Jarvis Posters | `poster` |
+| VIDEO | `server/video`, `tests/video`, `docs/VIDEO.md` | | none, videos go to Videos/Jarvis | `video` |
 | MAIL | `server/mail`, `web/src/views/settings/mail.tsx` | | mail_accounts, mail_out | `mail` |
 | IMPROVE | `server/improve`, `web/src/views/improve`, `scripts/start.mjs`, `scripts/changeable.mjs` | | none, it keeps files in `<data>/versions` | `improve` |
 | JOURNAL | `server/journal`, `web/src/views/journal`, `scripts/report.mjs` | | `journal`, `journal_days` (in `server/core/schema.ts`) | `journal` |
@@ -124,7 +125,7 @@ run.toolDefs(); await run.exec({ callId, name, input }); run.labels; run.stop();
 One run per chat turn, agent, job or fast command. Call ids must be unique across the app. Reads (risk 0 + `parallel`) run together; everything else waits its turn, so labels from earlier reads count. Child runs get at most the parent's tools and labels, and pass their labels up on `finish`. Origins `schedule`, `watcher`, `proactive` throw until the owner turns background use on. `ownerText` must hold only words the owner typed or said: addresses in it count as allowed. When you put stored private or outside text in a prompt yourself, `run.mark(...)` it.
 
 ## Chat turn (BRAIN)
-`chat.send` -> save message (origin `owner`; pasted text is `untrusted` and marks the run) -> `protocols.tryHandle` (routines and several tasks in one sentence; only the owner's own words) -> if not handled: `fastlane.tryHandle` (first asks improve, overlay, skills, journal, workshop, media and poster once each through their `heard()`, then its own rules; a sentence that `skills.near()` knows goes to the model) -> if not handled: run, history + `memory.recall`, stream, `turn.*` events -> `memory.learn`. Voice sends the same `chat.send` with `source: 'voice'`. VOICE listens to `turn.text` and speaks.
+`chat.send` -> save message (origin `owner`; pasted text is `untrusted` and marks the run) -> `protocols.tryHandle` (routines and several tasks in one sentence; only the owner's own words) -> if not handled: `fastlane.tryHandle` (first asks improve, overlay, skills, journal, workshop, media, poster and video once each through their `heard()`, then its own rules; a sentence that `skills.near()` knows goes to the model) -> if not handled: run, history + `memory.recall`, stream, `turn.*` events -> `memory.learn`. Voice sends the same `chat.send` with `source: 'voice'`. VOICE listens to `turn.text` and speaks.
 
 ## Routes, messages, events
 ```ts

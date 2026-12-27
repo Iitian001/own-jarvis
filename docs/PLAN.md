@@ -300,6 +300,18 @@ A closed list of named operations in `server/tools/os/host.ps1`, used by `server
 - [ ] A total into a named cell works the direct way only; without it Jarvis says so
 - [ ] Levels 7 to 12 are written and have never been run
 
+### 27. Videos: edit and create. Branch `work/w-video`
+"Cut the first 5 seconds of my latest video", "make a 25 second reel from this recording", "make a 15 second intro with my name". Tools: `look_at_video`, `make_video`. The format with examples: `docs/VIDEO.md`.
+
+- [x] One checked plan; the model writes no ffmpeg arguments. Cuts, crop and camera, speed, titles, steps, music that goes down under speech, own tunes and sounds, pauses out, largest size, draft with a contact sheet, stop, undo
+- [x] New videos: ready scenes and drawings in HTML, drawn picture by picture in a locked throw-away browser
+- [x] Simple orders without a model; an order for a video waits for the normal end of the sentence
+- [x] ffmpeg is looked for; when it is missing, one question, then one exact file from its publisher
+- [x] On Linux with real files, checked to the picture (`tests/video`); the same rendering tests with the Windows ffmpeg 9.1 under Wine
+- [ ] **Nothing of this ran on the laptop.** Only there: getting ffmpeg and starting it under Smart App Control, the encoders of the graphics chip, Edge or Chrome for the drawings, names with Hindi letters
+- [ ] No real model has chosen cuts yet; the reel shown was made from a plan written by hand
+- [ ] Captions word by word
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
