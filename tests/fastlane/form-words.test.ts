@@ -23,6 +23,7 @@ test('the ear leaves out every comma and joins words with a line: the names of t
 test('words of a message are no orders for the form, and what the page does not ask is told', () => {
   assert.deepEqual(told('city Pune, message no breakfast for us, the city is loud, add a bed'), ['write City=Pune', 'write Message=no breakfast for us, the city is loud, add a bed']);
   assert.deepEqual(cutForm('city Pune, tick breakfast and swimming pool', page).lost, ['swimming pool']); assert.deepEqual(told('double room, city Pune'), ['write City=Pune', 'tick Double room true']);
+  assert.deepEqual(told('name Sam Example, Citymumbai, guests 2'), ['write Full name=Sam Example', 'write City=Mumbai', 'write Guests=2'], 'the ear joins two words'); assert.deepEqual(told('name Cityman Example, city Pune'), ['write Full name=Cityman Example', 'write City=Pune']);
 });
 test('a change names one field; two that fit are none', () => {
   assert.equal(slot('guests', '2', page)?.c.name, 'Guests'); assert.equal(slot('budget', '80', page)?.how, 'slide'); assert.equal(slot('colour', 'red', page), undefined); assert.equal(slot('name', 'Sam', look(c('edit', 'First name', 100), c('edit', 'Last name', 140))), undefined);

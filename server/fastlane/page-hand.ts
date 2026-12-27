@@ -10,19 +10,25 @@ import { labelOf, pictures, reading, resolve, rollTo, roleOf, stateOf, type Foun
 import { pick } from './text.ts';
 import { barOf } from './any-player.ts';
 import { LongPage } from './long-page.ts';
+import { clipMark, copy, drag, popup, readTable, same, seek, table, wordsOf, type Held } from './page-more.ts';
+import { looksSecret } from '../tools/web.ts';
 import { page, Unsure } from './web.ts';
 
 /** What a job lends for this: its look, its steps and its labels. */
-export type Reach = { look(): Promise<Look>; step(s: Step, /** what comes right after it, so that one question can cover all of it */ next?: Step[]): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; /** one picture of the page as a file; the words that say how it went */ save?(p: { page: string; picture: string; nth: number; name?: string; /** the page that was in front when the owner said it */ was?: string }): Promise<string>; mark(l: Look): void; signal: AbortSignal };
+export type Reach = { look(): Promise<Look>; step(s: Step, /** what comes right after it, so that one question can cover all of it */ next?: Step[]): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; /** one picture of the page as a file; the words that say how it went */ save?(p: { page: string; picture: string; nth: number; name?: string; /** the page that was in front when the owner said it */ was?: string }): Promise<string>; mark(l: Look): void; signal: AbortSignal; /** words of another page, into this field or to the cursor. They are not the owner's own words, and the gate is told where they come from */ paste?(h: Held, ref: string | undefined, title: string): Promise<void> };
 type Open = { act: PageAct; slot: string; conversation: string; until: number };
-const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option', save: 'what', slide: 'what', play: 'what' };
+const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option', save: 'what', slide: 'what', play: 'what', drag: 'what', copy: 'what', paste: 'into' };
 /** The names nearly every form uses. Such a field may still be on its way when the page was just opened. */
 const USUAL = /^(?:your |full |first |last )?(?:name|e-?mail|message|subject|phone|surname|comment)s?$/;
 /** Words from the ear have no capitals of their own: a name gets them, a message begins with one. Typed words stay as they are. */
 const spoken = (text: string, name: string): string => (/\b(?:sur|first |last |full |your )?name\b/i.test(name) && !/[@\d]/.test(text) ? text.replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase()) : /message|comment|note|feedback/i.test(name) ? text.replace(/^\p{Ll}/u, (x) => x.toUpperCase()) : text);
 
 export class PageHand {
-  private last?: { ref: string; name: string }; private open?: Open; private asked?: { l: Look; at: number }; private stood?: string; private ear = false; /** the page in front, when it goes on below the window */ private far?: LongPage;
+  private last?: { ref: string; name: string }; private open?: Open; private asked?: { l: Look; at: number }; private stood?: string; private ear = false; /** the page in front, when it goes on below the window */ private far?: LongPage; /** what was copied from a page, until something else is copied */ private held?: Held; private mark: () => Promise<string>;
+  constructor(mark: () => Promise<string> = clipMark) { this.mark = mark; }
+  /** The owner copied something with the keys: that is what "paste" means from now on. */
+  drop(): void { this.held = undefined; }
+  async holding(): Promise<Held | undefined> { return this.held && (await same(this.held, this.mark)) ? this.held : (this.held = undefined); }
   /** Is this sentence about the page in front? Only when the page has what it names, or when the words can mean nothing else. */
   async wish(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }, look: () => Promise<Look | undefined>, other: boolean): Promise<PageAct | undefined> {
     const q = this.open?.conversation === o.conversationId && this.open.until > Date.now() ? this.open : undefined; this.open = undefined;
@@ -31,7 +37,7 @@ export class PageHand {
     const slot = NEEDS[a.act], s = slot ? (a as never as Record<string, Spot>)[slot]! : undefined, usual = a.act === 'form' || (a.act === 'fill' && USUAL.test(s!.name ?? ''));
     for (const end = Date.now() + (usual ? 900 : 0); ; ) {
       const now = await look(); if (!now?.url || !BROWSERS.test(now.app)) return undefined; this.asked = { l: now, at: Date.now() }; if (this.far?.url !== now.url) this.far = undefined; else this.far!.see(now); const l = this.far?.whole() ?? now; this.stood ??= l.url;
-      const f = a.act === 'form' && !(a.rest && cutForm(a.rest, l).items.length) ? a.parts.map((p) => resolve(l, p.into, 'form')).find((x) => !('none' in x)) ?? { none: true } : a.act === 'fix' ? (a.pairs.some((p) => fieldOf(p.name, p.text, l)) || (a.ticks ?? []).some((t) => 'hit' in resolve(l, { name: t.name }, 'tick')) ? { hit: true } : { none: true }) : a.act === 'choose' ? (this.options(l, a.option).length || combos(l, a.from).length ? { hit: true } : { none: true }) : s ? resolve(l, s, a.act, this.last) : { hit: true };
+      const f = a.act === 'form' && !(a.rest && cutForm(a.rest, l).items.length) ? a.parts.map((p) => resolve(l, p.into, 'form')).find((x) => !('none' in x)) ?? { none: true } : a.act === 'fix' ? (a.pairs.some((p) => fieldOf(p.name, p.text, l)) || (a.ticks ?? []).some((t) => 'hit' in resolve(l, { name: t.name }, 'tick')) ? { hit: true } : { none: true }) : a.act === 'choose' ? (this.options(l, a.option).length || combos(l, a.from).length ? { hit: true } : { none: true }) : a.act === 'copy' ? (wordsOf(now, s!) ? { hit: true } : { none: true }) : a.act === 'read' ? (table(now) ? { hit: true } : { none: true }) : a.act === 'paste' ? ((await this.holding()) && (!s || 'hit' in resolve(l, s, 'paste', this.last)) ? { hit: true } : { none: true }) : s ? resolve(l, s, a.act, this.last) : { hit: true };
       if (!('none' in f) || (a.act === 'play' && s && below(s) && !pictures(page(l).all).length)) return a; if (Date.now() >= end) return a.sure || more ? a : undefined; await sleep(80, o.signal);
     }
   }
@@ -55,8 +61,8 @@ export class PageHand {
     } throw new Unsure(`I do not see ${said(s)} on this page.`);
   }
   /** The thing to press, with its middle on the page. After a scroll it is looked for again by the same words, so nothing old is pressed. */
-  private async near(r: Reach, s: Spot): Promise<{ c: Control; l: Look }> {
-    let f = await this.find(r, s, 'click', WAIT / 2).catch((e: unknown) => { if (!(e instanceof Unsure) || e instanceof Many || !below(s)) throw e; return this.lower(r, s); }); for (let n = 0; n < 3; n++) { const by = rollTo(f.c, f.l), y = f.c.box?.[1]; if (!by) return f; await r.step({ do: 'scroll', dy: by }); for (let was = y, end = Date.now() + 1200, idle = Date.now() + 400; ; await sleep(40, r.signal)) { f = await this.find(r, s, 'click'); const now = f.c.box?.[1]; if (Date.now() > end || (now === was && (now !== y || Date.now() > idle))) break; was = now; } } // browsers glide: only a place that is the same twice is the place
+  private async near(r: Reach, s: Spot, want: Want = 'click'): Promise<{ c: Control; l: Look }> {
+    let f = await this.find(r, s, want, WAIT / 2).catch((e: unknown) => { if (!(e instanceof Unsure) || e instanceof Many || !below(s)) throw e; return this.lower(r, s); }); for (let n = 0; n < 3; n++) { const by = rollTo(f.c, f.l), y = f.c.box?.[1]; if (!by) return f; await r.step({ do: 'scroll', dy: by }); for (let was = y, end = Date.now() + 1200, idle = Date.now() + 400; ; await sleep(40, r.signal)) { f = await this.find(r, s, want); const now = f.c.box?.[1]; if (Date.now() > end || (now === was && (now !== y || Date.now() > idle))) break; was = now; } } // browsers glide: only a place that is the same twice is the place
     if (rollTo(f.c, f.l)) throw new Unsure(`I see ${said(s)} only at the edge of the page and cannot scroll to it.`); return f;
   }
   async run(a: PageAct, r: Reach, conversation: string): Promise<string | undefined> {
@@ -93,6 +99,15 @@ export class PageHand {
         const { c, l } = await this.find(r, a.what, 'copy'); this.last = { ref: c.ref, name: c.name }; if (!c.name.trim() || !r.save) throw new Unsure('This picture has no name on the page, so I cannot tell which file it is. Use the download button of the page.');
         const { all } = page(l), twins = pictures(all).filter((x) => x.name === c.name); return r.save({ page: l.url!, picture: c.name, nth: Math.max(0, twins.findIndex((x) => x.ref === c.ref)), ...(a.as ? { name: a.as } : {}), ...(this.stood ? { was: this.stood } : {}) });
       }
+      case 'popup': return popup(r, !!a.cookies);
+      case 'copy': { const x = await copy(r, a.what, this.mark, (u) => { try { return looksSecret(new URL(u)); } catch { return true; } }); this.held = x.held; return x.say; }
+      case 'paste': {
+        const h = await this.holding(); if (!h || !r.paste) throw new Unsure('I have copied nothing yet.'); const into = a.into ? await this.find(r, a.into, 'paste') : undefined; const l = into?.l ?? await r.look(); r.mark(l); if (into) this.last = { ref: into.c.ref, name: into.c.name };
+        await r.paste(h, into?.c.ref, l.title); if (into) await this.holds(r, [{ ref: into.c.ref, text: h.text }]); return undefined;
+      }
+      case 'drag': { const { c, l } = await this.near(r, a.what, 'drag'), to = a.to && (await this.find(r, a.to, 'drag')).c; if (to?.ref === c.ref) throw new Unsure('That is the same thing twice.'); this.last = { ref: c.ref, name: c.name }; return drag(r, { from: c, ...(to ? { to } : {}), ...(a.dir ? { dir: a.dir } : {}), ...(a.far ? { far: a.far } : {}) }, l); }
+      case 'seek': return seek(r, a);
+      case 'read': { const l = await r.look(); r.mark(l); return readTable(l, a); }
       default: throw new Unsure('I cannot do that on a page yet.');
     }
   }
@@ -190,7 +205,7 @@ const NUMERAL = 'zero one two three four five six seven eight nine ten eleven tw
 const figure = (s: string): string => { const w = s.trim().toLowerCase().split(/[^a-z]/)[0]!, n = NUMERAL.indexOf(SOUNDS[w] ?? w); return n >= 0 ? String(n) : /-?\d+(?:[.,]\d+)?/.exec(s)?.[0] ?? s; };
 /** A picture by its number: where it stands is not known, only that it comes in a list. */
 const below = (s: Spot): boolean => s.kind === 'picture' && s.nth !== undefined && s.nth > 0;
-const CAN = new Set<PageAct['act']>(['click', 'play', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find']);
+const CAN = new Set<PageAct['act']>(['click', 'play', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find', 'popup', 'copy', 'paste', 'drag', 'seek', 'read']);
 const SEARCH: Spot = { name: 'search', kind: 'field' };
 /** The drop-down lists that are meant: the named one, or all. */
 function combos(l: Look, s?: Spot): Control[] {

@@ -23,6 +23,7 @@ import { DeskChat, Unreadable, useDesktopChat } from './desk.ts';
 import { Office, officeRefuse, type OfficeAct } from './office.ts';
 import type { ChatApp } from './maps.ts';
 import type { PageHand } from './page-hand.ts';
+import type { Held } from './page-more.ts';
 
 export const PLAN_RULES = `You turn the owner's words into screen steps for a Windows laptop. Answer ONLY with steps, one per line, no other text.
 Steps:
@@ -165,8 +166,14 @@ export class Job {
   /** Steps that a picker chose for a sentence (server/pick): judged like steps a model planned. */
   async modelActions(acts: Act[]): Promise<undefined> { for (const a of acts) { this.signal.throwIfAborted(); await this.act(a, 'model'); } return undefined; }
 
+  /** Words that were copied from a page: typed as words from outside, with the site they come from, so the gate judges where they may go. */
+  private async pasted(h: Held, ref: string | undefined, title: string): Promise<void> {
+    this.run.mark({ private: true, untrusted: true, ...(h.from ? { sites: [h.from] } : {}) }); const s: Step = { do: 'type', ...(ref ? { into: { ref } } : {}), text: h.text, ...(ref ? { replace: true } : {}) }; this.sure(s);
+    if (ref) await this.d.control.write(s as Extract<Step, { do: 'type' }>, title, this.lane, this.who('model')); else { await this.calm(s, 'model'); }
+  }
   async act(a: Act, by: By): Promise<void> {
     this.signal.throwIfAborted();
+    if (a.do === 'keys' && by === 'owner' && this.d.onPage) { const { hand } = this.d.onPage; if (/^ctrl\+[cx]$/i.test(a.chord)) hand.drop(); else if (/^ctrl\+v$/i.test(a.chord)) { const h = await hand.holding(); if (h) return this.pasted(h, undefined, ''); } }
     switch (a.do) {
       case 'volume': { const { do: _, ...rest } = a; const r = await this.d.tool('volume', rest); if (!r.ok) throw new Refused('now', r.text); return; }
       case 'media': { const r = await this.d.tool('media', { do: a.what }); if (!r.ok && !((a.what === 'play' || a.what === 'pause') && await playButton({ control: this.d.control, signal: this.signal, step: (s) => this.step(s, by), tool: this.d.tool }, a.what))) throw new Refused('now', 'Nothing is playing that I can control.'); return; } // the tool's own answer can hold a title, so it comes wrapped as words from outside: never repeated here
@@ -194,7 +201,7 @@ export class Job {
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
       case 'page': {
         if (by !== 'owner' || !this.d.onPage) throw new Refused('block', 'Only you can point at a page like this.'); this.page = undefined; this.filled = []; const { hand, conversation } = this.d.onPage;
-        this.saidBack = await hand.run(a, { look: () => this.see1(), step: async (s, next) => { if (!next?.length) return this.calm(s, by); this.ahead = () => Promise.resolve(next); try { await this.calm(s, by); } finally { this.ahead = undefined; } }, write: (ref, text, title) => { this.sure({ do: 'type', text }); return this.d.control.write({ do: 'type', into: { ref }, text, replace: true }, title, this.lane, this.who(by)); }, all: async (l) => { const steps = l.map((x): Step => ({ do: 'type', into: { ref: x.ref }, text: x.text, replace: true })); for (const x of steps) this.sure(x); const d = await this.d.control.together(steps, this.who(by)).catch((e: unknown) => ({ n: 0, err: e })); if (d.err && !(d.err instanceof Moved)) throw d.err; return d.n; }, save: async ({ was, ...p }) => { const x = await this.d.tool('download_page_picture', p, was === p.page ? { page: p.page, front: async () => (await this.see1()).url } : undefined); /* the owner's own words about the page he had before him: runs.ts checks that */ if (!x.ok) throw new Refused('now', x.text); return x.text; }, mark: (l) => this.d.control.labels(this.run, l), signal: this.signal }, conversation); return;
+        this.saidBack = await hand.run(a, { look: () => this.see1(), step: async (s, next) => { if (!next?.length) return this.calm(s, by); this.ahead = () => Promise.resolve(next); try { await this.calm(s, by); } finally { this.ahead = undefined; } }, write: (ref, text, title) => { this.sure({ do: 'type', text }); return this.d.control.write({ do: 'type', into: { ref }, text, replace: true }, title, this.lane, this.who(by)); }, all: async (l) => { const steps = l.map((x): Step => ({ do: 'type', into: { ref: x.ref }, text: x.text, replace: true })); for (const x of steps) this.sure(x); const d = await this.d.control.together(steps, this.who(by)).catch((e: unknown) => ({ n: 0, err: e })); if (d.err && !(d.err instanceof Moved)) throw d.err; return d.n; }, save: async ({ was, ...p }) => { const x = await this.d.tool('download_page_picture', p, was === p.page ? { page: p.page, front: async () => (await this.see1()).url } : undefined); /* the owner's own words about the page he had before him: runs.ts checks that */ if (!x.ok) throw new Refused('now', x.text); return x.text; }, mark: (l) => this.d.control.labels(this.run, l), signal: this.signal, paste: (h, ref, title) => this.pasted(h, ref, title) }, conversation); if (a.act === 'copy' || a.act === 'read') this.fromPage = true; return;
       }
       case 'press': await this.named(a, by); return;
       case 'type': await this.named(a, by); return this.held(a);
