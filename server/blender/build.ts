@@ -6,7 +6,7 @@ import { changed, colour, cut, type Rect } from './eyes.ts';
 import { Hand, limit, material, Unseen } from './hand.ts';
 import type { Pic } from './jpeg.ts';
 import { HEX, linear, SURFACE, type Line } from './lines.ts';
-import { CALLED, numbers, spell, type Bit, type Move } from './moves.ts';
+import { CALLED, numbers, type Bit, type Move } from './moves.ts';
 
 const near = (a: number[] | undefined, b: number[]): boolean => !!a && a.length >= b.length && b.every((v, i) => Math.abs(v - a[i]!) <= 0.003);
 /** Blender copies "[0.0, 0.0, 2.5]". */
@@ -24,15 +24,17 @@ export class Builder extends Hand {
   private async byHand(l: Line, hand: Move[]): Promise<void> {
     for (const [i, h] of hand.entries()) for (let n = 0; ; n++) try { if (n && h.do === 'part') await this.part(h.bit, h.copy); else await this.do(h); break; } catch (e) {
       if (!(e instanceof Unseen)) throw e; const part = h.do === 'part'; if (!part && (e.did || (n && i))) throw e; await this.s.tap(['esc']); await this.away(); if (!n) continue;
-      const fix = part && this.stage && l.t === 'add' ? { ...l, t: 'set' as const } : l; await this.tidy(); this.fell++; await super.do({ do: 'line', line: fix }); await this.shut(); return;
+      const fix = part && this.stage && l.t === 'add' ? { ...l, t: 'set' as const } : l; await this.tidy(); this.fell++; await super.do({ do: 'line', line: fix }); await this.shut(); this.doing = false; return;
     }
   }
   /** The pointer leaves the fields (they look different under it), and everything comes to rest. */ private async away(): Promise<void> { await this.aim(this.view); await this.calm(undefined, 2000); this.at = undefined; }
 
+  /** A part was begun and is not finished. */ get half(): boolean { return this.doing && this.stage > 0; } private doing = false;
   /** What stands of the part so far: 0 nothing, 1 it is there, 2 its numbers, 3 its colour. */ private stage = 0;
   /** One part, from nothing to its place and its colour. After a failure it goes on where it was. */
-  private async part(b: Bit, copy: boolean): Promise<void> {
-    if (this.stage < 1) { if (copy) await this.twin(); else await this.menu(['Mesh', CALLED[b.shape]!], { key: 'shift+a' }); this.stage = 1; }
+  private async part(b: Bit, copy: boolean): Promise<void> { this.doing = true; await this.piece(b, copy); this.doing = false; }
+  private async piece(b: Bit, copy: boolean): Promise<void> {
+    if (this.stage < 1) { if (copy) await this.twin(); else await this.menu(['Mesh', CALLED[b.shape]!], { key: 'shift+a' }); this.stage = 1; this.bare = !copy; }
     if (this.stage < 2) { if (!plainly(b) || copy) await this.fill(b, copy); this.stage = 2; }
     if (copy || (b.colour === 'clay' && b.surface === 'plain')) return; if (this.stage < 3) { await this.dye(b.colour === 'clay' ? undefined : HEX[b.colour]!); this.stage = 3; } if (b.surface !== 'plain') await this.finish(b.surface);
   }
@@ -43,7 +45,8 @@ export class Builder extends Hand {
   private async panelOpen(): Promise<NonNullable<Builder['at']>> {
     if (this.at) return this.at; const r = cut({ w: this.w, h: this.h }, [this.w * 0.45, this.h * 0.08, this.w * 0.35, this.h * 0.6]);
     let was = ''; const see = async (): Promise<Builder['at']> => { const f = fields(await this.s.shot(r)), now = JSON.stringify(f), still = now === was; was = now; if (f && !still && this.opened) return undefined; /* it slides in: only where it stands still */ return f && { place: [r[0] + f.x, r[1] + f.place], size: [r[0] + f.x, r[1] + f.size], high: f.high, left: r[0] + f.left }; };
-    this.at = await see(); for (const on = limit(this.opened ? 2500 : 0); !this.at && on(); await this.s.nap(30)) this.at = await see(); if (!this.at) { await this.aim(this.view); await this.s.tap(['n']); this.opened = !this.opened; for (const on = limit(3000); !this.at && on(); await this.s.nap(20)) this.at = await see(); } if (!this.at) throw new Unseen('I do not find the numbers beside the view.'); return this.at;
+    this.at = await see(); for (const on = limit(this.opened ? 2500 : 0); !this.at && on(); await this.s.nap(30)) this.at = await see(); for (let n = 0; n < 3 && !this.at; n++) { // a hint that stands open under the pointer can swallow the key: once more, but only when nothing moves any longer and the panel is still not there
+      await this.aim([this.view[0] + n * 6, this.view[1]]); if (n) { await this.calm(undefined, 2000); if ((this.at = await see()) || (await see())) continue; } await this.s.tap(['n']); this.opened = true; for (const on = limit(2000); !this.at && on(); await this.s.nap(20)) this.at = await see(); } if (!this.at) throw new Unseen('I do not find the numbers beside the view.'); return this.at;
   }
   async tidy(): Promise<void> { if (!this.opened) return; this.opened = false; this.at = undefined; await this.aim(this.view); await this.s.tap(['n']); }
 
@@ -73,15 +76,15 @@ export class Builder extends Hand {
   private async dye(hex?: string): Promise<void> {
     const u = this.scale, find = async (what: (p: Pic) => Rect | undefined): Promise<[number, number] | undefined> => { const r = this.side, b = what(await this.s.shot(r)); return b && [r[0] + Math.round(b[0] + b[2] / 2), r[1] + Math.round(b[1] + b[3] / 2)]; };
     const fresh = (p: Pic): Rect | undefined => bar(p, (v, w) => Math.abs(v - w) < 16 && v > 66 && v < 130, Math.round(this.w * 0.07), Math.round(13 * u)), old = (p: Pic): Rect | undefined => swatch(p, u); let at: { new?: [number, number]; old?: [number, number] } | undefined;
-    const see = async (): Promise<typeof at> => { const f = await find(old); if (f) return { old: f }; const n = await find(fresh); return n && { new: n }; };
+    const see = async (): Promise<typeof at> => { const f = this.bare ? undefined : await find(old); if (f) return { old: f }; const n = await find(fresh); return n && { new: n }; };
     if (!this.tab) { for (const on = limit(2000); !this.tab && on(); await this.s.nap(30)) this.tab = material(await this.s.shot(), u); if (!this.tab) throw new Unseen('I do not find the page for materials on the right side.'); at = await this.press(this.tab, see, 20_000); } else for (const on = limit(5000); !at && on(); await this.s.nap(12)) at = await see();
-    if (!at) throw new Unseen('I do not find the button for a new material.'); const f = at.old ?? (await this.press(at.new!, () => find(old), 60_000)); if (!f) throw new Unseen('The new material did not come.', true); this.dyed = f; if (!hex) return;
+    if (!at) throw new Unseen('I do not find the button for a new material.'); const f = at.old ?? (await this.press(at.new!, () => find(old), 60_000)); this.bare = false; if (!f) throw new Unseen('The new material did not come.', true); this.dyed = f; if (!hex) return;
     // Over a coloured field Ctrl+V takes a colour, without any small window. So the pointer must really stand on it: it was found just now, and it lights up.
     const [r, g, b] = linear(hex), want = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
     for (let n = 0; n < 3; n++) { await this.over([f[0] + n * 2, f[1]]); await this.s.dip(`[${r}, ${g}, ${b}, 1.0]`); for (const on = limit(n ? 3000 : 900); on(); await this.s.nap(12)) { const got = colour(await this.s.shot([f[0] - 12, f[1] - 3, 5, 5]), 2, 2); if (want.every((v, i) => Math.abs(v - got[i]!) <= 18)) return; } }
     throw new Unseen('I set the colour, but Blender’s panel shows another one.', true);
   }
-  private dyed?: [number, number];
+  private dyed?: [number, number]; /** a new thing has no material yet. A coloured field that shows now still belongs to the thing before it: Blender has not drawn the page anew */ private bare = false;
   /** Metal and rough: the two numbers right under the colour, in both versions at the same distance. */
   private async finish(kind: string): Promise<void> { if (this.stage < 3) await this.dye(); const [metal, rough] = SURFACE[kind]!, u = this.scale, f = this.dyed!; if (metal || this.stage === 0) await this.number([f[0], f[1] + Math.round(26 * u)], metal, 'Metallic'); await this.number([f[0], f[1] + Math.round(52 * u)], rough, 'Roughness'); }
   private async number(p: [number, number], v: number, name: string): Promise<void> {

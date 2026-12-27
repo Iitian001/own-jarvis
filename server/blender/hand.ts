@@ -2,7 +2,7 @@
  * Works in Blender's own window as a person at the keyboard does: F3 (Blender's search), the name of the entry, Enter; then numbers. Nothing here runs code in Blender, and no setting of it is changed for good.
  * After each step it looks. Enter is only pressed on an entry that says exactly the name that was typed, numbers only after the tool has really begun, and a step only counts when the picture shows it.
  */
-import { changed, changes, colour, cut, entry, find,  grab, grey, ground, groups, lines, opened, word, type Hit, type Rect, type Word } from './eyes.ts';
+import { changed, colour, cut, entry, find,  grey, ground, groups, lines, opened, type Rect, type Word } from './eyes.ts';
 import type { Pic } from './jpeg.ts';
 import { BYHAND, right, type Line, type Scene } from './lines.ts';
 import { BACK, spell, told, typed, type Move } from './moves.ts';
@@ -113,10 +113,8 @@ export class Hand {
       case 'keys': { const a = await this.s.shot(undefined, true); for (let i = 0; i < m.keys.length; i += 40) await this.s.tap(m.keys.slice(i, i + 40)); if (m.see === 'nothing') return; let now = await this.s.shot(undefined, true); for (const end = Date.now() + 2000; changed(a, now, undefined, 45).n < 8; now = await this.s.shot(undefined, true)) { if (Date.now() > end) throw new Unseen(m.none ?? 'I pressed the keys, but nothing in Blender’s picture changed.', true); await this.s.nap(60); } return; }
       case 'line': return m.line.t === 'picture' ? this.picture(m.line) : this.line(m.line, m.hand);
       case 'play': return this.play(m.on);
-      case 'field': return this.field(m.name, m.value);
-      case 'paint': return this.paint(m.name, m.hex);
-      case 'pick': return this.pick(m.name, m.which); case 'mark': return this.mark(m.name); case 'render': return this.render();
-      case 'save': return this.save(m.name, m.over); case 'part': case 'panel': throw new Unseen('That is built in build.ts.');
+      case 'render': return this.render();
+      case 'save': return this.save(m.name, m.over); case 'part': case 'panel': case 'paint': case 'feel': throw new Unseen('That is built in build.ts.');
     }
   }
 
@@ -160,101 +158,6 @@ export class Hand {
     if ((await this.moving()) !== on) throw new Unseen(on ? 'I pressed play, but nothing moves in Blender. Is there an animation?' : 'I pressed stop, but Blender still moves.', true);
   }
 
-  /* ---------- the panel on the right: colours and numbers ---------- */
-  private get panel(): [number, number] { return [Math.round(this.w * 0.915), Math.round(this.h * 0.75)]; }
-  private get list(): [number, number] { return [Math.round(this.w * 0.915), Math.round(this.h * 0.14)]; }
-  /** Types a name into the search of the panel on the right. Blender then goes to the page that has it and leaves only that bright. Gives the place where the name stands. */
-  private async look(name: string, /** it may also be written in grey */ dim = false, /** Blender's list of everything, not the panel */ list = false): Promise<{ at?: Hit; all?: Hit[] }> {
-    await this.aim(list ? this.list : this.panel); const x0 = Math.round(this.w * 0.8), r: Rect = [x0, 0, this.w - x0, Math.round(this.h * (list ? 0.215 : 0.95))] /* not the line of hints at the bottom */, a = ((await this.calm(r, 2500)), await this.s.shot(r)); await this.s.tap(['ctrl+f']); let b = a; const d: { box?: Rect } = {};
-    // The field opens: a small change high up. A little picture of a material that is painted anew at the same moment is not it.
-    for (let n = 0; n < 3 && !d.box; n++) { if (n) { await this.aim([this.under![0] - 6, this.under![1] - 4 * n]); await this.s.tap(['ctrl+f']); } /* a button the pointer was over before can swallow the first one */ for (const on = limit(n ? 1500 : 700); !d.box && on(); ) { await this.s.nap(40); const old = b; b = await this.s.shot(r); const c = [...changes(old, b), ...changes(a, b)].find((c) => c[1] < this.h * 0.65 && c[3] <= 40 * this.scale && c[2] <= this.w * 0.17 && c[3] >= 11 * this.scale && (c[2] >= 17 * this.scale || c[2] <= 7 * this.scale)); if (c) d.box = c; } }
-    if (!d.box) { await this.s.tap(['esc']); throw new Unseen(`I do not find ${list ? 'the list of things' : 'the panel with the properties'} on the right side of Blender.`); }
-    await this.s.tap(['ctrl+a', ...spell(name)]); let p: Pic = b, rest = 0; for (const on = limit(3000); on(); ) { await this.s.nap(50); const q = await this.s.shot(r); if (!same(p, q)) rest = 0; else if (changed(b, q, undefined, 60).n > 20 && ++rest > 1) break; p = q; }
-    // The typed name is the pattern: the field is the line where Ctrl+F changed something first.
-    const mid = d.box[1] + d.box[3] / 2, hi = Math.round(16 * this.scale), g = grey(p, [0, mid - hi / 2, p.w, hi]), base = ground(g); for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) { const [R, G, B] = colour(p, g.x + x, g.y + y); if (Math.max(R, G, B) - Math.min(R, G, B) > 34) g.d[y * g.w + x] = base; }
-    const u = this.scale, runs = groups(g, [0, g.h]).filter(([s, e]) => s >= d.box![0] - 4 * u && e - s < 60 * u); if (runs[0] && runs[1] && runs[0][1] - runs[0][0] >= 11 * u && runs[1][0] - runs[0][1] >= 5 * u) runs.shift(); /* the magnifying glass */ if (!runs.length) throw new Unseen('I could not read the search field of the panel.');
-    // Only the first word: up to the first gap that is as wide as a space. After the last word comes the cross that empties the field.
-    let e = runs[0]![1]; const start = runs[0]![0]; for (let i = 1; i < runs.length && runs[i]![0] - e <= 3.2 * u; i++) e = runs[i]![1];
-    const k = word(g, start, 0, e - start, g.h), strong = Math.max(...k.d), top = Math.round(mid + 14 * this.scale), low: Rect = [x0, top, r[2], r[3] - top]; await this.s.tap(['enter']);
-    // The panel opens and closes parts of itself, one picture after the other. A place counts when it stays, "there is none" only after a moment of rest.
-    let was: Hit | undefined, calm = 0, old: Pic | undefined; for (const on = limit(5000); on(); ) {
-      await this.s.nap(60); const q = await this.s.shot(low), under = grey(q), floor = ground(under), hits = find(k, under, { score: 0.88, weak: 0.75, dark: floor > 140 }), clear = (h: Hit): number => { let m = 0; for (const v of grab(under, h.x, h.y, h.w, h.h).d) m = Math.max(m, Math.abs(v - floor)); return m; };
-      const at = hits.map((h) => ({ h, c: clear(h) })).filter((h) => dim || h.c > strong * 0.72).sort((u, v) => v.c - u.c || u.h.y - v.h.y)[0]?.h; calm = old && same(old, q) ? calm + 1 : 0; old = q;
-      if (at && was && at.x === was.x && at.y === was.y && calm) { const put = (h: Hit): Hit => ({ ...h, x: h.x + x0, y: h.y + top }); return { at: put(at), all: hits.map(put) }; } was = at; if (!at && calm >= 8) break;
-    }
-    return {};
-  }
-  /** Empties that search again: the panel looks as before. */
-  private async unlook(list = false): Promise<void> { await this.aim(list ? this.list : this.panel); await this.s.tap(['alt+f']); await this.s.nap(80); }
-  /** Chooses one thing in Blender's list, by a click on its name. */
-  private async pick(name: string, which: 'last' | 'first'): Promise<void> {
-    const { all } = await this.look(name, true, true); if (!all?.length) { await this.unlook(true); throw new Unseen(`I do not see anything called "${name}" in Blender’s list.`); }
-    const left = Math.min(...all.map((h) => h.x)), own = all.filter((h) => h.x < left + 8 * this.scale).sort((a, b) => a.y - b.y) /* what belongs to a thing stands further to the right */, h = own.at(which === 'last' ? -1 : 0)!, at: [number, number] = [Math.round(h.x + h.w / 2), Math.round(h.y + h.h / 2)], line: Rect = [Math.round(this.w * 0.83), at[1] - 7, Math.round(this.w * 0.08), 14];
-    const a = await this.s.shot(line), lit = (p: Pic): boolean => { const [R, , B] = colour(p, 2, 7); return B > R * 1.5 && B > 90; }; await this.s.click(...at); this.under = undefined; let on = lit(a); for (const ok = limit(1500); !on && ok(); ) { await this.s.nap(40); on = lit(await this.s.shot(line)); } await this.unlook(true); if (!on) throw new Unseen(`I clicked "${name}" in Blender’s list, but it is not marked there.`, true);
-  }
-  /** Writes down where, how turned or how big the chosen thing is at this moment: Blender's key I over that field. The field then turns yellow. */
-  private async mark(name: string): Promise<void> {
-    const { at } = await this.look(name); if (!at) { await this.unlook(); throw new Unseen(`I do not find "${name}" in the panel on the right.`); } const f = await this.beside(at); await this.unlook(); await this.calm([Math.round(this.w * 0.8), Math.round(this.h * 0.2), Math.round(this.w * 0.2), Math.round(this.h * 0.75)], 1500);
-    const spot: Rect = [Math.round(f.x - f.w / 2) + 1, f.y - 6, 7, 12], yellow = (p: Pic): boolean => { const [R, G, B] = colour(p, 3, 2); return R > 110 && G > 100 && B < Math.min(R, G) * 0.75; }; this.under = undefined; await this.aim([f.x, f.y]); await this.s.nap(60); await this.s.tap(['i']);
-    for (const on = limit(2000); on(); ) { await this.s.nap(40); if (yellow(await this.s.shot(spot))) return; } throw new Unseen('I pressed the key that remembers this moment, but Blender’s field did not turn yellow.', true);
-  }
-  /** The field that belongs to a name: the widest even part of the line to the right of it. */
-  private async beside(at: Hit): Promise<{ x: number; y: number; w: number }> {
-    const y = Math.round(at.y + at.h / 2), p = await this.s.shot([0, y - 2, this.w, 5]), from = Math.round(at.x + at.w), end = this.w - Math.round(14 * this.scale); let best = { x: 0, w: 0 };
-    for (let x = from, s = from; x <= end; x++) { const c = colour(p, x, 2), d = colour(p, s, 2); if (x === end || Math.abs(c[0] - d[0]) + Math.abs(c[1] - d[1]) + Math.abs(c[2] - d[2]) > 24) { if (x - s > best.w) best = { x: s, w: x - s }; s = x; } } return { x: Math.round(best.x + best.w / 2), y, w: best.w };
-  }
-  /** A number of the chosen object, its material, light or modifier, by its name in the panel. */
-  protected async field(name: string, value: string): Promise<void> {
-    const { at } = await this.look(name); if (!at) { await this.unlook(); throw new Unseen(`I do not find "${name}" in the panel on the right.`); }
-    const y = Math.round(at.y + at.h / 2), x = Math.round(at.x + at.w + (this.w - at.x - at.w) * 0.5), strip: Rect = [at.x, y - 9, this.w - at.x, 18]; this.under = undefined; await this.aim([x, y]); await this.s.nap(120); const a = await this.s.shot(strip); await this.s.tap(['enter']); await this.s.nap(150); if (changed(a, await this.s.shot(strip), undefined, 40).n < 8) { await this.s.tap(['esc']); await this.unlook(); throw new Unseen(`The field "${name}" did not open.`); }
-    await this.s.tap(['ctrl+a', ...spell(value), 'enter']); await this.s.nap(200); await this.aim(this.panel); const b = await this.s.shot(strip); await this.unlook(); if (changed(a, b, undefined, 40).n < 4) throw new Unseen(`"${name}" looks the same as before. It may have been ${value} already.`, true);
-  }
-  /** The colour of the chosen object's material. It has none yet: then a new one first, by the button "New" on the page of materials. */
-  protected async paint(name: string, hex: string): Promise<void> {
-    const u = this.scale, side: Rect = [Math.round(this.w * 0.8), Math.round(this.h * 0.2), Math.round(this.w * 0.2), Math.round(this.h * 0.75)]; let f = await this.still(name);
-    if (!f && (await this.still('New'))) { await this.fresh(); f = await this.still(name); }
-    if (!f) {
-      let { at } = await this.look(name); if (!at) { await this.unlook(); await this.fresh(); ({ at } = await this.look(name)); } if (!at) { await this.unlook(); throw new Unseen(`I do not find "${name}" in the panel on the right.`); }
-      const q = await this.beside(at); await this.unlook(); await this.calm(side, 1500); if (q.w < 20 * u) throw new Unseen(`I do not find the colour beside "${name}".`); f = [q.x, q.y]; await this.keep(name, f, at);
-    }
-    const up: Rect = cut({ w: this.w, h: this.h }, [f[0] - 170 * u, f[1] - 300 * u, 150 * u, 250 * u]), view: Rect = [Math.round(this.w * 0.05), Math.round(this.h * 0.13), Math.round(this.w * 0.55), Math.round(this.h * 0.68)], seen = await this.s.shot(view, true), a = await this.s.shot(undefined, true); let box: Rect | undefined, was: Rect | undefined;
-    if (await this.push(f, up, 3000 * u, 1500)) for (const on = limit(2000); !box && on(); await this.s.nap(30)) { const b = wheel(await this.s.shot(undefined, true), a); if (b && was && b.every((v, i) => v === was![i])) box = twice(b); was = b; }
-    if (!box) { await this.s.tap(['esc']); throw new Unseen('Blender’s colour window did not open.'); }
-    const at = await this.hexField(box); if (!(await this.push(at, [at[0] - 70 * u, at[1] - 9 * u, 140 * u, 18 * u], 6, 1500))) { await this.s.tap(['esc']); throw new Unseen('The field for the colour did not open.'); }
-    const open = await this.s.shot(up, true); await this.s.tap(['ctrl+a', ...spell(hex), 'enter']); await this.s.nap(60);
-    // The colour window closes when the pointer goes far away from it.
-    for (let n = 0; n < 8; n++) { await this.aim([this.view[0] + n * 6, this.view[1]]); if (changed(open, await this.s.shot(up, true), undefined, 45).share > 0.5) break; }
-    const [x, y] = f, now = async (): Promise<[number, number, number]> => colour(await this.s.shot([x - 2, y - 2, 5, 5]), 2, 2), want = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)), off = (c: number[]): boolean => want.some((v, i) => Math.abs(v - c[i]!) > 14); let got = await now(); for (const on = limit(3000); off(got) && on(); got = await now()) await this.s.nap(60);
-    if (off(got)) throw new Unseen('I set the colour, but Blender’s panel shows another one.', true); this.shown = changed(seen, await this.s.shot(view, true), undefined, 24).n > 30;
-  }
-  /** Presses a button in Blender's own window: the pointer over it, then Enter, which is Blender's key for the button under the pointer. Waits until `r` looks different. */
-  private async push(p: [number, number], r: Rect, least: number, ms = 3000, key: 'enter' | 'click' = 'enter'): Promise<boolean> {
-    for (let n = 0; ; n++) {
-      this.under = undefined; const cold = await this.s.shot([p[0] - 14, p[1] - 7, 28, 14]); await this.aim([p[0] + n * 2, p[1]]); for (const on = limit(350); on() && changed(cold, await this.s.shot([p[0] - 14, p[1] - 7, 28, 14]), undefined, 12).n < 30; ) await this.s.nap(30); // Blender lights up what is under the pointer
-      const a = await this.s.shot(r, true); if (key === 'click') await this.s.click(p[0] + n * 2, p[1]); else await this.s.tap(['enter']); for (const on = limit(ms); on(); ) { await this.s.nap(40); if (changed(a, await this.s.shot(r, true), undefined, 45).n >= least) return true; }
-      if (n) return false; // Before the second time: Blender may only be busy. As long as the button stays lit without the pointer on it, it has not even seen that the pointer went away.
-      const lit = await this.s.shot([p[0] - 14, p[1] - 7, 28, 14]); await this.aim([p[0], p[1] + Math.round(60 * this.scale)]); for (const on = limit(30_000); on() && changed(lit, await this.s.shot([p[0] - 14, p[1] - 7, 28, 14]), undefined, 12).n < 30; ) { await this.s.nap(50); if (changed(a, await this.s.shot(r, true), undefined, 45).n >= least) return true; } if (changed(a, await this.s.shot(r, true), undefined, 45).n >= Math.max(least, 400)) return true;
-    }
-  }
-  /** "New" on the page of materials. */
-  private async fresh(): Promise<void> {
-    const side: Rect = [Math.round(this.w * 0.8), Math.round(this.h * 0.2), Math.round(this.w * 0.2), Math.round(this.h * 0.75)], known = await this.still('New'); let at = known;
-    if (!at) {
-      await this.calm(side, 1500); let tab: [number, number] | undefined; for (const on = limit(1200); !tab && on(); await this.s.nap(40)) tab = material(await this.s.shot(), this.scale);
-      if (!tab) throw new Unseen('I do not find the page for materials in the panel on the right.'); await this.push(tab, side, 60, 700); await this.calm(side, 1500);
-      const h = (await this.look('New', true)).at; await this.unlook(); await this.calm(side, 1500); if (!h) throw new Unseen('I do not find the button for a new material. Only things with a surface can have a colour.'); at = [Math.round(h.x + h.w / 2), Math.round(h.y + h.h / 2)]; await this.keep('New', at, h);
-    }
-    if (!(await this.push(at, side, 150, 2500))) throw new Unseen('The new material did not come.'); await this.calm(side, 4000);
-  }
-  /** Places in the panel that were found once: next time one look at that place is enough, as long as the same word stands there. */
-  private async keep(name: string, at: [number, number], h: Hit): Promise<void> { const r: Rect = [h.x - 3, h.y - 3, h.w + 6, h.h + 6]; this.memory.set(name, { at, r, p: await this.s.shot(r) }); }
-  private async still(name: string): Promise<[number, number] | undefined> { const m = this.memory.get(name); return m && changed(m.p, await this.s.shot(m.r), undefined, 90).n <= 3 ? m.at : undefined; }
-  /** Where the letters of the colour are typed. In Blender 5 the field is the last line of the colour window; in Blender 4 it comes after a press on the last of three buttons. */
-  protected async hexField(box: Rect): Promise<[number, number]> {
-    const u = this.scale, five = /Blender 5/.test(await this.s.title()); if (five) return [Math.round(box[0] + box[2] * 0.5), Math.round(box[1] + box[3] - 20 * u)];
-    const b: [number, number] = [Math.round(box[0] + 180 * u), Math.round(box[1] + box[3] - 114 * u)]; const [r, , bl] = colour(await this.s.shot([b[0] - 22 * u, b[1] - 6 * u, 4, 4]), 1, 1); if (bl < r * 1.6) await this.push(b, [box[0], b[1] - 12 * u, box[2], box[1] + box[3] - b[1] + 12 * u], 60, 700); /* it is not the one that is lit */ return [Math.round(box[0] + 90 * u), Math.round(box[1] + box[3] - 82 * u)];
-  }
-
   /** The finished picture stands in a window of its own. While Blender works on it that window is empty, or a line above the picture counts on. It is done when that line and a picture are there and nothing changes any more. Then Home shows all of it. */
   private async render(): Promise<void> {
     await this.menu(['Render', 'Render Image']); if (!(await this.s.other(/^Blender Render$/, 20_000))) throw new Unseen('Blender’s window with the picture did not come.', true); this.under = undefined; const u = this.scale; let was = await this.s.shot(undefined, true), calm = 0;
@@ -279,8 +182,6 @@ export class Hand {
 export class Taken extends Error { readonly file: string; constructor(file: string) { super(`There is already a file called ${file}.`); this.name = 'Taken'; this.file = file; } }
 
 export const crop = (p: Pic, r: Rect): Pic => { const [x, y, w, h] = cut(p, r), d = new Uint8Array(w * h * 3); for (let j = 0; j < h; j++) d.set(p.d.subarray(((y + j) * p.w + x) * 3, ((y + j) * p.w + x + w) * 3), j * w * 3); return { w, h, d }; };
-/** The window with the colour wheel, by its many strong colours that were not there before. */
-export function wheel(p: Pic, before: Pic): Rect | undefined { const b = opened(before, p); return b && b[3] > b[2] * 1.1 && b[2] < p.w * 0.45 ? b : undefined; }
 /** The sign of the page for materials: in the column of signs on the left of the panel, the first red one under the green one. */
 export function material(p: Pic, u: number): [number, number] | undefined {
   for (let x = Math.round(p.w * 0.99); x > p.w * 0.55; x -= 2) { const rows: { y: number; k: 'g' | 'r' }[] = []; for (let y = Math.round(p.h * 0.2); y < p.h * 0.97; y++) { let g = 0, r = 0; for (let i = -7 * u; i <= 7 * u; i += 1) { const [R, G, B] = colour(p, x + i, y); if (G > 150 && G > R * 1.6 && G > B * 1.15) g++; if (R > 150 && R > G * 1.5 && R > B * 1.4 && Math.abs(G - B) < 50) r++; } if (g >= 2) rows.push({ y, k: 'g' }); else if (r >= 5 * u) rows.push({ y, k: 'r' }); }

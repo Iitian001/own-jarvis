@@ -54,7 +54,7 @@ const menu = (...path: string[]): Move => ({ do: 'menu', path }), named = (...pa
 const COLOURS: Move = { do: 'menu', path: ['Shading', 'Material Preview'], slow: 60_000 };
 /** One line in Blender's console; `hand`: the same with keys, for when the clipboard cannot be used. */
 const line = (l: Line, ...hand: Move[]): Move => ({ do: 'line', line: l, ...(hand.length ? { hand } : {}) }), COLOURED = line({ t: 'show', as: 'colours' }, COLOURS);
-export const paint = (c: string): Move => line({ t: 'colour', colour: c }, { do: 'paint', name: 'Base Color', hex: HEX[c]! });
+export const paint = (c: string): Move => line({ t: 'colour', colour: c }, { do: 'paint', hex: HEX[c]! });
 /** glass and glowing have no field that is in sight */ const finish = (f: string): Move => line({ t: 'surface', surface: f }, ...(/^(?:glass|glowing)$/.test(f) ? [] : [{ do: 'feel' as const, surface: f }])), smooth = line({ t: 'smooth', on: true }, named('Object', 'Shade Smooth'));
 type Part = { title: string; done: string; moves: Move[]; ask?: Order['ask'] };
 const p = (title: string, done: string, ...moves: Move[]): Part => ({ title, done, moves });
@@ -75,13 +75,13 @@ export const BUILDS: Record<string, { say: string; bits: Bit[] }> = {
 const seen = (b: Bit): Bit => (b.surface === 'glass' ? { ...b, surface: 'shiny' } : b.surface === 'glowing' ? { ...b, surface: 'plain' } : b), alike = (a: Bit | undefined, b: Bit): boolean => !!a && a.shape === b.shape && a.colour === b.colour && a.surface === b.surface;
 const byHand = (bits: Bit[]): Move[] => [{ do: 'panel', open: true }, ...bits.flatMap((x, i): Move[] => { const b = seen(x), copy = alike(bits[i - 1] && seen(bits[i - 1]!), b); return [{ do: 'line', line: b, hand: [{ do: 'part', bit: b, copy }], first: 'hand' }, ...(b.smooth && !copy ? [named('Object', 'Shade Smooth')] : [])]; }), { do: 'panel', open: false }];
 /** A whole thing by hand: with its colours to be seen, one part after the other, and at the end all of it in sight. */
-const grow = (b: (typeof BUILDS)[string]): Move[] => [COLOURS, ...byHand(b.bits), menu('View', 'Frame All')];
+const grow = (b: (typeof BUILDS)[string]): Move[] => [COLOURS, ...byHand(b.bits), menu('Select', 'All by Type', 'Mesh') /* without the camera and the lights, which stand far away */, menu('View', 'Frame Selected'), menu('Select', 'None')];
 const build = (b: (typeof BUILDS)[string]): Move[] => Array.from({ length: Math.ceil(b.bits.length / 12) }, (_, i, l = Math.ceil(b.bits.length / 12)) => line({ t: 'several', things: b.bits.slice(i * 12, i * 12 + 12), ...(i === l - 1 ? { camera: [0.55, -1, 0.35] as [number, number, number] } : {}) }));
 
 const SIDES: Record<string, string> = { front: 'Front', back: 'Back', behind: 'Back', left: 'Left', 'the left': 'Left', right: 'Right', 'the right': 'Right', side: 'Right', top: 'Top', above: 'Top', bottom: 'Bottom', below: 'Bottom', 'left side': 'Left', 'right side': 'Right', saamne: 'Front', samne: 'Front', peeche: 'Back', upar: 'Top', neeche: 'Bottom' }, SIDE = Object.keys(SIDES).sort((a, b) => b.length - a.length).join('|');
 
-/** Chooses one thing. What Blender's lines have no word for is clicked in Blender's list. */
-const pick = (x: Thing, which: 'first' | 'last'): Move => { const kind = ({ ball: 'ball', cube: 'cube', cylinder: 'cylinder', cone: 'cone', ring: 'ring', monkey: 'monkey', plane: 'plane', text: 'text', camera: 'camera', sun: 'sun', light: 'light' } as Record<string, string>)[x.say], hand: Move = { do: 'pick', name: x.name === 'Point' ? 'Light' : x.name, which }; return kind ? line({ t: 'choose', kind, which }, hand) : hand; };
+/** Chooses one thing by what it is. A line does it: Blender's list shows only some of its lines, and a name read wrong there would be the wrong thing. */
+const pick = (x: Thing, which: 'first' | 'last'): Move => line({ t: 'choose', kind: x.say, which });
 /** One order without "and". `raw`: as it was said, for names. undefined: not one of these. */
 function one(t: string, raw: string, fast = false): Part | undefined {
   let m!: RegExpExecArray; const R = (re: string): boolean => { const k = new RegExp(`^(?:${re})$`).exec(t); if (k) m = k; return !!k; };
@@ -136,9 +136,9 @@ function one(t: string, raw: string, fast = false): Part | undefined {
   if (R(`(?:play|start|run)(?: (?:it|this|the animation|animation|the movie))?`) || R(`animation (?:chalao|chala do|play ${DO})`)) return p('play the animation', 'It plays.', line({ t: 'play', on: true }, { do: 'play', on: true }));
   if (R(`(?:pause|stop|end) (?:the )?(?:animation|playing|playback|movie)|pause(?: it)?`) || R(`animation (?:roko|rok do|band ${DO})`)) return p('stop the animation', 'It stands still.', line({ t: 'play', on: false }, { do: 'play', on: false }));
   if (R(`(?:go|jump|move) to (?:the )?(?:(?:frame|time) (?:number )?${N}|(start|beginning))`) || R(`frame ${N}(?: ()(?:par|pe) jao)?`)) { const n = m[2] ? 1 : amount(m[1] ?? m[3]!); if (!n || n % 1 || n < 1 || n > 600) return undefined; return p(`go to frame ${n}`, `You are at frame ${n}.`, line({ t: 'frame', n }, frame(n))); }
-  if (R(`(?:remember|keep|save|set|add|insert|make) (?:a |the |this |its )?(?:key ?frame|key|position|place|location)(?: (?:here|now|for (?:the )?(?:place|position|location)))?`) || R(`key ?frame (?:lagao|laga do|set ${DO}|daalo)`)) return p('remember its place at this moment', 'I set a keyframe for its place here.', line({ t: 'mark', what: 'place' }, { do: 'mark', name: 'Locat' }));
-  if (R(`(?:remember|set|add|insert|make) (?:a |the |its )?(?:key ?frame|key)? ?(?:for )?(?:the |its )?(turn|rotation|size|scale)(?: here| now)?`)) { const r = /^(?:turn|rotation)$/.test(m[1]!); return p(`remember its ${r ? 'turn' : 'size'} at this moment`, `I set a keyframe for its ${r ? 'turn' : 'size'} here.`, line({ t: 'mark', what: r ? 'turn' : 'size' }, { do: 'mark', name: r ? 'Rotat' : 'Scale' })); }
-  if (R(`(?:make|let) (?:${IT} |the (?:${THING}) )?(?:spin|turn around|rotate)(?: around| by itself)?|animate (?:${IT} )?(?:turning|spinning)`) || R(`(?:${IT} )?(?:ko )?ghoomta hua (?:${DO}|banao)`)) return p('let it turn by itself', 'It turns by itself now. Say "play" to see it.', line({ t: 'spin', frames: 120, turns: 1 }, frame(1), { do: 'mark', name: 'Rotat' }, frame(60), tool.turn('z', 180, 'turn it 180 degrees'), { do: 'mark', name: 'Rotat' }, frame(1)));
+  if (R(`(?:remember|keep|save|set|add|insert|make) (?:a |the |this |its )?(?:key ?frame|key|position|place|location)(?: (?:here|now|for (?:the )?(?:place|position|location)))?`) || R(`key ?frame (?:lagao|laga do|set ${DO}|daalo)`)) return p('remember its place at this moment', 'I set a keyframe for its place here.', line({ t: 'mark', what: 'place' }));
+  if (R(`(?:remember|set|add|insert|make) (?:a |the |its )?(?:key ?frame|key)? ?(?:for )?(?:the |its )?(turn|rotation|size|scale)(?: here| now)?`)) { const r = /^(?:turn|rotation)$/.test(m[1]!); return p(`remember its ${r ? 'turn' : 'size'} at this moment`, `I set a keyframe for its ${r ? 'turn' : 'size'} here.`, line({ t: 'mark', what: r ? 'turn' : 'size' })); }
+  if (R(`(?:make|let) (?:${IT} |the (?:${THING}) )?(?:spin|turn around|rotate)(?: around| by itself)?|animate (?:${IT} )?(?:turning|spinning)`) || R(`(?:${IT} )?(?:ko )?ghoomta hua (?:${DO}|banao)`)) return p('let it turn by itself', 'It turns by itself now. Say "play" to see it.', line({ t: 'spin', frames: 120, turns: 1 }));
   /* light, background, camera */
   if (R(`(?:make |turn )?(?:the |it )?(?:light|lights|sun|lamp|scene|it)? ?(?:(much|a bit|a little) )?(brighter|lighter|dimmer|darker)|(?:more|less) light|(?:batti|light|roshni) (tez|zyada|kam) ${DO}`)) { const less = /dimmer|darker|less|kam/.test(t), k = m[1] === 'much' ? 4 : m[1] ? 1.5 : 2; return p(`make the light ${less ? 'dimmer' : 'brighter'}`, `The light is ${less ? 'dimmer' : 'brighter'} now.`, line({ t: 'brighter', by: less ? +(1 / k).toFixed(4) : k })); }
   if (R(`(?:make|colou?r|turn|set|paint) (?:the )?(?:background|back ground|sky|world)(?: colou?r)?(?: to| in)? (${COLOUR}|night)|(?:background|sky|aasman) (?:ko )?(${COLOUR}) (?:${DO}|banao)`)) { const c = colourName(m[1] ?? m[2]!); return p(`make the background ${c}`, `The background is ${c} now. You see it in the finished picture.`, line({ t: 'sky', colour: c, strength: 1 })); }
@@ -177,7 +177,7 @@ export const frame = (n: number): Move => ({ do: 'keys', keys: ['shift+left', ..
 export const STARTED: Order = { title: 'close its start window', moves: [{ do: 'start' }], done: 'Blender is open.' };
 
 /** The hand first, wherever there is one. Playing, saving and the finished picture keep the line: it alone can tell when they are really done, and it builds nothing. */
-const KEEP = /^(?:play|save|picture|spin)$/, shown = (m: Move): Move => (m.do === 'line' && m.hand && !KEEP.test(m.line.t) ? { ...m, first: 'hand' } : m), coded = (m: Move): boolean => m.do === 'line' && !m.first && !/^(?:play|save|picture|show|choose)$/.test(m.line.t);
+const KEEP = /^(?:play|save|picture)$/, shown = (m: Move): Move => (m.do === 'line' && m.hand && !KEEP.test(m.line.t) ? { ...m, first: 'hand' } : m), coded = (m: Move): boolean => m.do === 'line' && !m.first && !/^(?:play|save|picture|show|choose)$/.test(m.line.t);
 const AND = / (?:and then|and|then|aur phir|aur|phir) /;
 /** Is Blender the window the owner works in, or does the sentence name it while it is open? */
 export function blender(t: string, raw: string, x: Ctx): Hit | undefined {

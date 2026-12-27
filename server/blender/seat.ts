@@ -74,7 +74,7 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
       return o.moves.reduce((t, m) => { const l = writes(m); return l ? t.replace(`Saved as ${l.name.replace(/\.blend$/, '')}.`, `Saved as ${l.name.replace(/\.blend$/, '')} in Documents.`) : t; }, o.done) + (hand.fell ? ` ${hand.fell === 1 ? 'One step' : `${hand.fell} steps`} did not work by hand, so I did ${hand.fell === 1 ? 'it' : 'them'} through Blender’s console.` : '');
     } catch (e) {
       await seat.back().catch(() => {}); if (signal.aborted && !(e instanceof Stopped)) throw new Stopped((signal.reason instanceof Error ? signal.reason.message : 'Stopped.') + far()); if (e instanceof Stopped && far()) throw new Stopped(e.message + far());
-      if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: [['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] }); await hand.shut().catch(() => {}); throw new Refused('now', e.message + far()); } throw e;
+      if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: [['n'], ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] }); await hand.shut().catch(() => {}); await hand.tidy().catch(() => {}); throw new Refused('now', e.message + far() + (hand.half ? ' The part I was at is only half done: "undo" takes it back.' : '')); } throw e;
     } finally { if (kept !== undefined && (code || parts)) await seat.putBack(kept).catch(() => {}); }
   }, { title: `${o.title[0]!.toUpperCase()}${o.title.slice(1)} in Blender?`, ttlMs: rig.ttlMs, recheck: async () => { if (asks) await rig.quiet(signal); /* only after a question: the owner's hand was just on the mouse. Before every key their hands are looked at anyway */ await fetch(); const now = (await wins()).windows.find((x) => x.hwnd === main.hwnd); if (!now || !isBlender(now)) throw new Replan('That window of Blender is gone.'); return action(); } }); } catch (e) {
     // A file with that name is there. Writing over it is a question of its own, never part of another order.
@@ -115,7 +115,9 @@ class Keys implements Seat {
   async point(x: number, y: number): Promise<void> { await this.sure(); if (Date.now() - this.fresh > 400) await this.front(); const [a, b] = this.rect; await this.rig.desktop.point(a + x, b + y, this.who.signal); }
   async click(x: number, y: number): Promise<void> {
     if (this.clicks-- < 1) throw new Refused('block', 'A click does not belong to this order in Blender.'); await this.sure(); await this.front(); const [a, b] = this.rect, s: Step = { do: 'press', at: { x: a + x, y: b + y } }, f = await this.rig.desktop.fact(s, this.who.signal);
-    if (Number(f.ticket.windowId) !== this.at.hwnd || !this.mine(await this.rig.identify(f))) throw new Refused('now', 'Another window came in front of Blender, so I stopped.'); this.judge(s, f); await this.rig.desktop.quick([{ s, f }], this.who.signal);
+    if (Number(f.ticket.windowId) !== this.at.hwnd || !this.mine(await this.rig.identify(f))) throw new Refused('now', 'Another window came in front of Blender, so I stopped.'); this.judge(s, f);
+    // The helper looks for a change in the controls of a window. Blender has none, so to it nothing ever changes; whether the click did something is seen in the picture, by the hand.
+    await this.rig.desktop.quick([{ s, f }], this.who.signal).catch((e: unknown) => { if ((e as { code?: string }).code !== 'unchanged') throw e; }); this.half = true;
   }
   private got = '';
   /** What Blender copied from the field under the pointer. A mark of ours goes there first: an old copy never counts as a new one. */

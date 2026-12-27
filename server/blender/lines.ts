@@ -14,7 +14,7 @@ export const SHAPE: Record<string, string> = { cube: 'mesh.primitive_cube_add(si
 const LAMP = { sun: 'SUN', point: 'POINT', area: 'AREA', spot: 'SPOT' } as const, VIEW = { solid: 'SOLID', colours: 'MATERIAL', finished: 'RENDERED', lines: 'WIREFRAME' } as const, WHAT = { place: 'location', turn: 'rotation_euler', size: 'scale' } as const;
 const SIDE: Record<string, string> = { top: 'p.normal.z>.9', bottom: 'p.normal.z<-.9', front: 'p.normal.y<-.9', back: 'p.normal.y>.9', left: 'p.normal.x<-.9', right: 'p.normal.x>.9', all: 'True' };
 const FACE = { extrude: [-50, 50], inset: [0.001, 10], bevel: [0.001, 10], subdivide: [1, 6] } as const;
-/** What stands in Blender's own list, for choosing by kind. */ const BASE: Record<string, string> = { cube: 'Cube', ball: 'Sphere', cylinder: 'Cylinder', cone: 'Cone', roof: 'Cone', ring: 'Torus', monkey: 'Suzanne', plane: 'Plane', rock: 'Icosphere', text: 'Text', camera: 'Camera', light: 'Light', sun: 'Sun' };
+/** What stands in Blender's own list, for choosing by kind. */ const BASE: Record<string, string> = { cube: 'Cube', ball: 'Sphere', cylinder: 'Cylinder', cone: 'Cone', roof: 'Cone', ring: 'Torus', monkey: 'Suzanne', plane: 'Plane', rock: 'Icosphere', text: 'Text', circle: 'Circle', camera: 'Camera', light: 'Light', 'area light': 'Area', 'spot light': 'Spot', sun: 'Sun' };
 
 export type Line =
   | { t: 'look' }
