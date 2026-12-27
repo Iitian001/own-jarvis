@@ -62,6 +62,7 @@ test('recipes: values are encoded, and dates come from the day', () => {
 test('in Notepad all that is said after "type" is text; it has no fields', () => {
   const note: Ctx = { ...x, open: [{ hwnd: '3', app: 'notepad.exe', names: windowNames('notepad.exe', 'Untitled - Notepad') }, ...x.open] }, act = (s: string, c: Ctx): unknown => { const h = instant(s, c); return h && 'acts' in h ? h.acts[0] : null; };
   for (const [t, text] of [['type meet me in Tokyo at 5', 'meet me in Tokyo at 5'], ['type, Meet Me in Tokyo at 5.', 'Meet Me in Tokyo at 5.']] as const) assert.deepEqual(act(t, note), { do: 'type', text }, t);
+  for (const t of ['type hello in text editor', 'type hello in my notes', 'type hello in the other window', 'type hello in Resume', 'type hello in Spotify', 'type hello in the document']) assert.notEqual((act(t, note) as { text?: string } | null)?.text, t.slice(5), `${t}: it names another place, so the words do not go in where the cursor stands`);
   assert.deepEqual(act('type Delhi in the city field', x), { do: 'type', into: { name: 'city' }, text: 'Delhi' }); assert.deepEqual(act('type Delhi in the city field', note), { do: 'type', into: { name: 'city' }, text: 'Delhi' });
 });
 test('a cell is an Excel job only when Excel is in front or named', () => {
