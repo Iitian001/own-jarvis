@@ -113,7 +113,7 @@ export default defineModule({
     const picker = new Picker(() => ctx.settings.get().pick, (l) => ctx.log.info(l)), pick = async (text: string, key: string, signal: AbortSignal): Promise<{ hit: Extract<Hit, { kind: 'do' }>; saw?: Look } | undefined> => {
       const as = (acts: Act[], say: string) => ({ kind: 'do' as const, lane: 'instant' as const, acts, tag: 'pick', say }); if (!ASKS_BUTTON.test(key)) { const p = await picker.command(text, context(), signal); return p && { hit: as(p.acts, p.say) }; }
       if (!picker.buttons) return undefined; const l = await eyes(signal), b = l && (await picker.button(text, l, signal)); return b && { hit: as([button(b.hit)], took(b.hit)), saw: l };
-    }, eyes = (signal: AbortSignal): Promise<Look | undefined> => control()!.look('desktop', { signal }).catch(() => undefined), nearly = (text: string, signal: AbortSignal) => early(eyes, async (l, s) => (await picker.button(text, l, s))?.hit, signal);
+    }, eyes = (signal: AbortSignal): Promise<Look | undefined> => control()!.look('desktop', { signal, bare: true }).catch(() => undefined), nearly = (text: string, signal: AbortSignal) => early(eyes, async (l, s) => (await picker.button(text, l, s))?.hit, signal);
 
     /** With a mail account connected, the mail tools write and send, not the web page of Gmail. */
     const mails = (key: string) => /^(?:(?:send|write|draft|compose) (?:an? |the )?)?(?:e-?mail|mail) (?!kholo|khol|band)\S/.test(key) && !!ctx.services.tryGet('mail')?.accounts().length;
@@ -156,7 +156,7 @@ export default defineModule({
       if (!prior) web = undefined; // A step that works starts the time again below. One that fails, or that nobody here knows, does not end the chain: the site is still in front, and that is looked at first.
       const nth = nthThen(key), next = prior && !notPlan(key) ? followUp(key) : undefined, shut = shutsTab(key);
       if (!queue && !mixed && (nth || next || shut) && ready()) {
-        const url = (await c!.look('desktop', { signal: o.signal }).catch(() => undefined))?.url; // also puts Jarvis's own window aside, when this was typed there
+        const url = (await c!.look('desktop', { signal: o.signal, bare: true }).catch(() => undefined))?.url; // also puts Jarvis's own window aside, when this was typed there
         if (shut) { const id = SITES.find((s) => onSite(s, url))?.id; if (id) here = { act: { do: 'closeSite', id }, tag: 'close' }; else if (!url && (await c!.desktop.strip(o.signal).catch(() => undefined))?.empty) here = { act: { do: 'closeEmpty' }, tag: 'close' }; }
         else if (onSite(siteById('youtube')!, url)) queue = nth ?? [next!];
         else if (next?.kind === 'youtube' && !next.play) { const s = SITES.find((s) => s.search && onSite(s, url)); if (s) here = { act: { do: 'site', id: s.id, q: next.query }, tag: 'search' }; }
@@ -179,7 +179,7 @@ export default defineModule({
       if (!queue && !side && !here && /^(?:open|show) |\b(?:kholo|khol do|dikhao)$/.test(o.text.trim().toLowerCase().replace(/^(?:hey )?jarvis,? |[.!?]+$/g, '')) && ((h) => !h || (h.kind === 'do' && h.acts.some((a) => a.do === 'work' && a.what === 'inside')))(instant(o.text, context()))) await files.fresh();
       const usual: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context());
       // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
-      const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
+      const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal, bare: true }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
       const known: Hit = wish ? { kind: 'do', lane: 'instant', acts: [wish], tag: 'page' } : usual, mac = queue || known || side ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       // No rule knows it. When the owner turned the picker on, it may choose a command or a button that exists. Its steps are a model's, never the owner's (job.act with 'model').
       const picked = !side && !queue && !mixed && !known && !mac && picker.on && !shop?.near(o.text, o.conversationId) ? await pick(o.text, key, o.signal) : undefined, hit: Hit = known ?? picked?.hit ?? null; o.signal.throwIfAborted();

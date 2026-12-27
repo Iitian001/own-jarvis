@@ -38,8 +38,8 @@ test('WhatsApp in one sentence: one question with person, number and text, then 
   } finally { await r.app.close(); }
 });
 test('a plan runs while the model is still writing it', async () => {
-  const r = await rig(() => ['app Notepad', 'fill Text editor = shopping list', 'done'], 120); try {
-    r.d.apps = r.d.apps.filter((a) => a.name !== 'Notepad'); r.d.apps.push({ name: 'Notepad', target: 'app:Notepad' }); const p = r.say('open notepad and write my shopping list in it'); await sleep(190); assert.equal(r.d.front?.app, 'notepad.exe', 'first step done before the plan is complete'); r.d.front!.ctl.push(r.d.edit('Text editor')); const x = await p; assert.ok(x.handled && x.ok && x.lane === 'plan', JSON.stringify(x)); assert.equal(r.d.front!.ctl[0]!.value, 'shopping list');
+  const r = await rig(() => ['app Notepad', 'fill Text editor = shopping list', 'done'], 600); try {
+    r.d.apps = r.d.apps.filter((a) => a.name !== 'Notepad'); r.d.apps.push({ name: 'Notepad', target: 'app:Notepad' }); const p = r.say('open notepad and write my shopping list in it'); await sleep(950); /* the second line is written at 1200 */ assert.equal(r.d.front?.app, 'notepad.exe', 'first step done before the plan is complete'); r.d.front!.ctl.push(r.d.edit('Text editor')); const x = await p; assert.ok(x.handled && x.ok && x.lane === 'plan', JSON.stringify(x)); assert.equal(r.d.front!.ctl[0]!.value, 'shopping list');
   } finally { await r.app.close(); }
 });
 test('something unexpected: looks, plans the rest, and the screen text is wrapped as data', async () => {

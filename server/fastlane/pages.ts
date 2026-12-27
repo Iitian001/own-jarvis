@@ -113,7 +113,7 @@ export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: Ab
   // A page that is still empty, or shows only the beginning of the words, is late, not different: a program that was only just opened can take seconds to show the first words. They went there already, so nothing is typed again.
   const behind = async (l: Look): Promise<boolean> => { for (const w of filled) for (const f of meant(l, w)) if (!even(w.text).toLowerCase().startsWith(even(f.value ?? (lane === 'desktop' && /^document\b/.test(f.role) ? await c.whole(f, lane, signal, true) : undefined) ?? '').toLowerCase())) return false; return true; }; // the helper leaves an empty page out, so "no answer" is late too. Only the waiting hangs on this: it never counts as written
   for (let end = Date.now() + 1500, late = false; ; await sleep(60, signal)) {
-    const l = await c.look(lane, { signal }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
+    const l = await c.look(lane, { signal, bare: true }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
     if (Date.now() > end && !late && (await behind(l))) { late = true; end += 2500; }
     if (Date.now() > end) throw new Unsure('Not finished: the field shows something else than I typed.');
   }

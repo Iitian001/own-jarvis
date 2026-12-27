@@ -237,7 +237,7 @@ export class Job {
     this.sure(a); const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at || 'automationId' in at)) { await this.calm(a, by); return; }
     let seen = '', still = Date.now(), moved = 0;
     for (const end = Date.now() + waitMs; ; ) {
-      const l = await this.d.control.look(this.lane, { signal: this.signal }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
+      const l = await this.d.control.look(this.lane, { signal: this.signal, bare: true }), sig = l.title + l.controls.map((c) => c.name).join('|'); if (sig !== seen) { seen = sig; still = Date.now(); } const mark = () => this.d.control.labels(this.run, l);
       const asked = 'automationId' in at ? at.automationId : at.name;
       const { hit, many } = findPlace(l, at, { type: a.do === 'type' });
       if (hit) { mark(); try { if (a.do === 'press') await this.step({ ...a, at: { ref: hit.ref } }, by); else await this.d.control.write({ ...a, into: { ref: hit.ref } }, l.title, this.lane, this.who(by)); return; } catch (e) { if (!(e instanceof Moved) || moved++ > 5) throw e; seen = ''; continue; } }
@@ -245,7 +245,7 @@ export class Job {
       if (Date.now() > end || Date.now() - still > 1500) { mark(); throw new Replan(`I cannot find "${asked}" on the screen.`); } await sleep(40, this.signal); await this.d.control.clear(this.signal);
     }
   }
-  private see1(): Promise<Look> { return this.d.control.look(this.lane, { signal: this.signal }); }
+  private see1(): Promise<Look> { return this.d.control.look(this.lane, { signal: this.signal, bare: true }); }
   /** The address in front before a page is opened. Only a browser has one, so no other window is looked at for it: one that cannot be read held this up for 4 s on the laptop. */
   /** the title of the browser in front before a page was opened */ private stoodAt?: string;
   private async was(): Promise<string | undefined> { this.stoodAt = undefined; if (this.lane === 'desktop') { const w = await this.d.control.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (w && !(f && BROWSERS.test(f.app))) { const b = w.windows.filter((x) => BROWSERS.test(x.app)); if (b.length < 2) this.stoodAt = b[0] ? one(b[0].title) : ''; /* the only one there can be told from the page that comes; with several nobody knows which one takes it */ return undefined; } if (f) this.stoodAt = one(f.title); } return (await this.see1().catch(() => undefined))?.url; }
@@ -302,7 +302,7 @@ export class Job {
     } finally { this.ahead = undefined; }
     const x = +a.a, y = +a.b, want = { '+': x + y, '-': x - y, '*': x * y, '/': x / y }[a.op], asked = `${a.a} ${a.op} ${a.b}`; let shows: string | undefined;
     for (const end = Date.now() + 1500; ; ) {
-      const l = await this.d.control.look(this.lane, { signal: this.signal, run: this.run }); shows = l.controls.map((c) => /^display is (.+)$/i.exec(c.name)?.[1] ?? (/^(?:result|display)\s*[:=]?\s*(.+)$/i.exec(c.name)?.[1])).find(Boolean) ?? shows; const n = Number(shows?.replace(/[^\d.eE-]/g, '') || NaN);
+      const l = await this.d.control.look(this.lane, { signal: this.signal, run: this.run, bare: true }); shows = l.controls.map((c) => /^display is (.+)$/i.exec(c.name)?.[1] ?? (/^(?:result|display)\s*[:=]?\s*(.+)$/i.exec(c.name)?.[1])).find(Boolean) ?? shows; const n = Number(shows?.replace(/[^\d.eE-]/g, '') || NaN);
       if (Math.abs(n - want) <= Math.abs(want) * 1e-9) { this.saidBack = `${asked} = ${shows}`; return; } if (Date.now() > end) break; await sleep(60, this.signal);
     }
     this.saidBack = shows ? `The calculator shows ${shows} for ${asked}.` : `I pressed ${asked}, but I cannot read the answer from the calculator.`;
@@ -334,7 +334,7 @@ export class Job {
     const KEY: Record<string, string> = { '.': 'numpoint', '+': 'numplus', '-': 'numminus', '*': 'nummultiply', '/': 'numdivide' }; for (const k of [...a.a, a.op, ...a.b, '=']) await this.step({ do: 'keys', chord: k === '=' ? 'numenter' : KEY[k] ?? `num${k}` }, by);
     const x = +a.a, y = +a.b, want = { '+': x + y, '-': x - y, '*': x * y, '/': x / y }[a.op], asked = `${a.a} ${a.op} ${a.b}`, val = (s = ''): number => { const t = s.replace(/^(display is|result)\s*/i, '').replace(/[\s,\u00a0\u202f]/g, ''); return /^-?\d+(\.\d*)?(e[+-]?\d+)?$/i.test(t) ? Number(t) : NaN; }; let other: string | undefined;
     for (const end = Date.now() + 1500; Date.now() < end; await sleep(60, this.signal)) {
-      const l = await this.d.control.look(this.lane, { signal: this.signal, run: this.run }), all = l.controls.filter((c) => /^(text|edit|status|document)\b/.test(c.role)).flatMap((c) => [c.name, c.value]).filter((s): s is string => !Number.isNaN(val(s))); const hit = all.find((s) => Math.abs(val(s) - want) <= Math.abs(want) * 1e-9); if (hit) { this.saidBack = `${asked} = ${val(hit)}`; return; } other = all.sort((a, b) => b.length - a.length)[0];
+      const l = await this.d.control.look(this.lane, { signal: this.signal, run: this.run, bare: true }), all = l.controls.filter((c) => /^(text|edit|status|document)\b/.test(c.role)).flatMap((c) => [c.name, c.value]).filter((s): s is string => !Number.isNaN(val(s))); const hit = all.find((s) => Math.abs(val(s) - want) <= Math.abs(want) * 1e-9); if (hit) { this.saidBack = `${asked} = ${val(hit)}`; return; } other = all.sort((a, b) => b.length - a.length)[0];
     }
     const mine = Number.isFinite(want) ? String(+want.toPrecision(12)) : undefined; this.saidBack = other !== undefined ? `The calculator shows ${other} for ${asked}.` : `I typed ${asked} into the calculator, but this old one does not tell me what it shows.${mine ? ` By my own count it is ${mine}.` : ''}`;
   }
@@ -355,7 +355,7 @@ export class Job {
     if (R(/^see (.+)$/)) return this.see(m![1]!); throw new Replan(`I did not understand the step "${l.slice(0, 80)}".`);
   }
   private async see(text: string): Promise<void> {
-    const want = text.toLowerCase(); for (const end = Date.now() + 8000; ; ) { const l = await this.d.control.look(this.lane, { signal: this.signal }).catch((e: unknown) => { if (e instanceof Replan) return null; throw e; });
+    const want = text.toLowerCase(); for (const end = Date.now() + 8000; ; ) { const l = await this.d.control.look(this.lane, { signal: this.signal, bare: true }).catch((e: unknown) => { if (e instanceof Replan) return null; throw e; });
       if (l && (l.title.toLowerCase().includes(want) || l.controls.some((c) => `${c.name} ${c.value ?? ''}`.toLowerCase().includes(want) || sim(c.name, text) > 0.85) || l.text?.toLowerCase().includes(want))) { this.doubt = undefined; return; } // only a yes or no is used, so nothing from the page enters the plan
       if (Date.now() > end) throw new Replan(`"${text}" did not appear.`); await sleep(50, this.signal); await this.d.control.clear(this.signal); }
   }
