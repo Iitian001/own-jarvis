@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { BACKGROUND_ORIGINS, ToolOutput, visible, type Block, type GateAction, type Json, type Labels, type RunHandle, type RunOptions, type Tool, type ToolCall, type ToolContext, type ToolDef, type ToolResult } from '../../shared/index.ts';
+import { BACKGROUND_ORIGINS, ToolOutput, visible, type Block, type GateAction, type Json, type Labels, type RunHandle, type RunOptions, type Said, type Tool, type ToolCall, type ToolContext, type ToolDef, type ToolResult } from '../../shared/index.ts';
 import type { Artifacts } from './artifacts.ts';
 import type { Audit } from './audit.ts';
 import { awake } from './awake.ts';
@@ -36,6 +36,10 @@ class Clock {
   hold(): void { clearTimeout(this.timer); this.left = Math.max(0, this.left - (awake() - this.since)); }
   end(): void { clearTimeout(this.timer); }
 }
+
+/** Said-s that were shown once. One is never good for a second call, whatever became of the first. */
+const spent = new WeakSet<Said>();
+const hostOf = (u: string): string => (URL.canParse(u) ? new URL(u).hostname.toLowerCase().replace(/^www\./, '') : '');
 
 class Run implements RunHandle {
   readonly id = randomUUID(); readonly origin; readonly signal: AbortSignal; readonly conversationId?: string; readonly missionId?: string; readonly agentId?: string;
@@ -97,13 +101,20 @@ class Run implements RunHandle {
    * Reads run side by side; each is judged by what the run had seen when it was asked for, because its words cannot come from a read that has not answered yet.
    * Everything else runs one at a time, after the reads before it, so their labels already count.
    */
-  exec(call: ToolCall): Promise<ToolResult> {
+  exec(call: ToolCall, said?: Said): Promise<ToolResult> {
     const t = this.d.tools.get(call.name);
     if (t?.parallel && t.risk === 0) { const p = this.one(call, t, this.labels); this.reads.add(p); void p.finally(() => this.reads.delete(p)); return p; }
-    const before = [...this.reads, this.writes]; const p = Promise.allSettled(before).then(() => this.one(call, t)); this.writes = p; return p;
+    const before = [...this.reads, this.writes]; const p = Promise.allSettled(before).then(() => this.one(call, t, this.l, said)); this.writes = p; return p;
   }
 
-  private async one(call: ToolCall, t: Tool | undefined, seen: Labels = this.l): Promise<ToolResult> {
+  /** Is the owner's sentence the yes for this? Only when all of it holds; every doubt means: ask as always. */
+  private async wanted(s: Said, t: Tool, a: GateAction): Promise<boolean> {
+    if (spent.has(s)) return false; spent.add(s);
+    const text = this.o.ownerText, page = normalUrl(s.page), site = hostOf(s.page); if (!text || !t.said || !page || !site || this.o.parent || this.agentId || this.missionId || !(this.origin === 'owner' || this.origin === 'voice')) return false;
+    if (!a.target?.url || normalUrl(a.target.url) !== page || this.l.sites.some((x) => x.toLowerCase().replace(/^www\./, '') !== site)) return false; // private things of another place are in this run
+    try { if (!t.said(a.args, text)) return false; const now = await s.front(); return !!now && normalUrl(now) === page; } catch { return false; }
+  }
+  private async one(call: ToolCall, t: Tool | undefined, seen: Labels = this.l, said?: Said): Promise<ToolResult> {
     const fail = (msg: string, refused?: ToolResult['refused']): ToolResult => ({ ok: false, content: [text(this.d.redact(msg))], ...(refused ? { refused } : {}) });
     if (this.finished || this.signal.aborted) return fail('Stopped. Nothing was done.', 'stopped');
     if (!t || !this.may(call.name)) return fail(`There is no tool called "${call.name}" here.`, 'rule');
@@ -122,7 +133,7 @@ class Run implements RunHandle {
     try { action = await build(); const u = to(action); if (u && this.o.ownerText && frontPageOf(u, this.o.ownerText)) { this.mark({ urls: [u] }); if (seen !== this.l) seen.urls.push(u); } } catch (e) { return fail(`Could not check this action, so nothing was done: ${e instanceof Error ? e.message : String(e)}`, 'rule'); }
 
     // He said no to exactly this twice (once can be a slip), or to this sort of thing again and again. His next message starts a new run, so he can still change his mind.
-    const print = digest(action.tool, action.args, action.binding), ask = () => this.d.gate.decide(action, seen).do === 'ask';
+    const print = digest(action.tool, action.args, action.binding), own = said && await this.wanted(said, t, action) ? print : undefined, ask = () => this.d.gate.decide(action, seen, own).do === 'ask';
     const enough = () => ((this.asked.no.get(print) ?? 0) >= 2 ? 'The owner already said no to exactly this. Do not try it again.' : (this.asked.noTo.get(t.name) ?? 0) >= MAX_NO && ask() ? `The owner said no to "${t.title}" ${MAX_NO} times. Do not ask again. Say in words what you need.` : undefined);
     let free: (() => void) | undefined; if (ask()) free = await this.place(); const why = enough(); if (why) { free?.(); return fail(why, 'owner'); }
 
@@ -141,7 +152,7 @@ class Run implements RunHandle {
       card: (card) => this.d.bus.emit({ type: 'card', conversationId: this.conversationId, card: { ...card, id: card.id ?? call.callId } }),
     };
     try {
-      const raw = await this.d.gate.execute(action, { runId: this.id, origin: this.origin, labels: seen, signal: this.signal, agentId: this.agentId, ...(this.quiet ? { quiet: true } : {}) }, async () => {
+      const raw = await this.d.gate.execute(action, { runId: this.id, origin: this.origin, labels: seen, signal: this.signal, agentId: this.agentId, ...(own ? { said: own } : {}), ...(this.quiet ? { quiet: true } : {}) }, async () => {
         begun = true; free?.(); // answered: the next question may come
         // Labels before the work: an error text, a tool that runs out of time or a stop halfway can carry the same words as a good answer.
         if (t.flow?.returnsUntrusted) this.mark({ untrusted: true });
