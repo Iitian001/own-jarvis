@@ -277,6 +277,15 @@ Found with it and repaired, each with a test that failed before (`tests/fastlane
 - [ ] From some made voices short words get one more syllable or a wrong end: "GitHub" as "git harbour", "switch to" as "switched to". Those two still go to the model. The voice in the film (Kokoro `bm_fable`) was chosen because the speech engine hears it well: only "and open" came once as "an open". Never tried with a real person
 - [ ] The judge of the stage counts only videos of which at least 40 pixels are on the screen. With two advertisements on top the second real video shows 34, and then "open the second one" is marked wrong although the right video opened (three times, proven with the pictures). The judge was left as it is; it should know the whole list of the page
 
+### 25. Excel, Word and PowerPoint without keys. Branch `work/w-direct`
+A closed list of named operations in `server/tools/os/host.ps1`, used by `server/office/`. The keys stay as the fallback. **Never run with a real Microsoft Office**: proven with a pretend Excel in PowerShell 7 and with LibreOffice behind a stand-in (`tests/stage/office-uno.py`).
+
+- [x] Sort, total and chart in one request, read back, taken back one after the other (`tests/office/host.test.ts`, `tests/office/libre.test.ts`)
+- [x] Words at the end of a letter, the total into the sentence that waits for it, both files saved in a new folder, "undo that"
+- [x] The other operations: table, column, looks, filter, freeze, colours by rule, new sheet, questions; Word: words that change their looks, replace, list, table; PowerPoint
+- [x] Slides seen by eye on the stage and put right: the show begins at the first slide, points with their dots, a table with a dark line of names and the numbers at the right, "make it look good", the newest picture; the judge of the stage reads the deck itself (`tests/stage/deck-look.py`)
+- [ ] On the laptop: `tests/windows/office-live.ts` with the real Office, every operation with its time
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
@@ -401,6 +410,16 @@ Read from Microsoft, NVDA, PowerToys and drivers that were tested on real Window
 - [ ] Desktop programs: rename, move, open and add up in folder windows, Word and Notepad (`server/fastlane/works.ts`). On the stage with the programs of Linux behind Windows names; Word itself was never there
 - [ ] Of several maximised windows the front one makes room for a side; from a private window new sides are private too
 - [ ] The buttons of a long question are no longer covered by the "Using your screen" panel in a narrow window (`web/src/hud.css`)
+
+**Slow, unstable, absent or filtered internet (27 Dec, all tried on Linux with a bad line, `tests/net`)**
+- [x] Update: everything arrives before anything changes, goes on where it stopped, one plain sentence; `npm run app` repairs what an older updater left half done; no package is fetched when the lock file fits
+- [x] Orders for the laptop, reminders, sums and the time of day need no internet and wait for nothing
+- [x] Voice files: on where they stopped, never replaced by a page of the network, the percentage is said; the big voice is not fetched over a slow line by itself
+- [x] Chat and sign-in: never a false "signed out", what was said stays, one more try, a long silence is said; a mission waits for Continue instead of failing
+- [x] Downloads go on where they stopped when the site proves it is the same file
+- [x] Slow pages are waited for, and that is said; an empty page is never called a result
+- [x] The proxy of Windows is used (not for mail, no proxy scripts); `npm run doctor` says what can be reached
+- [ ] On the laptop: `npm run update` over a weak line, a real sign-in page of a network, a real proxy
 
 **Needs a change in the Rust helper, so it needs a Windows machine to build on**
 - [ ] `text` answers "empty" when a document cannot be read; it must be an error

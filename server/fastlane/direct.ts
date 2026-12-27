@@ -9,6 +9,7 @@ import path from 'node:path';
 import { type FastResult, type RunHandle, type ToolResult } from '../../shared/index.ts';
 import type { ModuleContext } from '../core/module.ts';
 import { direct, weatherSay, type Want } from './direct-words.ts';
+import { zone } from '../tools/info.ts';
 
 export type Told = Pick<Extract<FastResult, { handled: true }>, 'ok' | 'say' | 'why' | 'labels' | 'long'>;
 type Ask = { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal };
@@ -52,7 +53,7 @@ export class Direct {
       case 'weather': return tool('weather') && (w.more ? !!p?.place : !!w.place || !!this.ctx.settings.get().owner.place);
       case 'remind': return tool('remind'); case 'timer': return tool('set_timer'); case 'add': return tool('save_note') && !!(w.list ?? p?.list); case 'note': return tool('save_note'); case 'list': return tool('find_notes');
       case 'remember': return tool('remember'); case 'recall': return tool('memory_search') && (!!w.sure || !!this.known(w.about));
-      case 'sum': return tool('calculate') && (!w.more || p?.value !== undefined); case 'money': return tool('convert_currency'); case 'clock': return tool('world_time'); case 'laptop': return tool('system_status');
+      case 'sum': return tool('calculate') && (!w.more || p?.value !== undefined); case 'money': return tool('convert_currency'); case 'clock': return tool('world_time'); case 'now': return true; case 'laptop': return tool('system_status');
       case 'latest': return tool('list_folder') && (!w.open || tool('open_file')); case 'moveIt': case 'renameIt': return tool('move_file') && p?.files?.length === 1;
       case 'find': return tool('find_files'); case 'which': return !!p?.files?.[w.nth - 1] && (!w.only || p.files.length === 1); case 'news': return tool('news');
       case 'mail': return tool('mail_send') && !!s.tryGet('mail')?.accounts().length && !!s.tryGet('contacts')?.one(w.to)?.email; // whom he means has to be one saved person with an address
@@ -80,6 +81,7 @@ export class Direct {
       case 'recall': { const known = this.known(w.about); await use('memory_search', { query: w.about.join(' ') }); return { ok: true, say: known ? stop(toOwner(known)) : 'You did not tell me anything about that yet.' }; }
       case 'sum': { const expression = w.more ? `${p!.value}${w.expression}` : w.expression, r = await use('calculate', { expression }); if (!r.ok) return bad(r); const v = textOf(r).split(' = ').at(-1)!; this.keep(o, { value: v }); return { ok: true, say: w.more ? `That is ${figureSay(v)} each.` : `${expression.replace(/\d+(?:\.\d+)?/g, figureSay).replace(/ %/g, '%')} is ${figureSay(v)}.` }; }
       case 'money': { const r = await use('convert_currency', { amount: w.amount, from: w.from, to: w.to }); if (!r.ok) return bad(r); const m = /= ([\d.,]+) [A-Z]{3}/.exec(textOf(r)); if (m) this.keep(o, { value: m[1]!.replace(/,/g, '') }); return { ok: true, say: m ? `${figureSay(String(w.amount))} ${named(w.from, w.amount)} is ${m[1]} ${named(w.to, 2)} today.` : textOf(r) }; }
+      case 'now': return { ok: true, say: w.what === 'time' ? `It is ${new Date().toLocaleTimeString('en-GB', { timeZone: zone(this.ctx), hour: '2-digit', minute: '2-digit' })}.` : `Today is ${new Date().toLocaleDateString('en-GB', { timeZone: zone(this.ctx), weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.` };
       case 'clock': { const r = await use('world_time', { place: w.place }); if (!r.ok) return bad(r); const m = /^(.+?): (.+?),? (?:at )?(\d\d:\d\d) \((.+)\)$/s.exec(textOf(r)); return { ok: true, say: m ? `It is ${m[3]} in ${m[1]!.split(',')[0]}, ${m[2]!.replace(/,/g, '')}: ${m[4]}.` : textOf(r) }; }
       case 'laptop': { const r = await use('system_status', {}); if (!r.ok) return bad(r); return { ok: true, say: laptopSay(JSON.parse(textOf(r)) as Status, w.what) }; }
       case 'find': {

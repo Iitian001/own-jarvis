@@ -15,7 +15,7 @@ export const plainHome = (): string | undefined => {
   return rel && !/^\.\.(?:[\\/]|$)/.test(rel) && !path.isAbsolute(rel) ? h : undefined;
 };
 type Host = {
-  ping: [object, { ps: string; apartment: string }];
+  ping: [object, { ps: string; apartment: string }]; /** only in the process started with -Office, see server/office */ office: [object, unknown];
   volume: [{ level?: number; change?: number; mute?: boolean }, { level: number; muted: boolean; before: { level: number; muted: boolean } }];
   media: [{ do: string }, { how: 'app' | 'key'; app?: string }];
   playing: [object, { playing: boolean; title?: string; artist?: string; album?: string; app?: string }];
@@ -33,13 +33,15 @@ type Host = {
 type Wait = { ok(v: unknown): void; no(e: Error): void };
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
+/** How the helper is started. More words behind the file name are its own switches, see the top of host.ps1. */
+export const hostCommand = (...more: string[]): [string, string[]] => [POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host.ps1'), ...more]];
 /**
  * One warm Windows PowerShell with a fixed script (host.ps1): volume, clipboard, notifications, app list.
  * Starting PowerShell takes about a second, so it stays open. Values are sent as JSON, never as code.
  */
 export class WindowsHost {
   private p?: ChildProcess; private ready?: Promise<void>; private n = 0; private waiting = new Map<number, Wait>(); private closed = false; private command: [string, string[]];
-  constructor(command: [string, string[]] = [POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'host.ps1')]]) { this.command = command; }
+  constructor(command: [string, string[]] = hostCommand()) { this.command = command; }
   private start(): Promise<void> {
     if (this.ready) return this.ready;
     if (this.closed) return Promise.reject(new Error('Jarvis is closing.'));
@@ -60,6 +62,8 @@ export class WindowsHost {
     this.ready.catch(() => {}); return this.ready;
   }
   warm(): void { void this.start().catch(() => {}); }
+  /** Is it up within this time? It goes on starting either way. */
+  async within(ms: number): Promise<boolean> { let t: NodeJS.Timeout | undefined; try { return await Promise.race([this.start().then(() => true, () => false), new Promise<boolean>((ok) => { t = setTimeout(() => ok(false), ms); })]); } finally { clearTimeout(t); } }
   async ask<K extends keyof Host>(what: K, args: Host[K][0] = {}, ms = 12_000): Promise<Host[K][1]> {
     await this.start(); const id = ++this.n, p = this.p!;
     return new Promise((ok, no) => {

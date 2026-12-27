@@ -30,13 +30,19 @@ export function sorry(l: Look): string | undefined {
 }
 /** Titles that may be a page about a failure, or a check for robots: such a page is looked at with care. */
 const DOUBT = /error|denied|forbidden|not found|unavailable|too many|blocked|captcha|are you|human|moment|attention|verify|privacy|security|problem|can[’']t|cannot|unsafe|warning|offline|sign ?in|log ?in|\b[45]\d\d\b/i;
+/** Many sites write their name in words: "Free Stock Photos | ISO Republic" is isorepublic.com. Whole words next to each other, nothing left over. */
+const spelt = (title: string, brand: string): boolean => { const w = title.toLowerCase().split(/[^\p{L}\p{N}.]+/u).filter(Boolean), b = brand.toLowerCase().replaceAll('-', ''); return b.length > 5 && w.some((_, i) => { let s = ''; for (let j = i; j < w.length && s.length < b.length; j++) s += w[j]; return s === b; }); };
 /** The title of a window that can only come from a page of this site that is there: "relaxing piano - YouTube". Not the bare address a browser shows while it loads or when it failed, and no title of an error. Reading a big page while it loads takes a second; this takes nothing. */
 export function named(title: string, host: string): boolean {
-  const brand = host.replace(/^www\./, '').split('.').at(-2) ?? '', t = title.replace(/ [-–—] [^-–—]*$/, ''); if (brand.length < 4 || !new RegExp(`(^|[^\\p{L}\\p{N}.])${brand}($|[^\\p{L}\\p{N}.])`, 'iu').test(t)) return false;
+  const brand = host.replace(/^www\./, '').split('.').at(-2) ?? '', t = title.replace(/ [-–—] [^-–—]*$/, ''); if (brand.length < 4 || (!new RegExp(`(^|[^\\p{L}\\p{N}.])${brand}($|[^\\p{L}\\p{N}.])`, 'iu').test(t) && !spelt(t, brand))) return false;
   return !/[\w-]+\.[a-z]{2,}([/:?]|$| )/i.test(t) && !DOUBT.test(t) && !/\brobot/i.test(t);
 }
 /** The title of a browser window that has no page with a name yet. */
 export const NO_PAGE = /^(new tab|untitled|about:blank|loading)|^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?( [-–—] |$)/i;
+/** The browser still fetches this page: it has no name yet and shows next to nothing. That is worth waiting for longer, as a person does on a slow line. */
+export const coming = (l: Look): boolean => { if (!inBrowser(l)) return false; const n = seen(l).filter((c) => c.name.trim()).length; return n === 0 || (n < 3 && NO_PAGE.test(l.title.trim())); };
+/** How long such a page is waited for in all, and after how long that is said. */
+export const patience = (c: ScreenControl): number => (c.pageWaitMs * 5) / 3, SLOW = 5000;
 /** The page that was asked for is there: this window's own address says so, and the page has given it a proper name, whatever pictures still come. One short look, much cheaper than `loaded`. False: not proven this way, then `loaded` looks at the page itself. */
 export async function stood(c: ScreenControl, url: string, hwnd: number, before: string | undefined, signal: AbortSignal): Promise<boolean> {
   const s = await c.desktop.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), title = s?.title.replace(/ [-–—] [^-–—]*$/, '') ?? ''; if (!s?.url || s.hwnd !== hwnd || s.url === before || !title || NO_PAGE.test(title) || DOUBT.test(title) || /^https:\/\/www\.google\.[a-z.]+\/sorry\//.test(s.url)) return false;
@@ -44,25 +50,25 @@ export async function stood(c: ScreenControl, url: string, hwnd: number, before:
 }
 /** Waits until a fresh look shows the page that was asked for. Throws when it did not open or never came to the front. A text: the address is right, but nothing on the page can be seen, and the owner hears that. `before`: the address in front before the opening. Without it nobody can tell the page from before and a page the site sent the browser to apart, and the text says so. `quick`: in the middle of a job the right address is enough, because the next step looks for what it needs. The owner may use the mouse meanwhile; nothing is touched here. */
 export async function loaded(c: ScreenControl, url: string, signal: AbortSignal, lane: Lane = 'desktop', before?: string, quick = false, /** the title of the browser window in front before the opening. Not given: another program was in front */ old?: string): Promise<string | undefined> {
-  const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, saw = false, arrived = false, last = '', blind = false;
+  const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, still = false, end = t0 + ms, saw = false, arrived = false, last = '', blind = false;
   /** the new title of the browser in front; null: still the one from before; undefined: nothing to go by */
   const title = async (): Promise<string | null | undefined> => { if (old === undefined || lane !== 'desktop' || !c.desktop) return undefined; const w = await c.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); return !f || !BROWSERS.test(f.app) ? undefined : one(f.title) === old ? null : one(f.title); };
-  for (; Date.now() - t0 < ms; await sleep(90, signal)) {
-    const now = await title(); if (now && named(now, host)) return undefined;
+  for (; Date.now() < end; await sleep(90, signal)) {
+    if (still && Date.now() - t0 > SLOW) c.slow?.(); const now = await title(); if (now && named(now, host)) return undefined;
     // Still the old title, or only an address: the page is on its way. Reading a half loaded page takes up to a second, in which nobody would see that it has come. So the title is watched first, for a moment.
     if (now !== undefined && Date.now() - t0 < ms * (now === null ? 0.08 : NO_PAGE.test(now) ? 0.2 : 0)) { await sleep(20, signal); continue; }
-    const seenIt = new AbortController(), limit = AbortSignal.any([signal, seenIt.signal, AbortSignal.timeout(Math.max(1, ms - (Date.now() - t0)))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
+    const seenIt = new AbortController(), limit = AbortSignal.any([signal, seenIt.signal, AbortSignal.timeout(Math.max(1, Math.round(end - Date.now())))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
     let by = false; const watch = now === undefined ? undefined : (async () => { while (!limit.aborted) { await sleep(60, limit); const t = await title(); if (t && named(t, host)) { by = true; seenIt.abort(); } } })().catch(() => undefined); // the title may prove it while the page is still being read
     const l = await c.look(lane, { signal: limit, bare: true }).catch((e: unknown) => { blind = e instanceof Replan && /^I cannot read this window/.test(e.message); if (e instanceof Replan || (e instanceof Refused && !signal.aborted) || (limit.aborted && !signal.aborted)) return undefined; throw e; }); seenIt.abort(); await watch; if (by) return undefined; if (l) blind = false;
     // A browser our list of names does not know counts when it shows the asked-for site and has an address field of its own with that site in it.
     if (!l || !(inBrowser(l) || (!!l.url && there(l.url) && (await c.desktop?.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }))?.bar))) { good = 0; if (c.kept) break; continue; }
-    saw = true; const bad = broken(l) ?? sorry(l); if (bad) throw new Unsure(`Not finished: ${host} did not open: ${bad}.`); const here = arrived = !!l.url && there(l.url); if (!l.url || (seen(l).length < 1 && !(quick && here)) || (!here && l.url === before)) { good = 0; continue; } // the page from before
+    saw = true; if (coming(l)) { still = true; end = t0 + patience(c); } else if (still) { still = false; end = Date.now() + ms; } const bad = broken(l) ?? sorry(l); if (bad) throw new Unsure(`Not finished: ${host} did not open: ${bad}.`); const here = arrived = !!l.url && there(l.url); if (!l.url || (seen(l).length < 1 && !(quick && here)) || (!here && l.url === before)) { good = 0; continue; } // the page from before
     if (!good || l.url !== last) { good = Date.now(); last = l.url; }
     // The second glance need not read the whole page again (up to a second while it loads): the same window in front with the same title says that it is still this page.
     if (here && lane === 'desktop' && l.title && l.windowId && c.desktop) { await sleep(90, signal); const w = await c.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (f && String(f.hwnd) === l.windowId && one(f.title) === l.title) return undefined; }
     if (Date.now() - good > (here ? 200 : 1500)) return here || before ? undefined : `I asked your browser for ${host}, but it shows another address.`; // another address: the site sent the browser on
   }
-  if (arrived) return `I opened ${host}, but I cannot see yet that the page has loaded.`;
+  if (arrived) return `I opened ${host}, but I cannot see yet that the page has loaded.${still ? ' The internet may be slow.' : ''}`;
   if (saw) throw new Unsure(`Not finished: I asked to open ${host}, but the page did not load.`);
   if (c.kept) throw new Unsure(`Not finished: I asked your browser to open ${host}, but Windows kept another window in front of it. Please click your browser: the page should be there.`);
   const w = await c.desktop?.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front);
@@ -117,7 +123,7 @@ export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: Ab
   // A page that is still empty, or shows only the beginning of the words, is late, not different: a program that was only just opened can take seconds to show the first words. They went there already, so nothing is typed again.
   const behind = async (l: Look): Promise<boolean> => { for (const w of filled) for (const f of meant(l, w)) if (!even(w.text).toLowerCase().startsWith(even(f.value ?? (lane === 'desktop' && /^document\b/.test(f.role) ? await c.whole(f, lane, signal, true) : undefined) ?? '').toLowerCase())) return false; return true; }; // the helper leaves an empty page out, so "no answer" is late too. Only the waiting hangs on this: it never counts as written
   for (let end = Date.now() + 1500, late = false; ; await sleep(60, signal)) {
-    const l = await c.look(lane, { signal }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
+    const l = await c.look(lane, { signal, bare: true }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
     if (Date.now() > end && !late && (await behind(l))) { late = true; end += 2500; }
     if (Date.now() > end) { for (const w of filled) for (const f of lane === 'desktop' ? meant(l, w) : []) if (/^document\b/.test(f.role) && corrected((await c.whole(f, lane, signal, true)) ?? '', w.text)) throw new Unsure('I typed it, but the program changed a word by itself (its automatic correction). Please have a look.'); throw new Unsure('Not finished: the field shows something else than I typed.'); }
   }

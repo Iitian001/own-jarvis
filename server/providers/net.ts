@@ -4,6 +4,8 @@ import http, { type IncomingHttpHeaders, type IncomingMessage } from 'node:http'
 import https from 'node:https';
 import { BlockList, isIP, type LookupFunction, type Socket } from 'node:net';
 
+import { wayTo } from '../core/way.ts';
+
 export type NetClass = 'public' | 'loopback' | 'lan';
 export class BlockedAddress extends Error { override name = 'BlockedAddress'; }
 
@@ -33,7 +35,7 @@ export function parseBase(input: string): URL {
 export const baseText = (u: URL): string => u.href.replace(/\/+$/, '');
 export async function networkOf(u: URL): Promise<NetClass> {
   const h = u.hostname.replace(/^\[|\]$/g, ''); let ips: string[];
-  try { ips = isIP(h) ? [h] : (await dns.promises.lookup(h, { all: true })).map((x) => x.address); } catch { throw new BlockedAddress(`I cannot find ${h}. Check the address and your internet connection.`); }
+  try { ips = isIP(h) ? [h] : (await dns.promises.lookup(h, { all: true })).map((x) => x.address); } catch { if (u.protocol === 'https:' && wayTo(u).proxyEnv) return 'public'; /* such a network often finds names only at its proxy; the certificate proves the server */ throw new BlockedAddress(`I cannot find ${h}. Check the address and your internet connection.`); }
   const c = new Set(ips.map(classify));
   if (c.has('forbidden')) throw new BlockedAddress(ips.some((i) => /^198\.1[89]\./.test(i)) ? `${h} is hidden behind a VPN or proxy app, so I cannot check it. Turn off "fake IP" mode there.` : `${h} points to an address Jarvis never connects to.`);
   if (c.size !== 1) throw new BlockedAddress(`${h} points to both internet and private addresses.`);
@@ -55,7 +57,7 @@ export class Origin {
     const check = (ip: string) => { if (classify(ip) !== net) throw new BlockedAddress(`${base.hostname} now points somewhere else (${ip}), so I did not connect.`); };
     const h = base.hostname.replace(/^\[|\]$/g, ''); if (isIP(h)) check(h);
     const lookup: LookupFunction = (host, o, cb) => { dns.lookup(host, { ...o, all: true }, (e, as) => { if (e) return cb(e, '', 0); try { for (const a of as) check(a.address); } catch (x) { return cb(x as Error, '', 0); } if (o.all) (cb as (e: null, a: dns.LookupAddress[]) => void)(null, as); else cb(null, as[0]!.address, as[0]!.family); }); };
-    this.agent = new (this.lib as typeof https).Agent({ keepAlive: true, maxFreeSockets: 4, scheduling: 'lifo', lookup } as https.AgentOptions);
+    this.agent = new (this.lib as typeof https).Agent({ keepAlive: true, maxFreeSockets: 4, scheduling: 'lifo', timeout: 55_000 /* a connection that rests this long is let go: after sleep or in another network it is dead, and nobody says so */, lookup, ...(net === 'public' && base.protocol === 'https:' ? wayTo(base) : {}) /* the proxy looks the name up then; the certificate still proves who answers */ } as https.AgentOptions);
   }
   async request(path: string, o: Ask = {}): Promise<Reply> {
     this.lastUsed = Date.now();
@@ -78,7 +80,7 @@ export class Origin {
       } catch (e) {
         done();
         // A kept connection that the server had already closed: nothing was sent to a model yet, so use a new one.
-        if (!again && req?.reusedSocket && /ECONNRESET|EPIPE/.test((e as NodeJS.ErrnoException).code ?? '') && !o.signal?.aborted) continue;
+        if (!again && req?.reusedSocket && /ECONNRESET|EPIPE|ECONNABORTED|ENOTCONN|ENETDOWN/.test((e as NodeJS.ErrnoException).code ?? '') && !o.signal?.aborted) continue;
         throw e;
       }
     }

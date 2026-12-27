@@ -31,7 +31,7 @@ export async function useDesktopChat(c: ScreenControl, id: ChatApp, prefer?: (id
 export class DeskChat {
   private d: Deps; private c: ScreenControl; constructor(d: Deps) { this.d = d; this.c = d.control; }
   private act(s: Step, by: By) { return this.c.act(s, 'desktop', this.d.who(by)); }
-  private look(by: By): Promise<Look> { const w = this.d.who(by); return this.c.look('desktop', { signal: w.signal, run: w.run }); }
+  private look(by: By): Promise<Look> { const w = this.d.who(by); return this.c.look('desktop', { signal: w.signal, run: w.run, bare: true }); }
   private async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
     const { signal } = this.d.who(by); for (const end = Date.now() + ms; ; ) {
       let why: string; try { const r = f(await this.look(by)); if (typeof r !== 'string') return r; why = r; } catch (e) { if (!(e instanceof Replan)) throw e; why = e.message; }

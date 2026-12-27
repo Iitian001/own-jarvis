@@ -12,6 +12,8 @@ import { isOwnPage } from '../screen/desktop.ts';
 import { ownerWords } from '../screen/module.ts';
 import { BROWSERS, OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
 import { closeLaptop } from '../tools/os/os.ts';
+import { OfficeHand } from '../office/hand.ts';
+import { closeOfficeLink } from '../office/link.ts';
 import { Places } from '../tools/places.ts';
 import { Direct } from './direct.ts';
 import { orders, takesBack } from './orders.ts';
@@ -79,6 +81,7 @@ export default defineModule({
   id: 'fastlane',
   migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }, { id: 'fastlane-names-1', sql: 'create table own_names(key text primary key, name text not null, url text, target text, check((url is null) <> (target is null))) without rowid;' }],
   register(ctx) {
+    const office = new OfficeHand(ctx); ctx.onStop(closeOfficeLink);
     ctx.onStop(closeLaptop); // asking Windows where the folders are starts its helper
     const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()), dir = (name: string): string | undefined => { const own = /^(desktop|documents|downloads|pictures|music|videos)$/i.test(name) ? folder(name) : undefined, l = files.get().filter((f) => /[\\/]$/.test(f.path) && f.names[0]!.toLowerCase() === name.toLowerCase()); return own ?? (l.length === 1 ? l[0]!.path : undefined); }; let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
     const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c?.able ? c : undefined; };
@@ -97,7 +100,7 @@ export default defineModule({
     /** Until when a sentence like "search for ..." belongs to the site that was opened last. Whether that site is still in front is looked at each time. */
     let web: { conversation: string; until: number } | undefined;
     let wins: Ctx['open'] = [], winsAt = 0; /** the document in front, by its name in the title of an Office program, Notepad or Paint */ let papers: string[] = []; /** names from the owner's own sentences, for each conversation, only while Jarvis runs */ const told = new Map<string, string[]>(); const sides = new Sides(), hand = new PageHand();
-    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); { const f = w.windows.find((x) => x.hwnd === w.front), n = f && PAPERS.test(f.app) ? (/^\W*(.+?)(?:\.\w{2,5})?\*? +[-–—] /.exec(f.title)?.[1] ?? '') : ''; papers = n && !/^(untitled|document ?\d*|book ?\d*|presentation ?\d*)$/i.test(n) ? [n] : []; } wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}), ...(/^(progman|workerw|shell_traywnd)$/i.test(x.class ?? '') ? { shell: true } : {}) })).filter((x) => x.names.length); };
+    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); { const f = w.windows.find((x) => x.hwnd === w.front), n = f && PAPERS.test(f.app) ? (/^\W*(.+?)(?:\.\w{2,5})?\*? +[-–—] /.exec(f.title)?.[1] ?? '') : ''; papers = n && !/^(untitled|document ?\d*|book ?\d*|presentation ?\d*)$/i.test(n) ? [n] : []; } wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}), ...(/^(progman|workerw|shell_traywnd)$/i.test(x.class ?? '') ? { shell: true } : {}) })).filter((x) => x.names.length); office.warm(wins.map((x) => x.app)); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
@@ -115,7 +118,7 @@ export default defineModule({
     const picker = new Picker(() => ctx.settings.get().pick, (l) => ctx.log.info(l)), pick = async (text: string, key: string, signal: AbortSignal): Promise<{ hit: Extract<Hit, { kind: 'do' }>; saw?: Look } | undefined> => {
       const as = (acts: Act[], say: string) => ({ kind: 'do' as const, lane: 'instant' as const, acts, tag: 'pick', say }); if (!ASKS_BUTTON.test(key)) { const p = await picker.command(text, context(), signal); return p && { hit: as(p.acts, p.say) }; }
       if (!picker.buttons) return undefined; const l = await eyes(signal), b = l && (await picker.button(text, l, signal)); return b && { hit: as([button(b.hit)], took(b.hit)), saw: l };
-    }, eyes = (signal: AbortSignal): Promise<Look | undefined> => control()!.look('desktop', { signal }).catch(() => undefined), nearly = (text: string, signal: AbortSignal) => early(eyes, async (l, s) => (await picker.button(text, l, s))?.hit, signal);
+    }, eyes = (signal: AbortSignal): Promise<Look | undefined> => control()!.look('desktop', { signal, bare: true }).catch(() => undefined), nearly = (text: string, signal: AbortSignal) => early(eyes, async (l, s) => (await picker.button(text, l, s))?.hit, signal);
 
     /** With a mail account connected, the mail tools write and send, not the web page of Gmail. */
     const mails = (key: string) => /^(?:(?:send|write|draft|compose) (?:an? |the )?)?(?:e-?mail|mail) (?!kholo|khol|band)\S/.test(key) && !!ctx.services.tryGet('mail')?.accounts().length;
@@ -131,10 +134,12 @@ export default defineModule({
     };
     /** Is this the page that the order opens? undefined: the order names no page. */
     const leads = (text: string): ((url: string) => boolean) | undefined => { const h = instant(text, context()), a = h?.kind === 'do' ? h.acts.at(-1) : undefined; if (a?.do === 'site') { const s = siteById(a.id) ?? names.site(a.id); return s && ((u) => onSite(s, u)); } const to = a?.do === 'open' && 'url' in a ? URL.parse(a.url) : null; return to ? (u) => URL.parse(u)?.hostname.replace(/^www\./, '') === to.hostname.replace(/^www\./, '') : undefined; };
+    /** Only what is counted or done to the page as it stands needs a list that no longer grows. What has a name is waited for by its name. */
+    const COUNTS = /\b(?:first|second|third|fourth|fifth|last|\d+(?:st|nd|rd|th)|pehl\w+|d(?:oo|u)sr\w+|t(?:ee|i)sr\w+|chauth\w+|this|that|it|isko|scroll|form|pictures?|photos?|images?|videos?|play|copy|read|table|down|up|neeche|niche)\b/i;
     /** After a step that brings another page: that page is there and its list no longer grows, or the next order would be about the old one. */
     const arrived = async (was: Look | undefined, next: string, signal: AbortSignal, there?: (url: string) => boolean): Promise<void> => {
       if (!was?.url && !BROWSERS.test(was?.app ?? '')) return; if (/^(?:on|in|at) the /i.test(next)) return; let n = -1, calm = 0, moved = false; const t0 = Date.now();
-      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
+      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; if (!l.url && !BROWSERS.test(l.app) && l.windowId !== was!.windowId) return; /* a program came, not a page: a small one like Notepad never has as many buttons as a page */ moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; if (moved && k > 25 && !COUNTS.test(next)) return; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
     };
     const handle = async (o: Asked): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
@@ -157,7 +162,7 @@ export default defineModule({
       if (!prior) web = undefined; // A step that works starts the time again below. One that fails, or that nobody here knows, does not end the chain: the site is still in front, and that is looked at first.
       const nth = nthThen(key), next = prior && !notPlan(key) ? followUp(key) : undefined, shut = shutsTab(key);
       if (!queue && !mixed && (nth || next || shut) && ready()) {
-        const url = (await c!.look('desktop', { signal: o.signal }).catch(() => undefined))?.url; // also puts Jarvis's own window aside, when this was typed there
+        const url = (await c!.look('desktop', { signal: o.signal, bare: true }).catch(() => undefined))?.url; // also puts Jarvis's own window aside, when this was typed there
         if (shut) { const id = SITES.find((s) => onSite(s, url))?.id; if (id) here = { act: { do: 'closeSite', id }, tag: 'close' }; else if (!url && (await c!.desktop.strip(o.signal).catch(() => undefined))?.empty) here = { act: { do: 'closeEmpty' }, tag: 'close' }; }
         else if (onSite(siteById('youtube')!, url)) queue = nth ?? [next!];
         else if (next?.kind === 'youtube' && !next.play) { const s = SITES.find((s) => s.search && onSite(s, url)); if (s) here = { act: { do: 'site', id: s.id, q: next.query }, tag: 'search' }; }
@@ -180,9 +185,9 @@ export default defineModule({
       if (!queue && !side && !here && /^(?:open|show) |\b(?:kholo|khol do|dikhao)$/.test(o.text.trim().toLowerCase().replace(/^(?:hey )?jarvis,? |[.!?]+$/g, '')) && ((h) => !h || (h.kind === 'do' && h.acts.some((a) => a.do === 'work' && a.what === 'inside')))(instant(o.text, context()))) await files.fresh();
       // Heard, not typed: a name that exists, or that he said before, wins over one that only sounds like it (sounds.ts).
       const voice = o.source === 'voice', like = voice && !queue && !side && !here && !instant(o.text, context()) ? openLike(o.text, files.get()) : undefined, first: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(like ?? o.text, context());
-      const usual: Hit = voice && first?.kind === 'do' ? { ...first, acts: first.acts.map((a) => (a.do === 'saveAs' ? { ...a, name: saveLike(a.name, papers, before) } : a)) } : first;
+      const usual: Hit = voice && first?.kind === 'do' ? { ...first, acts: first.acts.map((a) => (a.do === 'saveAs' ? { ...a, name: saveLike(a.name, papers, before) } : a.do === 'work' && a.what === 'office' && a.order.what === 'pdf' && a.order.name ? { ...a, order: { ...a.order, name: saveLike(a.order.name, papers, before) } } : a)) } : first;
       // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
-      const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
+      const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal, bare: true }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
       const known: Hit = wish ? { kind: 'do', lane: 'instant', acts: [wish], tag: 'page' } : usual, mac = queue || known || side ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       // No rule knows it. When the owner turned the picker on, it may choose a command or a button that exists. Its steps are a model's, never the owner's (job.act with 'model').
       const picked = !side && !queue && !mixed && !known && !mac && picker.on && !shop?.near(o.text, o.conversationId) ? await pick(o.text, key, o.signal) : undefined, hit: Hit = known ?? picked?.hit ?? null; o.signal.throwIfAborted();
@@ -196,7 +201,7 @@ export default defineModule({
       const work = async (signal: AbortSignal): Promise<void> => {
         /** An address that was heard, not typed: said back before it is opened. */
         const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, free: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
-        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = (quiet = false) => new Job({ control: c!, office, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
         if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {
@@ -237,7 +242,7 @@ export default defineModule({
       c!.time(side ? 'split' : queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
-    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
+    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, office, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
     const working = new Map<string, number>();
     ctx.services.provide('fastlane', {
       async tryHandle(o) { working.set(o.conversationId, (working.get(o.conversationId) ?? 0) + 1); try { return await handle(o); } finally { const n = working.get(o.conversationId)! - 1; if (n) working.set(o.conversationId, n); else working.delete(o.conversationId); } },

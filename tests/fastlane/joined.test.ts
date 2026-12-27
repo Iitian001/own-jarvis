@@ -92,3 +92,7 @@ test('a desktop order that finds nothing on the screen is thought over by the pl
   r.d.win('settings.exe', 'Options', [r.d.btn('Close')]); const x = await r.say('tick remember me'); assert.ok(x.handled, JSON.stringify(x)); assert.equal(r.asks.length, 1, 'the plan was asked');
   const ctx = { apps: [], open: [], people: () => [], files: [] }; assert.notEqual((instant('tick the box so it knows me next time', ctx) as { tag?: string } | null)?.tag, 'work');
 }, ['say I cannot do that', 'done']));
+test('the title of a window proves a page whose name is written in words, and only the whole name does', () => {
+  for (const [t, h] of [['Datepicker | jQuery UI - Google Chrome', 'jqueryui.com'], ['Free Stock Photos | ISO Republic - Google Chrome', 'isorepublic.com'], ['Practice Software Testing - Toolshop - Google Chrome', 'practicesoftwaretesting.com'], ['Sample Files - Google Chrome', 'www.sample-files.com']] as const) assert.ok(named(t, h), t);
+  for (const [t, h] of [['jqueryui.com/datepicker - Google Chrome', 'jqueryui.com'], ['ISO Republican news - Google Chrome', 'isorepublic.com'], ['Republic of ISO - Google Chrome', 'isorepublic.com'], ['ISO Republic: access denied - Google Chrome', 'isorepublic.com'], ['We are open - Google Chrome', 'wear.com']] as const) assert.ok(!named(t, h), t);
+});

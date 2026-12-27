@@ -114,6 +114,9 @@ export class ScreenControl {
     const s = this.status(), j = JSON.stringify(s); if (j === this.last) return; this.last = j; this.x.bus.emit({ type: 'screen.status', status: s });
     this.x.health.set({ part: 'screen', label: 'Screen control', status: s.state === 'off' ? 'off' : s.state === 'unavailable' ? 'needs-setup' : 'ok', detail: s.state === 'unavailable' || s.state === 'off' ? s.note : 'Your mouse or keyboard pauses it. Esc twice stops it.' });
   }
+  private toldSlow = 0;
+  /** A page needs long: the owner hears that Jarvis waits for it, once. */
+  slow(): void { if (Date.now() - this.toldSlow < 40_000) return; this.toldSlow = Date.now(); this.x.bus.emit({ type: 'notice', level: 'info', text: 'The page loads slowly. I am waiting for it.' }); }
   /** Right after a start the list of programs is still being read. Waits for it, but never longer than `ms`. False: it is not there yet. */
   async programs(ms: number): Promise<boolean> {
     if (this.desktop.knownApps.length) return true; if (!this.x.settings.get().screen.enabled) return false; let t: NodeJS.Timeout | undefined;
@@ -215,6 +218,8 @@ export class ScreenControl {
           if (may.length && from) await d.showTab(from.id, () => true, signal, 600); // none of them was it
         } catch (e) { if (!(e instanceof Replan)) throw e; }
       }
+      // It is open nowhere, so a new tab comes next, and Windows gives it to the browser used last: that must be the one the owner had, not the one looked through last.
+      const mine = w.windows.find((x) => BROWSERS.test(x.app) && !x.admin && !x.min); if (mine && (await d.windows()).front !== mine.hwnd) try { await d.raise(mine.hwnd, signal); } catch (e) { if (!(e instanceof Replan)) throw e; }
       return undefined;
     });
     for (const h of up) try { await this.act({ do: 'window', what: 'min', windowId: String(h) }, 'desktop', who); } catch (e) { if (!(e instanceof Replan)) throw e; } // back where the owner had it

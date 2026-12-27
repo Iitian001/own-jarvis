@@ -126,6 +126,10 @@ test('a wish that was begun while Jarvis still listens counts, however long it i
     if (ok) { r.end(); t += 13_000; await r.say('and this was said to somebody else'); assert.equal(r.last('heard')!.action, 'no-wake', 'and only that one'); }
   }
 });
+test('a long wish that was begun in time also counts when the ear takes long to write it down', async () => {
+  let t = 1000, slow = false; const r = rig({ now: () => t, engines: () => ({ stt: { id: 's', transcribe: async () => { if (slow) t += 11_000; return slow ? 'sort it by price and add up the total' : 'Jarvis, open the prices'; } }, tts: { id: 't', speak: async () => ({ samples: new Float32Array(1000), rate: 1000 }) }, speak: { voice: 'v', speed: 1 } }) as never, brain: async function* () { yield 'Done.'; } });
+  await r.say(''); r.end(); t += 7000 + 17_000; slow = true; void r.s.message({ type: 'voice.page', do: 'segment', ...r.frames(531), acoustic: false, playedMs: 0, over: false }); void r.s.message({ type: 'voice.page', do: 'endTurn' }); await wait(20); assert.equal(r.last('heard')!.action, 'command');
+});
 test('a silent answer leaves as much time as a spoken one: it has to be read', async () => {
   let t = 1000; const r = rig({ now: () => t, options: () => ({ wakeWord: true, speakReplies: false }) }); await r.say('Jarvis, hello'); await wait(5); assert.equal(r.said.length, 0); assert.equal(r.last('listen')!.ms, 12_000); t += 10_500; await r.say('and the next thing'); assert.equal(r.last('heard')!.action, 'command');
 });

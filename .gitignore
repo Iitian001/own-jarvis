@@ -1,4 +1,6 @@
 node_modules/
+node_modules.new/
+node_modules.old/
 dist/
 /data/
 .env
@@ -12,3 +14,4 @@ web/dist/
 # reports of the journal: put one in by hand with "git add -f" if you want to
 /reports/
 jarvis-report-*
+__pycache__/
