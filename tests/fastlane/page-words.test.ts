@@ -64,6 +64,11 @@ test('the third picture: its link when it is to be opened, the picture itself fo
   const l = look(c('image', 'Logo', 20, 95, 60, 30), ...[0, 1, 2].flatMap((i) => [c('link', `Photo ${i}`, 40 + i * 300, 200, 280, 200, { value: `https://practice.example/p${i}` }), c('image', `Photo ${i}`, 42 + i * 300, 202, 270, 190)]));
   assert.equal(at(resolve(l, { nth: 3, kind: 'picture' }, 'click')), 'link Photo 2 @640,200'); assert.equal(at(resolve(l, { nth: 3, kind: 'picture' }, 'copy')), 'image Photo 2 @642,202');
 });
+test('download: this picture is the large one, a number is counted, and a file is the button of the page', () => {
+  const w = (s: string) => { const { do: _, sure: __, ...a } = pageWords(s) ?? ({} as never); return a; };
+  assert.deepEqual(w('download this picture'), { act: 'save', what: { kind: 'picture' } }); assert.deepEqual(w('Download the second picture and call it Mountain Lake.'), { act: 'save', what: { kind: 'picture', nth: 2 }, as: 'Mountain Lake' }); assert.deepEqual(w('dusri photo download karo'), { act: 'save', what: { kind: 'picture', nth: 2 } }); assert.deepEqual(w('download the pdf'), { act: 'click', what: { name: 'download' } }); assert.equal(pageWords('download vlc'), undefined); assert.equal(pageWords('download 3 pictures of a lake'), undefined);
+  const big = c('image', 'Lake', 40, 200, 700, 400), l = look(big, c('image', 'More 1', 40, 620, 200, 100), c('image', 'More 2', 260, 620, 200, 100)); assert.equal(at(resolve(l, { kind: 'picture' }, 'save')), 'image Lake @40,200'); assert.ok('many' in resolve(look(c('image', 'A', 40, 200, 200, 150), c('image', 'B', 260, 200, 200, 150)), { kind: 'picture' }, 'save'));
+});
 test('ticks and switches without a name take the words at their right', () => {
   const l = look(c('checkbox off', '', 40, 200, 16, 16), c('text', 'checkbox 1', 60, 200, 80, 18), c('checkbox on', '', 40, 224, 16, 16), c('text', 'checkbox 2', 60, 224, 80, 18));
   assert.equal(at(resolve(l, { name: 'checkbox 2' }, 'tick')), 'checkbox  @40,224'); assert.equal(at(resolve(l, { nth: 1, kind: 'field' }, 'tick')), 'checkbox  @40,200', 'a box to tick is a box'); assert.equal(at(resolve(l, { nth: 2 }, 'tick')), 'checkbox  @40,224');

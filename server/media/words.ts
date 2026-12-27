@@ -4,7 +4,7 @@
  */
 import { command } from '../fastlane/text.ts';
 
-export type Want = { about: string; pictures: number; videos: number; shape?: 'wide' | 'tall' };
+export type Want = { about: string; pictures: number; videos: number; shape?: 'wide' | 'tall'; /** sources the owner does not want this time */ without?: ('NASA' | 'Wikimedia Commons')[] };
 export type Wish = ({ do: 'get'; open: boolean } & Want) | { do: 'more'; count: number } | { do: 'url'; url: string; open: boolean } | { do: 'forbidden'; site: string } | { do: 'open'; what: 'folder' | 'files' };
 export const MOST = { pictures: 10, videos: 3 };
 
@@ -62,8 +62,11 @@ const ADDRESS = /\bhttps?:\/\/[^\s<>"'`]+|(?<![\w@./-])(?:www\.)?(?:[a-z0-9-]+\.
 const PLAIN = new RegExp(`^(?:(?:(?:i want|i would like|id like) (?:you )?to|download|डाउनलोड|save|get|me|this|that|the|a|an|it|one|direct|file|link|address|url|from|at|here|is|iss|se|ko|ye|yeh|isko|ise|wala|wali|karo|kar|do|kardo|karke|dedo|dijiye|dena|krdo|करो|कर|दो|इसे|यह|${PIC}|${VID}|["'“”()<>\\[\\]:-]+)(?: |$))+(?:(?:and|aur|then|phir)(?: then)? (?:(?:open|show|play)(?: me)?(?: it| that)?|(?:use |ise )?(?:kholo|khol do|dikhao|dikha do)))?$`, 'u');
 /** Later, or again and again: a plan for the thinking part. */
 const LATER = /(?<![\p{L}])(?:tomorrow|tonight|today|later|every|daily|weekly|kal|aaj|roz|at \d|after \d|in \d+ (?:min|hour|day)\p{L}*)(?![\p{L}])/u;
+/** "... but not from NASA or Wikipedia", "nasa aur wikipedia se nahi". */
+const LIB = '(?:nasa|wikipedia|wikimedia(?: commons)?|wiki)', NOT_FROM = new RegExp(`(?: but| lekin)?,? (?:not (?:from|on|off)|without|except(?: from)?) (${LIB}(?:(?:,| or| and| nor| aur| ya)+ (?:from )?${LIB})?)(?= |$)| (?:lekin )?(${LIB}(?: (?:aur|ya|and|or) ${LIB})?) (?:se )?(?:nahi|nahin|mat)(?= |$)`);
+const ON_PAGE = /^(?:first|second|third|fourth|fifth|sixth|last|this|that|these|those|here|same|current|left|right|big|main|top|bottom|middle|\d(?:st|nd|rd|th)|pehl[aie]|pahl[aie]|dusr[aie]|doosr[aie]|teesr[aie]|tisr[aie]|akhri|aakhri|yeh|ye|woh|wo|is|us|yahan|wali|wala)(?: (?:one|on|here|this|that|page|the|screen|wali|wala|left|right))*$/;
 export function hear(raw: string): Wish | undefined {
-  const t = command(raw); if (!t || t.length > 2300) return undefined; const asks = /(?:^|[^\p{L}])(?:download|डाउनलोड)(?![\p{L}])/u.test(t);
+  let t = command(raw); if (!t || t.length > 2300) return undefined; const no = NOT_FROM.exec(t), bad = no?.[1] ?? no?.[2]; if (no) t = tidy(t.replace(no[0], ' ')); const without: Want['without'] = [...(/nasa/.test(bad ?? '') ? ['NASA' as const] : []), ...(/wiki/.test(bad ?? '') ? ['Wikimedia Commons' as const] : [])]; const asks = /(?:^|[^\p{L}])(?:download|डाउनलोड)(?![\p{L}])/u.test(t);
   const at = asks ? ADDRESS.exec(raw)?.[0]?.replace(/[.,;:!?)\]}>]+$/, '') : undefined; if (at) { const rest = command(raw.replace(at, ' ')); if (!PLAIN.test(rest)) return undefined; return { do: 'url', url: /^https?:/i.test(at) ? at : `https://${at}`, open: / (?:and|aur|then) .*(?:open|show|play|kholo|khol do|dikhao|dikha do)/.test(` ${rest}`) }; }
   if (t.length > 200) return undefined;
   if (new RegExp(`^${SEE.replace('open|show', 'open|show|see|view|play')}$|^(?:unhe |use |mujhe )?(?:kholo|khol do|dikhao|dikha do)$`, 'u').test(t) && !/^(?:open|show|see|view|play|show me)$/.test(t)) return { do: 'open', what: 'files' };
@@ -84,5 +87,5 @@ export function hear(raw: string): Wish | undefined {
   const parts: string[] = []; for (const x of s.split(/ (?:and|or|aur|ya|plus|&|और|,) /u)) { if (parts.length && ![...x.matchAll(NOUN)].length) parts[parts.length - 1] += ` and ${x}`; else parts.push(x); }
   let shape: 'wide' | 'tall' | undefined; if (/(?<![\p{L}])(?:vertical|portrait|tall)(?![\p{L}])/u.test(s)) shape = 'tall'; else if (/(?<![\p{L}])(?:landscape shape|horizontal|wide)(?![\p{L}])/u.test(s)) shape = 'wide';
   let pictures = 0, videos = 0, told = false; /* "images and video, any random video or image of ...": said twice, counted once */ const abouts = new Set<string>(); for (const [i, x] of parts.entries()) { const again: boolean = i > 0 && !abouts.size && (told ||= x.startsWith('any ')), p = part(shape ? tidy(x.replace(/(?<![\p{L}])(?:vertical|portrait|tall|landscape shape|horizontal|wide)(?![\p{L}])/gu, ' ')) : x); if (!p) return undefined; if (again) { /* counted before */ } else if (p.video) videos += p.n; else pictures += p.n; shape ??= p.shape; const a = topic(p.about); if (a) abouts.add(a); }
-  if (abouts.size !== 1) return undefined; const about = [...abouts][0]!; if (about.length < 3 || about.split(' ').length > 8 || pictures + videos < 1) return undefined; return { do: 'get', about, pictures, videos, open, ...(shape ? { shape } : {}) };
+  if (abouts.size !== 1) return undefined; const about = [...abouts][0]!; if (ON_PAGE.test(about)) return undefined; /* "the second picture" is one on the page in front */ if (about.length < 3 || about.split(' ').length > 8 || pictures + videos < 1) return undefined; return { do: 'get', about, pictures, videos, open, ...(without.length ? { without } : {}), ...(shape ? { shape } : {}) };
 }

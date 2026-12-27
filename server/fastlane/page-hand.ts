@@ -5,14 +5,14 @@
 import type { Control, Look } from '../../shared/index.ts';
 import { BROWSERS, sleep, type Step } from '../screen/types.ts';
 import { answerWords, mailText, pageWords, type PageAct, type Part, type Spot } from './page-words.ts';
-import { labelOf, reading, resolve, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
+import { labelOf, pictures, reading, resolve, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
 import { pick } from './text.ts';
 import { page, Unsure } from './web.ts';
 
 /** What a job lends for this: its look, its steps and its labels. */
-export type Reach = { look(): Promise<Look>; step(s: Step): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; mark(l: Look): void; signal: AbortSignal };
+export type Reach = { look(): Promise<Look>; step(s: Step): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; /** one picture of the page as a file; the words that say how it went */ save?(p: { page: string; picture: string; nth: number; name?: string }): Promise<string>; mark(l: Look): void; signal: AbortSignal };
 type Open = { act: PageAct; slot: string; conversation: string; until: number };
-const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option' };
+const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option', save: 'what' };
 /** The names nearly every form uses. Such a field may still be on its way when the page was just opened. */
 const USUAL = /^(?:your |full |first |last )?(?:name|e-?mail|message|subject|phone|surname|comment)s?$/;
 /** Words from the ear have no capitals of their own: a name gets them, a message begins with one. Typed words stay as they are. */
@@ -55,6 +55,10 @@ export class PageHand {
         const lists = combos(l, a.from); for (const c of lists.length === 1 || a.from ? lists.slice(0, 1) : lists) if (await this.fromList(r, c, a.option)) return undefined;
         throw new Unsure(lists.length ? `I do not see ${said(a.option)} in that list.` : a.from ? `I do not see ${said(a.from)} on this page.` : `I do not see ${said(a.option)} on this page.`);
       }
+      case 'save': {
+        const { c, l } = await this.find(r, a.what, 'copy'); this.last = { ref: c.ref, name: c.name }; if (!c.name.trim() || !r.save) throw new Unsure('This picture has no name on the page, so I cannot tell which file it is. Use the download button of the page.');
+        const { all } = page(l), twins = pictures(all).filter((x) => x.name === c.name); return r.save({ page: l.url!, picture: c.name, nth: Math.max(0, twins.findIndex((x) => x.ref === c.ref)), ...(a.as ? { name: a.as } : {}) });
+      }
       default: throw new Unsure('I cannot do that on a page yet.');
     }
   }
@@ -89,7 +93,7 @@ export class PageHand {
   }
 }
 const isMail = (c: Control, l: Look): boolean => /e-?mail/i.test(`${c.name} ${c.automationId ?? ''} ${labelOf(c, l.controls)}`);
-const CAN = new Set<PageAct['act']>(['click', 'fill', 'form', 'tick', 'choose']);
+const CAN = new Set<PageAct['act']>(['click', 'fill', 'form', 'tick', 'choose', 'save']);
 /** The drop-down lists that are meant: the named one, or all. */
 function combos(l: Look, s?: Spot): Control[] {
   const all = reading(page(l).all.filter((c) => roleOf(c) === 'combo')); if (!s || (s.kind === 'combo' && !s.name && s.nth === undefined && !s.side && !s.by)) return all; const f = resolve({ ...l, controls: l.controls.filter((c) => !/^(edit|spinner)/.test(c.role)) }, { ...s, kind: undefined }, 'fill'); if ('hit' in f) return [f.hit]; if ('many' in f) return f.many.map((m) => m.c); return all.length === 1 && s.name === 'sort' ? all : [];

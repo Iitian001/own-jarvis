@@ -22,7 +22,7 @@ const plan = (w: Want, kind: Kind, seed: number): { name: string; q: string[]; m
   const known = SCENES.find((s) => s[k].length && s.said.test(w.about.toLowerCase().replace(/^(?:a|an|the) /, ''))); return [...(known ? [{ name: w.about, q: known[k], ...(must ? { must: known.must } : {}) }] : []), { name: w.about, q: [w.about] }];
 };
 export async function get(w: Want, j: Job): Promise<{ got: Got[]; why: string[] }> {
-  const got: Got[] = [], why: string[] = [], taken = new Set<string>(), sizes = new Map<number, [number, number]>(), mood = DOOM.test(w.about), all = w.pictures + w.videos, seed = j.seed ?? (j.had.size ? Math.floor(Math.random() * 1000) : 0), luck = (): number => (j.seed === undefined ? Math.random() * 0.6 : 0), search = j.look ?? look; let failed: unknown, last = 0, resting = false;
+  const got: Got[] = [], why: string[] = [], taken = new Set<string>(), sizes = new Map<number, [number, number]>(), mood = DOOM.test(w.about), all = w.pictures + w.videos, seed = j.seed ?? (j.had.size ? Math.floor(Math.random() * 1000) : 0), luck = (): number => (j.seed === undefined ? Math.random() * 0.6 : 0), search: typeof look = async (q, k, o) => (await (j.look ?? look)(q, k, { ...o, without: w.without })).filter((x) => !w.without?.includes(x.from as never) && !(w.without?.length && /\bnasa\b|wikimedia/i.test(x.from))); let failed: unknown, last = 0, resting = false;
   const tell = (now = false): void => { if (!now && Date.now() - last < 400) return; last = Date.now(); const s = [...sizes.values()], n = s.reduce((a, x) => a + x[0], 0); j.report(`${got.length} of ${all} saved${n ? `, ${mb(n)} so far` : ''}`); };
   j.report('Looking for good ones');
   const one = async (kind: Kind, want: number): Promise<void> => {
