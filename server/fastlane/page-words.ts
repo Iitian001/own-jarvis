@@ -72,7 +72,8 @@ export function pageWords(raw: string): PageAct | undefined {
   const said = raw.trim(), t = command(said); if (!t || t.length > 400 || said.includes('\n')) return undefined; let m!: RegExpExecArray; const R = (re: RegExp): boolean => { const k = re.exec(t); if (k) m = k; return !!k; };
   const own = (part: string): string => bare(asSaid(said, part, t.endsWith(part))), S = (s: string): Spot | undefined => (JOIN.test(s) ? undefined : spot(s));
   const form = /^(?:.*?\b)?(?:fill|complete)(?: in| out| up)? (?:this |the |that |my )?(?:\w+ )?form\b(?: (?:with|as|like this))?[\s:,.-]*(.*)$/is.exec(said) ?? /^(?:.*?\b)?(?:form|फॉर्म) (?:bharo|bhar do|fill karo|fill kar do)\b[\s:,.-]*(.*)$/is.exec(said);
-  if (form) { const parts = formParts(form[1]!); return parts.length ? act({ act: 'form', parts }) : undefined; }
+  if (form) { const parts = formParts(form[1]!.replace(/^name[ds]\b/i, 'name')); // the ear joins "form, name Sam" to "form named Sam"
+    return parts.length ? act({ act: 'form', parts }) : undefined; }
   if (new RegExp(`\\b${PUT}$`).test(t) && /\b(?:me|mein)\b/.test(t)) { const parts = formParts(said.replace(new RegExp(`[ ,]+${PUT}(?=[ ,.;]+(?:aur |phir |and )?(?:${ASKED})\\b)`, 'gi'), ',')); if (parts.length > 1) return act({ act: 'form', parts }); }
   if (t.length > 260) return undefined;
   if (R(/^(?:close|dismiss|remove|get rid of|shut|hide) (?:this |the |that )?(?:annoying )?(?:pop ?up(?: window)?|(?:cookies?|privacy) (?:banner|window|message|notice|pop ?up|box)|banner|notice|overlay|newsletter(?: (?:window|pop ?up))?|ad|advert(?:isement)?|dialog(?: box)?|modal)$/) || R(new RegExp(`^(?:pop ?up|cookie banner|cookie notice|banner|ad)(?: ko)? (?:band ${DO}|hatao|hata do)$`))) return act({ act: 'popup' });
