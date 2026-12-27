@@ -11,6 +11,7 @@ test('put right, taken back, and the total in the cell that was named', { skip, 
     await say('put 1200 in B1', ['1200', '', '', '']); await say('no, I meant 1300', ['1300', '', '', '']); await say('undo that', ['1200', '', '', '']); await say('undo that', ['', '', '', '']);
     await say('B1 me 1200 likho', ['1200', '', '', '']); await say('um can you put like 45 in B2 please', ['1200', '45', '', '']); await say('no wait, make it 54', ['1200', '54', '', '']);
     await say('iska total B3 me likho', ['1200', '54', '=SUM(B1:B2)', '']); await say('undo that', ['1200', '54', '', '']); await say('put the total in B3', ['1200', '54', '=SUM(B1:B2)', '']); await say('write Total in B4', ['1200', '54', '=SUM(B1:B2)', 'Total']);
+    r.d.win('chrome.exe', 'Jarvis - Google Chrome', [], { class: 'JarvisApp' }); await say('put 5 in B4 in Excel', ['1200', '54', '=SUM(B1:B2)', 'Total']).then(() => assert.fail('it wrote over a word'), () => undefined); r.d.log.length = 0; await say('put 60 in A1', ['1200', '54', '=SUM(B1:B2)', 'Total']); assert.ok(!r.d.log.some((x) => /type|keys|press/i.test(x)), `typed in Jarvis's own window, and still without keys: ${r.d.log.join()}`); r.asked.length = 0;
     const a = await r.say('put the total in D9'); assert.equal(a.ok, false); assert.match(a.say!, /no numbers right over D9/); assert.equal(r.asked.length, 0);
   });
 });

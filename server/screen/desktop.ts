@@ -110,7 +110,7 @@ export class Desktop implements Driver {
   get knownApps(): AppEntry[] { return this.index.apps; }
 
   /** Our own page asked the question or took the typed command, so it is in front. Work belongs to the window behind it. */
-  private async aside(signal: AbortSignal): Promise<void> {
+  async aside(signal: AbortSignal): Promise<void> {
     const w = await this.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (!f || !isOwnPage(f)) return;
     const next = w.windows.find((x) => !x.min && !isOwnPage(x) && !/^(progman|workerw|shell_traywnd)$/i.test(x.class)); if (!next) throw new Replan('Only my own page is open.');
     await this.run([{ do: 'front', hwnd: next.hwnd }], signal);
