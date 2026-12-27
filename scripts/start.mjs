@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { heal, lacking } from './packages.mjs';
+import { serverWay } from './way.mjs';
 import { before, choose, dataFolder, giveUp, inspect, pageHash, pageIsOld, readManifest, readState, treeOf, versionName, writeState } from './versions.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), args = process.argv.slice(2), dev = args.includes('--dev');
@@ -33,7 +34,7 @@ const save = (f) => { const s = state(); f(s); return put(s); };
 async function running() {
   try { const r = JSON.parse(fs.readFileSync(path.join(data, 'run.json'), 'utf8')), res = await fetch(`http://127.0.0.1:${r.port}/launch`, { method: 'POST', headers: { 'x-jarvis-launch': r.launchKey }, signal: AbortSignal.timeout(1500) }); return res.ok ? r : null; } catch { return null; }
 }
-const run = (where, env = {}, stdio = 'inherit') => spawn(process.execPath, ['--import', loader, path.join(where, 'server', 'main.ts')], { cwd: where, stdio, env: { ...process.env, ...env } });
+const run = (where, env = {}, stdio = 'inherit') => spawn(process.execPath, ['--import', loader, path.join(where, 'server', 'main.ts')], { cwd: where, stdio, env: { ...process.env, ...serverWay(), ...env } });
 let child, stopping = false, opened = false;
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { stopping = true; if (process.platform !== 'win32') child?.kill(s); if (!child) process.exit(0); }); // on Windows the console already told the child
 const open = async () => (app ? (await import('./app.mjs')).open().catch((e) => { console.error(e.message); return 1; }) : (await over(run(root))).code ?? 0);

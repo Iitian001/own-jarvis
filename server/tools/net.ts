@@ -4,6 +4,7 @@ import https from 'node:https';
 import net from 'node:net';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 import { netWords } from '../../scripts/way.mjs';
+import { wayTo } from '../core/way.ts';
 
 /** Everything that is not the open internet: this laptop, the home network, cloud metadata, test ranges. */
 const closed = new net.BlockList();
@@ -51,9 +52,14 @@ const hop = (to: string, u: URL): URL => { try { return checkUrl(to, u); } catch
 export type Page = { url: string; status: number; type: string; body: Buffer };
 const UA = 'Mozilla/5.0 (compatible; JarvisPersonal/0.1)';
 
-function once(u: URL, signal: AbortSignal, max: number, headers: Record<string, string>, test?: { lookup: net.LookupFunction }): Promise<Page & { next?: string }> {
-  return new Promise((ok, no) => {
-    const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: test?.lookup ?? lookup, signal, agent: false, headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'en;q=0.9,*;q=0.5', 'accept-encoding': 'gzip, deflate, br', ...headers } }, (r) => {
+/** Through the proxy of this network, when it has one. The proxy looks the name up itself, so an address without encryption is looked up here first: nobody may reach the inside of a network that way. With https the certificate proves the server. */
+async function agentFor(u: URL, look: net.LookupFunction): Promise<http.Agent | false> {
+  const way = wayTo(u); if (!way.proxyEnv) return false; if (u.protocol === 'https:') return new https.Agent(way as https.AgentOptions);
+  await new Promise<void>((ok, no) => look(u.hostname, { all: true }, (e) => (e ? no(e) : ok()))); return new http.Agent(way as http.AgentOptions);
+}
+async function once(u: URL, signal: AbortSignal, max: number, headers: Record<string, string>, test?: { lookup: net.LookupFunction }): Promise<Page & { next?: string }> {
+  const agent = await agentFor(u, test?.lookup ?? lookup); return new Promise((ok, no) => {
+    const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: test?.lookup ?? lookup, signal, agent, headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'en;q=0.9,*;q=0.5', 'accept-encoding': 'gzip, deflate, br', ...headers } }, (r) => {
       const status = r.statusCode ?? 0, type = r.headers['content-type'] ?? '';
       if ([301, 302, 303, 307, 308].includes(status) && r.headers.location) { r.destroy(); return ok({ url: u.href, status, type, body: Buffer.alloc(0), next: r.headers.location }); }
       const parts: Buffer[] = []; let n = 0;
@@ -74,7 +80,7 @@ export async function safeGet(url: string, o: { signal: AbortSignal; max?: numbe
 export async function safeStream(url: string, o: { signal: AbortSignal; headers?: Record<string, string>; see?(u: URL): void; /** tests only */ lookup?: net.LookupFunction }): Promise<{ url: string; status: number; type: string; length?: number; body: http.IncomingMessage }> {
   let u = checkUrl(url);
   for (let i = 0; i < 6; i++) {
-    o.see?.(u); const r = await new Promise<http.IncomingMessage>((ok, no) => { const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: o.lookup ?? lookup, signal: o.signal, agent: false, headers: { 'user-agent': UA, accept: '*/*', 'accept-encoding': 'identity', ...o.headers } }, ok); q.setTimeout(20_000, () => q.destroy(new Error('That site did not answer in time.'))); q.on('error', (e) => no(plain(e, u.hostname))); });
+    o.see?.(u); const agent = await agentFor(u, o.lookup ?? lookup).catch((e: unknown) => { throw plain(e, u.hostname); }); const r = await new Promise<http.IncomingMessage>((ok, no) => { const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: o.lookup ?? lookup, signal: o.signal, agent, headers: { 'user-agent': UA, accept: '*/*', 'accept-encoding': 'identity', ...o.headers } }, ok); q.setTimeout(20_000, () => q.destroy(new Error('That site did not answer in time.'))); q.on('error', (e) => no(plain(e, u.hostname))); });
     const status = r.statusCode ?? 0, to = r.headers.location; if (![301, 302, 303, 307, 308].includes(status) || !to) { const n = Number(r.headers['content-length']); return { url: u.href, status, type: r.headers['content-type'] ?? '', ...(r.headers['content-length'] && Number.isSafeInteger(n) ? { length: n } : {}), body: r }; }
     r.on('error', () => {}); r.destroy(); const next = hop(to, u); if (u.protocol === 'https:' && next.protocol !== 'https:') throw new Error('That server sent me to an address without encryption, so I stopped.'); u = next;
   }

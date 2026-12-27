@@ -17,6 +17,9 @@ export function systemProxy(env = process.env, ask = () => (process.platform ===
 /** For git and npm, for this one run. Their own settings stay as they are, and win. */
 export const wayEnv = (p = systemProxy()) => (p ? { HTTPS_PROXY: p.url, HTTP_PROXY: p.url, NO_PROXY: [...new Set([...HERE, ...p.no])].join(',') } : {});
 
+/** For the server (server/core/way.ts): Node's own fetch then goes through the proxy too. Read again at every start of the server. */
+export const serverWay = (p = systemProxy()) => (p ? { ...wayEnv(p), NODE_USE_ENV_PROXY: '1', JARVIS_PROXY: p.url, JARVIS_NO_PROXY: [...HERE, ...p.no].join(',') } : {});
+
 /** One plain sentence for an error of git, npm or Node, or undefined when the network is not the reason. */
 export function netWords(e) {
   const seen = []; for (let x = e, i = 0; x && i < 6; x = x.cause, i++) seen.push(typeof x === 'string' ? x : `${x.code ?? ''} ${x.message ?? ''} ${(x.errors ?? []).map((y) => y.code ?? '').join(' ')}`); const t = seen.join(' ').replace(/if you are behind a proxy[\s\S]*?npm help config'?/gi, '') /* npm says that every time */, is = (re) => re.test(t);
