@@ -4,7 +4,7 @@ import { instant, windowNames, type Contact, type Ctx } from '../../server/fastl
 import { officeRefuse } from '../../server/fastlane/office.ts';
 import { dates, recipe } from '../../server/fastlane/recipes.ts';
 import { address } from '../../server/fastlane/sites.ts';
-import { pick } from '../../server/fastlane/text.ts';
+import { asSaid, clean, pick } from '../../server/fastlane/text.ts';
 
 const PEOPLE: Contact[] = [{ names: ['Amma', 'mom'], phone: '919800000001', email: 'amma@example.in' }, { names: ['Rahul Sharma'], phone: '919800000002' }, { names: ['Rahul Verma'], phone: '919800000003' }, { names: ['Priya'], phone: '919800000004', email: 'priya@example.in' }, { names: ['boss'], phone: '919800000005', email: 'iyer@example.in' }];
 const x: Ctx = {
@@ -19,6 +19,11 @@ const expect = (want: string, ...say: string[]): void => assert.deepEqual(say.ma
 test('an address whose dot was not heard is still that address; a lookalike and a word like "com port" are not', () => {
   for (const t of ['bbc com', 'bbc comm', 'BBC dot com', 'bbc.com']) assert.deepEqual(address(t), { host: 'bbc.com' }, t); assert.deepEqual(address('bbc co uk'), { host: 'bbc.co.uk' });
   const yt = address('youtube com'); assert.ok(yt && 'site' in yt); for (const t of ['youtub com', 'com', 'news in', 'go to com', 'com port']) assert.equal(address(t), undefined, t);
+});
+test('a quote mark the ear left at the end is not part of what is written to somebody', () => {
+  const body = (before: string, text: string) => asSaid(`${before} ${text}`, clean(text), true);
+  assert.equal(body('send an email to Priya saying,', 'I will be 10 minutes late."'), 'I will be 10 minutes late.'); assert.equal(body('tell Priya', 'hello there\u201d'), 'hello there'); assert.equal(body('tell Priya', 'hello there\u201d.'), 'hello there.');
+  assert.equal(body('tell Priya', 'he said "no"'), 'he said "no"'); assert.equal(body('tell Priya', 'the screen is 27"'), 'the screen is 27"'); assert.equal(body('say', '"hello there"'), '"hello there"');
 });
 test('a route takes both places, in either order and in Hinglish', () => {
   const of = (t: string) => { const w = instant(t, x); const a = w?.kind === 'do' ? w.acts[0] : undefined; return a?.do === 'use' ? [a.recipe, a.args] : w; };
