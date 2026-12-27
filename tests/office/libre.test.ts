@@ -1,8 +1,11 @@
 /** The whole way from the owner's sentence to a real spreadsheet, in LibreOffice through the stand-in of the stage. It proves everything above the program; Excel itself is proved by tests/windows/office-live.ts on the laptop. */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { z } from 'zod';
+import { defineTool } from '../../shared/index.ts';
 import { Libre, noLibre, room, type Room } from './desk.ts';
 
 const skip = noLibre(); let l: Libre; before(async () => { if (!skip) l = await Libre.open(); }, { timeout: 60_000 }); after(async () => { await l?.close(); });
@@ -30,7 +33,7 @@ test('a letter, the total in the right place of its sentence, both saved in a ne
 });
 
 /** Says these one after the other. Each must be done; the times are printed. */
-const talk = (r: Room, times: string[]) => async (s: string): Promise<string> => { const a = await r.say(s); assert.ok(a.ok, `${s}: ${a.say}`); times.push(`${a.ms} ${s}`); return a.say; };
+const talk = (r: Room, times: string[]) => async (s: string): Promise<string> => { const a = await r.say(s); assert.ok(a.ok, `${s}: ${a.say} (${a.ms} ms)`); times.push(`${a.ms} ${s}`); return a.say; };
 test('a harder table: many rows, columns worked out, filter, colours, questions, several steps taken back', { skip, timeout: 120_000 }, async () => {
   const xl = await l.window('calc'), n = 1200; l.hand(xl, 'excel', `import random; random.seed(7); s=d.Sheets.getByIndex(0); s.getCellRangeByName("A1:D${n + 1}").setDataArray((("Item","City","Price","Quantity"),)+tuple((f"Item {i}",("Goa","Pune","Delhi")[i%3],float(random.randint(10,9000)),float(i%9+1)) for i in range(1,${n + 1})))`);
   const look = (code: string): string => l.hand(xl, 'excel', `s=d.CurrentController.ActiveSheet; out=${code}`);
@@ -55,5 +58,17 @@ test('slides from words, colours, notes, a table and the chart of the sheet', { 
     const times: string[] = [], say = talk(r, times); await say('sort it by price and make a chart'); r.d.win('powerpnt.exe', 'Presentation1 - PowerPoint', [], { hwnd: pp });
     await say('write the title Our trip'); await say('make a new slide called Costs with three points: rent, food and travel'); await say('make the title red'); await say('write the notes: thank the team first'); await say('make the slides blue'); assert.match(deck(), /title=Our trip.*\|title=Costs;points=Rent\nFood\nTravel/s);
     await say('new slide called Chart'); await say('put the chart from Excel on the slide'); assert.match(deck(), /title=Chart(?:;points=)?;picture=$/); await say('previous slide'); await say('undo that'); console.log(`# slides:\n# ${times.join('\n# ')}`); if (process.env.OFFICE_PICTURE) l.picture(process.env.OFFICE_PICTURE.replace('.png', '-slides.png'));
+  });
+});
+test('slides shown from the first one, the newest picture, points with their dots, a table that looks good, and the colours taken back', { skip, timeout: 120_000 }, async () => {
+  const pp = await l.window('impress'), see = (code: string): string => l.hand(pp, 'powerpoint', `p=u.shapes(d.DrawPages); out=${code}`); execFileSync('convert', ['-size', '300x200', 'xc:orange', path.join(l.home, 'Pictures', 'beach.png')]);
+  await room(l.link, (d) => { d.win('powerpnt.exe', 'Presentation1 - PowerPoint', [], { hwnd: pp }); }, async (r) => {
+    r.ctx.tools.register(defineTool({ name: 'find_files', title: 'Files', description: 'test', input: z.object({ type: z.string().optional(), max: z.number().optional() }), risk: 0, kind: 'read', reversible: true, preview: () => '', run: () => Promise.resolve({ files: [{ path: 'C:\\Users\\Sam/Pictures/beach.png' }] }) }));
+    const times: string[] = [], say = talk(r, times); await say('write the title Our trip to Goa'); await say('make a new slide called Costs with three points: rent, food and travel'); assert.equal(see('[q.NumberingLevel for h in u.shapes(p[1]) if u.pp_kind(h)=="points" for q in [h.createEnumeration().nextElement()]]'), '[0]');
+    await say('make a new slide called Beach'); await say('insert the newest picture'); await say('make a new slide called Budget'); await say('make a table with flights 42000, hotel 18500 and food 9000');
+    const t = 'next(h for h in u.shapes(p[3]) if u.pp_kind(h)=="table").Model'; assert.equal(see(`len({${t}.Rows.getByIndex(i).Height for i in range(4)})`), '1', 'rows of one height'); assert.equal(see(`[hex(${t}.getCellByPosition(1,0).FillColor), hex(${t}.getCellByPosition(1,0).CharColor), ${t}.getCellByPosition(1,1).createTextCursor().ParaAdjust, ${t}.getCellByPosition(0,1).createTextCursor().ParaAdjust]`), "['0x1f4e9e', '0xffffff', 1, 0]");
+    const looks = 'repr([(q.Background.FillColor if q.Background else None, [getattr(h,"CharColor",0) for h in u.shapes(q)]) for q in [*p, *u.shapes(d.MasterPages)]])', before = see(looks); await say('make it look good'); const after = see(looks); assert.notEqual(after, before); if (process.env.OFFICE_PICTURE) for (const n of [1, 2, 3, 4]) { l.hand(pp, 'powerpoint', `d.CurrentController.setCurrentPage(d.DrawPages.getByIndex(${n - 1})); out=""`); await new Promise((f) => setTimeout(f, 900)); l.picture(process.env.OFFICE_PICTURE.replace('.png', `-${n}.png`)); }
+    await say('undo that'); assert.equal(see(looks), before); await say('make the slides green'); await say('go to slide 4');
+    await say('start the slide show'); const on = (): string => see('u.pp_show(x).CurrentSlideIndex'); assert.equal(on(), '0'); await say('next slide'); assert.equal(on(), '1'); await say('next slide'); assert.equal(on(), '2'); await say('end the slide show'); assert.equal(see('repr((d.Presentation.FirstPage, d.Presentation.IsShowAll))'), "('', True)"); console.log(`# show:\n# ${times.join('\n# ')}`);
   });
 });

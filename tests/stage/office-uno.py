@@ -3,11 +3,11 @@
 So everything above it (server/office) is really used on the stage. What it cannot show: how Excel, Word and PowerPoint themselves behave and how fast they are.
 It reads one JSON request per line and answers with one line. It reaches LibreOffice through a named pipe of this computer; nothing listens on the network.
 Arguments: name of the pipe, the pretend home folder as it really is, and as Windows writes it."""
-import hashlib, json, os, re, sys
+import hashlib, json, os, re, sys, time
 import uno
 from com.sun.star.awt import Rectangle, Size, Point
 from com.sun.star.beans import PropertyValue
-from com.sun.star.table import CellRangeAddress, TableSortField
+from com.sun.star.table import BorderLine2, CellRangeAddress, TableSortField
 
 PIPE, REAL, WIN = sys.argv[1], sys.argv[2], sys.argv[3]
 MOST = 200000
@@ -38,9 +38,13 @@ def see(which, hwnd):
     while e.hasMoreElements():
         d = e.nextElement()
         try:
-            c = d.CurrentController; w = c.Frame.ContainerWindow.getWindowHandle(uno.ByteSequence(b''), 6).WindowHandle
+            c = d.CurrentController; l = [c] # while a show runs, the window of the slides is another one of the same presentation
+            try: e2 = d.getControllers()
+            except Exception: e2 = None
+            while e2 is not None and e2.hasMoreElements(): l.append(e2.nextElement())
+            c = next((q for q in l if q.Frame.ContainerWindow.getWindowHandle(uno.ByteSequence(b''), 6).WindowHandle & 0xFFFFFFFF == hwnd & 0xFFFFFFFF), None)
         except Exception: continue
-        if w & 0xFFFFFFFF != hwnd & 0xFFFFFFFF: continue
+        if c is None: continue
         if not d.supportsService(KIND[which]): break
         x = See(); x.doc, x.ctl, x.which, x.hwnd, x.name = d, c, which, hwnd, d.RuntimeUID; return x
     raise Stop('other', 'That window belongs to another program.')
@@ -322,7 +326,7 @@ def xl_filter(x, o):
     return change(x, 'Filter', go, lambda: seal(hidden(s, a)))
 def xl_showall(x, o):
     s = sheet(x); u = s.createCursor(); u.gotoEndOfUsedArea(False); n = u.RangeAddress.EndRow; r = cells(s, 1, 1, n + 1, 1).Rows
-    if r.IsVisible is True: raise Stop('cannot', 'No row is hidden by a filter.')
+    if not any(hidden(s, (1, 1, n + 1, 1))): raise Stop('cannot', 'No row is hidden by a filter.')
     r.IsVisible = True; return {'shown': True}
 def xl_freeze(x, o):
     n = num(o.get('row'), 0, 200); c = x.ctl; state = lambda: seal((c.hasFrozenPanes(), c.SplitRow)); old = (c.hasFrozenPanes(), c.SplitRow, c.SplitColumn)
@@ -493,12 +497,15 @@ def pp_lines(o):
     if type(l) is not list or not 1 <= len(l) <= 30: raise Stop('cannot', 'That is not a text for a slide.')
     return '\n'.join(text(q, 500).replace('\n', ' ') for q in l)
 def pages(x): return lambda: seal([(p.Name, [pp_text(h) for h in shapes(p)]) for p in shapes(x.doc.DrawPages)])
+def bullets(h): # words put in from outside lose the layout's own bullets in LibreOffice; PowerPoint keeps them
+    e = h.createEnumeration()
+    while e.hasMoreElements(): e.nextElement().NumberingLevel = 0
 def pp_page(x, o):
     d = x.doc.DrawPages; at_ = d.Count if o.get('end') is True else pp_at(x); title = text(o.get('title'), 300).replace('\n', ' '); points = pp_lines(o) if o.get('lines') is not None else None; n = d.Count
     def go():
         p = d.insertNewByIndex(at_ - 1); p.Layout = 1 if points else 0 if o.get('first') is True else 19
         if title: pp_place(p, 'title').String = title
-        if points: pp_place(p, 'points').String = points
+        if points: h = pp_place(p, 'points'); h.String = points; bullets(h)
         x.ctl.setCurrentPage(p)
         if d.Count != n + 1 or title and pp_place(p, 'title').String != title or points and pp_place(p, 'points').String != points: raise Stop('check', 'The new slide does not hold what I wrote.')
         return {'at': p.Number}
@@ -512,6 +519,7 @@ def pp_words(x, o):
         elif o.get('over') is not True: raise Stop('full', 'Something stands there already.')
     def go():
         h.String = t
+        if pp_kind(h) == 'points': bullets(h)
         if h.String != t: raise Stop('check', 'The slide does not hold what I wrote.')
     return change(x, 'Words', go, pp_state(x, p))
 def pp_dress(x, o):
@@ -528,9 +536,16 @@ def pp_room(p):
     w, h = p.Width, p.Height; t = pp_place(p, 'title'); top = t.Position.Y + t.Size.Height + 350 if t else int(h * .08)
     if top > h * .6: top = int(h * .28)
     return int(w * .08), top, int(w * .84), int(h * .94) - top
+SOLID, MIDDLE, RIGHT = uno.Enum('com.sun.star.drawing.FillStyle', 'SOLID'), uno.Enum('com.sun.star.drawing.TextVerticalAdjust', 'CENTER'), uno.Enum('com.sun.star.style.ParagraphAdjust', 'RIGHT')
+def accent(x): # the colour of the slides, or blue
+    n = x.ctl.CurrentPage.MasterPage; b = next((h for h in shapes(n) if h.Name == 'Jarvis bar'), None); return b.FillColor if b else 0x1F4E9E
 def pp_table(x, o):
     p = x.doc.DrawPages.getByIndex(pp_at(x) - 1); l = [[text(q, 300).replace('\n', ' ') for q in row] for row in grid_of(o, 25, 8)]; left, top, w, h = pp_room(p)
     def go():
+        x.doc.lockControllers() # drawn once, not after every cell
+        try: make()
+        finally: x.doc.unlockControllers()
+    def make():
         t = x.doc.createInstance('com.sun.star.drawing.TableShape'); p.add(t); t.setPosition(Point(left, top)); t.setSize(Size(w, min(h, 1050 * len(l)))); m = t.Model
         if len(l) > m.Rows.Count: m.Rows.insertByIndex(m.Rows.Count, len(l) - m.Rows.Count)
         if len(l[0]) > m.Columns.Count: m.Columns.insertByIndex(m.Columns.Count, len(l[0]) - m.Columns.Count)
@@ -538,6 +553,12 @@ def pp_table(x, o):
             for c, v in enumerate(row): q = m.getCellByPosition(c, r); q.setString(v); q.CharHeight = 12.0 if len(l) > 10 else 18.0
         need = [max(5, *(min(40, len(row[c]) + 2) for row in l)) for c in range(len(l[0]))]
         for c, k in enumerate(need): m.Columns.getByIndex(c).Width = w * k // sum(need) # as wide as their words need
+        dark = accent(x); line = BorderLine2(); line.Color = 0xC9D3E3; line.OuterLineWidth = 18; line.LineWidth = 18 # as PowerPoint's own table: a dark line of names, light rows
+        for r, row in enumerate(l):
+            m.Rows.getByIndex(r).Height = min(h, 1050 * len(l)) // len(l)
+            for c, v in enumerate(row):
+                q = m.getCellByPosition(c, r); q.FillStyle = SOLID; q.FillColor = dark if r == 0 else (0xEAF0F9, 0xFFFFFF)[r % 2]; q.CharColor = 0xFFFFFF if r == 0 else 0x1B2A41; q.CharWeight = 150.0 if r == 0 else 100.0; q.TextVerticalAdjust = MIDDLE; q.BottomBorder = line
+                if len(l) > 1 and all(re.fullmatch(r'\W{0,3}\d[\d.,]*\s?\W{0,2}', z[c]) for z in l[1:]): k = q.createTextCursor(); k.gotoEnd(True); k.ParaAdjust = RIGHT
         if m.getCellByPosition(len(l[0]) - 1, len(l) - 1).getString() != l[-1][-1]: raise Stop('check', 'The table did not come out as it should.')
     return change(x, 'Table', go, pp_state(x, p))
 def pp_picture(x, o):
@@ -558,21 +579,52 @@ def pp_notes(x, o):
         h.String = t
         if h.String != t: raise Stop('check', 'The notes do not hold what I wrote.')
     return change(x, 'Notes', go, lambda: seal(pp_text(h)))
-PP_LOOKS = {'blue': ('#FFFFFF', '#1B2A41', '#1F4E9E'), 'green': ('#FFFFFF', '#1D3324', '#1E7B3A'), 'red': ('#FFFFFF', '#3A1B1B', '#B3261E'), 'orange': ('#FFFFFF', '#3B2A1A', '#C55A11'), 'purple': ('#FFFFFF', '#2B1F3D', '#6B3FA0'), 'dark': ('#14181F', '#F2F4F7', '#8AB4F8')}
-def pp_theme(x, o): # LibreOffice has no list of theme colours as PowerPoint does: here the background and the letters of the pattern slides are coloured
-    back, ink, head = map(rgb, PP_LOOKS[word(o.get('look'), PP_LOOKS)]); names = sorted({p.MasterPage.Name for p in shapes(x.doc.DrawPages)}); state = lambda: seal([(q.IsBackgroundDark, [h.CharColor for h in shapes(q) if hasattr(h, 'CharColor')]) for q in shapes(x.doc.MasterPages)])
+PP_LOOKS = {'blue': ('#F6F9FE', '#1B2A41', '#1F4E9E'), 'green': ('#F5FAF6', '#1D3324', '#1E7B3A'), 'red': ('#FDF7F6', '#3A1B1B', '#B3261E'), 'orange': ('#FEF9F4', '#3B2A1A', '#C55A11'), 'purple': ('#F9F6FD', '#2B1F3D', '#6B3FA0'), 'dark': ('#14181F', '#F2F4F7', '#8AB4F8')}
+def pp_theme(x, o): # LibreOffice has no list of theme colours as PowerPoint does: here the ground, the letters and a bar of the pattern slides are coloured, the first slide by itself, and the names over a table
+    ground, ink, head = map(rgb, PP_LOOKS[word(o.get('look'), PP_LOOKS)]); d = x.doc; names = {p.MasterPage.Name for p in shapes(d.DrawPages)}; masters = [m for m in shapes(d.MasterPages) if m.Name in names]; was = []; old = accent(x)
+    def put(h, **l):
+        for k, v in l.items():
+            o = getattr(h, k); free = k == 'CharColor' and h.getPropertyState(k).value == 'DEFAULT_VALUE'; was.append((h, k, plain(o.FillColor, o.FillStyle) if k == 'Background' and o is not None else o, free)); setattr(h, k, v) # the old ground is a living thing: a copy of it is kept
+    def plain(c, how=SOLID): b = d.createInstance('com.sun.star.drawing.Background'); b.FillStyle = how; b.FillColor = c; return b
+    bars = []
+    def back():
+        for h, k, v, free in reversed(was):
+            if free: h.setPropertyToDefault(k)
+            else: setattr(h, k, v)
+        for m, b in bars: m.remove(b)
     def go():
-        for m in shapes(x.doc.MasterPages):
-            if m.Name not in names: continue
-            b = x.doc.createInstance('com.sun.star.drawing.Background'); b.FillStyle = uno.Enum('com.sun.star.drawing.FillStyle', 'SOLID'); b.FillColor = back; m.Background = b
-            for h in shapes(m):
-                if hasattr(h, 'CharColor'): h.CharColor = head if h.ShapeType == TITLE else ink
-    return change(x, 'Colours', go, state)
+        for m in masters:
+            put(m, Background=plain(ground)); b = next((h for h in shapes(m) if h.Name == 'Jarvis bar'), None)
+            s = d.StyleFamilies.getByName(m.Name)
+            for n in s.ElementNames:
+                if n in ('title', 'subtitle') or n.startswith('outline'): put(s.getByName(n), CharColor=head if n == 'title' else ink)
+            if b is None: b = d.createInstance('com.sun.star.drawing.RectangleShape'); m.add(b); b.Name = 'Jarvis bar'; b.setSize(Size(int(m.Width * .014), m.Height)); b.setPosition(Point(0, 0)); b.LineStyle = uno.Enum('com.sun.star.drawing.LineStyle', 'NONE'); b.FillStyle = SOLID; b.FillColor = head; bars.append((m, b))
+            else: put(b, FillColor=head)
+        for p in shapes(d.DrawPages):
+            if p.Layout == 0:
+                put(p, Background=plain(head))
+                for h in shapes(p):
+                    if pp_kind(h) in ('title', 'subtitle'): put(h, CharColor=ground)
+            for h in shapes(p):
+                if pp_kind(h) == 'table':
+                    for c in range(h.Model.Columns.Count):
+                        q = h.Model.getCellByPosition(c, 0)
+                        if q.FillColor == old: put(q, FillColor=head)
+        if any(m.Background.FillColor != ground for m in masters): raise Stop('check', 'The colours did not change.')
+    return change(x, 'Colours', go, lambda: seal([(m.Background.FillColor if m.Background else None, d.StyleFamilies.getByName(m.Name).getByName('title').CharColor) for m in masters]), listed=False, back=back)
 def pp_shows(x, o):
     how = word(o.get('how'), ('start', 'here', 'end', 'next', 'back', 'to')); n = x.doc.DrawPages.Count; c = pp_show(x); at_ = pp_at(x)
     if how in ('start', 'here'):
         if c: raise Stop('cannot', 'The show runs already.')
-        x.doc.Presentation.FirstPage = x.doc.DrawPages.getByIndex(at_ - 1).Name if how == 'here' else ''; x.doc.Presentation.IsShowAll = how != 'here'; x.doc.Presentation.start(); return {'at': at_ if how == 'here' else 1}
+        s = x.doc.Presentation; l = shapes(x.doc.DrawPages); to = at_ if how == 'here' else next((i + 1 for i, p in enumerate(l) if p.Visible), 1); was = (s.FirstPage, s.IsShowAll, x.doc.isModified()) # LibreOffice begins at the slide in front if it is not told
+        s.IsShowAll = False; s.FirstPage = l[to - 1].Name; s.start()
+        for _ in range(60):
+            c = pp_show(x)
+            if c and c.CurrentSlideIndex == to - 1: break
+            time.sleep(.03)
+        s.FirstPage, s.IsShowAll = was[:2]; x.doc.setModified(was[2])
+        if not c or c.CurrentSlideIndex != to - 1: raise Stop('check', f'The show runs, but slide {to} is not on it.' if c else 'The show did not start.')
+        return {'at': to}
     if how == 'end':
         if not c: raise Stop('cannot', 'No show runs.')
         x.doc.Presentation.end(); return {'at': 0}

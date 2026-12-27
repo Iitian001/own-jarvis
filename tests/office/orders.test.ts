@@ -7,6 +7,7 @@ const ctx = (...apps: string[]): Ctx => ({ apps: ['Excel', 'Word', 'PowerPoint',
 const order = (said: string, ...apps: string[]): unknown => { const h = instant(said, ctx(...apps)); if (h?.kind !== 'do') return h?.kind ?? null; const l = h.acts.map((a: Act) => (a.do === 'work' && a.what === 'office' ? a.order : a)); return l.length === 1 ? l[0] : l; };
 const all = (app: string[], l: [string, unknown][]): void => { for (const [s, want] of l) assert.deepEqual(order(s, ...app), want, s); };
 
+test('a good look by name or just "good", in both languages', () => { for (const s of ['make it look good', 'make the slides look nice', 'give the presentation a professional look', 'use a nice design', 'slides ko accha banao']) assert.deepEqual(order(s, 'powerpnt'), { what: 'theme', look: 'blue' }, s); for (const s of ['make it look good', 'give it a nice look']) assert.equal(order(s, 'chrome'), null, s); });
 test('Excel: columns worked out from others', () => {
   all(['excel'], [
     ['Add a column with 18 percent tax', { what: 'column', make: 'percent', by: 18, name: 'Tax 18%' }], ['add a column with 18% GST on the price', { what: 'column', make: 'percent', by: 18, of: 'price', name: 'GST 18%' }], ['18 percent GST ka column banao', { what: 'column', make: 'percent', by: 18, name: 'GST 18%' }],
@@ -27,7 +28,7 @@ test('Excel: looks, filter, header, colours, sheets', () => {
   assert.deepEqual(order('sort it by price and colour everything over 5000 red', 'excel'), [{ do: 'work', what: 'order', by: 'price' }, { what: 'rule', test: 'over', value: 5000, colour: 'red' }]);
 });
 test('Excel: a question is answered from the table; with another program in front it is no such question', () => {
-  all(['excel'], [['what is the average price', { what: 'tell', fn: 'average', of: 'price' }], ["what's the total", { what: 'tell', fn: 'sum' }], ['which is the most expensive', { what: 'tell', fn: 'max' }], ['sabse sasta kaun sa hai', { what: 'tell', fn: 'min' }], ['price ka average kya hai', { what: 'tell', fn: 'average', of: 'price' }], ['how many rows are there', { what: 'tell', fn: 'count' }]]);
+  all(['excel'], [['what is the average price', { what: 'tell', fn: 'average', of: 'price' }], ["what's the total", { what: 'tell', fn: 'sum' }], ['which is the most expensive', { what: 'tell', fn: 'max', hint: 'price' }], ['which is the largest', { what: 'tell', fn: 'max' }], ['sabse sasta kaun sa hai', { what: 'tell', fn: 'min', hint: 'price' }], ['price ka average kya hai', { what: 'tell', fn: 'average', of: 'price' }], ['how many rows are there', { what: 'tell', fn: 'count' }]]);
   for (const s of ['what is the average price', 'which is the most expensive', 'how many rows are there']) assert.equal(order(s, 'chrome'), null, s); assert.equal(order('what is the average price of a house in Goa and why', 'excel'), null); assert.equal(order('why is the total wrong', 'excel'), null);
 });
 test('Word', () => {
