@@ -69,7 +69,7 @@ export default defineModule({
   migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }, { id: 'fastlane-names-1', sql: 'create table own_names(key text primary key, name text not null, url text, target text, check((url is null) <> (target is null))) without rowid;' }],
   register(ctx) {
     ctx.onStop(closeLaptop); // asking Windows where the folders are starts its helper
-    const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
+    const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()), dir = (name: string): string | undefined => { const own = /^(desktop|documents|downloads|pictures|music|videos)$/i.test(name) ? folder(name) : undefined, l = files.get().filter((f) => /[\\/]$/.test(f.path) && f.names[0]!.toLowerCase() === name.toLowerCase()); return own ?? (l.length === 1 ? l[0]!.path : undefined); }; let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
     const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c?.able ? c : undefined; };
     /** The owner's choice per service: its program or its web version. Nothing saved means automatic. */
     const chosen = new Map((ctx.db.prepare('select id, how from web_choice').all() as { id: string; how: Choice }[]).map((r) => [r.id, r.how])), prefer = (id: string): Choice | undefined => chosen.get(id);
@@ -163,7 +163,7 @@ export default defineModule({
       const work = async (signal: AbortSignal): Promise<void> => {
         /** An address that was heard, not typed: said back before it is opened. */
         const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
-        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
         if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {
@@ -204,7 +204,7 @@ export default defineModule({
       c!.time(side ? 'split' : queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
-    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text, signal }) });
+    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
     ctx.services.provide('fastlane', {
       tryHandle: handle,
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */

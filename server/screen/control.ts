@@ -326,7 +326,9 @@ export class ScreenControl {
   async write(s: Extract<Step, { do: 'type' }>, title: string, lane: Lane, who: Who): Promise<void> {
     const c = lane === 'desktop' && s.into && 'ref' in s.into && s.replace !== false && /^save as$/i.test(title) ? s.into : undefined; if (!c) { await this.steady(s, lane, who); return; }
     // The click only has to put the cursor there. In a window that was just opened it often is there already; then nothing changes, and that is fine as long as it really is.
-    await this.act({ do: 'press', at: c }, lane, who).catch(async (e: unknown) => { if ((e as { code?: string }).code !== 'unchanged' || !(await this.desktop.look({ picturesOk: false, signal: who.signal })).controls.some((x) => x.ref === c.ref && x.focused)) throw e; });
+    // So it is asked first: a click that changes nothing is waited for half a second.
+    const there = async (): Promise<boolean> => (await this.desktop.look({ picturesOk: false, signal: who.signal })).controls.some((x) => x.ref === c.ref && x.focused);
+    if (!(await there())) await this.act({ do: 'press', at: c }, lane, who).catch(async (e: unknown) => { if ((e as { code?: string }).code !== 'unchanged' || !(await there())) throw e; });
     await this.act({ do: 'keys', chord: 'ctrl+a' }, lane, who); const { into: _, ...typed } = s; await this.act(typed, lane, who);
   }
   /** Typing and keys right after a program opened. The owner's last key press (Enter in the command bar) can arrive a moment later and count as "you have control". Nothing was typed then, so it is tried again, but only while the same window is still in front. */

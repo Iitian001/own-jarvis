@@ -146,7 +146,7 @@ export function pressing(f: Seen): Verdict {
 }
 
 /** What our painter may touch in the real Paint: tools, colours, the size of the picture, and its own two files. The rest of Paint asks as always. */
-const PAINT_BUTTON = /^(rectangle|oval|polygon|text|color picker|(shape )?(outline|fill)|no outline|solid (fill|color)|color ?[12]\b.*|font family|font size|richedit control|bold|transparent|pixels|using .+ on canvas|open)$/i, PAINT_KEY = /^(ctrl\+[aeosz]|f12|esc|ctrl\+page(up|down))$/;
+const PAINT_BUTTON = /^(line|rectangle|oval|polygon|text|color picker|(shape )?(outline|fill)|no outline|solid (fill|color)|color ?[12]\b.*|font family|font size|richedit control|bold|transparent|pixels|using .+ on canvas|open)$/i, PAINT_KEY = /^(ctrl\+[aeosz]|f12|esc|ctrl\+page(up|down))$/;
 const realPaint = (g?: Program): boolean => { const pkg = g?.pkg?.toLowerCase(), path = g?.path?.toLowerCase().replaceAll('/', '\\') ?? ''; return pkg ? pkg === 'microsoft.paint_8wekyb3d8bbwe' : /^[a-z]:\\windows\\system32\\mspaint\.exe$/.test(path); };
 function painting(a: Step, f: Seen & { ticket?: { windowId?: string } }, e: Easel): boolean {
   if (f.secret || f.lane !== 'desktop' || !realPaint(f.program)) return false; if (a.do === 'press' && f.role === 'menuitem' && /^(no outline|solid (fill|color))$/i.test(norm(f.name))) return true; // the older Paint shows this list in a window of its own
@@ -196,7 +196,8 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     // Notepad and WordPad: a document Jarvis did not begin is the owner's. Their own words still go to the cursor. Nothing of theirs is replaced, and nobody else writes there, without a yes. The question never repeats what stands there.
     if (p.paper?.here && p.paper.whose === 'other') { if (a.into ? a.replace !== false : p.marked) return ask('unclear', 'this would replace text in a document of yours that I did not write'); if (p.by !== 'owner') return ask('unclear', 'this writes into a document of yours that I did not begin'); }
     // Word and Excel: replacing what is already in the document or a cell asks, tied to that exact overwrite.
-    if (desk && OFFICE.test(app) && !goes(f)) {
+    const size = desk && OFFICE.test(app) && p.by === 'owner' && f.automationId === 'FontSize' && /^\d{1,2}(\.\d)?$/.test(a.text); // like Bold: how the letters look, on the owner's word. No text is lost
+    if (desk && OFFICE.test(app) && !goes(f) && !size) {
       const now = (f.value ?? '').trim(), over = a.into ? a.replace !== false : p.marked || (a.replace !== false && !f.deep); // words that go to the cursor take nothing away, unless text is marked
       if (over && now && (now !== a.text.trim() || (p.marked && !a.into))) return ask('unclear', `this would overwrite "${one(now, 80)}"`);
       if (over && f.unread) return ask('unclear', 'I cannot read what stands there now, and this would overwrite it');
@@ -248,6 +249,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (k === 'enter' || k === 'space') {
     if (desk && (LAUNCH.test(app) || (/^explorer$/i.test(app) && (/^run$/i.test(f.title) || /address/i.test(f.name))))) return ask('shell', 'Enter here starts whatever is typed');
     if (desk && OFFICE.test(app) && k === 'enter' && (OFFICE_ENTER.test(f.automationId ?? '') || /^(name box|formula bar|font size|schriftgrad)$/i.test(f.name))) return GO;
+    if (desk && k === 'enter' && p.by === 'owner' && /^winword$/i.test(app) && f.role === 'document' && f.editable && !goes(f) && !p.marked) return GO; // the text of a letter: a new line, and nothing leaves. Over text that was just marked it would take that away
     if (k === 'space' && f.editable) return GO; if (!f.editable) return pressing(f.role === 'none' ? { ...f, opaque: true } : f); if (f.search) return GO;
     return ask('send', `Enter in "${f.name || 'this field'}" may send it`);
   }
