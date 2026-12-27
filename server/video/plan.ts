@@ -24,8 +24,9 @@ const move = z.strictObject({
   zoom: z.number().min(1).max(8).default(1), over: z.number().min(0).max(20).default(0).describe('seconds the camera takes to get there; 0 jumps'),
 });
 const seen = {
-  fit: z.enum(['fill', 'whole', 'window']).default('fill').describe('fill: cuts off what does not fit the shape. whole: all of it, with a blurred copy around it. window: a square in an upright video, with room for titles above and below'),
-  view: z.array(move).max(24).default([]).describe('the camera, in order of time'),
+  fit: z.enum(['fill', 'whole', 'window']).default('fill').describe('fill: cuts off what does not fit the shape. whole: all of it, with a blurred copy around it. window: a large part of an upright video, with the titles and steps above it instead of over it'),
+  window: z.enum(['4:5', '1:1', '4:3', '16:9']).default('4:5').describe('shape of that window; 4:5 fills most of the screen, wider ones keep more of the sides'),
+  view: z.array(move).max(24).default([]).describe('the camera, in order of time. Choose it on the contact sheet so that no panel, button or word is cut in half'),
 };
 const words = (n: number) => z.string().trim().min(1).max(n);
 
@@ -52,7 +53,7 @@ export const Clip = z.discriminatedUnion('type', [
 const when = { at: sec.optional().describe('time in the finished video'), for: z.number().min(0.2).max(3600).optional().describe('seconds'), clips: z.tuple([nth, nth]).optional().describe('instead of at: from the start of this clip to the end of that one') };
 export const Title = z.strictObject({
   text: words(240).describe('*stars* around words give them the accent colour; a new line is \\n'), second: words(200).optional().describe('a smaller line under it'), ...when,
-  place: z.enum(['top', 'middle', 'bottom', 'foot']).default('top').describe('foot: a small note at the lower edge'), size: z.enum(['huge', 'big', 'medium', 'small']).default('big'), colour: colour.default('#ffffff'),
+  place: z.enum(['top', 'middle', 'bottom', 'foot']).default('top').describe('foot: a small note, at the lower edge or, with a window, just above it'), size: z.enum(['huge', 'big', 'medium', 'small']).default('big'), colour: colour.default('#ffffff'),
   back: z.enum(['none', 'box']).default('none').describe('box: a dark plate behind it, for a busy picture'), appear: z.enum(['rise', 'fade', 'none']).default('rise'),
 });
 export const PlanInput = z.strictObject({

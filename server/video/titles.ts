@@ -5,22 +5,19 @@ import path from 'node:path';
 import type { Layer } from './chain.ts';
 import type { Studio } from './draw.ts';
 import { BadPlan, type Plan, type TitlePlan } from './plan.ts';
-import { framesOf, type Frame, type Part, type Rect } from './timeline.ts';
+import { above, framesOf, header, phone, type Above, type Frame, type Part, type Rect } from './timeline.ts';
 
 type Run = { t: string; a: boolean };
 /** "Build a *rocket*" as pieces with and without the accent. A single star stays a star. */
 export const runs = (s: string): Run[][] => s.split('\n').map((l) => { const out: Run[] = []; let at = 0; for (const m of l.matchAll(/\*([^*\s](?:[^*]*[^*\s])?)\*/g)) { if (m.index > at) out.push({ t: l.slice(at, m.index), a: false }); out.push({ t: m[1]!, a: true }); at = m.index + m[0].length; } if (at < l.length) out.push({ t: l.slice(at), a: false }); return out; });
 type Room = Rect & { hold: 'top' | 'middle' | 'bottom' };
-/** Where words may stand. Upright, the apps lay their own buttons over the upper and the lower edge and the right side; with a window the words go beside the picture, not over it. */
-export function room(place: TitlePlan['place'], f: Frame, win: Rect | undefined, steps: boolean): Room {
-  const tall = f.h > f.w * 1.2, side = Math.round(f.w * (tall ? 0.065 : 0.07)), w = f.w - side * 2, y = (a: number, b: number, hold: Room['hold']): Room => ({ x: side, y: Math.round(a), w, h: Math.round(b - a), hold }), gap = f.h * 0.014, end = win ? win.y + win.h : 0;
-  const row = stepsAt(f, win); if (place === 'foot') return win ? y(row + f.h * (steps ? 0.032 : -0.02), row + f.h * (steps ? 0.08 : 0.03), 'top') : y(f.h * (tall ? 0.815 : 0.93), f.h * (tall ? 0.85 : 0.975), 'middle');
-  if (place === 'middle') return win ? y(win.y + win.h * 0.2, win.y + win.h * 0.8, 'middle') : y(f.h * 0.25, f.h * 0.75, 'middle');
-  if (place === 'top') return win ? y(f.h * (tall ? 0.095 : 0.02), win.y - gap, 'middle') : y(f.h * (tall ? 0.13 : 0.06), f.h * (tall ? 0.36 : 0.34), 'top');
-  if (win && !steps) return y(end + gap, f.h * 0.9, 'top'); if (win) return y(end - win.h * 0.3, end - gap, 'bottom'); return y(f.h * (tall ? 0.5 : 0.58), f.h * (steps ? (tall ? 0.74 : 0.84) : tall ? 0.76 : 0.92), 'bottom');
+/** Where words may stand. In an upright video never where the apps lay their buttons; with a window above the picture, not over it. */
+export function room(place: TitlePlan['place'], f: Frame, win: Rect | undefined, o: Above): Room {
+  const tall = f.h > f.w * 1.2, side = Math.round(f.w * (tall ? 0.065 : 0.07)), y = (a: number, b: number, hold: Room['hold']): Room => ({ x: side, y: Math.round(f.h * a), w: f.w - side * 2, h: Math.round(f.h * (b - a)), hold }), h = header(f, o), low = phone(f) ? 0.776 : 0.965, row = o.steps && !win ? 0.062 : 0;
+  if (place === 'foot') return win ? y(h.note - 0.013, h.note + 0.013, 'middle') : y(low - 0.035, low, 'bottom'); if (place === 'middle') return y(0.27, 0.72, 'middle'); if (place === 'top') return win ? y(h.from, h.to, 'middle') : y(phone(f) ? 0.12 : 0.06, 0.36, 'top'); return y(phone(f) ? 0.46 : 0.56, low - 0.05 - row, 'bottom');
 }
 /** The middle of the row of steps. */
-const stepsAt = (f: Frame, win?: Rect): number => (win ? Math.min(f.h * 0.93, win.y + win.h + f.h * 0.036) : f.h * (f.h > f.w * 1.2 ? 0.785 : 0.9));
+const stepsAt = (f: Frame, o: Above, win?: Rect): number => f.h * (win ? header(f, o).row : phone(f) ? 0.7 : 0.885);
 const SIZE = { huge: 132, big: 104, medium: 74, small: 42 } as const;
 
 /** Runs in the page. Text goes in as text, never as HTML. Letters get smaller until everything has room, and lines are broken evenly. */
@@ -45,12 +42,12 @@ export async function layers(studio: Studio, p: Plan, parts: Part[], starts: num
   const windowIn = (a: number, b: number): Rect | undefined => parts.find((x) => x.fit === 'window' && x.start < b && x.start + x.frames > a)?.box;
   const shoot = async (r: Rect, air: number): Promise<Omit<Layer, 'start' | 'end' | 'appear'>> => { const x = Math.max(0, Math.floor((r.x - air) / 2) * 2), y = Math.max(0, Math.floor((r.y - air) / 2) * 2), w = Math.min(f.w - x, Math.ceil((r.x + r.w + air - x) / 2) * 2), h = Math.min(f.h - y, Math.ceil((r.y + r.h + air - y) / 2) * 2), b = Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x, y, width: w, height: h, scale: 1 } })).data, 'base64'), png = path.join(dir, `${createHash('sha256').update(b).digest('hex').slice(0, 24)}.png`); await fs.promises.writeFile(png, b); return { png, x, y, w, h }; };
   try {
-    if (p.steps) { const first = starts[p.steps[0]!.clip - 1]!; for (const [i, s] of p.steps.entries()) { const start = starts[s.clip - 1]!, end = i + 1 < p.steps.length ? starts[p.steps[i + 1]!.clip - 1]! : total, r = await page.evaluate<Rect>(call('chips', { w: f.w, y: stepsAt(f, windowIn(first, total)), u, names: p.steps.map((x) => x.name), on: i, accent: p.accent })); if (end > start) out.push({ ...(await shoot(r, 2)), start, end, appear: 'none' }); } }
+    if (p.steps) { const first = starts[p.steps[0]!.clip - 1]!; for (const [i, s] of p.steps.entries()) { const start = starts[s.clip - 1]!, end = i + 1 < p.steps.length ? starts[p.steps[i + 1]!.clip - 1]! : total, r = await page.evaluate<Rect>(call('chips', { w: f.w, y: stepsAt(f, above(p), windowIn(first, total)), u, names: p.steps.map((x) => x.name), on: i, accent: p.accent })); if (end > start) out.push({ ...(await shoot(r, 2)), start, end, appear: 'none' }); } }
     for (const [i, t] of p.titles.entries()) {
       const a = t.clips ? starts[t.clips[0] - 1]! : framesOf(t.at ?? 0, f.fps), b = t.clips ? starts[t.clips[1]]! : t.for !== undefined ? a + framesOf(t.for, f.fps) : t.at === undefined ? total : Math.min(total, a + framesOf(3, f.fps)); if (a >= total) throw new BadPlan(`Title ${i + 1} begins at ${t.at} s, but the video is only ${((total * f.fps.d) / f.fps.n).toFixed(1)} s long.`);
-      const start = a, end = Math.min(total, b), win = windowIn(start, end), foot = t.place === 'foot', r = room(t.place, f, win, !!p.steps), clean = !!win && t.place !== 'middle' && !(t.place === 'bottom' && p.steps);
+      const start = a, end = Math.min(total, b), win = windowIn(start, end), foot = t.place === 'foot', r = room(t.place, f, win, above(p)), clean = !!win && (t.place === 'top' || foot);
       const m = await page.evaluate<Rect & { fits: boolean; size: number }>(call('set', { ...r, u, lines: runs(t.text), second: t.second ? runs(t.second) : null, size: (foot ? 32 : SIZE[t.size]) * u, colour: foot && t.colour === '#ffffff' ? '#c9ced8' : t.colour, second_colour: t.second && /\*/.test(t.text + t.second) ? t.colour : p.accent, accent: p.accent, back: t.back === 'box', clean }));
-      if (!m.fits) throw new BadPlan(`Title ${i + 1} is too long for its place. Use fewer words.`); if (m.size < 24 * u) notes.push(`Title ${i + 1} had to become very small to fit; fewer words are better.`); out.push({ ...(await shoot(m, 34 * u)), start, end, appear: t.appear });
+      if (!m.fits) throw new BadPlan(`Title ${i + 1} is too long for its place. Use fewer words.`); if (m.size < (foot ? 20 : 30) * u) notes.push(`Title ${i + 1} had to become very small to fit; fewer words are better.`); out.push({ ...(await shoot(m, 34 * u)), start, end, appear: t.appear });
     }
     return { layers: out, notes };
   } finally { await context.close().catch(() => {}); }

@@ -20,9 +20,16 @@ export function frameOf(p: Plan, first: Source | undefined): Frame {
   const short = Math.min(w, h), most = p.draft ? 480 : p.quality === 'small' ? 720 : p.quality === 'normal' && p.shape === 'same' ? 1440 : 2160, k = Math.min(1, most / short, 3840 / Math.max(w, h)); w *= k; h *= k;
   let fps: Fps = p.fps ? { n: p.fps, d: 1 } : first?.fps ?? { n: 30, d: 1 }; if (p.draft || p.quality === 'small') while (fps.n / fps.d > 31) fps = { n: fps.n / 2, d: fps.d }; return { w: even(w), h: even(h), fps };
 }
-/** Where the picture stands: all of the frame, as much as keeps its shape, or a square with room for titles. */
-export function boxOf(fit: Part['fit'], f: Frame, s: { w: number; h: number }): Rect {
-  if (fit === 'window') { const y = f.h / f.w > 1.5 ? 0.224 : 0.13; return { x: 0, y: even(f.h * y), w: f.w, h: f.w }; }
+/** An upright video in the shape of a phone. The app that shows it lays its own buttons over the upper 220 and the lower 420 of 1920 lines, so no words stand there. */
+export const phone = (f: Frame): boolean => f.h / f.w > 1.5;
+/** What stands above a window: a row of steps, and a small note. */
+export type Above = { steps: boolean; note: boolean };
+export const above = (p: Plan): Above => ({ steps: !!p.steps, note: p.titles.some((t) => t.place === 'foot') });
+/** The lines of a video with a window, as parts of its height: the titles, then the steps and the note when there are any, then the picture down to almost the end. So nothing covers the picture. */
+export const header = (f: Frame, o: Above): { from: number; to: number; row: number; note: number; window: number } => { const [to, row, note, window] = (phone(f) ? (o.steps ? (o.note ? [0.2, 0.225, 0.256, 0.271] : [0.205, 0.232, 0, 0.262]) : o.note ? [0.205, 0, 0.222, 0.238] : [0.222, 0, 0, 0.23]) : o.steps ? (o.note ? [0.12, 0.15, 0.19, 0.212] : [0.135, 0.166, 0, 0.2]) : o.note ? [0.125, 0, 0.148, 0.17] : [0.15, 0, 0, 0.16]) as [number, number, number, number]; return { from: phone(f) ? 0.117 : 0.025, to, row, note, window }; };
+/** Where the picture stands: all of the frame, as much as keeps its shape, or a window with the titles above it. */
+export function boxOf(fit: Part['fit'], f: Frame, s: { w: number; h: number }, window = '4:5', top: Above = { steps: false, note: false }): Rect {
+  if (fit === 'window') { const y = f.h * header(f, top).window, room = f.h * 0.975 - y, [a, b] = window.split(':').map(Number) as [number, number], h = Math.min(even(room), even((f.w * b) / a)); return { x: 0, y: even(y + Math.max(0, (Math.min(room, f.h * 0.72) - h) / 2)), w: f.w, h }; }
   if (fit === 'fill') return { x: 0, y: 0, w: f.w, h: f.h }; const k = Math.min(f.w / s.w, f.h / s.h), w = Math.min(f.w, even(s.w * k)), h = Math.min(f.h, even(s.h * k)); return { x: even((f.w - w) / 2 + 0.01), y: even((f.h - h) / 2 + 0.01), w, h };
 }
 /** The part of the source that is seen: the largest piece in the shape of the box, made smaller by the zoom, never over the edge. */
@@ -52,8 +59,8 @@ export function lay(p: Plan, ready: Ready[], f: Frame): { parts: Part[]; frames:
     const src = ready[i]!.src, mine: Omit<Part, 'start' | 'fade'>[] = [];
     if (c.type === 'video') {
       const all = src!.seconds, grid = (s: number) => Math.round((s * src!.fps.n) / src!.fps.d) * (src!.fps.d / src!.fps.n); if (c.from >= all) throw new BadPlan(`Clip ${i + 1}: "${src!.name}" is only ${all.toFixed(1)} s long, so it cannot begin at ${c.from}.`); if (c.to !== undefined && c.to > all + 0.5) throw new BadPlan(`Clip ${i + 1}: "${src!.name}" is only ${all.toFixed(1)} s long, so it cannot go to ${c.to}.`);
-      for (const k of ready[i]!.cuts ?? [{ from: c.from, to: Math.min(c.to ?? all, all) }]) mine.push(filmed(i, c, src!, grid(k.from), Math.max(1, framesOf((k.to - k.from) / c.speed, f.fps)), f));
-    } else if (c.type === 'picture') mine.push(still(i, c, src!, Math.max(1, framesOf(c.seconds, f.fps)), f));
+      for (const k of ready[i]!.cuts ?? [{ from: c.from, to: Math.min(c.to ?? all, all) }]) mine.push(filmed(i, c, src!, grid(k.from), Math.max(1, framesOf((k.to - k.from) / c.speed, f.fps)), f, above(p)));
+    } else if (c.type === 'picture') mine.push(still(i, c, src!, Math.max(1, framesOf(c.seconds, f.fps)), f, above(p)));
     else if (c.type === 'colour') mine.push({ clip: i, what: 'colour', colour: c.colour, from: 0, speed: 1, frames: Math.max(1, framesOf(c.seconds, f.fps)), box: { x: 0, y: 0, w: f.w, h: f.h }, fit: 'fill', spans: [], volume: 0 });
     else { const box = { x: 0, y: 0, w: f.w, h: f.h }, n = Math.max(1, framesOf(c.seconds, f.fps)), whole = { x: 0, y: 0, w: src!.w, h: src!.h }; mine.push({ clip: i, what: 'video', src: src!, from: 0, speed: 1, frames: n, box, fit: 'fill', spans: [{ a: 0, b: n, from: whole, to: whole, t0: 0, t1: 1 }], volume: 0 }); }
     let n = mine.reduce((a, x) => a + x.frames, 0);
@@ -66,14 +73,14 @@ export function lay(p: Plan, ready: Ready[], f: Frame): { parts: Part[]; frames:
 }
 const drawn = (c: ClipPlan): boolean => c.type === 'scene' || c.type === 'drawing';
 const stretch = (p: Omit<Part, 'start' | 'fade'>, frames: number): void => { p.spans = p.spans.filter((s) => s.a < frames).map((s, i, l) => (i === l.length - 1 ? { ...s, b: same(s.from, s.to) ? frames : Math.min(s.b, frames) } : s)); const l = p.spans.at(-1); if (l && l.b < frames) p.spans.push({ a: l.b, b: frames, from: l.to, to: l.to, t0: 0, t1: 1 }); p.frames = frames; };
-function filmed(clip: number, c: Extract<ClipPlan, { type: 'video' }>, src: Source, from: number, frames: number, f: Frame): Omit<Part, 'start' | 'fade'> {
-  const box = boxOf(c.fit, f, src), to = (m: Pick<Move, 'x' | 'y' | 'zoom'>) => rectOf(m, src, box), local = (s: number) => framesOf((s - from) / c.speed, f.fps), quiet = c.speed !== 1 && !c.keepSound;
+function filmed(clip: number, c: Extract<ClipPlan, { type: 'video' }>, src: Source, from: number, frames: number, f: Frame, top: Above): Omit<Part, 'start' | 'fade'> {
+  const box = boxOf(c.fit, f, src, c.window, top), to = (m: Pick<Move, 'x' | 'y' | 'zoom'>) => rectOf(m, src, box), local = (s: number) => framesOf((s - from) / c.speed, f.fps), quiet = c.speed !== 1 && !c.keepSound;
   // The first view holds from the beginning when it only says how things stand; a move that takes time begins where it says.
   const view = c.view[0] && c.view[0].over === 0 && c.view[0].at === 0 ? [{ ...c.view[0], at: from }, ...c.view.slice(1)] : c.view;
   return { clip, what: 'video', src, from, speed: c.speed, frames, box, fit: c.fit, spans: camera(view.map((m) => ({ at: local(m.at), over: framesOf(m.over, f.fps), to: to(m) })), to({ x: 0.5, y: 0.5, zoom: 1 }), frames), volume: src.hasSound && !quiet ? c.volume : 0 };
 }
-function still(clip: number, c: Extract<ClipPlan, { type: 'picture' }>, src: Source, frames: number, f: Frame): Omit<Part, 'start' | 'fade'> {
-  const box = boxOf(c.fit, f, src), to = (m: Partial<Move>) => rectOf({ x: 0.5, y: 0.5, zoom: 1, ...m }, src, box), slow = c.view.length ? undefined : PICTURE_MOVES[c.move];
+function still(clip: number, c: Extract<ClipPlan, { type: 'picture' }>, src: Source, frames: number, f: Frame, top: Above): Omit<Part, 'start' | 'fade'> {
+  const box = boxOf(c.fit, f, src, c.window, top), to = (m: Partial<Move>) => rectOf({ x: 0.5, y: 0.5, zoom: 1, ...m }, src, box), slow = c.view.length ? undefined : PICTURE_MOVES[c.move];
   const spans = slow ? camera([{ at: 0, over: frames, to: to(slow[1]) }], to(slow[0]), frames, true) : camera(c.view.map((m) => ({ at: framesOf(m.at, f.fps), over: framesOf(m.over, f.fps), to: to(m) })), to({}), frames); return { clip, what: 'still', src, from: 0, speed: 1, frames, box, fit: c.fit, spans, volume: 0 };
 }
 /** One call of ffmpeg: a stretch of one part in which the camera stands or makes one move. `over`: the part that comes in lies over it, and `done` frames of the change are behind us. */
