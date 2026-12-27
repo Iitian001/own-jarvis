@@ -353,10 +353,14 @@ pub fn focused(u: &Uia) -> Option<Item> { unsafe {
     u.0.ElementFromHandle(g.hwndFocus).and_then(|e| e.BuildUpdatedCache(&u.1)).ok().map(|e| item(e)).or(i)
 } }
 pub fn refetch(u: &Uia, i: &Item) -> Option<Item> { unsafe { i.el.0.BuildUpdatedCache(&u.1).ok().map(|e| item(e)) } }
-pub fn text(u: &Uia, i: &Item, max: i32) -> String { unsafe {
-    let _ = u; if i.password { return "(hidden)".into() }
-    i.el.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|p| p.DocumentRange()).and_then(|r| r.GetText(max)).map(|s| s.to_string())
-        .or_else(|_| i.el.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CurrentValue()).map(|s| s.to_string())).unwrap_or_default()
+pub fn text(u: &Uia, i: &Item, max: i32) -> String { read(u, i, max).unwrap_or_default() }
+/// What stands in a field right now. The address field of Edge answers the question for its text with nothing although an address stands there, and only its value tells it: so "nothing" counts only when the value does not say something else. None: it could not be read at all, and then nobody may call it empty.
+pub fn read(u: &Uia, i: &Item, max: i32) -> Option<String> { unsafe {
+    let _ = u; if i.password { return Some("(hidden)".into()) }
+    let t = i.el.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|p| p.DocumentRange()).and_then(|r| r.GetText(max)).ok().map(|s| s.to_string());
+    if t.as_ref().is_some_and(|s| !s.is_empty()) { return t }
+    let v = i.el.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CurrentValue()).ok().map(|s| s.to_string().chars().take(max.max(0) as usize).collect::<String>());
+    v.filter(|s| !s.is_empty() || t.is_none()).or(t)
 } }
 pub fn vstr(v: &VARIANT) -> Option<String> { unsafe {
     if v.Anonymous.Anonymous.vt == VT_BSTR { return Some(v.Anonymous.Anonymous.Anonymous.bstrVal.to_string().trim_end_matches('\0').to_string()) }

@@ -26,13 +26,13 @@ const PRESETS: Preset[] = [
   { id: 'ollama', label: 'Ollama (on this computer)', kind: 'openai-chat', url: 'http://127.0.0.1:11434/v1', key: 'optional', hint: 'Start Ollama first. It needs no key.' }, { id: 'lmstudio', label: 'LM Studio (on this computer)', kind: 'openai-chat', url: 'http://127.0.0.1:1234/v1', key: 'optional', hint: 'Turn on the local server in LM Studio first. It needs no key.' },
   { id: 'other', label: 'Something else', kind: 'openai-chat', url: '', key: 'optional', hint: 'Any service that says it is "OpenAI compatible".' },
 ];
-const ROLE = { fast: 'Quick answers and voice', smart: 'Typed chat and hard work', vision: 'Looking at pictures', swarm: 'Agents' };
+const ROLE = { fast: 'Voice and small things', quick: 'Everyday typed chat', smart: 'Making things: slides, texts, pictures', build: 'Blender and 3D', vision: 'Looking at pictures', swarm: 'Agents' };
 /** Which model answers quickly and which one does hard work. The list comes from the provider itself. */
 function Models({ p, models, saved }: { p: ProviderInfo; models: string[]; saved(): void }) {
   const [v, set] = useState(p.models), id = `m-${p.id}`; useEffect(() => set(p.models), [JSON.stringify(p.models)]); // eslint-disable-line
-  const dirty = (['fast', 'smart', 'vision', 'swarm'] as const).some((t) => (v[t] ?? '') !== (p.models[t] ?? ''));
+  const dirty = (['fast', 'quick', 'smart', 'build', 'vision', 'swarm'] as const).some((t) => (v[t] ?? '') !== (p.models[t] ?? ''));
   return <form className="models" onSubmit={(e) => { e.preventDefault(); void part('PATCH /api/providers/:id', { params: { id: p.id }, body: { models: v } }).then(() => { toast('Models saved.'); saved(); }, fail); }}><datalist id={id}>{models.map((m) => <option key={m} value={m} />)}</datalist>
-    {(['fast', 'smart', 'vision', 'swarm'] as const).map((t) => <label key={t}>{ROLE[t]}<input className="field mono" list={id} value={v[t] ?? ''} spellCheck={false} placeholder={t === 'vision' ? 'Same as hard work' : t === 'swarm' ? 'Same as quick answers' : models.length ? 'Choose or type a model' : 'Model name'} onChange={(e) => set({ ...v, [t]: e.target.value.trim() || undefined })} /></label>)}
+    {(['fast', 'quick', 'smart', 'build', 'vision', 'swarm'] as const).map((t) => <label key={t}>{ROLE[t]}<input className="field mono" list={id} value={v[t] ?? ''} spellCheck={false} placeholder={t === 'vision' ? 'Same as making things' : t === 'swarm' ? 'Same as small things' : t === 'quick' || t === 'build' ? 'Chosen by itself' : models.length ? 'Choose or type a model' : 'Model name'} onChange={(e) => set({ ...v, [t]: e.target.value.trim() || undefined })} /></label>)}
     <button className={dirty ? 'primary' : ''} disabled={!dirty}>Save models</button></form>;
 }
 const LAMP: Record<ProviderInfo['state'], [string, string]> = { ready: ['Ready', 'ok'], 'signed-out': ['Signed out', 'bad'], untested: ['Not tested', ''], error: ['Does not answer', 'bad'] };

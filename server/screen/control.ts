@@ -10,7 +10,7 @@ import { Desktop, isOwnPage, maybeDone, type Strip, type Tab, type Win } from '.
 import { extras, fields } from './extras.ts';
 import { findPlace } from './find.ts';
 import { programId } from './programs.ts';
-import { block, BROWSERS, chord, describe, fileName, goes, inFolder, gateAction, host, norm, OFFICE, offLimits, one, ownWords, review, theirs, type Policy } from './review.ts';
+import { block, BROWSERS, chord, describe, fileName, goes, inFolder, gateAction, host, norm, OFFICE, offLimits, one, ownWords, freely, review, theirs, type Policy } from './review.ts';
 import { Moved, OwnerMoved, Pressed, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
 
 const SETTINGS = /^(applicationframehost|systemsettings)\.exe$/i;
@@ -278,7 +278,7 @@ export class ScreenControl {
   /** One order in Blender, from the owner's own sentence. One step for the gate, and every key of it is watched over in server/blender/seat.ts. */
   async blend(o: Order, who: Who): Promise<string> {
     if (await this.clear(who.signal) === 'owner') throw new Moved(); if (this.opening) await this.arrived(who.signal, this.openWaitMs); this.cover = undefined; const t0 = performance.now(); let ok = false;
-    try { const say = await drive(o, who, { desktop: this.desktop, hands: this.hands, gate: this.x.gate, policy: { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port }, clear: (s) => this.clear(s), quiet: (s) => this.quiet(s), identify: (f) => this.identify(f), ttlMs: this.askMs, memory: this.bench, clip: this.clip, note: (run, text, ms, good) => { this.x.bus.emit({ type: 'screen.action', runId: run.id, text, ms: Math.round(ms), ok: good }); } }); ok = true; return say; }
+    try { const say = await drive(o, who, { desktop: this.desktop, hands: this.hands, gate: this.x.gate, policy: { ownerText: who.ownerText, by: 'owner' /* the keys come from our own fixed list, never from the model; drive() decides who may give the order */, ownPort: this.x.config.port }, clear: (s) => this.clear(s), quiet: (s) => this.quiet(s), identify: (f) => this.identify(f), ttlMs: this.askMs, memory: this.bench, clip: this.clip, note: (run, text, ms, good) => { this.x.bus.emit({ type: 'screen.action', runId: run.id, text, ms: Math.round(ms), ok: good }); } }); ok = true; return say; }
     finally { this.time('blender', who.by, performance.now() - t0, ok); }
   }
   /** Waits until what was just opened is really in front. False: it did not come. */
@@ -455,7 +455,7 @@ export class ScreenControl {
     if (await this.clear(signal) === 'owner') { this.cover = undefined; if (['press', 'type', 'keys', 'drag'].includes(s.do)) throw new Moved(); } // the others do not depend on what was seen before
     if (this.stale.has(run)) { if (['press', 'type', 'keys', 'drag'].includes(s.do)) throw new Replan('Other work used the screen in between, so I look again first.'); this.stale.delete(run); }
     if (lane === 'desktop' && ['press', 'type', 'keys', 'scroll', 'window', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); }
-    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run, ...(who.easel ? { easel: who.easel } : {}) };
+    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run, ...(who.easel ? { easel: who.easel } : {}), ...(who.picked ? { picked: true } : {}) };
     const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await this.known(s, lane, signal, fresh)); policy.marked = this.sel(f); policy.veiled = who.by === 'owner' && this.masked.has(Number(f.ticket.windowId)); this.whose(policy, await this.sheet(s, f, run, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
     let f = await fact().catch((e: unknown) => { this.cover = undefined; throw e; });
     // An editor Jarvis fetched still shows what was there before. Its first letter goes into a document that is Jarvis's own or new and empty, or nowhere. Asked again with the newest fact, at the last moment.
@@ -486,7 +486,7 @@ export class ScreenControl {
   /** Steps that need no new question, sent as one helper call with a look at the end. Stops at the first pause, approval or changed target. A half-done step is never retried. */
   async together(steps: Step[], who: Who): Promise<{ n: number; err?: Error }> {
     const lane: Lane = 'desktop', d = this.desktop, signal = who.signal, run = who.run, ready: { s: Step; f: Found; a: GateAction; p: Policy['paper'] }[] = [];
-    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run };
+    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run, ...(who.picked ? { picked: true } : {}) };
     if (await this.clear(signal) === 'owner') { this.cover = undefined; throw new Moved(); }
     if (this.stale.has(run)) throw new Replan('Other work used the screen in between, so I look again first.');
     for (const raw of steps) {
@@ -568,10 +568,9 @@ export class ScreenControl {
     }, { title: list.length < 7 && list.every((x) => /^(Tick|Untick|Choose) /.test(describe(x.s, x.f))) ? `${ticks(list.map((x) => describe(x.s, x.f)))}?` : `Do these ${list.length} steps in ${name.slice(0, 80)}?`, ttlMs: this.askMs, recheck: async () => { await this.back(lane, f0, signal); for (const x of list) { if (!('at' in x.s || ('into' in x.s && x.s.into)) && x !== list[0]) continue; x.f = await this.identify(await d.fact(x.s, signal, x === list[0])); } return make(); } });
     return true;
   }
-  /** The review, and the owner's own choice on top (setting `asks.few`): their own order needs no question where the review marked the step `free`. When a model picked the step: a button that could also be allowed for good (`trust`), in a desktop program; on a web page only one the owner called by its name, because a page can write its buttons to mislead a model. What the helper itself holds back is never let through here. */
+  /** The review, and the owner's own choice on top (setting `asks.few`, the rule is `freely` in review.ts). What the helper itself holds back is never let through here. */
   private view(s: Step, f: Found, p: Policy, run: RunHandle): Verdict {
-    const v = review(s, f, p); if (v.level !== 'ask' || v.kind !== 'unclear' || !v.free || f.mustAsk || !this.x.settings.get().asks.few || (run.origin !== 'owner' && run.origin !== 'voice')) return v;
-    const name = norm(f.name); return p.by === 'owner' || (v.trust && s.do === 'press' && s.count !== 2 && s.button !== 'right' && ((f.lane === 'desktop' && !f.url && !BROWSERS.test(f.app.replace(/\.exe$/i, ''))) || (/\p{L}{3}/u.test(name) && ownWords(p.ownerText, name)))) ? { level: 'go' } : v;
+    const v = review(s, f, p); return !f.mustAsk && this.x.settings.get().asks.few && (run.origin === 'owner' || run.origin === 'voice') && freely(v, s, f, p) ? { level: 'go' } : v;
   }
   private judge(s: Step, f: Found, p: Policy, run: RunHandle, covered = false, again = false): GateAction {
     if (f.disabled) throw new Replan(`"${f.name}" is switched off right now.`);

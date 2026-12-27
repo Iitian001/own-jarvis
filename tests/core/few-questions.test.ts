@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decide } from '../../server/core/gate.ts';
-import { review } from '../../server/screen/review.ts';
+import { freely, review } from '../../server/screen/review.ts';
 import { nothing, type Step } from '../../server/screen/types.ts';
 import { Settings, type ActionKind, type GateAction, type Labels, type SafetyState } from '../../shared/index.ts';
 
@@ -31,6 +31,17 @@ test('which buttons and keys are marked as free', () => {
   assert.equal(free(press, F('Submit answers', { submits: 'form' })), 'asks'); assert.equal(free({ do: 'press', at: { x: 5, y: 5 } } as Step, F('Dark mode')), 'asks');
   for (const k of ['ctrl+b', 'ctrl+shift+m', 'ctrl+p']) assert.equal(free({ do: 'keys', chord: k }, F('x')), 'free', k);
   for (const k of ['ctrl+w', 'ctrl+q', 'alt+f4', 'ctrl+d', 'ctrl+n', 'ctrl+enter', 'delete', 'win+r', 'e', '#', 'ctrl+shift+delete']) assert.equal(free({ do: 'keys', chord: k }, F('x')), 'asks', k);
+});
+const RISKY = ['Destroy', 'Purge', 'Terminate instance', 'Drop table', 'Flush', 'Kill', 'Forget this device', 'Factory defaults', 'Top up', 'Recharge now', 'Add funds', 'Tip creator', 'Redeem', 'Reserve now', 'Complete reservation', 'Rent now', 'Hire', 'Request a ride', 'Liquidate', 'Reorder', 'Notify everyone', 'Broadcast', 'Ping', 'Dial', 'Video chat', 'Answer', 'Make public', 'Push to production', 'Release', 'Reboot', 'Power off', 'Stop server', 'Trust this computer', 'Link device', 'Disarm', 'Open garage', 'Finish exam', 'End meeting for all'];
+test('words that pay, delete, reach other people or open something up are never marked as free', () => { for (const n of RISKY) assert.equal(free(press, F(n)), 'asks', n); });
+test('starting a new mail only opens an empty one: no question, whoever picked the button', () => { for (const by of ['owner', 'model'] as const) for (const n of ['New email', 'New mail', 'Compose', 'Write a new email']) assert.equal(review(press, F(n) as never, { ...P, by }).level, 'go', n); for (const n of ['Email everyone', 'Send new email', 'Forward email']) assert.equal(free(press, F(n)), 'asks', n); });
+test('a button the model picked: free in a program that only edits documents, in any other program only when the owner said its name', () => {
+  const by = (name: string, ownerText: string, o: object = {}, s = press, picked = false): boolean => { const f = F(name, { app: 'titan.exe', program: { path: 'C:\\Titan\\Titan.exe' }, ...o }) as never, p = { ownerText, by: 'model' as const, ownPort: 1, picked }; return freely(review(s, f, p), s, f, p); };
+  const office = { app: 'winword.exe', program: { path: 'C:\\Office\\WINWORD.EXE' } };
+  assert.ok(by('Insert table', 'make it nice', office)); assert.ok(by('Dark mode', 'click dark mode')); assert.ok(!by('Dark mode', 'finish this for me'), 'nobody said it, and no list of words is ever complete');
+  for (const n of [...RISKY, 'Zorble all', 'Escalate', 'Hand in']) assert.ok(!by(n, 'finish this for me'), n);
+  assert.ok(by('Rotate', 'photo ghumane wala button dabao', {}, press, true), 'the owner ordered this one press'); for (const n of RISKY) assert.ok(!by(n, 'press the big button', {}, press, true), n); assert.ok(!by('Rotate', 'press the big button', { app: 'chrome.exe' }, press, true));
+  assert.ok(!by('Dark mode', 'click dark mode', {}, { do: 'press', at: { ref: 'a' }, count: 2 } as Step)); assert.ok(!by('Insert table', 'make it nice', { app: 'chrome.exe', url: 'https://a.example/' }));
 });
 test('Excel: opening a cell and Enter in it are free for the owner, and only there', () => {
   const X = (o: object = {}) => ({ ...F('B5'), app: 'excel.exe', title: 'a - Excel', ...o }), edit = { role: 'edit', editable: true, automationId: 'CellEdit' };

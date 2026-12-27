@@ -9,7 +9,7 @@ import { lowestEffort, parseEfforts } from './effort.ts';
 import { quirkIn, step, type Quirk, type StepEvent, type StepRequest, type Wire, type WireKind } from './wire.ts';
 
 export const PLAN = 'chatgpt';
-export type Role = 'chat' | 'fast' | 'vision' | 'swarm';
+export type Role = 'chat' | 'quick' | 'build' | 'fast' | 'vision' | 'swarm';
 export type ModelInfo = { id: string; label: string; context?: number; vision?: boolean; efforts?: Effort[] };
 type Extra = { net?: NetClass; models?: ModelInfo[]; lastTest?: { at: number; ok: boolean; tools?: boolean; vision?: boolean; message: string } };
 type Row = { id: string; label: string; kind: ProviderKind; base_url: string | null; models: string; enabled: number; ord: number; state: string; note: string | null; created: number; extra: string };
@@ -26,7 +26,7 @@ const SMALL = /luna|mini|nano|flash|haiku|instant|small|lite|fast|\b[1-9]b\b/i, 
 
 /** First guesses from the provider's own list. The owner can change them. */
 export function guessModels(list: ModelInfo[]): ProviderModels {
-  const ok = list.map((m) => m.id).filter((m) => !NOT_CHAT.test(m)); const smart = ok.find((m) => BIG.test(m) && !SMALL.test(m)) ?? ok.find((m) => !SMALL.test(m)) ?? ok[0]; return { smart, fast: ok.find((m) => SMALL.test(m)) ?? smart };
+  const ok = list.map((m) => m.id).filter((m) => !NOT_CHAT.test(m)); const smart = ok.find((m) => BIG.test(m) && !SMALL.test(m)) ?? ok.find((m) => !SMALL.test(m)) ?? ok[0]; const quick = ok.find((m) => /\bterra\b/i.test(m)), build = ok.find((m) => /\bastra\b/i.test(m)); return { smart, fast: ok.find((m) => SMALL.test(m)) ?? smart, ...(quick ? { quick } : {}), ...(build ? { build } : {}) };
 }
 
 export class Providers {
@@ -120,7 +120,7 @@ export class Providers {
     const arr = (w.plan ? (((j as M).models ?? []) as M[]).filter((m) => m.visibility === 'list') : Array.isArray(j) ? j : ((j as M).data ?? (j as M).models ?? [])) as M[];
     const out = arr.map((m): ModelInfo => ({ id: String(m.slug ?? m.id ?? m.name).replace(/^models\//, ''), label: String(m.display_name ?? m.name ?? m.id ?? m.slug), context: m.max_input_tokens ?? m.context_length ?? m.context_window ?? m.max_context_length, vision: m.architecture?.input_modalities?.includes('image') ?? m.capabilities?.image_input?.supported, efforts: parseEfforts(m) })).filter((m) => m.id !== 'undefined').slice(0, 1000);
     const had = JSON.parse(r.models) as ProviderModels, ids = new Set(out.map((m) => m.id)), guess = guessModels(out); // a model the plan no longer has is replaced; the owner's own typing elsewhere is kept
-    const next = { ...had, smart: had.smart && (!w.plan || ids.has(had.smart)) ? had.smart : guess.smart, fast: had.fast && (!w.plan || ids.has(had.fast)) ? had.fast : guess.fast };
+    const next = { ...had, smart: had.smart && (!w.plan || ids.has(had.smart)) ? had.smart : guess.smart, fast: had.fast && (!w.plan || ids.has(had.fast)) ? had.fast : guess.fast }; for (const k of ['quick', 'build'] as const) if (w.plan && next[k] && !ids.has(next[k]!)) delete next[k];
     this.patch(id, { models: JSON.stringify(next), extra: JSON.stringify({ ...this.extra(r), models: out }) }); return out;
   }
 
@@ -129,7 +129,8 @@ export class Providers {
     const out: Route[] = [];
     for (const r of this.rows()) {
       if (!r.enabled || (r.kind === 'chatgpt-plan' && !this.signedIn())) continue; const m = JSON.parse(r.models) as ProviderModels, x = this.extra(r);
-      const model = role === 'chat' ? (m.smart ?? m.fast) : role === 'fast' ? (m.fast ?? m.smart) : role === 'vision' ? (m.vision ?? m.smart ?? m.fast) : (m.swarm ?? m.fast ?? m.smart); if (!model) continue;
+      const plan = r.kind === 'chatgpt-plan', own = plan ? { ...guessModels(x.models ?? []), ...m } : m; // the plan's list is known, so a sign-in from before has them too
+      const model = role === 'chat' ? (m.smart ?? m.fast) : role === 'quick' ? (own.quick ?? m.smart ?? m.fast) : role === 'build' ? (own.build ?? m.smart ?? m.fast) : role === 'fast' ? (m.fast ?? m.smart) : role === 'vision' ? (m.vision ?? m.smart ?? m.fast) : (m.swarm ?? m.fast ?? m.smart); if (!model) continue;
       const info = x.models?.find((y) => y.id === model); out.push({ provider: r.id, label: r.label, model, by: `${r.id}/${model}`, plan: r.kind === 'chatgpt-plan', local: x.net === 'loopback' || x.net === 'lan', context: info?.context, efforts: info?.efforts });
     }
     const now = this.now(), cold = (y: Route) => (this.trouble(y)?.until ?? 0) > now || (this.limits.get(y.provider)?.owner ?? 0) > now; if (!this.c.settings.get().brain.fallback) return out.slice(0, 1); out.sort((a, b) => Number(cold(a)) - Number(cold(b))); // the ones that just failed go last, but are still there

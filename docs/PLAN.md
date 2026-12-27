@@ -382,6 +382,25 @@ Node 24 and Git are enough for everything except `native/`. For Rust parts also:
 - [ ] Next in the cloud: `bosscorners` steps 2 and 3 (play and pause in a corner), then `boss` in one take; `office` from sentence 4 on, and faster; the website chains not begun; Rust: whose menu entry it is, sliders set directly, whether a box stands in a form.
 - [ ] On the laptop, with made-up files: sort + total + chart in Excel, a figure from Excel into Word (it may stand there without being bold, Jarvis says so), a house in Paint. Most likely faults and what Jarvis says then: no button for sorting, no Name Box, "I see no chart" although there is one, "I cannot find the paint pot", "The window for saving did not open".
 
+### Whole jobs given to Jarvis on the laptop, 27 Dec 2026. Branch `work/laptop-dec27`
+One order each, screen recorded, questions answered by a tester. Results opened and checked, not taken from what Jarvis said.
+- [x] Blender 5.2.2: Jarvis wrote its own script and started Blender with it: castle on an island, 310 things, 21 materials, camera flight, boat and flags move, `castle.blend` and a picture. 142 s, about 20 s of it Blender. It took three stopped rounds before: the way (start Blender with `--python`) had to be told
+- [x] PowerPoint: 8 slides with table, real chart, timeline, notes and transitions, then the show. 240 s
+- [ ] PowerPoint: the numbers and words of the chart are dark on dark, and Jarvis said it had checked every slide: it checks for overlap, not for contrast
+- [ ] **Paint: not finished** (orange sky and a sun, nothing saved). `screen_look` gives a picture only when asked for it or when the list of controls is thin; Paint has many buttons, so the model never saw the sheet. And a click on the sheet that worked ("cannot see whether it worked") ends the whole list of steps
+- [ ] `screen_task` answered twice "I can't control the laptop's screen in this chat"; that must count as failed, not as done
+- [ ] Blender: a click in its window cannot be confirmed (it shows Windows no controls), so Jarvis gives up; it should start Blender with its own script by itself
+- [ ] Jarvis stops early and says a question is still open although it was answered
+- [ ] The first picture after the helper starts is black (`cap.rs`, first frame of Desktop Duplication)
+- [ ] "Open Blender" on `main` did not find the program; on `work/w-blend` it does
+- [x] Fixed: pictures from Windows could not be read by `server/blender/jpeg.ts` (size comes before the tables), `tests/blender/jpeg.test.ts`
+- [x] Fixed: a field whose text is empty is read by its value (Edge's address field); unreadable is now an error, not "empty". Helper rebuilt on the laptop
+- [ ] Try again live: "open YouTube" in an incognito window (it failed because of that field)
+- [x] Fixed: `npm run update` hung when git asked a question
+- [x] Stricter: a button the model picked in a desktop program asks, except in the known Office, Paint and Notepad windows; "New email" is free
+- [x] Each kind of work has its own ChatGPT model (`server/brain/which.ts`): everyday typed chat Terra, voice and small things Luna, making things Sol, Blender and 3D Astra; "go on" stays with the model that did the work; changeable in Settings, Accounts. Before, everything typed went to Sol
+- [ ] Half done, not tried: `blender_build` (`server/blender/build.ts`), a tool that builds a scene from a list of shapes. Decide whether it is still wanted now that Jarvis writes its own script
+
 ### Facts about the real Windows programs. Branch `work/w-facts`
 Read from Microsoft, NVDA, PowerToys and drivers that were tested on real Windows 11; facts, sources and what only the laptop can show: `docs/research/windows-apps.md`. All of it on the pretend desk only.
 - [x] Paint: the sheet is found by its id `image` at a point in the window (our list of controls leaves it out), the tools are clicked with the mouse (UI Automation says "done" there and does nothing), a lost first click is given once more, a small Paint is made large first

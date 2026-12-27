@@ -24,7 +24,7 @@ export const WINDOW_DO = ['min', 'max', 'restore', 'close', 'desktop', 'left', '
 export type WindowDo = (typeof WINDOW_DO)[number];
 /** Who wrote the step. Decided by code: grammar rules = owner, plan lines = model, saved lines = macro. */
 export type By = 'owner' | 'model' | 'macro';
-export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSignal; /** The steps that are planned after this one, so one question can cover all of them. */ ahead?: () => Promise<Step[]>; easel?: Easel; /** A menu closes when the owner clicks "Allow" somewhere else. This opens it again and gives the ref of the same entry; the yes still fits only what it was given for. */ again?: () => Promise<string> };
+export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSignal; /** The owner's sentence ordered one button press, and the picker only found which button is meant. Set by our own picker, never for a model that works on its own. */ picked?: boolean; /** The steps that are planned after this one, so one question can cover all of them. */ ahead?: () => Promise<Step[]>; easel?: Easel; /** A menu closes when the owner clicks "Allow" somewhere else. This opens it again and gives the ref of the same entry; the yes still fits only what it was given for. */ again?: () => Promise<string> };
 
 /**
  * Which program a window really belongs to, read by the helper from the running process, never from the title.

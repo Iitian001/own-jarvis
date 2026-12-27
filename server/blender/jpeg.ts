@@ -4,7 +4,7 @@ const ZIG = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26,
 /** cos((2x+1)·u·π/16), with the factor each row of the transform wants. */
 const COS = new Float32Array(64); for (let u = 0; u < 8; u++) for (let x = 0; x < 8; x++) COS[u * 8 + x] = Math.cos(((2 * x + 1) * u * Math.PI) / 16) * (u ? 0.5 : Math.SQRT1_2 / 2);
 type Huff = Int32Array; // 16 bits of what comes next -> (length << 8) | value, 0 = no such code
-type Part = { id: number; h: number; v: number; q: Int32Array; dc: Huff; ac: Huff; last: number; w: number; out: Uint8Array };
+type Part = { id: number; h: number; v: number; /** the number of its table */ tq: number; q: Int32Array; dc: Huff; ac: Huff; last: number; w: number; out: Uint8Array };
 
 const table = (counts: Uint8Array, vals: Uint8Array): Huff => {
   const t = new Int32Array(65536); let code = 0, k = 0;
@@ -20,9 +20,9 @@ export function readJpeg(b: Uint8Array): Pic {
     while (b[p] === 0xff && b[p + 1] === 0xff) p++; if (b[p] !== 0xff) bad('broken'); const m = b[p + 1]!, n = (b[p + 2]! << 8) | b[p + 3]!, s = p + 4, end = p + 2 + n; if (m === 0xd9 || end > b.length) bad('it ends too early');
     if (m === 0xdb) for (let i = s; i < end; ) { const x = b[i++]!, wide = x >> 4, q = new Int32Array(64); for (let k = 0; k < 64; k++) { q[ZIG[k]!] = wide ? (b[i]! << 8) | b[i + 1]! : b[i]!; i += wide ? 2 : 1; } qt[x & 15] = q; }
     else if (m === 0xc4) for (let i = s; i < end; ) { const x = b[i++]!, c = b.subarray(i, i + 16), sum = c.reduce((a, v) => a + v, 0); (x >> 4 ? ac : dc)[x & 15] = table(c, b.subarray(i + 16, i + 16 + sum)); i += 16 + sum; }
-    else if (m === 0xc0 || m === 0xc1) { h = (b[s + 1]! << 8) | b[s + 2]!; w = (b[s + 3]! << 8) | b[s + 4]!; if (!w || !h || w * h > 64e6) bad('its size makes no sense'); parts = Array.from({ length: b[s + 5]! }, (_, i) => { const o = s + 6 + i * 3; return { id: b[o]!, h: b[o + 1]! >> 4, v: b[o + 1]! & 15, q: qt[b[o + 2]!]!, dc: undefined as never, ac: undefined as never, last: 0, w: 0, out: undefined as never }; }); }
+    else if (m === 0xc0 || m === 0xc1) { h = (b[s + 1]! << 8) | b[s + 2]!; w = (b[s + 3]! << 8) | b[s + 4]!; if (!w || !h || w * h > 64e6) bad('its size makes no sense'); parts = Array.from({ length: b[s + 5]! }, (_, i) => { const o = s + 6 + i * 3; return { id: b[o]!, h: b[o + 1]! >> 4, v: b[o + 1]! & 15, tq: b[o + 2]!, q: undefined as never, dc: undefined as never, ac: undefined as never, last: 0, w: 0, out: undefined as never }; }); }
     else if (m === 0xdd) every = (b[s]! << 8) | b[s + 1]!;
-    else if (m === 0xc2) bad('a kind I do not read'); else if (m === 0xda) { for (let i = 0; i < b[s]!; i++) { const c = parts.find((x) => x.id === b[s + 1 + i * 2]), t = b[s + 2 + i * 2]!; if (!c) return bad('broken'); c.dc = dc[t >> 4]!; c.ac = ac[t & 15]!; } p = end; break; }
+    else if (m === 0xc2) bad('a kind I do not read'); else if (m === 0xda) { for (let i = 0; i < b[s]!; i++) { const c = parts.find((x) => x.id === b[s + 1 + i * 2]), t = b[s + 2 + i * 2]!; if (!c) return bad('broken'); c.q = qt[c.tq]!; /* only now: the Windows helper writes the tables after the size */ c.dc = dc[t >> 4]!; c.ac = ac[t & 15]!; } p = end; break; }
     p = end;
   }
   if (!parts.length || parts.some((c) => !c.q || !c.dc || !c.ac)) bad('something is missing');

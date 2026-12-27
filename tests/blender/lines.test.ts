@@ -22,7 +22,7 @@ test('a value nobody asked for, an unknown line, and a wrong number are refused'
   let n = 0; const sly = { t: 'colour', get colour() { return n++ ? "red');import os#" : 'red'; } } as unknown as Line; assert.ok(!render(sly, ID).includes('import')); // looked at once, used as it was then
 });
 test('no line touches files, the network, the system or the settings, and none deletes, saves, opens or quits', () => {
-  const more: Line[] = [...Object.keys(SHAPE).map((shape): Line => ({ ...(ALL[1] as Extract<Line, { t: 'add' }>), shape })), ...Object.keys(HEX).map((colour): Line => ({ t: 'colour', colour })), ...Object.keys(SURFACE).map((surface): Line => ({ t: 'surface', surface }))];
+  const more: Line[] = [...Object.keys(SHAPE).map((shape): Line => ({ ...(ALL.find((l) => l.t === 'add') as Extract<Line, { t: 'add' }>), shape })), ...Object.keys(HEX).map((colour): Line => ({ t: 'colour', colour })), ...Object.keys(SURFACE).map((surface): Line => ({ t: 'surface', surface }))];
   for (const l of [...ALL, ...more]) { const s = render(l, ID); assert.ok(!/import|__|open\(|exec|eval|\bos\b|\bsys\b|socket|\.wm\.|delete|remove|save_|load_|quit|preferences|addon|filepath=|\n/.test(s), l.t); assert.equal(render(l, ID), s, 'same values, same text'); assert.ok(told(l).length > 3); assert.ok(new Set([...s.matchAll(/bpy\.ops\.([a-z_]+\.[a-z_]+)/g)].map((m) => m[1])).size <= 9); }
   const ops = new Set([...ALL, ...more].flatMap((l) => [...render(l, ID).matchAll(/bpy\.ops\.([a-z_]+\.[a-z_]+)/g)].map((m) => m[1]!))); for (const o of ops) assert.match(o, /^(object\.(mode_set|modifier_apply|light_add|join)|mesh\.(primitive_\w+_add|select_mode|select_all|extrude_region_shrink_fatten|inset|bevel|subdivide)|rigidbody\.object_add|render\.render|ed\.undo_push)$/);
 });

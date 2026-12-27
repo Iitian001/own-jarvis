@@ -38,7 +38,7 @@ const MAIN = / - Blender( \d|$)|^Blender( \d[\d.]*)?( LTS)?$/, SIDE = /^Blender 
 
 const FULL = 'Your clipboard holds a picture or files. I need it for a moment for this step in Blender and could not put them back. Copy some text first, then say it again.';
 export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
-  if (who.by !== 'owner') throw new Refused('block', 'Only you can give orders in Blender like this.');
+  if (who.by !== 'owner' && !ours(o, who.by)) throw new Refused('block', 'Only you can give orders in Blender like this.');
   // The console needs the clipboard for a moment. A picture or files in it could not be put back: then the way with the hand, if this order has one.
   let code = o.moves.some((m) => m.do === 'line'); if (code && (await rig.clip.read()) === undefined) { if (o.moves.some((m) => m.do === 'line' && !m.hand)) throw new Refused('now', FULL); o = { ...o, moves: o.moves.flatMap((m) => (m.do === 'line' ? m.hand! : [m])) }; code = false; }
   const { run, signal } = who, { desktop: d } = rig, wins = async (): Promise<{ front: number; windows: Win[] }> => (await d.windows()) as unknown as { front: number; windows: Win[] };

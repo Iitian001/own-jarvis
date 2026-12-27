@@ -61,7 +61,7 @@ export class Job {
   /** The steps after the running one, as far as they are single steps in the same place. */ private ahead?: () => Promise<Step[]>;
   private desk: DeskChat; private office: Office;
   constructor(d: Deps, o: { run: RunHandle; text: string; ownerText?: string; signal: AbortSignal; lane?: Lane }) { this.d = d; this.run = o.run; this.text = o.text; this.ownerText = o.ownerText ?? o.text; this.signal = o.signal; this.lane = o.lane ?? 'desktop'; const who = (by: By) => ({ run: this.run, by, ownerText: this.ownerText, signal: this.signal }); this.web = new Web({ control: d.control, site: (id) => d.own?.site(id), who }); this.desk = new DeskChat({ control: d.control, who, prefer: d.prefer }); this.office = new Office({ control: d.control, who }); }
-  private who(by: By): Who { return { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.ahead ? { ahead: this.ahead } : {}) }; }
+  private who(by: By): Who { return { run: this.run, by, ownerText: this.ownerText, signal: this.signal, ...(this.picked ? { picked: true } : {}), ...(this.ahead ? { ahead: this.ahead } : {}) }; }
   /** Pressing and typing wait until it is sure that the asked-for page is in front. Said once: whoever plans anew sees the screen. */
   private sure(s: Step): void { const doubt = this.doubt; this.doubt = undefined; if (doubt && ['press', 'type', 'keys', 'scroll', 'drag'].includes(s.do)) throw new Replan(`Not finished: ${doubt}`); }
   private async step(s: Step, by: By): Promise<unknown> {
@@ -163,7 +163,8 @@ export class Job {
   }
 
   /** Steps that a picker chose for a sentence (server/pick): judged like steps a model planned. */
-  async modelActions(acts: Act[]): Promise<undefined> { for (const a of acts) { this.signal.throwIfAborted(); await this.act(a, 'model'); } return undefined; }
+  private picked = false;
+  async modelActions(acts: Act[]): Promise<undefined> { this.picked = acts.length === 1 && acts[0]!.do === 'press'; try { for (const a of acts) { this.signal.throwIfAborted(); await this.act(a, 'model'); } } finally { this.picked = false; } return undefined; }
 
   async act(a: Act, by: By): Promise<void> {
     this.signal.throwIfAborted();

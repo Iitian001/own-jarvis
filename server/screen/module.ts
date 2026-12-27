@@ -1,3 +1,4 @@
+import { scene, SceneInput } from '../blender/build.ts';
 import type { Clip } from '../blender/seat.ts';
 import path from 'node:path';
 import * as z from 'zod';
@@ -131,6 +132,12 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
           }
           const head = `${done.length} of ${a.steps.length} steps done. ${note}`.trim(); return l ? show(l, head) : (note || head);
         }),
+      }));
+      ctx.tools.register(defineTool({
+        name: 'blender_build', title: 'Build a scene in Blender', core: true, description: 'Build a whole 3D scene in Blender in ONE call: think it out first, then give all parts at once. Always use this for making things in Blender, never keys or the Python console. Blender must be open: if it is not, open the app "Blender" with screen_do first. Every thing is put together from simple parts, so use many: a car is a body, a cabin, windows, four wheels and lamps. Parts that stand on each other must touch; the front of the scene looks to -y.',
+        input: SceneInput, risk: 1, kind: 'local', reversible: true, timeoutMs: 15 * 60_000, available,
+        preview: (a) => `Build in Blender: ${a.title}`,
+        run: (a, t) => task(t, 'Building in Blender', async (w) => { try { return await c.blend(scene(a), w); } catch (e) { if (e instanceof Refused || e instanceof Replan || e instanceof OwnerMoved) return `Not finished: ${e.message}`; throw e; } }),
       }));
       /** Wait for the screen to become quiet, so the next look is not of a half-drawn page. */
       const settle = async (signal: AbortSignal, l: Lane, was?: { front: number; gen?: number }, idle = 700): Promise<void> => {

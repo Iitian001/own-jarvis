@@ -43,7 +43,7 @@ export function remove() {
   console.log(`Removed: the program, its window data, the Start menu entry and "start with Windows".\nYour chats, memory and settings are still in ${dataFolder()}. "npm run app" sets the program up again.`); return 0;
 }
 async function update() { // closed first: Windows cannot replace packages that are in use
-  const go = (cmd) => { console.log(`> ${cmd}`); return spawnSync(cmd, { cwd: root, stdio: 'inherit', shell: true }).status === 0; }; quit(); if (await inTerminal()) throw new Plain('Jarvis still runs in a terminal. Press Ctrl+C there first, then run this again.');
+  /* no keyboard for the commands: OneDrive marks folders read-only, and then git asks 'Should I try again? (y/n)' and waits for ever, with Jarvis closed */ const go = (cmd) => { console.log(`> ${cmd}`); return spawnSync(cmd, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'], shell: true }).status === 0; }; quit(); if (await inTerminal()) throw new Plain('Jarvis still runs in a terminal. Press Ctrl+C there first, then run this again.');
   // An older "npm install" can have rewritten this one file, and then git refuses to pull. It is made by the computer, never by the owner.
   go('git checkout -- package-lock.json'); const ok = go('git pull --ff-only') && go('npm install --no-audit --no-fund'); if (!ok) console.error('The update did not work completely. The message above says why. I open Jarvis as it is now.');
   const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { cwd: root, stdio: 'inherit' }).status ?? 1; return ok ? r : 1; // the new version of this file
