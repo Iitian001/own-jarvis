@@ -281,7 +281,7 @@ export class Swarm implements SwarmService {
               const r = await this.work(l, id, run, room, seen, { instructions: t.how ?? say.scout(today(), t.reach), input: t.input ?? `TASK: ${t.task}`, tier: 'fast', maxSteps: 14, schema: schemaOf(Findings), private: t.reach === 'laptop' });
               if (r.status === 'failed') throw Object.assign(new Error(r.error ?? 'The model stopped with an error.'), { kind: r.kind });
               f = readJson(Findings, r.text); bad = r.status === 'done' ? 'its answer was not in the right form' : 'it ran out of budget'; if (!f && r.text.trim()) seen.push({ tool: 'own notes', text: r.text }); break;
-            } catch (e) { if (run.signal.aborted) break; if (isLimit(e)) throw this.limit(e); if (go === 2 || cannotRetry(e)) throw e; await until(run.signal, new Promise((r) => setTimeout(r, 1200))); }
+            } catch (e) { if (run.signal.aborted) break; if (isLimit(e)) throw this.limit(e); if (go === 2 || cannotRetry(e)) throw this.gone(e); await until(run.signal, new Promise((r) => setTimeout(r, 1200))); }
           }
         } finally { clearTimeout(timer); room.close(); }
         l.root.signal.throwIfAborted();
@@ -367,7 +367,7 @@ export class Swarm implements SwarmService {
         const r = await this.slots.run(limit, () => until(limit, this.c.services.get('brain').complete({ system: o.system, input, tier: o.tier, schema: o.schema, maxTokens: o.max, signal: limit, helper: true, private: o.private ?? l.root.labels.private, background: BACKGROUND_ORIGINS.has(l.setup.origin) || undefined, onText: (d) => { est += d.length / 3.5; room.seen(est); this.tokens(l, id, start + room.used); o.onText?.(d); } })));
         const u = cost(r.usage); room.close(u > 0 ? u : est); this.tokens(l, id, start + room.used); const who = this.c.services.tryGet('providers')?.list().find((p) => p.id === r.providerId)?.label; if (who) this.model(id, who); return r;
       } catch (e) {
-        room.close(est); signal.throwIfAborted(); if (isLimit(e)) throw this.limit(e); if (go >= 2 || cannotRetry(e)) throw e; await until(signal, new Promise((r) => setTimeout(r, 1200)));
+        room.close(est); signal.throwIfAborted(); if (isLimit(e)) throw this.limit(e); if (go >= 2 || cannotRetry(e)) throw this.gone(e); await until(signal, new Promise((r) => setTimeout(r, 1200)));
       }
     }
   }
@@ -377,6 +377,8 @@ export class Swarm implements SwarmService {
     if (!v) throw new Error('The model did not give an answer in the right form.'); return v as Out<S>;
   }
   private limit(e: unknown): Pause { return Object.assign(new Pause(/^(plan-limit|quota)$/.test(kindOf(e)) && /limit|credit/i.test(errorText(e)) ? `${errorText(e)} This mission goes on where it stopped when you press Continue.` : `The model's usage limit is reached (${cut(errorText(e), 140)}). Continue when it is available again.`), { full: true }); }
+  /** No connection is no reason to throw a mission away: what is done is saved, and it goes on from there. */
+  private gone(e: unknown): unknown { return kindOf(e) === 'network' ? new Pause(`The model could not be reached (${cut(errorText(e), 200)}). This mission goes on where it stopped when you press Continue.`) : e; }
   /** Complete text of a tool result, also when the model got a shortened one. */
   private whole(r: ToolResult, run: RunHandle): string {
     const t = textOf(r), id = t.match(/Use read_artifact with id "([\w-]{8,40})"/)?.[1], a = id ? this.c.artifacts.info(id) : undefined;

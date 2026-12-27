@@ -7,7 +7,7 @@ import { safeStream } from '../tools/net.ts';
 import type { Kind } from './sources.ts';
 import { closedSay, closedSite } from './words.ts';
 
-export const LIMIT = { picture: 25e6, video: 150e6, time: { picture: 90_000, video: 300_000 }, /** stays free on the disk */ spare: 1e9 };
+export const LIMIT = { picture: 25e6, video: 150e6, /** in all; 20 seconds without a byte end one try long before */ time: { picture: 240_000, video: 600_000 }, /** stays free on the disk */ spare: 1e9 };
 /** What it really is, whatever its name or the site says. Only these; SVG, web pages, programs and everything unknown: undefined. */
 export function sniff(b: Buffer): { kind: Kind; ext: string } | undefined {
   const s = b.toString('latin1', 0, 4096), at = (n: number, x: string): boolean => s.startsWith(x, n);
@@ -27,9 +27,20 @@ export type Opts = { kind?: Kind; name: string; dir(kind: Kind): string; signal:
 export async function save(url: string, o: Opts): Promise<Saved> {
   const quick = new AbortController(), signal = AbortSignal.any([o.signal, quick.signal]); let clock = setTimeout(() => quick.abort(new Error('It took too long.')), LIMIT.time[o.kind ?? 'picture']); let tmp = '', out: fs.promises.FileHandle | undefined, body: import('node:http').IncomingMessage | undefined;
   try {
-    const r = await safeStream(url, { signal, lookup: o.lookup, headers: o.headers, see: (u) => { const no = closedSite(u.hostname); if (no) throw new Error(closedSay(no)); } }); body = r.body; body.on('error', () => {});
+    const see = (u: URL): void => { const no = closedSite(u.hostname); if (no) throw new Error(closedSay(no)); }, r = await safeStream(url, { signal, lookup: o.lookup, headers: o.headers, see }); body = r.body; body.on('error', () => {});
     if (r.status !== 200) throw new Error(r.status === 404 || r.status === 410 ? 'There is no file at that address any more.' : r.status === 401 || r.status === 403 ? 'That site does not give this file to me.' : r.status === 429 || r.status === 503 ? 'That site is busy and asks me to come back later.' : `The site answered ${r.status}.`);
     if (body.headers['content-encoding'] && body.headers['content-encoding'] !== 'identity') throw new Error('The site sent the file packed, so I cannot check it.');
+    // The connection breaks off: it goes on where it stopped, but only when the site proves that it is still the same file.
+    const sign = [r.body.headers.etag].find((x) => x && !x.startsWith('W/')) ?? r.body.headers['last-modified'];
+    const parts = async function* (): AsyncGenerator<Buffer> {
+      for (let tries = 0; ; tries++) {
+        try { if (!body) throw new Error('cut'); for await (const c of body as AsyncIterable<Buffer>) yield c; if (r.length === undefined || !what || n >= r.length) return; throw new Error('cut'); } catch (e) {
+          if (signal.aborted || !what || !sign || r.length === undefined || n >= r.length || tries >= 4) throw signal.aborted ? e : new Error(r.length !== undefined && n < r.length ? 'The connection broke off, so the file did not arrive completely.' : 'The connection broke off.', { cause: e });
+          body?.destroy(); await new Promise((ok) => setTimeout(ok, 500 * (tries + 1))); signal.throwIfAborted(); const go = await safeStream(r.url, { signal, lookup: o.lookup, headers: { ...o.headers, range: `bytes=${n}-`, 'if-range': sign }, see }).catch((x: unknown) => { if (signal.aborted) throw x; return undefined; }); if (!go) { body = undefined; continue; }
+          body = go.body; body.on('error', () => {}); if (go.status !== 206 || !new RegExp(`^bytes ${n}-\\d+/${r.length}$`).test(String(body.headers['content-range'] ?? ''))) throw new Error('The connection broke off, so the file did not arrive completely.', { cause: e });
+        }
+      }
+    };
     let head: Buffer = Buffer.alloc(0), what: ReturnType<typeof sniff>, n = 0, max = 0, dir = '';
     const begin = async (): Promise<void> => {
       what = sniff(head); if (!what) throw new Error(/^\s*(?:<!doctype html|<html|<\?xml|<svg|<head|<script)/i.test(head.toString('latin1', 0, 500)) ? 'That address is a page, not a picture or a video. Give me the address of the file itself.' : 'That is not a picture or a video that I know, so I did not keep it.');
@@ -39,7 +50,7 @@ export async function save(url: string, o: Opts): Promise<Saved> {
       tmp = path.join(dir, `.jarvis-${randomUUID().slice(0, 8)}.part`); out = await fs.promises.open(tmp, 'wx'); await write(head);
     };
     const write = async (c: Buffer): Promise<void> => { signal.throwIfAborted(); n += c.length; if (n > max) throw new Error(`That file is larger than ${mb(max)}, so I stopped.`); for (let i = 0; i < c.length; ) i += (await out!.write(c, i)).bytesWritten; o.tick?.(n, r.length); };
-    for await (const c of body as AsyncIterable<Buffer>) { signal.throwIfAborted(); if (what) await write(c); else { head = Buffer.concat([head, c]); if (head.length >= 4096) await begin(); } }
+    for await (const c of parts()) { signal.throwIfAborted(); if (what) await write(c); else { head = Buffer.concat([head, c]); if (head.length >= 4096) await begin(); } }
     signal.throwIfAborted(); if (!what) { if (!head.length) throw new Error('The file is empty.'); await begin(); } if (r.length !== undefined && n !== r.length) throw new Error('The file did not arrive completely.');
     await out!.close(); out = undefined;
     // Windows then knows, as with a browser, that this file came from outside.

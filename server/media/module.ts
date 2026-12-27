@@ -67,7 +67,7 @@ export const mediaModule = (fake: Fake = {}) => defineModule({
       undo: async (d) => bin((d as { files: { path: string; bytes: number }[] }).files),
     }));
     ctx.tools.register(defineTool({
-      name: 'download_page_picture', title: 'Download a picture from a page', risk: 1, kind: 'write', reversible: true, timeoutMs: 120_000, flow: { egress: true, persists: true }, target: (a) => ({ url: a.page }),
+      name: 'download_page_picture', title: 'Download a picture from a page', risk: 1, kind: 'write', reversible: true, timeoutMs: 270_000, flow: { egress: true, persists: true }, target: (a) => ({ url: a.page }),
       description: 'Save one picture of a public web page into Pictures/Jarvis. Give the address of the page and the name of the picture as the screen shows it (its text for people who cannot see it).',
       input: z.object({ page: z.string().max(3000), picture: z.string().trim().min(1).max(300), nth: z.number().int().min(0).max(50).default(0), name: z.string().trim().min(1).max(80).optional() }),
       // "Download this picture and call it lake": the whole sentence is about this one picture, with this name.

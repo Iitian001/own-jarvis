@@ -3,6 +3,8 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
+import { netWords } from '../../scripts/way.mjs';
+import { wayTo } from '../core/way.ts';
 
 /** Everything that is not the open internet: this laptop, the home network, cloud metadata, test ranges. */
 const closed = new net.BlockList();
@@ -39,12 +41,25 @@ export function checkUrl(s: string | URL, from?: URL): URL {
   const h = u.hostname.replace(/^\[|\]$/g, ''); if (net.isIP(h) ? !isPublic(h) : HOME.test(h)) throw new Error('That address points inside your own network, so I did not open it.');
   return u;
 }
+/** What went wrong between here and one site, in words. One site can be gone while the internet is fine, so it is never "there is no internet". */
+const SIGN = 'If this network wants a sign-in, open any page in your browser and sign in there.';
+function plain(e: unknown, host: string): Error {
+  const c = String((e as { code?: unknown })?.code ?? ''), m = /ENOTFOUND|EAI_|ENETUNREACH|ENETDOWN|EHOSTUNREACH/.test(c) ? `I cannot reach ${host}. The address is wrong, or there is no internet.` : /CERT|SELF_SIGNED|UNABLE_TO|ERR_TLS|ERR_SSL|EPROTO|DEPTH_ZERO/.test(c) ? `${host} could not prove who it is, so I did not open it. ${SIGN}` : /ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|ECONNABORTED/.test(c) ? `The connection to ${host} broke off.` : '';
+  return m ? new Error(m, { cause: e }) : (e as Error);
+}
+/** The next address of a redirect. A hotel or college network sends every page to its own sign-in page at home. */
+const hop = (to: string, u: URL): URL => { try { return checkUrl(to, u); } catch (e) { throw new Error(/inside your own network/.test(String(e)) ? `${u.hostname} sent me to an address that points inside your own network, so I did not open it. ${SIGN}` : (e as Error).message); } };
 export type Page = { url: string; status: number; type: string; body: Buffer };
 const UA = 'Mozilla/5.0 (compatible; JarvisPersonal/0.1)';
 
-function once(u: URL, signal: AbortSignal, max: number, headers: Record<string, string>, test?: { lookup: net.LookupFunction }): Promise<Page & { next?: string }> {
-  return new Promise((ok, no) => {
-    const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: test?.lookup ?? lookup, signal, agent: false, headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'en;q=0.9,*;q=0.5', 'accept-encoding': 'gzip, deflate, br', ...headers } }, (r) => {
+/** Through the proxy of this network, when it has one. The proxy looks the name up itself, so an address without encryption is looked up here first: nobody may reach the inside of a network that way. With https the certificate proves the server. */
+async function agentFor(u: URL, look: net.LookupFunction): Promise<http.Agent | false> {
+  const way = wayTo(u); if (!way.proxyEnv) return false; if (u.protocol === 'https:') return new https.Agent(way as https.AgentOptions);
+  await new Promise<void>((ok, no) => look(u.hostname, { all: true }, (e) => (e ? no(e) : ok()))); return new http.Agent(way as http.AgentOptions);
+}
+async function once(u: URL, signal: AbortSignal, max: number, headers: Record<string, string>, test?: { lookup: net.LookupFunction }): Promise<Page & { next?: string }> {
+  const agent = await agentFor(u, test?.lookup ?? lookup); return new Promise((ok, no) => {
+    const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: test?.lookup ?? lookup, signal, agent, headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'accept-language': 'en;q=0.9,*;q=0.5', 'accept-encoding': 'gzip, deflate, br', ...headers } }, (r) => {
       const status = r.statusCode ?? 0, type = r.headers['content-type'] ?? '';
       if ([301, 302, 303, 307, 308].includes(status) && r.headers.location) { r.destroy(); return ok({ url: u.href, status, type, body: Buffer.alloc(0), next: r.headers.location }); }
       const parts: Buffer[] = []; let n = 0;
@@ -58,16 +73,16 @@ function once(u: URL, signal: AbortSignal, max: number, headers: Record<string, 
 /** Reads one public address. Each redirect is checked again. Private and local addresses are refused. */
 export async function safeGet(url: string, o: { signal: AbortSignal; max?: number; headers?: Record<string, string>; /** The address itself is a secret, so it never travels unencrypted. */ secure?: boolean; /** tests only */ lookup?: net.LookupFunction }): Promise<Page> {
   const safe = (x: URL): URL => { if (o.secure && x.protocol !== 'https:') throw new Error('That server sent me to an address without encryption, so I stopped.'); return x; }; let u = safe(checkUrl(url));
-  for (let i = 0; i < 6; i++) { const r = await once(u, o.signal, o.max ?? 5_000_000, o.headers ?? {}, o.lookup && { lookup: o.lookup }); if (!r.next) return r; u = safe(checkUrl(r.next, u)); }
+  for (let i = 0; i < 6; i++) { const r = await once(u, o.signal, o.max ?? 5_000_000, o.headers ?? {}, o.lookup && { lookup: o.lookup }).catch((e: unknown) => { throw plain(e, u.hostname); }); if (!r.next) return r; u = safe(hop(r.next, u)); }
   throw new Error('That site keeps sending me to another address.');
 }
 /** The start of an answer from one public address; the rest comes as a stream. For downloads: the same checks as safeGet, also after each redirect, and `see` may refuse an address too. */
 export async function safeStream(url: string, o: { signal: AbortSignal; headers?: Record<string, string>; see?(u: URL): void; /** tests only */ lookup?: net.LookupFunction }): Promise<{ url: string; status: number; type: string; length?: number; body: http.IncomingMessage }> {
   let u = checkUrl(url);
   for (let i = 0; i < 6; i++) {
-    o.see?.(u); const r = await new Promise<http.IncomingMessage>((ok, no) => { const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: o.lookup ?? lookup, signal: o.signal, agent: false, headers: { 'user-agent': UA, accept: '*/*', 'accept-encoding': 'identity', ...o.headers } }, ok); q.setTimeout(20_000, () => q.destroy(new Error('That site did not answer in time.'))); q.on('error', no); });
+    o.see?.(u); const agent = await agentFor(u, o.lookup ?? lookup).catch((e: unknown) => { throw plain(e, u.hostname); }); const r = await new Promise<http.IncomingMessage>((ok, no) => { const q = (u.protocol === 'https:' ? https : http).get(u, { lookup: o.lookup ?? lookup, signal: o.signal, agent, headers: { 'user-agent': UA, accept: '*/*', 'accept-encoding': 'identity', ...o.headers } }, ok); q.setTimeout(20_000, () => q.destroy(new Error('That site did not answer in time.'))); q.on('error', (e) => no(plain(e, u.hostname))); });
     const status = r.statusCode ?? 0, to = r.headers.location; if (![301, 302, 303, 307, 308].includes(status) || !to) { const n = Number(r.headers['content-length']); return { url: u.href, status, type: r.headers['content-type'] ?? '', ...(r.headers['content-length'] && Number.isSafeInteger(n) ? { length: n } : {}), body: r }; }
-    r.on('error', () => {}); r.destroy(); const next = checkUrl(to, u); if (u.protocol === 'https:' && next.protocol !== 'https:') throw new Error('That server sent me to an address without encryption, so I stopped.'); u = next;
+    r.on('error', () => {}); r.destroy(); const next = hop(to, u); if (u.protocol === 'https:' && next.protocol !== 'https:') throw new Error('That server sent me to an address without encryption, so I stopped.'); u = next;
   }
   throw new Error('That site keeps sending me to another address.');
 }
@@ -81,9 +96,9 @@ export function pageText(p: Page): string {
 const cache = new Map<string, { until: number; v: unknown }>();
 export async function getJson<T>(url: string, o: { signal: AbortSignal; keepMs?: number; headers?: Record<string, string>; text?: boolean }): Promise<T> {
   const hit = cache.get(url); if (hit && hit.until > Date.now()) return hit.v as T;
-  const r = await fetch(url, { signal: AbortSignal.any([o.signal, AbortSignal.timeout(10_000)]), headers: { 'user-agent': 'JarvisPersonal/0.1', accept: '*/*', ...o.headers } });
+  const host = new URL(url).hostname, words = (e: unknown): Error => (o.signal.aborted ? (e as Error) : new Error(netWords(e) ?? `${host} did not answer in the right way.`, { cause: e })); let r: Response; try { r = await fetch(url, { signal: AbortSignal.any([o.signal, AbortSignal.timeout(10_000)]), headers: { 'user-agent': 'JarvisPersonal/0.1', accept: '*/*', ...o.headers } }); } catch (e) { throw words(e); }
   if (!r.ok) { await r.body?.cancel(); throw new Error(`${new URL(url).hostname} answered ${r.status}${r.status === 429 ? ' (too many questions for now)' : ''}`); }
-  const v: unknown = o.text ? await r.text() : await r.json();
+  let v: unknown; try { v = await r.text(); if (/^\s*<(?:!doctype html|html)/i.test(v as string)) throw new Error('unexpected redirect: a page instead of the answer'); if (!o.text) v = JSON.parse(v as string); } catch (e) { throw words(e); }
   if (o.keepMs) { if (cache.size > 300) cache.delete(cache.keys().next().value!); cache.set(url, { until: Date.now() + o.keepMs, v }); }
   return v as T;
 }
@@ -91,5 +106,6 @@ export async function getJson<T>(url: string, o: { signal: AbortSignal; keepMs?:
 export async function firstThatWorks<T>(ways: [string, () => Promise<T>][], signal: AbortSignal, note?: (name: string, ok: boolean, why?: string) => void): Promise<{ from: string; value: T }> {
   const why: string[] = [];
   for (const [name, f] of ways) { if (signal.aborted) throw new Error('Stopped.'); try { const value = await f(); note?.(name, true); return { from: name, value }; } catch (e) { const m = e instanceof Error ? e.message : String(e); why.push(`${name}: ${m}`); note?.(name, false, m); } }
+  const same = [...new Set(why.map((w) => w.slice(w.indexOf(': ') + 2)))]; if (same.length === 1 && why.length > 1 && /internet|network/.test(same[0]!)) throw new Error(same[0]);
   throw new Error(why.length ? `None of the sources answered. ${why.join('; ')}` : 'No source is set up.');
 }
