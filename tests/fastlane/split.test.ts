@@ -132,8 +132,8 @@ test('nothing is done twice: a window that stands on its side is not placed agai
   await sure(r, 'on the right search for black holes'); assert.ok(!r.d.log.some((x) => x.startsWith('win')), r.d.log.join(' | ')); assert.ok(reads <= 12, `${reads} reads`); r.d.log.length = 0; await sure(r, 'only the left one'); await sure(r, 'show both again'); assert.deepEqual(r.d.log.filter((x) => x.startsWith('win')), ['win max', 'win left']);
 }));
 test('search on a side means the search field of the site that stands there; a page without one is no such site, and then the web is asked', () => run(async (r) => {
-  await sure(r, 'open pics.example on the left and Wikipedia on the right'); const b = r.browser(r.at(...L)), got: string[] = [], other = r.url(...R); b.tab!.draw = (put) => { const f = put('q', 'edit', 'Search free photos', [300, 20, 400, 36], { onSet: () => { got.push(f.value ?? ''); } }); };
-  await sure(r, 'on the left search for waterfall'); assert.deepEqual(got, ['waterfall']); assert.match(b.tab!.url, /pics\.example/); assert.equal(r.url(...R), other); assert.ok(!r.browsers.some((x) => x.opened.some((u) => /google/.test(u))));
+  await sure(r, 'open bbc.com on the left and Wikipedia on the right'); const b = r.browser(r.at(...L)), got: string[] = [], other = r.url(...R); b.tab!.draw = (put) => { const f = put('q', 'edit', 'Search free photos', [300, 20, 400, 36], { onSet: () => { got.push(f.value ?? ''); } }); };
+  await sure(r, 'on the left search for waterfall'); assert.deepEqual(got, ['waterfall']); assert.match(b.tab!.url, /bbc\.com/); assert.equal(r.url(...R), other); assert.ok(!r.browsers.some((x) => x.opened.some((u) => /google/.test(u))));
   b.tab!.draw = (put) => { put('h', 'text', 'Hello', [20, 20, 400, 30]); }; await sure(r, 'on the left search for waterfall'); assert.match(r.url(...L)!, /google\.com\/search\?q=waterfall/);
 }));
 test('two videos at the same time, and one of them is paused', () => run(async (r) => {

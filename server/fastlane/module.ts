@@ -140,7 +140,8 @@ export default defineModule({
       if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       // "Open A, search for B, open the third picture and download it as C": every piece is an order a rule knows.
-      const l = o.one || !ready() || macros.match(o.text) ? undefined : orders(o.text, context()); if (l) { drop(); return inTurn(l, o, ms); }
+      // "... and press the next button there": whether "there" was reached at all is for the planner to look at, when there is one.
+      const l = o.one || !ready() || macros.match(o.text) || (/\b(?:there|wahan|waha)\W*$/i.test(o.text) && ctx.services.tryGet('brain') && ctx.services.tryGet('providers')?.ready() !== false) ? undefined : orders(o.text, context()); if (l) { drop(); return inTurn(l, o, ms); }
       let queue = webTasks(o.text), here: { act: Extract<Act, { do: 'closeSite' | 'closeEmpty' | 'site' }>; tag: 'close' | 'search' } | undefined; // what "close the tab" or "search for ..." means on the page in front
       // A web job with something else behind it, which the queue cannot take apart. The rules for whole sentences and the planner come first, as for every other sentence.
       const mixed = queue?.length === 0; if (mixed) queue = undefined;
