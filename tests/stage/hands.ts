@@ -1,7 +1,7 @@
 /**
  * Stand-in for jarvis-hands.exe on the stage: same questions, same answers, same limits and tickets (native/windows-hands/src: hands.rs, tickets.rs, routes.rs, eyes.rs),
  * but behind it are a real browser and a small editor on a virtual Linux screen. TESTS ONLY: Jarvis itself never loads this file, and on Windows the real helper does this work.
- * What it cannot be: there is no watcher for the owner's mouse, because nobody sits at this screen. Real Windows has to prove that part, and all speeds.
+ * What it cannot be: there is no watcher for the owner's mouse, because nobody sits at this screen; only a test can say that his hand is on it (owner()). Real Windows has to prove that part, and all speeds.
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -38,7 +38,9 @@ export function grave(c: Pick<Ctl, 'role' | 'name' | 'full' | 'value' | 'passwor
 export class StageHands extends EventEmitter implements HandsApi {
   private x: Screen; private progs: Program[]; private speaker: Speaker; watching = false; readonly blind = false; task = 0; private live = false; private working = false; private paused = false; private asked = false; private halted = false; private tickets = new Map<string, Ticket>(); private acts = 0; private batch = Number.MAX_SAFE_INTEGER; private last?: Model; private busy?: Promise<Model>; private seen = 0; private beat?: NodeJS.Timeout; private queue: Promise<unknown> = Promise.resolve();
   /** What was really done, for the log of a recording. */ readonly log: { at: number; what: string; ms: number; ok: boolean }[] = [];
-  private home: { real: string; win: string } | undefined;
+  private home: { real: string; win: string } | undefined; private input = 0;
+  /** The owner's hand on the mouse for so long: the pointer really moves, and this stand-in tells it as the watcher of the real helper does: his input is counted, and work holds still until it is told to go on. */
+  async owner(ms: number): Promise<void> { for (const end = Date.now() + ms; Date.now() < end; await nap(40)) { this.input++; if (this.working && !this.paused) { this.paused = true; this.asked = false; } await this.x.tool('xdotool', ['mousemove_relative', '--', String(6 * (this.input % 2 ? 1 : -1)), '3']); } }
   /** `home`: the folder that stands in for C:\Users\Sam. A place in it is typed and read as Windows would write it, so the rules of Jarvis see a Windows path. */
   constructor(x: Screen, progs: Program[], speaker: Speaker, home?: { real: string; win: string }) { super(); this.x = x; this.progs = progs; this.speaker = speaker; this.home = home; }
   private get desk(): Desk | undefined { return this.progs.find((p) => p.desk)?.desk; }
@@ -184,7 +186,7 @@ export class StageHands extends EventEmitter implements HandsApi {
     if (!this.watching) return { err: 'helper_gone' };
     try {
       switch (op) {
-        case 'status': return { paused: this.paused, stopped: this.halted, asked: this.asked, task: this.task, watched: true, desktop_ok: true, owner: 0, foreign: 0 };
+        case 'status': return { paused: this.paused, stopped: this.halted, asked: this.asked, task: this.task, watched: true, desktop_ok: true, owner: this.input, foreign: 0 };
         case 'pause': this.paused = this.asked = true; return { ok: true }; case 'resume': if (!this.halted) this.paused = this.asked = false; return { ok: !this.halted }; case 'stop': this.halted = true; this.live = false; return { ok: true };
         case 'task': this.tickets.clear(); this.paused = this.asked = false; this.working = this.live = m.on === true; if (this.working) { this.task++; this.halted = false; } return { ok: true };
         case 'arm': return { ok: true, armed: false }; // no real keyboard here: a yes is a click on Jarvis's page, or a word where that is allowed
