@@ -11,7 +11,7 @@ Atspi.init(); Atspi.set_timeout(1500, 4000); S = Atspi.StateType
 ROLE = {'push button': 'button', 'toggle button': 'button', 'check box': 'checkbox', 'radio button': 'radio', 'combo box': 'combo', 'text': 'edit', 'entry': 'edit', 'password text': 'edit', 'spin button': 'spinner', 'label': 'text', 'menu': 'menuitem', 'menu item': 'menuitem', 'check menu item': 'menuitem', 'radio menu item': 'menuitem', 'menu bar': 'menubar', 'page tab': 'tab', 'page tab list': 'tabs', 'list': 'list', 'list box': 'list', 'list item': 'item', 'icon': 'item', 'tree item': 'treeitem', 'tree': 'tree', 'tree table': 'list', 'table': 'list', 'slider': 'slider', 'status bar': 'status', 'tool bar': 'toolbar', 'link': 'link', 'image': 'image', 'progress bar': 'progress', 'document text': 'document', 'document frame': 'document', 'table column header': 'header', 'column header': 'header'}
 # the ones Windows has as plain holders: they are looked through, not listed (`useful` in eyes.rs)
 HOLDERS = {'panel', 'filler', 'scroll pane', 'viewport', 'split pane', 'root pane', 'frame', 'window', 'dialog', 'alert', 'application', 'section', 'separator', 'scroll bar', 'layered pane', 'internal frame', 'unknown', 'ruler', 'directory pane', 'info bar', 'popup menu', 'grouping', 'embedded', 'file chooser', 'color chooser', 'option pane', 'glass pane', 'drawing area', 'canvas', 'paragraph', 'tool tip'}
-ids = {}; apps = {}
+ids = {}; apps = {}; cells = {}
 
 
 def key(a):
@@ -49,7 +49,7 @@ def label(a):
 
 
 class Window:
-    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None
+    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None; self.area = None
 
     def add(self, a, role, name, b, st, **k):
         c = dict(id=key(a), role=role, name=clean(name), value='', full='', state='', aid=clean(a.get_accessible_id() or ''), box=b, off=False, enabled=st.contains(S.ENABLED) or st.contains(S.SENSITIVE), focus=st.contains(S.FOCUSED), password=False, readonly=False, hasValue=False, press=False, expand=False, toggle=False, select=False, native=True)
@@ -110,11 +110,19 @@ class Window:
             e = edge(r, c0)
             if not e: break
             lines.append((r, e))
+        # What is marked is asked once for the whole sheet, and the cells themselves stay the same objects: with three questions for each of 300 cells a reading took a quarter of a second.
+        on = set(); plain = None; pick = a.get_selection_iface()
+        if pick:
+            for i in range(min(200, pick.get_n_selected_children())):
+                c = pick.get_selected_child(i)
+                if c: on.add(clean(c.get_name()))
         for r, d in lines:
             for k, e in cols:
-                c = t.get_accessible_at(r, k); s = c.get_state_set(); n, q = '', k + 1
+                n, q = '', k + 1
                 while q: q, z = divmod(q - 1, 26); n = chr(65 + z) + n
-                n = f'{n}{r + 1}'; i = self.add(c, 'item', n, self.cut([e[0], d[1], e[2], d[3]], clip), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected' if s.contains(S.SELECTED) else '', aid=n); i['id'] = 690_000_000 + r * 1000 + k
+                n = f'{n}{r + 1}'; c = cells.get((a.path, n)) or t.get_accessible_at(r, k); cells[(a.path, n)] = c; mark = any(x == n or x.startswith((n + ' ', 'Cell ' + n + ' ')) or x == 'Cell ' + n for x in on); s = c.get_state_set() if mark or not plain else plain
+                plain = plain or s
+                i = self.add(c, 'item', n, self.cut([e[0], d[1], e[2], d[3]], clip), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected' if mark else '', aid=n, focus=mark and s.contains(S.FOCUSED)); i['id'] = 690_000_000 + r * 1000 + k
                 if i['focus']: f = c.get_attributes().get('Formula', ''); self.cell = dict(name=n, formula='=' + f if f and f != i['full'] else i['full'])
 
     def walk(self, a, clip, depth=0, inside='', over=None):
@@ -179,8 +187,9 @@ class Window:
             if role == 'combo': n = 0 if not st.contains(S.EXPANDED) else n
             if role == 'menuitem' and k.get('state') == 'closed': return # nothing of it is on show, and asking every line of it takes time
         elif role and off and r not in ('page tab', 'menu', 'menu item', 'page tab list', 'tool bar'): return
-        elif r in ('filler', 'canvas', 'drawing area', 'panel') and not n and seen and not off and b[2] * b[3] > 40000 and st.contains(S.FOCUSABLE): self.add(a, 'custom', 'Canvas', seen, st) # the sheet of a drawing program, which has no name of its own
+        elif r in ('filler', 'canvas', 'drawing area', 'panel') and not n and seen and not off and b[2] * b[3] > 40000 and st.contains(S.FOCUSABLE): self.add(a, 'pane', '', self.area or list(clip), st)['id'] += 100_000_000; self.add(a, 'custom', 'Canvas', seen, st) # the sheet of a drawing program, which has no name of its own
         if r == 'menu': clip = [0, 0, 10000, 10000] # what a menu shows lies outside its bar, and often outside the window
+        if r in ('filler', 'panel') and n and seen and not off and st.contains(S.FOCUSABLE): self.area = seen # where a sheet is scrolled about
         self.deep(a, n, clip, depth, inside if r in ('panel', 'filler') else r, b); self.dy = was
 
     def deep(self, a, n, clip, depth, r, b=None):
