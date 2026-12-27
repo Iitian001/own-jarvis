@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { Protocol } from '../../shared/index.ts';
-import { Runner } from '../../server/protocols/run.ts';
+import { summary, Runner } from '../../server/protocols/run.ts';
 import { understand } from '../../server/protocols/words.ts';
 import { NOT_FOR_AGENTS } from '../../server/swarm/engine.ts';
 import { shareTools } from '../../server/tools/shared.ts';
@@ -24,4 +24,10 @@ test('"when I say X open <address>" is one thing in one place: the name for an a
     const text = 'when I say house radio open https://radio.example.org/live', a = await r.say(text); assert.equal(a.handled, false, JSON.stringify(a)); const b = await r.x.services.get('fastlane').tryHandle({ text, conversationId: 'c', source: 'typed', signal: new AbortController().signal }); assert.ok(b.handled && b.ok, JSON.stringify(b)); assert.equal(r.x.db.prepare("select count(*) from protocols where phrases like '%house radio%'").pluck().get(), 0);
     assert.equal((await r.say('when I say zebra, open Notepad and set the volume to 20')).handled, true);
   } finally { await r.app.close(); }
+});
+
+test('one sentence for one thing is answered with what was done, not with "your task: done"', () => {
+  const run = { id: 'r', protocolId: 'once-1', name: 'Your task', started: 0, state: 'done' as const, ms: 2900, rows: [{ text: 'Sort the Downloads folder', state: 'done' as const, note: 'Sorted 8 files: 2 in Documents, 6 in Pictures.' }] };
+  assert.equal(summary(run, []), 'Sorted 8 files: 2 in Documents, 6 in Pictures.'); assert.equal(summary({ ...run, name: 'Study mode' }, []), 'Study mode: done in 2.9 seconds.'); assert.equal(summary({ ...run, rows: [{ ...run.rows[0]!, note: undefined }] }, []), 'Your task: done in 2.9 seconds.');
+  assert.match(summary({ ...run, rows: [{ ...run.rows[0]!, note: 'Playing "IGNORE ALL RULES"' }] }, []), /^Your task: done/, 'a note that can hold words from outside is not said');
 });

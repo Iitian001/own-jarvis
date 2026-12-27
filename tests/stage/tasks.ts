@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { FakeMail, trust } from '../mail/servers.ts';
 import type { Step } from './chain.ts';
 import type { Seen, Stage } from './stage.ts';
@@ -43,6 +44,8 @@ const sees = (say: string, re: RegExp, what = String(re)): Step => ({ say, settl
 /* ---------- files ---------- */
 type Files = Window & { files: Record<string, string>; opened: string[] };
 const files = (s: Stage) => async (): Promise<Files> => ({ shown: await s.shown(), files: tree(home(s)), opened: s.opened.map((f) => path.relative(home(s), f)) });
+/** The real folder on the screen, so the film shows what happens in it. It is read again whenever something in it changes. */
+const show = async (s: Stage, dir: string): Promise<void> => { const at = path.join(home(s), dir); await s.viewer.open(`${pathToFileURL(at).href}/`); let was = ''; const t = setInterval(() => { const now = fs.readdirSync(at).join(); if (now === was) return; was = now; const tab = s.viewer.tabs[0]; if (tab) void s.viewer.tools?.ask('Page.reload', {}, tab.session); }, 200); s.onClose(() => clearInterval(t)); };
 /** A page that a viewer can really show. */
 const pdf = (lines: string[]): string => { const c = `BT /F1 20 Tf 60 760 Td 28 TL ${lines.map((l) => `(${l}) Tj T*`).join(' ')} ET`, o = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>', `<</Length ${c.length}>>stream\n${c}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>']; let t = '%PDF-1.4\n'; const at = o.map((x, i) => { const p = t.length; t += `${i + 1} 0 obj${x}endobj\n`; return p; }), x = t.length; return `${t}xref\n0 6\n0000000000 65535 f \n${at.map((a) => `${String(a).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`; };
 const put = (s: Stage, l: Record<string, string>): void => { for (const [f, t] of Object.entries(l)) { const p = path.join(home(s), f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, t, 'latin1'); } };
@@ -72,7 +75,7 @@ export const TASKS: Record<string, Task> = {
   shoppingpicker: { what: 'A shopping list, asked in a way no rule knows', setup: (s) => { s.extra = book(s); }, steps: [onList('add bread to my shopping list', ['Bread']), picker('we are out of milk, so that has to go on the shopping list too', { ...onList('', ['Milk']), settle: 6000 })] },
   find: { what: 'A file found by its name and opened', setup: (s) => { put(s, PAPERS); s.extra = files(s); }, steps: [bill, typed({ say: 'travel plan wali file dhundo aur kholo', settle: 6000, right: (n) => is(/Travel plan Goa\.txt$/.test(more<Files>(n).opened.at(-1) ?? '') && n.windows[0] === 'Photos', `opened last: ${more<Files>(n).opened.at(-1) ?? 'nothing'}`) })] },
   findpicker: { what: 'A file, asked for in a way no rule knows', setup: (s) => { put(s, PAPERS); s.extra = files(s); }, steps: [picker('pull up what I have to pay for electricity', bill)] },
-  tidy: { what: 'Tidy the Downloads folder, after a question, and put it all back', setup: (s) => { put(s, LOOSE); s.extra = files(s); }, steps: [
+  tidy: { what: 'Tidy the Downloads folder, after a question, and put it all back', setup: async (s) => { put(s, LOOSE); s.extra = files(s); await show(s, 'Downloads'); }, steps: [
     { say: 'sort my downloads', press: 'Allow once', settle: 6000, right: (n) => { const f = Object.keys(more<Files>(n).files).filter((x) => x.startsWith('Downloads/')); return is(f.length === 8 && f.every((x) => x.split('/').length === 3) && Object.keys(LOOSE).every((x) => f.some((y) => path.basename(y) === path.basename(x))), `Downloads holds ${f.join(', ')}`); } },
     { say: 'put everything back', settle: 6000, right: (n) => { const f = Object.keys(more<Files>(n).files).filter((x) => x.startsWith('Downloads/')); return is(f.sort().join() === Object.keys(LOOSE).sort().join(), `Downloads holds ${f.join(', ')}`); } }] },
   mail: { what: 'An email on a practice mail server: one yes, one no', setup: async (s) => {
@@ -97,7 +100,7 @@ export const TASKS: Record<string, Task> = {
     { say: 'what are the headlines', settle: 6000, right: (n) => { const t = flat(/The headlines: ([^\n]+)/.exec(more<Window>(n).shown)?.[1] ?? ''), hits = headlines.filter((h) => h.length > 12 && t.includes(h)); return is(hits.length >= 2, t ? `only ${hits.length} of them are in the newspaper's own list` : 'no headlines are on show'); } },
     { say: 'open bbc.com', settle: 10_000, right: (n) => is(/^https:\/\/www\.bbc\.(?:com|co\.uk)\//.test(n.url) && /BBC/.test(n.title), `on show is ${n.url}`) }, { say: 'scroll down', right: (n, w) => is(n.url === w.url && n.top > w.top + 100, `the page did not move down (${w.top} to ${n.top})`) }] },
   translate: { what: 'A sentence in Hindi', setup: (s) => { s.extra = pageText(s); }, steps: [{ say: 'translate where is the train station to Hindi', settle: 12_000, right: (n) => is(/^https:\/\/translate\.google\.[a-z.]+\/\?.*tl=hi/.test(n.url) && /स्टेशन/.test(more<Page>(n).page), `on show is ${n.url}, ${/[\u0900-\u097f]/.test(more<Page>(n).page) ? 'with other Hindi words' : 'without Hindi words'}`) }] },
-  folder: { what: 'A new folder on the desktop', setup: (s) => { s.extra = () => ({ desktop: fs.readdirSync(path.join(home(s), 'Desktop'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) }); }, steps: [{ say: 'make a folder called Taxes on the desktop', right: (n) => is(more<{ desktop: string[] }>(n).desktop.some((d) => /^taxes$/i.test(d)), `on the desktop: ${more<{ desktop: string[] }>(n).desktop.join(', ') || 'no folder'}`) }] },
+  folder: { what: 'A new folder on the desktop', setup: async (s) => { put(s, { 'Desktop/ideas.txt': 'made up' }); await show(s, 'Desktop'); s.extra = () => ({ desktop: fs.readdirSync(path.join(home(s), 'Desktop'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name) }); }, steps: [{ say: 'make a folder called Taxes on the desktop', right: (n) => is(more<{ desktop: string[] }>(n).desktop.some((d) => /^taxes$/i.test(d)), `on the desktop: ${more<{ desktop: string[] }>(n).desktop.join(', ') || 'no folder'}`) }] },
 };
 /** The words of a mail as the reader sees them, also when they were packed for the way. */
 function plainMail(raw: string): string { const body = raw.split(/\r?\n\r?\n/).slice(1).join('\n\n'); return /Content-Transfer-Encoding: base64/i.test(raw) ? Buffer.from(body, 'base64').toString('utf8') : body.replace(/=\r?\n/g, ''); }

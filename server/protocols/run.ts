@@ -210,6 +210,7 @@ export class Runner {
 export function summary(run: ProtocolRun, said: string[]): string {
   const n = run.rows.length, done = run.rows.filter((r) => r.state === 'done').length, bad = run.rows.filter((r) => r.state !== 'done'), time = run.ms === undefined ? '' : ` in ${secs(run.ms)}`, tail = said.length ? ` ${said.join(' ')}` : '';
   if (run.state === 'stopped') return `${run.name}: stopped. ${done} of ${n} ${n === 1 ? 'step was' : 'steps were'} done.${tail}`;
+  const did = run.name === 'Your task' && n === 1 && !bad.length && /^Sorted \d+ files?: [^\n]+$/.test(run.rows[0]!.note ?? '') ? run.rows[0]!.note : undefined; if (did) return did; // its own sentence, with nothing but numbers and folder kinds in it
   if (!bad.length) return `${run.name}: ${n === 1 ? 'done' : `all ${n} steps done`}${time}.${tail}`;
   return `${run.name}: ${done} of ${n} ${n === 1 ? 'steps' : 'steps'} done${time}. Not done: ${bad.map((r) => `${r.text} (${(r.note ?? 'no reason known').replace(/\.$/, '')})`).join('; ')}.${tail}`;
 }

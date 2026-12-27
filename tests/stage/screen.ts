@@ -21,11 +21,11 @@ export class Screen {
   private constructor(name: string, size: readonly [number, number], side: number, env: NodeJS.ProcessEnv) { this.name = name; this.size = size; this.side = side; this.env = env; }
 
   static async open(dir: string, size: readonly [number, number] = [1600, 900], side = 440): Promise<Screen> {
-    let n = 90; while (fs.existsSync(`/tmp/.X${n}-lock`)) n++; const name = `:${n}`, env: NodeJS.ProcessEnv = { ...process.env, DISPLAY: name, LC_ALL: 'C.UTF-8', LANG: 'en_GB.UTF-8' }, s = new Screen(name, size, side, env);
+    let n = 90; while (fs.existsSync(`/tmp/.X${n}-lock`) || fs.existsSync(`/tmp/.X11-unix/X${n}`)) n++; /* the socket stays a moment longer than the lock when a stage before it ends */ const name = `:${n}`, env: NodeJS.ProcessEnv = { ...process.env, DISPLAY: name, LC_ALL: 'C.UTF-8', LANG: 'en_GB.UTF-8' }, s = new Screen(name, size, side, env);
     s.run('Xvfb', [name, '-screen', '0', `${size[0]}x${size[1]}x24`, '-nolisten', 'tcp', '-dpi', '96']); for (let i = 0; !fs.existsSync(`/tmp/.X11-unix/X${n}`); i++) { if (i > 100) throw new Error('The virtual screen did not start.'); await nap(50); }
     // Jarvis's window keeps its place at the right and never takes the keyboard by itself; everything else lives to the left of it.
     const rc = path.join(dir, 'openbox.xml'); fs.writeFileSync(rc, `<?xml version="1.0" encoding="UTF-8"?><openbox_config xmlns="http://openbox.org/3.4/rc"><focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus><placement><policy>Smart</policy></placement><theme><name>Clearlooks</name></theme><desktops><number>1</number></desktops><keyboard/><mouse><context name="Client"><mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind></context></mouse><applications><application class="JarvisPage"><decor>no</decor><focus>no</focus><position force="yes"><x>${size[0] - side}</x><y>0</y></position><size><width>${side}</width><height>${size[1]}</height></size><skip_taskbar>yes</skip_taskbar><layer>above</layer></application></applications></openbox_config>`);
-    s.run('openbox', ['--config-file', rc]); for (let i = 0; !/window id/.test(await s.tool('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'])); i++) { if (i > 60) throw new Error('The window manager did not start.'); await nap(50); }
+    s.run('openbox', ['--config-file', rc]); for (let i = 0; !/window id/.test(await s.tool('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'])); i++) { if (i > 300) throw new Error('The window manager did not start.'); await nap(50); }
     await s.tool('xsetroot', ['-solid', '#0d2126', '-cursor_name', 'left_ptr']); return s;
   }
   /** Starts a program on this screen. It is ended with the stage. */
