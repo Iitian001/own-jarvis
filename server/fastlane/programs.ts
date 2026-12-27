@@ -42,7 +42,7 @@ export function programs(t: string, raw: string, x: Ctx, opening: (what: string,
   if (R(`cut(?: (?:${IT}|the selection|the text))?|(?:${IT} )?cut ${DO}`) && !(front && BROWSERS.test(front.app))) return act([{ do: 'keys', chord: 'ctrl+x' }], 'cut');
   if (R(`select (?:all|everything)(?: the text)?|(?:sab|sab kuch|pura) select ${DO}`)) return act([{ do: 'keys', chord: 'ctrl+a' }], 'select');
   if (R(`(?:select|copy) (?:all|everything|all the text)(?: and copy(?: it)?)?|(?:sab|sab kuch|pura) copy ${DO}`)) return act([{ do: 'keys', chord: 'ctrl+a' }, { do: 'keys', chord: 'ctrl+c' }], 'copy');
-  if (paper && R(`(undo|redo)(?: ${IT})?|(?:${IT} )?(undo|redo) ${DO}`)) return act([{ do: 'keys', chord: (m[1] ?? m[2]) === 'undo' ? 'ctrl+z' : 'ctrl+y' }], 'undo');
+  if (paper && R(`(undo|redo|unto(?= (?:that|it)$))(?: ${IT})?|(?:${IT} )?(undo|redo) ${DO}`)) return act([{ do: 'keys', chord: (m[1] ?? m[2]) === 'redo' ? 'ctrl+y' : 'ctrl+z' }], 'undo'); // "undo that" comes back as "unto that" now and then
   if (R(`copy (?:everything|all|all the text|the text) (?:from|in) (.+?) (?:to|into|and paste (?:it )?(?:in|into)) (.+)`) || R(`(.+?) (?:se|ka|me se) (?:sab|sab kuch|pura text|text) copy (?:karke|kar ke|karo aur) (.+?) ${IN} paste ${DO}`)) {
     const a = bring(m[1]!), b = bring(m[2]!); return a && b ? act([...a, { do: 'keys', chord: 'ctrl+a' }, { do: 'keys', chord: 'ctrl+c' }, ...b, { do: 'keys', chord: 'ctrl+v' }], 'paste') : null; }
   if (R(`paste (?:(?:${IT}) )?(?:in|into) (.+)`) || R(`(?:${IT} )?(.+?) ${IN} paste ${DO}`)) { const b = bring(m[1]!); return b ? act([...b, { do: 'keys', chord: 'ctrl+v' }], 'paste') : null; }
