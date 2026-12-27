@@ -4,18 +4,20 @@
  */
 import { Unsure } from '../fastlane/web.ts';
 import type { Act } from '../fastlane/grammar.ts';
-import type { ChartKind, Column, Op, SheetFacts, Stat, TableFacts } from './ops.ts';
+import { HUES } from '../fastlane/sheets.ts';
+import { GROUNDS, type Order } from './orders.ts';
+import type { ChartKind, Column, Op, SheetFacts, Stat, TableFacts, Test } from './ops.ts';
 
 export type Result = Record<string, unknown>;
 /** One order as operations: what the owner is told before (when asked) and after. */
-export type Part = { ops: Op[]; will: string; done(r: Result[]): string };
+export type Part = { ops: Op[]; will: string; done(r: Result[]): string; /** nothing is changed, so nobody has to agree */ reads?: true };
 export type Work = Extract<Act, { do: 'work' }>;
 
 const flat = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** The column that was named: "price" for "Price (₹)". Never a guess between two. */
 export function named(t: TableFacts, name: string): Column {
   if (!t.head) throw new Unsure(`This table has no names over its columns, so I do not know which one is "${name}".`);
-  const n = flat(name), is = (h: string): boolean => !!h && (h === n || h === `${n}s` || `${h}s` === n || h === `${n}es`), heads = t.cols.map((c) => [c, flat(c.name)] as const); let l = heads.filter(([, h]) => is(h)); if (!l.length) l = heads.filter(([, h]) => h.split(' ').some(is)); if (!l.length && n.includes(' ')) l = heads.filter(([, h]) => h && n.split(' ').some((w) => w === h || `${w}s` === h || w === `${h}s`));
+  const n = flat(name), is = (h: string): boolean => !!h && (h === n || h === `${n}s` || `${h}s` === n || h === `${n}es`), heads = t.cols.map((c) => [c, flat(c.name)] as const); let l = heads.filter(([, h]) => is(h)); if (!l.length) l = heads.filter(([, h]) => h.split(' ').some(is)); if (!l.length && n.includes(' ') && n.split(' ').length <= 3) l = heads.filter(([, h]) => h && n.split(' ').some((w) => w === h || `${w}s` === h || w === `${h}s`));
   if (l.length !== 1) throw new Unsure(l.length ? `More than one column is called "${name}". Which one do you mean?` : `I see no column called "${name}" in this table.`); return l[0]![0];
 }
 const numbers = (t: TableFacts): Column[] => t.cols.filter((c) => c.kind === 'number');
@@ -55,7 +57,43 @@ export function sheetParts(f: SheetFacts, acts: Work[]): Part[] {
       const t = the(a.of), all = numbers(t), l = a.of ? [figures(t, a.of)] : last && all.includes(last) ? [last] : all.slice(0, 6); if (!l.length) throw new Unsure('I see no column of numbers in this table.');
       const kind: ChartKind = (a as { kind?: ChartKind }).kind ?? 'column', side = t.cols.find((c) => c.kind === 'date' || c.kind === 'text'), name = l.map((c) => c.name).filter(Boolean).join(', ');
       out.push({ ops: [{ op: 'chart', kind, ...(side ? { labels: side.c } : {}), values: l.map((c) => c.c), head: t.head, from: t.from, to: t.to, right: t.right, top: t.top, title: (name && side?.name ? `${name} by ${side.name}` : name).slice(0, 100) }], will: `make a ${kind} chart beside it`, done: () => 'the chart stands beside the table' });
+    } else if (a.what === 'crown') { const t = the(); if (!t.head) throw new Unsure('This table has no names over its columns.'); out.push({ ops: [{ op: 'dress', area: [t.head, t.left, t.head, t.right], bold: true, colour: '#FFFFFF', fill: `#${HUES[a.colour]!}` }], will: `make the header ${a.colour}`, done: () => `the header is ${a.colour}` });
+    } else if (a.what === 'grid') {
+      const [r, c] = f.tables.length || out.length ? (f.cell as [number, number] | undefined) ?? [1, 1] : [1, 1], rows = [a.head as (string | number)[], ...a.rows.map(([n, v]) => [n, Number(v)])]; t = { top: r, head: r, from: r + 1, to: r + a.rows.length, end: r + a.rows.length, left: c, right: c + 1, cols: a.head.map((name, i) => ({ c: c + i, name, kind: i ? 'number' as const : 'text' as const, loose: 0, gaps: 0 })), feet: [] }; last = t.cols[1];
+      out.push({ ops: [{ op: 'put', r, c, rows, head: true }], will: `write a table with ${a.rows.length} rows`, done: () => `the table is there, with ${a.rows.length} rows` });
+    } else if (a.what === 'office') { const p = more(a.order); if (!p) break; out.push(p); if (a.order.what === 'page') break; // on another sheet nothing is known yet
     } else break;
   }
   return out;
+
+  function more(o: Order): Part | undefined {
+    const names = (l: Column[]): string => l.map((c) => c.name || 'the numbers').join(' and '), value = (v: string | number): string => String(v);
+    switch (o.what) {
+      case 'column': {
+        const t = the(o.of), c = figures(t, o.of), w = o.with === undefined ? undefined : figures(t, o.with); if (t.head !== t.from - 1) throw new Unsure('This table has no names over its columns, so I do not know where the new one begins.'); const at = t.right + 1; t.right = at; last = { c: at, name: o.name, kind: 'number', loose: 0, gaps: 0 }; t.cols.push(last);
+        return { ops: [{ op: 'column', make: o.make, of: c.c, ...(o.by === undefined ? {} : { by: o.by }), ...(w ? { with: w.c } : {}), col: at, from: t.from, to: t.to, name: o.name }], will: `add a column "${o.name}", worked out from ${c.name || 'the numbers'}`, done: (r) => `the new column "${o.name}" is there, the first row shows ${String(r[0]!.first)}` };
+      }
+      case 'format': { const t = the(o.of), l = o.of ? [figures(t, o.of)] : numbers(t); if (!l.length) throw new Unsure('I see no column of numbers in this table.'); return { ops: l.map((c) => ({ op: 'dress' as const, area: [t.from, c.c, t.end, c.c] as const as [number, number, number, number], format: o.format })), will: `show ${names(l)} as ${o.format}`, done: (r) => `${names(l)} now ${l.length > 1 || /s$/.test(l[0]!.name) ? 'look' : 'looks'} like ${String(r[0]!.first)}` }; }
+      case 'fit': { const t = the(); return { ops: [{ op: 'dress', area: [t.top, t.left, t.end, t.right], fit: true }], will: 'make the columns as wide as they need to be', done: () => 'the columns are as wide as their words' }; }
+      case 'cells': {
+        const t = the(o.of), foot = t.feet.filter((x) => LABEL.sum[1].test(x.name)), c = o.part === 'column' ? named(t, o.of!) : undefined, { what: _w, part, of: _o, bigger, ...looks } = o as typeof o & { bigger?: boolean }; if (part === 'head' && !t.head) throw new Unsure('This table has no names over its columns.'); if (part === 'total' && foot.length !== 1) throw new Unsure('I see no total under this table.');
+        const area: [number, number, number, number] = part === 'head' ? [t.head, t.left, t.head, t.right] : part === 'total' ? [foot[0]!.r, t.left, foot[0]!.r, t.right] : c ? [t.top, c.c, t.end, c.c] : [t.top, t.left, t.end, t.right], what = part === 'head' ? 'the header' : part === 'total' ? 'the total' : c ? `the column ${c.name}` : 'the table';
+        return { ops: [{ op: 'dress', area, ...looks, ...(bigger === undefined ? {} : { size: bigger ? 14 : 9 }) }], will: `change how ${what} looks`, done: () => `${what} looks as you said` };
+      }
+      case 'filter': case 'rule': {
+        const t = the(o.of), text = typeof o.value === 'string', c = o.of && (text || o.test === 'is' || o.test === 'not') ? named(t, o.of) : figures(t, o.of), words: Record<Test, string> = { over: 'over', under: 'under', atleast: 'at least', atmost: 'at most', is: 'exactly', not: 'not' }, test = `${c.name || 'the numbers'} ${words[o.test]} ${value(o.value)}`; last = c.kind === 'number' ? c : last;
+        if (o.what === 'filter') { if (!t.head) throw new Unsure('This table has no names over its columns, so Excel cannot filter it.'); return { ops: [{ op: 'filter', area: [t.head, t.left, t.to, t.right], by: c.c, test: o.test, value: o.value }], will: `show only the rows with ${test}`, done: (r) => (r[0]!.rows ? `${String(r[0]!.rows)} of ${String(r[0]!.of)} rows are shown: ${test}` : `no row has ${test}, so all are hidden now. Say show all rows to bring them back`) }; }
+        const [fill, colour] = GROUNDS[o.colour] ?? (() => { throw new Unsure(`I cannot colour cells ${o.colour} so that they can still be read.`); })(); return { ops: [{ op: 'rule', area: [t.from, c.c, t.to, c.c], test: o.test, value: o.value, fill, colour }], will: `colour ${test} ${o.colour}`, done: (r) => `${String(r[0]!.hits)} ${r[0]!.hits === 1 ? 'cell is' : 'cells are'} ${o.colour}: ${test}` };
+      }
+      case 'showall': return { ops: [{ op: 'showall' }], will: 'show all rows', done: () => 'all rows are shown' };
+      case 'freeze': { const t = o.on ? the() : undefined; if (t && !t.head) throw new Unsure('This table has no names over its columns.'); return { ops: [{ op: 'freeze', row: t?.head ?? 0 }], will: o.on ? 'keep the header in place' : 'let the header go', done: () => (o.on ? 'the header stays in place' : 'nothing is held in place any more') }; }
+      case 'page': return { ops: [{ op: 'page', ...(o.name ? { name: o.name } : {}) }], will: `add a new sheet${o.name ? ` called ${o.name}` : ''}`, done: (r) => `the new sheet is called ${String(r[0]!.name)}` };
+      case 'tell': {
+        const t = the(o.of); if (o.fn === 'count') return { ops: [{ op: 'tell', fn: 'count', col: t.left, from: t.from, to: t.to }], will: 'count the rows', reads: true, done: () => `there are ${t.to - t.from + 1} rows` };
+        const c = figures(t, o.of), side = t.cols.find((x) => x.kind === 'text'), word = { sum: 'total', average: 'average', max: 'largest', min: 'smallest' }[o.fn]; last = c;
+        return { ops: [{ op: 'tell', fn: o.fn, col: c.c, from: t.from, to: t.to, ...(side ? { labels: side.c } : {}) }], will: `read the ${word}`, reads: true, done: (r) => { const v = Math.round((r[0]!.value as number) * 100) / 100, who = String(r[0]!.who ?? ''); return `the ${word} ${flat(c.name) || 'number'} is ${v}${who ? `: ${who}` : ''}`; } };
+      }
+      default: return undefined;
+    }
+  }
 }

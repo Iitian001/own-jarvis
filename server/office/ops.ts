@@ -23,7 +23,7 @@ export type Op =
   | { op: 'filter'; area: Area; by: number; test: Test; value: string | number } | { op: 'showall' } | { op: 'freeze'; row: number }
   | { op: 'rule'; area: Area; test: Test; value: string | number; fill: string; colour: string }
   | { op: 'page'; name?: string } | { op: 'tell'; fn: Stat; col: number; from: number; to: number; labels?: number } | { op: 'grid'; area: Area }
-  /** the last chart of this sheet as a picture in Windows' folder for passing files */
+  /** the last chart of this sheet as a picture in Jarvis's own folder for passing files */
   | { op: 'picture' }
   /** Word: new paragraphs at the end; `on`: the first one goes on in the last paragraph */
   | { op: 'write'; lines: Line[]; on?: boolean }
@@ -56,5 +56,5 @@ export type DeckFacts = z.infer<typeof deckFacts>;
 
 /** Why it stopped. `closed`, `other`, `busy`: Office does not answer for this window now, nothing was touched. `noundo`: it could not be taken back, so it was not done. */
 const CODES = ['closed', 'other', 'busy', 'changed', 'full', 'exists', 'cannot', 'check', 'noundo'] as const;
-export const answer = z.object({ did: z.array(z.record(z.string(), z.unknown())), stop: z.object({ at: n, code: z.enum(CODES), say: z.string().max(400), /** something half done is still there */ left: z.boolean(), /** the program's own words, not ours */ raw: z.boolean().optional() }).optional() });
+export const answer = z.object({ did: z.array(z.record(z.string(), z.unknown())), stop: z.object({ at: n, code: z.enum(CODES), say: z.string().max(400), /** something half done is still there */ left: z.boolean(), /** the program's own words, not ours */ raw: z.boolean().optional(), /** what is half done can be put back with this number */ undo: n.optional() }).optional() });
 export type Answer = z.infer<typeof answer>;

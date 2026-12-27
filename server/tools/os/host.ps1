@@ -316,7 +316,6 @@ function XlTest($o) { # what a filter or a rule for colours asks of a cell: a si
   if ($o.value -is [string]) { if (@('=', '<>') -notcontains $sign) { OfficeStop 'cannot' 'That needs a number.' }; $t = OfficeText $o.value 100; @{ sign = $sign; text = $t; number = $null } } else { @{ sign = $sign; text = $null; number = (OfficeNumber $o.value) } }
 }
 function XlHits($v, $q) { $n = 0; $b = [JarvisOffice.Grid]::Box($v); for ($i = 1; $i -le $b.GetLength(0); $i++) { $g = $b[$i, 1]; $yes = $false; if ($null -ne $q.number) { if ($g -is [double]) { $yes = switch ($q.sign) { '>' { $g -gt $q.number } '<' { $g -lt $q.number } '>=' { $g -ge $q.number } '<=' { $g -le $q.number } '=' { $g -eq $q.number } '<>' { $g -ne $q.number } } } elseif ($q.sign -eq '<>') { $yes = $true } } else { $yes = ([string]$g).Trim() -eq $q.text; if ($q.sign -eq '<>') { $yes = -not $yes } }; if ($yes) { $n++ } }; $n }
-function XlShown($s, $r1, $r2, $c) { [int]$s.Application.WorksheetFunction.Subtotal(103, $s.Range((OfficeArea $r1 $c $r2 $c))) }
 function XlFilter($x, $o) {
   XlOpen $x; $s = $x.sheet; $a = XlArea $o $XL_MOST; $by = OfficeInt $o.by $a.c1 $a.c2; $q = XlTest $o; if ($a.r2 -le $a.r1) { OfficeStop 'cannot' 'There are no rows to filter.' }; $r = $s.Range($a.at); $had = [bool]$s.AutoFilterMode
   if ($had -and [string]$s.AutoFilter.Range.Address($false, $false) -ne $a.at) { OfficeStop 'cannot' 'Another table on this sheet has a filter already.' }; if ($s.FilterMode) { OfficeStop 'cannot' 'There is a filter on this table already. Say show all rows first.' }
@@ -345,8 +344,8 @@ function XlTell($x, $o) {
   if ($k[6] -gt 0 -or $k[7] -gt 0) { OfficeStop 'cannot' "$([int]($k[6] + $k[7])) of those cells hold no real number, so I do not count them silently." }; $v = switch -CaseSensitive ($fn) { 'sum' { $k[1] } 'average' { $k[1] / $k[0] } 'max' { $k[3] } 'min' { $k[2] } 'count' { $k[8] } }; $row = switch -CaseSensitive ($fn) { 'max' { $k[5] } 'min' { $k[4] } default { 0 } }; $who = ''; if ($row -and (OfficeHas $o 'labels')) { $who = ([string]$s.Range((OfficeAt ($o.from + $row - 1) (OfficeInt $o.labels 1 16384))).Text).Trim() }; @{ value = $v; who = $who }
 }
 function XlGrid($x, $o) { if (-not $x.sheet) { OfficeStop 'closed' 'No workbook is open.' }; $a = XlArea $o 400; $l = @(); for ($r = $a.r1; $r -le $a.r2; $r++) { $row = @(); for ($c = $a.c1; $c -le $a.c2; $c++) { $t = ([string]$x.sheet.Range((OfficeAt $r $c)).Text).Trim(); if ($t.Length -gt 300) { $t = $t.Substring(0, 300) }; $row += $t }; $l += , $row }; @{ rows = $l } }
-# The chart as a picture for a slide, into Windows' folder for passing files; whoever asked takes it away again.
-function XlPicture($x, $o) { XlOpen $x; $n = [int]$x.sheet.ChartObjects().Count; if (-not $n) { OfficeStop 'cannot' 'There is no chart on this sheet.' }; $c = $x.sheet.ChartObjects($n).Chart; $p = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'jarvis-chart-' + [Guid]::NewGuid().ToString('N') + '.png'); [void]$c.Export($p, 'PNG'); if (-not (Test-Path -LiteralPath $p) -or (Get-Item -LiteralPath $p).Length -eq 0) { OfficeStop 'check' 'Excel did not give me the chart.' }; $t = ''; if ($c.HasTitle) { $t = [string]$c.ChartTitle.Text }; @{ path = $p; title = $t } }
+# The chart as a picture for a slide, into Jarvis's own folder for passing files; server/office/hand.ts takes it away again, also one that a crash left.
+function XlPicture($x, $o) { XlOpen $x; $n = [int]$x.sheet.ChartObjects().Count; if (-not $n) { OfficeStop 'cannot' 'There is no chart on this sheet.' }; $c = $x.sheet.ChartObjects($n).Chart; $dir = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'jarvis-office'); [void][System.IO.Directory]::CreateDirectory($dir); $p = [System.IO.Path]::Combine($dir, 'jarvis-chart-' + [Guid]::NewGuid().ToString('N') + '.png'); [void]$c.Export($p, 'PNG'); if (-not (Test-Path -LiteralPath $p) -or (Get-Item -LiteralPath $p).Length -eq 0) { OfficeStop 'check' 'Excel did not give me the chart.' }; $t = ''; if ($c.HasTitle) { $t = [string]$c.ChartTitle.Text }; @{ path = $p; title = $t } }
 function XlNew($x) { $script:touched = $true; $b = $x.app.Workbooks.Add(); $x.book = $b; $x.win = $b.Windows.Item(1); $x.sheet = $x.win.ActiveSheet; $x.hwnd = [int64]$x.win.Hwnd; $script:touched = $false; @{ hwnd = $x.hwnd } }
 function XlRead($x, $o) { if (-not $x.sheet) { OfficeStop 'closed' 'No workbook is open.' }; $c = $x.sheet.Range((OfficeAt (OfficeInt $o.r 1 1048576) (OfficeInt $o.c 1 16384))); $v = $c.Value2; if ($v -is [string] -and $v.Length -gt 2000) { $v = $v.Substring(0, 2000) }; if ($v -is [int]) { $v = $null }; @{ text = ([string]$c.Text).Trim(); value = $v } }
 # Takes one change back. $sure: the change itself failed half way, so nothing is compared first.
@@ -490,7 +489,7 @@ function WdDressUp($x, $o) {
   }
 }
 function WdSwap($x, $o) {
-  $find = OfficeText $o.find 200; $put = OfficeText $o.put 400; $n = OfficeInt $o.n 1 500; if ($put -match "[`n`t]") { OfficeStop 'cannot' 'That does not fit into a sentence.' }; WdOpen $x; $at = @(WdFind $x $find 500); if ($at.Count -ne $n) { OfficeStop 'changed' 'The letter is not what it was a moment ago.' }
+  $find = OfficeText $o.find 200; $put = OfficeText $o.put 400; $n = OfficeInt $o.n 1 500; if ($put -match "[`n`t]") { OfficeStop 'cannot' 'That does not fit into a sentence.' }; WdOpen $x; $at = WdFind $x $find 500; if ($at.Count -ne $n) { OfficeStop 'changed' 'The letter is not what it was a moment ago.' }
   WdChange $x 'replace' {
     param($rec)
     $d = $x.doc; $size = [int]$d.Content.End; for ($i = $at.Count - 1; $i -ge 0; $i--) { $r = $d.Range($at[$i][0], $at[$i][1]); $r.Text = $put; if ([string]$d.Range($at[$i][0], $at[$i][0] + $put.Length).Text -cne $put) { OfficeStop 'check' 'The new words do not stand where they should.' } }
@@ -502,7 +501,7 @@ function WdTable($x, $o) {
   WdChange $x 'table' {
     param($rec)
     $d = $x.doc; $n = [int]$d.Tables.Count; $p = $d.Paragraphs.Item($d.Paragraphs.Count).Range; if (([string]$p.Text).Trim("`r", ' ') -ne '') { $d.Content.InsertParagraphAfter() }; $e = [int]$d.Content.End - 1; $d.Range($e, $e).InsertAfter(($l -join "`r")); $d.Content.InsertParagraphAfter(); $r = $d.Range($e, [int]$d.Content.End - 1); $r.Style = $WD_PLAIN; $r.Font.Reset()
-    $t = $d.Range($e, [int]$d.Content.End - 2).ConvertToTable("`t", $rows.Count, $wide); $t.Borders.Enable = 1; if ($o.head -eq $true) { $t.Rows.Item(1).Range.Font.Bold = 1 }
+    $t = $d.Range($e, [int]$d.Content.End - 1).ConvertToTable("`t", $rows.Count, $wide); $t.Borders.Enable = 1; if ($o.head -eq $true) { $t.Rows.Item(1).Range.Font.Bold = 1 }
     if ([int]$d.Tables.Count -ne $n + 1 -or [int]$t.Rows.Count -ne $rows.Count -or [int]$t.Columns.Count -ne $wide) { OfficeStop 'check' 'The table did not come out as it should.' }; $c = ([string]$t.Cell($rows.Count, $wide).Range.Text).Trim("`r", "`a"); if ($c -cne ($l[-1] -split "`t")[-1]) { OfficeStop 'check' 'The table holds something else than I wrote.' }
     [void]$x.win.Selection.EndKey(6); WdShow $x $t.Range; @{ rows = $rows.Count }
   }
@@ -593,8 +592,8 @@ function PpTheme($x, $o) {
 }
 function PpShow($x, $o) {
   $how = OfficeWord $o.how @('start', 'here', 'end', 'next', 'back', 'to'); if (-not $x.deck) { OfficeStop 'closed' 'No presentation is open.' }; $n = [int]$x.deck.Slides.Count; if (-not $n) { OfficeStop 'cannot' 'There is no slide yet.' }
-  if ($how -ceq 'start' -or $how -ceq 'here') { if ($x.show) { OfficeStop 'cannot' 'The show runs already.' }; $at = PpAt $x; $w = $x.deck.SlideShowSettings.Run(); if ($how -ceq 'here' -and $at -gt 1) { $w.View.GotoSlide($at) }; if ([int]$x.app.SlideShowWindows.Count -lt 1) { OfficeStop 'check' 'The show did not start.' }; return @{ at = $(if ($how -ceq 'here') { $at } else { 1 }) } }
-  if ($how -ceq 'end') { if (-not $x.show) { OfficeStop 'cannot' 'No show runs.' }; $x.show.View.Exit(); return @{ at = 0 } }
+  if ($how -ceq 'start' -or $how -ceq 'here') { if ($x.show) { OfficeStop 'cannot' 'The show runs already.' }; $at = PpAt $x; $w = $x.deck.SlideShowSettings.Run(); $x.show = $w; if ($how -ceq 'here' -and $at -gt 1) { $w.View.GotoSlide($at) }; if ([int]$x.app.SlideShowWindows.Count -lt 1) { OfficeStop 'check' 'The show did not start.' }; return @{ at = $(if ($how -ceq 'here') { $at } else { 1 }) } }
+  if ($how -ceq 'end') { if (-not $x.show) { OfficeStop 'cannot' 'No show runs.' }; $x.show.View.Exit(); $x.show = $null; return @{ at = 0 } }
   $at = PpAt $x; if ($how -ceq 'to') { $to = OfficeInt $o.to 1 5000; if ($to -gt $n) { OfficeStop 'cannot' "There are only $n slides." } } elseif ($how -ceq 'next') { if ($at -ge $n) { OfficeStop 'cannot' 'This is the last slide.' }; if ($x.show) { $x.show.View.Next(); return @{ at = (PpAt $x) } }; $to = $at + 1 } else { if ($at -le 1) { OfficeStop 'cannot' 'This is the first slide.' }; if ($x.show) { $x.show.View.Previous(); return @{ at = (PpAt $x) } }; $to = $at - 1 }
   PpGo $x $to; if ((PpAt $x) -ne $to) { OfficeStop 'check' 'Another slide is in front.' }; @{ at = $to }
 }
@@ -616,7 +615,7 @@ function PpBack($x, $rec, $sure) {
 function OfficeUndo($x, $o) {
   $id = OfficeInt $o.id 1 2147483647; $rec = $null; foreach ($q in $script:kept) { if ($q.id -eq $id) { $rec = $q } }; if (-not $rec -or $rec.app -cne $x.which) { OfficeStop 'changed' 'I no longer know how it was before.' }
   if (-not (OfficeSame $rec.hwnd $x.hwnd)) { OfficeStop 'changed' 'That was in another window.' }
-  switch -CaseSensitive ($x.which) { 'excel' { XlBack $x $rec $false } 'word' { WdBack $x $rec } 'powerpoint' { PpBack $x $rec $false } }
+  $sure = ($rec.half -eq $true); switch -CaseSensitive ($x.which) { 'excel' { $null = XlBack $x $rec $sure } 'word' { $null = WdBack $x $rec } 'powerpoint' { $null = PpBack $x $rec $sure } } # of a change that broke off nobody knows how it looked afterwards
   $script:kept.Remove($rec); @{ undone = $id }
 }
 function OfficeRun($x, $o) {
@@ -685,7 +684,10 @@ function Office($a) {
     try { $did += , @(OfficeRun $x $ops[$i])[-1] }
     catch {
       $w = OfficeWhy $_.Exception; $w.at = $i; $w.left = $false
-      if ($script:touched) { $w.left = $true; if ($script:way) { try { switch -CaseSensitive ($which) { 'excel' { XlBack $x $script:way $true } 'powerpoint' { PpBack $x $script:way $true } }; $w.left = $false } catch { } } }
+      if ($script:touched) { # half done: put back at once; when the program is busy, tried for a second, and then kept so that the owner can take it back later
+        $w.left = $true; $way = $script:way
+        if ($way) { for ($n = 0; $n -lt 6 -and $w.left; $n++) { try { switch -CaseSensitive ($which) { 'excel' { $null = XlBack $x $way $true } 'powerpoint' { $null = PpBack $x $way $true } }; $w.left = $false } catch { if ((OfficeWhy $_.Exception).code -ne 'busy') { break }; Start-Sleep -Milliseconds 200 } }; if ($w.left) { $way.half = $true; $w.undo = OfficeKept $way } }
+      }
       return @{ did = $did; stop = $w }
     }
   }

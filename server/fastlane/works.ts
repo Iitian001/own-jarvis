@@ -16,10 +16,11 @@ import { charted, locked, Sheets, sorting, tables, type SheetAct } from './sheet
 import { Slides, slides, type SlideAct } from './slides.ts';
 import { asSaid, clean, pick } from './text.ts';
 import { Unsure } from './web.ts';
+import { officeOrders, type DirectAct } from '../office/orders.ts';
 
 export const SHAPES = ['house', 'line', 'square', 'rectangle', 'circle', 'triangle', 'star', 'sun', 'tree'] as const;
 type Shape = (typeof SHAPES)[number]; type Part = 'title' | 'last' | 'all' | 'here';
-export type WorkAct = SheetAct | SlideAct
+export type WorkAct = SheetAct | SlideAct | /** only through Office itself, never with keys */ DirectAct
   | { do: 'work'; what: 'menu'; path: string[] } | { do: 'work'; what: 'right'; on: string; pick?: string } | { do: 'work'; what: 'tick'; name: string; on: boolean }
   | { do: 'work'; what: 'choose'; item: string; list: string } | { do: 'work'; what: 'slide'; name: string; to: number } | { do: 'work'; what: 'carry'; from: string; onto: string }
   | { do: 'work'; what: 'draw'; shape: Shape; colour?: string } | { do: 'work'; what: 'fill'; colour: string } | { do: 'work'; what: 'look'; part: Part; bold?: true; italic?: true; underline?: true; size?: number | 'more' | 'less' }
@@ -82,7 +83,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
       const exe = m[2] === 'notepad' ? 'notepad' : 'winword', to = x.open.find((o) => !o.mine && o.app.toLowerCase().replace(/\.exe$/, '') === exe)?.hwnd; return to ? hit([{ do: 'office', app: 'excel', act: 'goto', cell: up(m[1]!) }, { do: 'keys', chord: 'ctrl+c' }, { do: 'focus', windowId: to }, { do: 'keys', chord: 'ctrl+end' }, { do: 'keys', chord: 'ctrl+v' }], 'paste') : undefined; }
   }
 
-  const whole = tables(t, raw, x) ?? slides(t, raw, x); if (whole) return whole;
+  const whole = tables(t, raw, x) ?? slides(t, raw, x) ?? officeOrders(t, raw, x); if (whole) return whole;
 
   /* ---------- a small window in the way ---------- */
   if (R(`(?:close|dismiss|get rid of|hide|cancel) (?:the |this |that )?(?:small |little )?(?:window|box|message|dialog(?: box)?|pop ?up)(?: that is)? in (?:the|my) way|(?:close|dismiss|get rid of|cancel) (?:the |this |that )?(?:small window|little window|small box|message|dialog(?: box)?|pop ?up)|(?:ye |yeh )?(?:chhoti window|chhota window|dialog|popup|message) (?:band ${DO}|hatao|hata do)`)) return hit([{ do: 'keys', chord: 'esc' }], 'key');
@@ -108,6 +109,7 @@ export class Worker {
 
   async run(a: WorkAct): Promise<string | undefined> {
     switch (a.what) {
+      case 'office': throw new Unsure('That goes only through Microsoft Office itself, and it does not answer me for this window. Close any small window in it, finish the cell you are writing in, and say it again.');
       case 'grid': case 'stats': case 'order': case 'sum': case 'graph': case 'lift': case 'drop': case 'lend': case 'crown': return new Sheets(this.b, (a, all, l) => this.at(a, all, l)).run(a);
       case 'words': case 'leaf': case 'turn': case 'show': case 'twin': case 'picture': case 'plate': case 'style': return new Slides(this.b, (a) => this.looks(a, 'PowerPoint')).run(a);
       case 'menu': return this.menu(a.path); case 'right': return this.right(a.on, a.pick); case 'tick': return this.tick(a.name, a.on); case 'choose': return this.choose(a.item, a.list); case 'slide': return this.slide(a.name, a.to);
