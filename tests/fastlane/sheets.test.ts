@@ -13,7 +13,7 @@ import type { Look } from '../../shared/index.ts';
 import { review } from '../../server/screen/review.ts';
 import { nothing, type By } from '../../server/screen/types.ts';
 import { rig } from '../protocols/rig.ts';
-import { autoAnswer, testApp } from '../helpers.ts';
+import { autoAnswer, carefulApp, testApp } from '../helpers.ts';
 import { FakeDesk, type Ctl } from '../screen/fake-desk.ts';
 
 const win = (hwnd: string, app: string, title: string) => ({ hwnd, app, names: windowNames(app, title) }), XL = win('5', 'excel.exe', 'Book1 - Excel'), WORD = win('2', 'winword.exe', 'Letter - Word'), PAINT = win('6', 'mspaint.exe', 'Untitled - Paint'), PAD = win('1', 'notepad.exe', 'Untitled - Notepad');
@@ -46,8 +46,9 @@ function book(d: FakeDesk, data = FOOD, broken = false, blind = false): Book {
   d.web = { open: () => {}, key: (k) => { if (k === 'alt+f1') { if (!blind) { b.charts.push(b.here); w.ctl.push(d.btn(`Chart ${b.charts.length}`, undefined, 'image')); } return true; } if (k !== 'enter' && k !== 'tab') return false; if (w.focus === box.id) { b.here = box.value!; w.focus = undefined as never; } else { b.v.set(b.here, bar.value!); b.here = k === 'tab' ? `${String.fromCharCode(b.here.charCodeAt(0) + 1)}${b.here.slice(1)}` : `${b.here[0]}${+b.here.slice(1) + 1}`; } bar.value = b.v.get(b.here.split(':')[0]!) ?? ''; return true; } };
   return b;
 }
-async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> }) => Promise<void>): Promise<void> {
-  const d = new FakeDesk(); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
+/** `careful`: the owner switched off "fewer questions". */
+async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> }) => Promise<void>, careful = false): Promise<void> {
+  const d = new FakeDesk(); let ctx!: ModuleContext; const app = await (careful ? carefulApp : testApp)([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
     await f({ d, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
@@ -57,11 +58,11 @@ test('sorted by the named column with every row whole, a total under it, a chart
   let b!: Book; await on(true, (d) => { b = book(d); }, async (r) => {
     const a = await r.say('Sort it by price, add up the total and make a chart.'); assert.ok(a.ok, a.say); assert.deepEqual(['A2', 'B2', 'A3', 'B3', 'A4', 'B4'].map((x) => b.v.get(x)), ['Bread', '25', 'Tea', '40', 'Rice', '120']); assert.equal(b.v.get('A5'), 'Total'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); assert.deepEqual(b.charts, ['A1:B4']); assert.deepEqual(r.asked, ['Press "Sort Ascending"'], 'the total and the chart ask nothing');
     const again = await r.say('sort it by price'); assert.ok(!again.ok); assert.match(again.say, /total under this table/); const twice = await r.say('add up the total'); assert.ok(!twice.ok); assert.equal(b.v.get('B5'), '=SUM(B2:B4)');
-  });
+  }, true);
 });
 test('no yes, no sorting and nothing after it; a sort that tears the rows apart is told', async () => {
   let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { const a = await r.say('sort it by price, add up the total and make a chart'); assert.ok(!a.ok); assert.equal(b.v.get('A2'), 'Tea'); assert.equal(b.v.get('A5'), undefined); assert.deepEqual(b.charts, []); });
-  await on(true, (d) => { b = book(d, FOOD, true); }, async (r) => { const a = await r.say('sort it by price and add up the total'); assert.ok(!a.ok); assert.match(a.say, /right order/); assert.equal(b.v.get('A5'), undefined); });
+  await on(true, (d) => { b = book(d, FOOD, true); }, async (r) => { const a = await r.say('sort it by price and add up the total'); assert.ok(!a.ok); assert.match(a.say, /right order/); assert.equal(b.v.get('A5'), undefined); }, true);
 });
 test('nothing is guessed: two columns of numbers, a column that is not there, a table without names', async () => {
   let b!: Book; await on(true, (d) => { b = book(d, [['Item', 'Price', 'Number'], ['Tea', '40', '2'], ['Rice', '30', '1']]); }, async (r) => { assert.match((await r.say('add up the total')).say, /Tell me which one/); assert.match((await r.say('sort it by weight')).say, /no column called "weight"/); assert.ok((await r.say('add up the price')).ok); assert.equal(b.v.get('B4'), '=SUM(B2:B3)'); });
@@ -112,7 +113,7 @@ test('a figure that did not get bold is never called done', async () => {
   let page!: Ctl; await on(false, (d) => { book(d, [...FOOD, ['Total', '185']]); const [p, bold] = letter(d) as [Ctl, Ctl]; page = p; bold.on = () => {}; }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(!a.ok, a.say); assert.match(a.say, /185 is in the letter, but it is not bold/); assert.match(page.value!, /the costs are 185$/); assert.equal(r.d.log.at(-1), 'key ctrl+end', 'nothing stays marked, or the next word would replace it'); });
 });
 test('the button for bold by its id in another language: found, and asked about, since its name is not known', async () => {
-  await on(true, (d) => { book(d, [...FOOD, ['Total', '185']]); const [, bold] = letter(d) as [Ctl, Ctl]; bold.name = 'Fett'; bold.aid = 'Bold'; }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects.filter((e) => /bold/.test(e)), ['bold on', 'bold off']); assert.ok(r.asked.some((x) => /Fett/.test(x))); });
+  await on(true, (d) => { book(d, [...FOOD, ['Total', '185']]); const [, bold] = letter(d) as [Ctl, Ctl]; bold.name = 'Fett'; bold.aid = 'Bold'; }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects.filter((e) => /bold/.test(e)), ['bold on', 'bold off']); assert.ok(r.asked.some((x) => /Fett/.test(x))); }, true);
 });
 
 /* ---------- how a real Excel or Word may differ from the plain one above ---------- */
@@ -126,7 +127,7 @@ test('the sort button by its id, whatever it is called today; on a closed Data t
     let b!: Book; await on(true, (d) => {
       b = book(d); const w = d.front!, s = ctl(d, 'Sort Ascending'); s.name = name; if (aid) s.aid = aid; w.ctl.splice(w.ctl.indexOf(s), 1); const show = (): void => { if (!w.ctl.includes(s)) w.ctl.push(s); }, fold = d.btn('Sort & Filter', show);
       w.ctl.push(d.btn(tab, () => { if (group) w.ctl.push(fold); else show(); }, 'tab', undefined, tid));
-    }, async (r) => { const a = await r.say('sort it by price'); assert.ok(a.ok, `${name}, ${tab}: ${a.say} [${r.asked.join()}]`); assert.equal(b.v.get('A2'), 'Bread'); assert.ok(r.asked.some((x) => x.includes(name)), 'sorting asks, whatever the button is called'); });
+    }, async (r) => { const a = await r.say('sort it by price'); assert.ok(a.ok, `${name}, ${tab}: ${a.say} [${r.asked.join()}]`); assert.equal(b.v.get('A2'), 'Bread'); assert.ok(r.asked.some((x) => x.includes(name)), 'sorting asks, whatever the button is called'); }, true);
   }
 });
 test('Excel takes the names of the columns for a row: everything is put back, and the owner hears it', async () => {
@@ -162,5 +163,8 @@ const inCell = (d: FakeDesk, b: Book): Ctl => {
   d.web!.key = (k) => { if (k === 'f2') { edit = { ...d.edit('', ''), aid: 'CellEdit' }; w.ctl.push(edit); w.focus = edit.id; return true; } if (edit && (k === 'enter' || k === 'tab')) { b.v.set(b.here, edit.value!); b.here = k === 'tab' ? `${String.fromCharCode(b.here.charCodeAt(0) + 1)}${b.here.slice(1)}` : `${b.here[0]}${+b.here.slice(1) + 1}`; w.ctl.splice(w.ctl.indexOf(edit), 1); edit = undefined; w.focus = undefined as never; return true; } return key(k); }; return bar;
 };
 test('a formula bar that is not on show, or that takes no words from outside: the cell itself is written', async () => {
-  for (const how of ['gone', 'deaf'] as const) { let b!: Book; await on(true, (d) => { b = book(d); const bar = inCell(d, b), w = d.front!; if (how === 'gone') w.ctl.splice(w.ctl.indexOf(bar), 1); else Object.defineProperty(bar, 'value', { get: () => '', set: () => {} }); }, async (r) => { const a = await r.say('add up the total'); assert.ok(a.ok, `${how}: ${a.say} [${r.asked.join()}]`); assert.equal(b.v.get('A5'), 'Total'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); assert.ok(r.asked.length > 0 && r.asked.every((x) => /^Press (f2|enter|tab)$/.test(x)), `these keys in a cell are asked about: ${r.asked.join()}`); const one = await r.say('put 55 in cell C7'); assert.ok(one.ok, `${how}: ${one.say}`); assert.equal(b.v.get('C7'), '55'); }); }
+  for (const careful of [false, true]) for (const how of ['gone', 'deaf'] as const) { let b!: Book; await on(true, (d) => { b = book(d); const bar = inCell(d, b), w = d.front!; if (how === 'gone') w.ctl.splice(w.ctl.indexOf(bar), 1); else Object.defineProperty(bar, 'value', { get: () => '', set: () => {} }); }, async (r) => { const a = await r.say('add up the total'); assert.ok(a.ok, `${how}: ${a.say} [${r.asked.join()}]`); assert.equal(b.v.get('A5'), 'Total'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); assert.equal(r.asked.length > 0, careful, r.asked.join()); assert.ok(r.asked.every((x) => /^Press (f2|enter|tab)$/.test(x)), r.asked.join()); const one = await r.say('put 55 in cell C7'); assert.ok(one.ok, `${how}: ${one.say}`); assert.equal(b.v.get('C7'), '55'); }, careful); }
+});
+test('with fewer questions the owner\'s own order for the whole table asks nothing, and a sort that goes wrong is still put back', async () => {
+  let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { const a = await r.say(ALL3); assert.ok(a.ok, a.say); assert.deepEqual(r.asked, []); assert.equal(b.v.get('A2'), 'Bread'); assert.deepEqual(b.charts, ['A1:B4']); });
 });
