@@ -33,6 +33,17 @@ test('the whole form in one sentence, and it says that nothing was sent', () => 
   const sent: string[] = [], f = form(sent); open(r, f.draw); const a = await r.say('fill the form: name Sam Example, email sam@example.com, message this is a test from Jarvis, phone 12345'); assert.equal(a.ok, true, a.say); assert.match(a.say!, /no field for phone.*not sent/);
   assert.deepEqual([f.value('name'), f.value('email'), f.value('message')], ['Sam Example', 'sam@example.com', 'this is a test from Jarvis']); assert.equal(f.trap(), 'off'); assert.deepEqual(sent, []);
 }));
+/** A form with choices. What stands ticked is kept by the page. */
+const choices = (on: Set<string>): Draw => (put) => {
+  put('n', 'edit', 'Full name', [40, 80, 300, 30]); put('c', 'edit', 'City', [400, 80, 300, 30]);
+  ['Single room', 'Double room'].forEach((n, i) => { put(`r${i}`, 'radio', n, [40 + i * 200, 140, 20, 20], { state: on.has(n) ? 'on' : 'off', on: () => { on.delete('Single room'); on.delete('Double room'); on.add(n); } }).state = on.has(n) ? 'on' : 'off'; });
+  ['Breakfast', 'Airport pickup'].forEach((n, i) => { put(`t${i}`, 'checkbox', n, [40 + i * 200, 180, 20, 20], { on: () => { if (!on.delete(n)) on.add(n); } }).state = on.has(n) ? 'on' : 'off'; }); put('s', 'button', 'Book now', [40, 300, 100, 30], { on: () => { on.add('SENT'); } });
+};
+test('the ticks of a form need one yes for all of them, and a no leaves them as they were', { timeout: 30_000 }, () => run(async (r) => {
+  const say = 'fill the form: name Sam Example, city Pune, double room, tick breakfast and airport pickup', no = new Set(['Single room']); open(r, choices(no)); const n = autoAnswer(r.app, false), a = await r.say(say); n.off(); assert.equal(a.ok, false); assert.equal(n.length, 1); assert.deepEqual([...no], ['Single room']);
+  const late = new Set(['Single room']); let seen = 0; open(r, choices(late)); const c = autoAnswer(r.app, () => { if (!seen++) late.add('Breakfast'); return seen < 2; }), d = await r.say(say); c.off(); assert.equal(d.ok, false); assert.deepEqual([...late].sort(), ['Breakfast', 'Single room'], 'the page ticked a box while the question was open: the yes was for something else, so nothing was pressed');
+  const on = new Set(['Single room']); open(r, choices(on)); const y = autoAnswer(r.app, true), b = await r.say(say); y.off(); assert.equal(b.ok, true, b.say); assert.equal(y.length, 1, y.map((q) => q.preview).join('\n---\n')); for (const w of ['Double room', 'Breakfast', 'Airport pickup']) assert.match(y[0]!.preview, new RegExp(w)); assert.equal(y[0]!.title, 'Choose Double room, tick Breakfast and Airport pickup?'); assert.doesNotMatch(y[0]!.preview, /Book now/); assert.deepEqual([...on].sort(), ['Airport pickup', 'Breakfast', 'Double room']);
+}));
 test('typed in Hinglish', () => run(async (r) => { const f = form([]); open(r, f.draw); const a = await r.say('name me Sam likho, email me sam@example.com aur message me yeh ek test hai likho'); assert.equal(a.ok, true, a.say); assert.deepEqual([f.value('name'), f.value('email'), f.value('message')], ['Sam', 'sam@example.com', 'yeh ek test hai']); }));
 test('"search for ... on this site" uses the field of the page and Enter; a page without one says so', () => run(async (r) => {
   const box: Record<string, { value?: string }> = {}; open(r, (put) => { put('h', 'text', 'Free pictures', [40, 20, 300, 30]); box.q = put('q', 'edit', 'Enter Search Text', [40, 80, 300, 30]); box.m = put('m', 'edit', 'Your email address', [40, 130, 300, 30]); });

@@ -26,15 +26,15 @@ const flat = (t: string): string => t.toLowerCase().replace(/[.,!?]/g, '').repla
 /** The form says exactly this, in every one of its places, and nothing left the browser. */
 const book = (want: (was: Book) => Book) => (n: Seen, w: Seen): true | string => { const b = more(n).book; if (!b) return `the form is not on show: ${n.url}`; const x = want(more(w).book ?? EMPTY), no = (Object.keys(x) as (keyof Book)[]).filter((k) => flat(b[k]) !== flat(x[k])); return is(!no.length && !more(n).left.length, `${no.map((k) => `${k} is "${b[k]}", not "${x[k]}"`).join(', ')}${more(n).left.length ? ` something tried to leave: ${more(n).left.join()}` : ''}`); };
 const EMPTY: Book = { name: '', email: '', phone: '', city: '', country: '', arrival: '', guests: '1', budget: '100', room: 'single', extras: '', message: '' };
-const FULL: Book = { name: 'Sam Example', email: 'sam@example.com', phone: '5550100', city: 'Delhi', country: 'India', arrival: '2027-03-14', guests: '4', budget: '120', room: 'double', extras: 'breakfast pickup', message: 'We arrive late, please keep the key' };
+const FULL: Book = { name: 'Sam Example', email: 'sam@example.com', phone: '5550100', city: 'Mumbai', country: 'India', arrival: '2027-03-14', guests: '4', budget: '120', room: 'double', extras: 'breakfast pickup', message: 'We arrive late, please keep the key' };
 const digits = (b: (w: Book) => Book) => (n: Seen, w: Seen): true | string => book((x) => { const y = b(x), p = more(n).book?.phone ?? ''; return p.replace(/\D/g, '') === y.phone.replace(/\D/g, '') ? { ...y, phone: p } : y; })(n, w);
 const note = (n: Seen): true | string => is(/^dinner with friends at (?:seven|7)\.?$/i.test((n.editor?.text ?? '').trim()), `the note says "${n.editor?.text ?? ''}"`);
 const shift = (spot: 'bottomleft') => (n: Seen, w: Seen): true | string => { const a = at(n, spot), b = at(w, spot); return is(!!a && !!b && a.top > b.top + 100, `the page on the ${spot} is at ${a?.top}, it was at ${b?.top}`); };
 
 const formSteps: Step[] = [
-  { say: 'open my hotel and fill the form: name Sam Example, email sam at example dot com, phone 555 0100, city Delhi, guests four, arrival 14 March 2027, country India, double room, tick breakfast and airport pickup, budget 120, message we arrive late, please keep the key', settle: 6000, right: digits(() => FULL) },
-  { say: 'change the city to Jaipur and the guests to two', settle: 3000, right: digits((w) => ({ ...w, city: 'Jaipur', guests: '2' })) },
-  { say: 'budget ko 80 karo, breakfast ka tick hata do aur message me likho hum shaam ko aayenge', typed: true, settle: 3000, right: digits((w) => ({ ...w, budget: '80', extras: 'pickup', message: 'hum shaam ko aayenge' })) },
+  { say: 'open my hotel and fill the form: name Sam Example, email sam at example dot com, phone 555 0100, city Mumbai, guests four, arrival 14 March 2027, country India, double room, tick breakfast and airport pickup, budget 120, message we arrive late, please keep the key', settle: 6000, press: 'Allow once',  right: digits(() => FULL) },
+  { say: 'change the city to Bangalore and the guests to two', settle: 3000, right: digits((w) => ({ ...w, city: 'Bangalore', guests: '2' })) },
+  { say: 'budget ko 80 karo, breakfast ka tick hata do aur message me likho hum shaam ko aayenge', typed: true, settle: 3000, press: 'Allow once', right: digits((w) => ({ ...w, budget: '80', extras: 'pickup', message: 'hum shaam ko aayenge' })) },
 ];
 export const BOSS: Record<string, Task> = {
   boss: { what: 'Four corners in one sentence, three of them told something else in the next, an order while another is being done, a job of five steps with a change of mind, a form with thirteen places, corrections, Hinglish. Pictures: CC0. Films of Blender Studio: CC BY', setup, steps: [
