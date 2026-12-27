@@ -12,6 +12,10 @@ test('the value, the cell or the program is put right, and only that', () => {
   for (const t of ['no thanks', 'no', 'no, delete it', '1300', 'no, open Word', 'sorry about that my friend', 'wait', 'no problem']) assert.equal(corrected(t, cell, x), undefined, t);
   assert.deepEqual(corrected('no, I meant Word', { do: 'app', name: 'Excel' }, x), { undo: false, text: 'open Word' }); assert.equal(corrected('no thanks', { do: 'app', name: 'Excel' }, x), undefined); assert.equal(corrected('no, 5', { do: 'save' }, x), undefined);
 });
+test('a cell that was heard as two words', () => {
+  const e: Ctx = { ...x, open: [{ hwnd: '1', app: 'excel.exe', names: ['excel'] }] }, cell = (t: string): unknown => { const h = instant(t, e), a = h?.kind === 'do' ? h.acts[0] : undefined; return a?.do === 'office' && a.act === 'cell' ? [a.cell, a.text] : a; };
+  assert.deepEqual(cell('put 40 in a 1.'), ['A1', '40']); assert.deepEqual(cell('put we need a 2 in B4'), ['B4', 'we need a 2']); assert.deepEqual(cell('A 1 me 40 likho'), ['A1', '40']); assert.deepEqual(orders('Open excel, put 40 in a 1 and put 25 in a 2.', x), ['Open excel', 'put 40 in a 1', 'put 25 in a 2']);
+});
 test('sounds of thinking are no words', () => { assert.equal(unhummed('Um can you put uh 45 in B2'), 'can you put 45 in B2'); assert.equal(unhummed('open the umbrella list'), 'open the umbrella list'); });
 test('the next piece is meant for what the piece before it opened', () => {
   assert.deepEqual(orders('Open excel, put 40 in a1 and put 25 in a2.', x), ['Open excel', 'put 40 in a1', 'put 25 in a2']); assert.equal(instant('open the file prices and go to B4', x)?.kind, 'do'); assert.equal(orders('open Word and put 40 in A1', x), undefined);

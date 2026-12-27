@@ -226,6 +226,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
 /** Word and Excel sentences that name the document work. The screen job finds controls by AutomationId and reads the value back. */
 function officeWords(t: string, raw: string, x: Ctx): Hit {
   const front = x.open.find((w) => !w.mine), wordOn = !!front && /^(winword|word)(\.exe)?$/i.test(front.app), excelOn = !!front && /^excel(\.exe)?$/i.test(front.app);
+  if (excelOn || /\bexcel\b/.test(t)) { const whole = (s: string): string => s.replace(/(^|\b(?:in|into|to|cell) )([a-z]) (\d{1,4})(?=$| (?:in|of|on) (?:microsoft )?excel$| (?:me|mein|main) )/i, '$1$2$3'); t = whole(t); raw = whole(raw.trim().replace(/[.!]+$/, '')); } // "in a 1" is how A1 is heard now and then
   let m!: RegExpExecArray; const R = (re: RegExp): boolean => { const k = re.exec(t); if (k) m = k; return !!k; };
   if (R(/^(?:in |into )?(?:microsoft )?word[,:]? (?:type|write) (.+)$/) || R(/^(?:type|write) (.+) (?:in|into) (?:microsoft )?word$/) || (wordOn && R(/^(?:type|write) (.+) (?:in|into) (?:the |this )?(?:document|word)$/))) {
     const text = asSaid(raw, m[1]!); return text ? one([{ do: 'office', app: 'word', act: 'type', text }], 'office') : null; }
