@@ -5,15 +5,16 @@
 import type { Control, Look } from '../../shared/index.ts';
 import { BROWSERS, sleep, type Step } from '../screen/types.ts';
 import { cutForm, dayOf, slot as fieldOf, type Item } from './form-words.ts';
-import { answerWords, mailText, pageWords, type PageAct, type Part, type Spot } from './page-words.ts';
+import { answerWords, formRest, mailText, pageWords, type PageAct, type Part, type Spot } from './page-words.ts';
 import { labelOf, pictures, reading, resolve, rollTo, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
 import { pick } from './text.ts';
+import { barOf } from './any-player.ts';
 import { page, Unsure } from './web.ts';
 
 /** What a job lends for this: its look, its steps and its labels. */
 export type Reach = { look(): Promise<Look>; step(s: Step): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; /** one picture of the page as a file; the words that say how it went */ save?(p: { page: string; picture: string; nth: number; name?: string; /** the page that was in front when the owner said it */ was?: string }): Promise<string>; mark(l: Look): void; signal: AbortSignal };
 type Open = { act: PageAct; slot: string; conversation: string; until: number };
-const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option', save: 'what', slide: 'what' };
+const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option', save: 'what', slide: 'what', play: 'what' };
 /** The names nearly every form uses. Such a field may still be on its way when the page was just opened. */
 const USUAL = /^(?:your |full |first |last )?(?:name|e-?mail|message|subject|phone|surname|comment)s?$/;
 /** Words from the ear have no capitals of their own: a name gets them, a message begins with one. Typed words stay as they are. */
@@ -24,7 +25,7 @@ export class PageHand {
   /** Is this sentence about the page in front? Only when the page has what it names, or when the words can mean nothing else. */
   async wish(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }, look: () => Promise<Look | undefined>, other: boolean): Promise<PageAct | undefined> {
     const q = this.open?.conversation === o.conversationId && this.open.until > Date.now() ? this.open : undefined; this.open = undefined;
-    const more = q && !other ? answerWords(o.text) : undefined; this.stood = undefined; this.ear = o.source === 'voice'; let a = more ? ({ ...q!.act, [q!.slot]: { ...(q!.act as never as Record<string, Spot>)[q!.slot], ...more } } as PageAct) : pageWords(o.text);
+    const more = q && !other ? answerWords(o.text) : undefined; this.stood = undefined; this.ear = o.source === 'voice'; let a = more ? ({ ...q!.act, [q!.slot]: { ...(q!.act as never as Record<string, Spot>)[q!.slot], ...more } } as PageAct) : pageWords(o.text); if (a?.act === 'form') a = { ...a, rest: formRest(o.text) };
     if (!a || !CAN.has(a.act) || (other && !a.sure)) return undefined; if (o.source === 'voice') a = heard(a);
     const slot = NEEDS[a.act], s = slot ? (a as never as Record<string, Spot>)[slot]! : undefined, usual = a.act === 'form' || (a.act === 'fill' && USUAL.test(s!.name ?? ''));
     for (const end = Date.now() + (usual ? 900 : 0); ; ) {
@@ -50,6 +51,10 @@ export class PageHand {
   private async go(a: PageAct, r: Reach): Promise<string | undefined> {
     switch (a.act) {
       case 'click': { const { c } = await this.near(r, a.what); this.last = { ref: c.ref, name: c.name }; await r.step({ do: 'press', at: { ref: c.ref }, ...(a.how === 'double' ? { count: 2 } : a.how === 'right' ? { button: 'right' } : {}) }); return undefined; }
+      case 'play': { // the page may play by itself; if it only shows its Play button, that one is pressed, once
+        const { c, l: was } = await this.near(r, a.what), title = even(c.name).slice(0, 90); await r.step({ do: 'press', at: { ref: c.ref } }); let since = 0, pressed = false;
+        for (const end = Date.now() + 9000; Date.now() < end; await sleep(120, r.signal)) { const l = await r.look(), b = l.url !== was.url || l.title !== was.title ? barOf(l) : undefined; if (b?.pause) return `Playing "${title}".`; if (!b?.play) since = 0; else if (Date.now() - (since ||= Date.now()) > 1200 && !pressed) { pressed = true; r.mark(l); await r.step({ do: 'press', at: { ref: b.play.ref }, is: { name: b.play.name } }); } }
+        return `I opened "${title}", but I cannot see that it plays.`; }
       case 'fill': { const { c, l } = await this.find(r, a.into, 'fill'); if (/^combo/.test(c.role) && !/edit/.test(c.role) && a.text && await this.fromList(r, c, { name: a.text })) return undefined; await this.put(r, c, l, a.text); return undefined; }
       case 'form': return (a.rest && await this.whole(r, a.rest, a.parts)) || this.form(r, a.parts);
       case 'fix': {
@@ -149,7 +154,7 @@ const SOUNDS: Record<string, string> = { for: 'four', fore: 'four', to: 'two', t
 const NUMERAL = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
 /** "two guests" for a field that takes a number. */
 const figure = (s: string): string => { const w = s.trim().toLowerCase().split(/[^a-z]/)[0]!, n = NUMERAL.indexOf(SOUNDS[w] ?? w); return n >= 0 ? String(n) : /-?\d+(?:[.,]\d+)?/.exec(s)?.[0] ?? s; };
-const CAN = new Set<PageAct['act']>(['click', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find']);
+const CAN = new Set<PageAct['act']>(['click', 'play', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find']);
 const SEARCH: Spot = { name: 'search', kind: 'field' };
 /** The drop-down lists that are meant: the named one, or all. */
 function combos(l: Look, s?: Spot): Control[] {

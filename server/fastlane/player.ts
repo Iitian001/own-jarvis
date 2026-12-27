@@ -5,12 +5,13 @@
  * are compared with fixed words and nothing else is done with them. Elsewhere: F11 for a browser, the window itself for other programs,
  * the laptop's own sound. Skipping has no other meaning, and says so.
  */
-import type { Look } from '../../shared/index.ts';
+import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { norm, VIDEO } from '../screen/review.ts';
 import { BROWSERS, Refused, Replan, sleep, type Step } from '../screen/types.ts';
 import type { PlayerAct } from './everyday.ts';
 import { page } from './web.ts';
+import { barOf, bars, type Bar } from './any-player.ts';
 
 type Deps = { control: ScreenControl; signal: AbortSignal; /** one screen step, through review and the gate like every other */ step(s: Step): Promise<unknown>; tool(name: string, input: unknown): Promise<{ ok: boolean; text: string }> };
 const FIELD = /^(edit|combo|combobox|textbox|searchbox|spinner)\b/, is = (role: string, what: string): boolean => role.split(' ')[0] === what;
@@ -26,6 +27,13 @@ export async function player(d: Deps, a: PlayerAct): Promise<string> {
   // A page that just opened still changes its title, and a key is refused then ("the target changed"). That try pressed nothing, so it is tried again, judged anew each time.
   const key = async (chord: string): Promise<void> => { for (let n = 0; ; n++) try { await d.step({ do: 'keys', chord }); return; } catch (e) { if (!(e instanceof Replan) || n > 4 || !/^The target changed/.test(e.message)) throw e; await sleep(150, d.signal); } };
   if (!VIDEO.test(l.url ?? '')) {
+    const other = bars(l), bar = other.length === 1 ? other[0] : undefined; if (other.length > 1) throw new Refused('now', 'I see several players on this page, so I pressed nothing. Click on the video you mean.');
+    if (bar) { // another site: its own buttons, no keys
+      const press = async (c: Control): Promise<void> => { for (let n = 0; ; n++) try { await d.step({ do: 'press', at: { ref: c.ref }, is: { name: c.name } }); return; } catch (e) { if (!(e instanceof Replan) || n > 2) throw e; await sleep(150, d.signal); } };
+      if (a.what === 'full' || a.what === 'window') { const want = a.what === 'full'; if (!bar.full === !bar.window) throw new Refused('now', 'I cannot see how the full screen button of this player stands, so I pressed nothing.'); if (!!bar.window === want) return want ? 'The video is in full screen already.' : 'The video is not in full screen.';
+        if (want) await press(bar.full!); else await key('esc'); if (!(await until((x) => { const b = barOf(x); return want ? !!b?.window && !b.full : !!b?.full && !b.window; }))) throw new Refused('now', want ? 'I pressed the full screen button, but the video did not go to full screen.' : 'I pressed Esc, but the video is still in full screen.'); return want ? 'The video is in full screen.' : 'Left full screen.'; }
+      if ((a.what === 'mute' || a.what === 'unmute') && !bar.mute !== !bar.unmute) { const want = a.what === 'mute'; if (!!bar.unmute === want) return want ? 'The video is muted already.' : 'The video is not muted.'; await press((want ? bar.mute : bar.unmute)!); if (!(await until((x) => { const b = barOf(x); return want ? !!b?.unmute : !!b?.mute; }))) throw new Refused('now', `I pressed the button for the sound, but the video is ${want ? 'not muted' : 'still muted'}.`); return want ? 'Muted the video.' : 'The video has its sound again.'; }
+    }
     if (a.what === 'mute' || a.what === 'unmute') { const r = await d.tool('volume', { mute: a.what === 'mute' }); if (!r.ok) throw new Refused('now', r.text); return a.what === 'mute' ? 'Muted the laptop.' : 'The sound of the laptop is on again.'; }
     if (a.what === 'ahead' || a.what === 'back' || a.what === 'start') throw new Refused('now', a.what === 'start' ? 'I can go to the beginning only in a YouTube video, and none is in front.' : 'I can skip only in a YouTube video, and none is in front.');
     const want = a.what === 'full', front = async (): Promise<{ app: string; rect: number[] } | undefined> => { const w = await d.control.desktop.windows(); return w.windows.find((x) => x.hwnd === w.front); }, f = await front();
@@ -58,4 +66,10 @@ export async function player(d: Deps, a: PlayerAct): Promise<string> {
   const said = `${n * 10} seconds ${ahead ? 'ahead' : 'back'}`; if (was === undefined) return `I pressed the key for ${said}.`; // this page does not tell where the video is, so nothing more is claimed
   const moved = await until((x) => { const s = spot(x); return s !== undefined && (ahead ? s >= was + n * 10 - 2 : s <= Math.max(0, was - n * 10) + 5 && s < was); }, 2500);
   if (!moved) throw new Refused('now', `I pressed the key for ${said}, but I cannot see that the video moved.`); return ahead ? `Skipped ${said}.` : `Went ${said}.`;
+}
+
+/** "Pause" and "play" where the media keys of Windows found nothing: the button of the one player on the page in front. */
+export async function playButton(d: Deps, what: 'play' | 'pause'): Promise<boolean> {
+  const look = async (): Promise<Bar | undefined> => { const l = await d.control.look('desktop', { signal: d.signal }).catch(() => undefined); return l?.url && !VIDEO.test(l.url) ? barOf(l) : undefined; }, b = await look(), c = b?.[what], over = what === 'play' ? 'pause' : 'play'; if (!b) return false; if (!c) return !!b[over];
+  await d.step({ do: 'press', at: { ref: c.ref }, is: { name: c.name } }); for (const end = Date.now() + 2500; Date.now() < end; await sleep(120, d.signal)) { const n = await look(); if (n?.[over] && !n[what]) return true; } throw new Refused('now', `I pressed ${what === 'play' ? 'Play' : 'Pause'} on the page, but nothing changed.`);
 }

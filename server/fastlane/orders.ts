@@ -19,11 +19,11 @@ const FILE = new Set(['latest', 'moveIt', 'renameIt', 'which']), MOST = 6;
 /** One piece as an order of its own, in the words that the lane is given; undefined when no rule knows it. */
 function order(raw: string, x: Ctx, site: boolean): { text: string; site: boolean } | undefined {
   const s = raw.trim().replace(/[.!]+$/, ''), key = command(s); if (!key || notPlan(key)) return undefined;
-  const p = split(s, x); if (p?.do === 'on' && !p.sure && !task(p.words, x) && instant(p.words, x)?.kind !== 'do' && !pageWords(p.words)) return undefined; if (p) return p.do === 'start' ? undefined : { text: s, site: p.do === 'full' || p.do === 'big' };
-  const seek = /^(?:search|look)(?: for)? (.+)$/.exec(key); if (seek && site && !/ (?:on|in) (?:this|the|google|youtube|amazon)\b| (?:in|on) (?:it|there|that)$/.test(key)) return { text: `${s} on this site`, site }; // what was opened just before is what is searched
+  if (/ (?:and|then|aur|phir) (?:then )?(?:send|bhej\w*|mail|email) /.test(` ${key} `)) return undefined; const p = split(s, x); if (p?.do === 'on' && !p.sure && !task(p.words, x) && instant(p.words, x)?.kind !== 'do' && !pageWords(p.words)) return undefined; if (p) return p.do === 'start' ? undefined : { text: s, site: p.do === 'full' || p.do === 'big' };
+  const seek = /^(?:search|look)(?: for)? (.+)$/.exec(key); if (seek && /[,;]/.test(s)) return undefined; if (seek && site && !/ (?:on|in) (?:this|the|google|youtube|amazon)\b| (?:in|on) (?:it|there|that)$/.test(key)) return { text: `${s} on this site`, site }; // what was opened just before is what is searched
   const hindi = /^(.+?) (?:search karo|search kar do|dhundo|dhoondo|khojo)$/.exec(key); if (hindi && site && !/\b(?:pe|par|me|mein)\b/.test(key)) return { text: `is site pe ${s}`, site };
   const h = instant(s, x); if (h?.kind === 'do' && h.acts.length) return { text: s, site: h.acts.at(-1)!.do === 'site' || h.acts.at(-1)!.do === 'open' || (site && h.acts.every((a) => a.do === 'scroll')) }; if (h?.kind === 'which') return undefined;
-  const d = direct(s); if (d && FILE.has(d.do)) return { text: s, site }; const a = pageWords(s); if (a && (a.act !== 'click' || a.sure || /^(?:click|press|tap|hit|open|download)\b/.test(key))) return { text: s, site: site || a.act === 'click' };
+  const d = direct(s); if (d && FILE.has(d.do)) return { text: s, site }; const a = pageWords(s); if (a && (a.sure || a.act === 'save' || (a.act === 'click' ? /^(?:click|press|tap|hit|open|download)\b/.test(key) : site && a.act !== 'fill')) /* "write a letter to my boss" is work for the model, no field */) return { text: s, site: site || a.act === 'click' };
   return undefined;
 }
 
