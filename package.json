@@ -20,6 +20,7 @@
     "test:quick": "node scripts/test.mjs --quick",
     "doctor": "node scripts/doctor.mjs",
     "report": "node --import tsx scripts/report.mjs",
+    "pick:compare": "node --import ./tests/home.mjs --import tsx tests/pick/three.ts",
     "fake-model": "node --import tsx tests/fake-model/cli.ts"
   },
   "overrides": {

@@ -33,11 +33,14 @@ export async function loaded(c: ScreenControl, url: string, signal: AbortSignal,
   const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, saw = false, arrived = false, last = '', blind = false;
   for (; Date.now() - t0 < ms; await sleep(90, signal)) {
     const limit = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, ms - (Date.now() - t0)))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
-    const l = await c.look(lane, { signal: limit }).catch((e: unknown) => { blind = e instanceof Replan && /^I cannot read this window/.test(e.message); if (e instanceof Replan || (e instanceof Refused && !signal.aborted) || (limit.aborted && !signal.aborted)) return undefined; throw e; }); if (l) blind = false;
+    const l = await c.look(lane, { signal: limit, bare: true }).catch((e: unknown) => { blind = e instanceof Replan && /^I cannot read this window/.test(e.message); if (e instanceof Replan || (e instanceof Refused && !signal.aborted) || (limit.aborted && !signal.aborted)) return undefined; throw e; }); if (l) blind = false;
     // A browser our list of names does not know counts when it shows the asked-for site and has an address field of its own with that site in it.
     if (!l || !(inBrowser(l) || (!!l.url && there(l.url) && (await c.desktop?.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }))?.bar))) { good = 0; if (c.kept) break; continue; }
     saw = true; const bad = broken(l) ?? sorry(l); if (bad) throw new Unsure(`Not finished: ${host} did not open: ${bad}.`); const here = arrived = !!l.url && there(l.url); if (!l.url || (seen(l).length < 1 && !(quick && here)) || (!here && l.url === before)) { good = 0; continue; } // the page from before
-    if (!good || l.url !== last) { good = Date.now(); last = l.url; } if (Date.now() - good > (here ? 200 : 1500)) return here || before ? undefined : `I asked your browser for ${host}, but it shows another address.`; // another address: the site sent the browser on
+    if (!good || l.url !== last) { good = Date.now(); last = l.url; }
+    // The second glance need not read the whole page again (up to a second while it loads): the same window in front with the same title says that it is still this page.
+    if (here && lane === 'desktop' && l.title && l.windowId && c.desktop) { await sleep(90, signal); const w = await c.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (f && String(f.hwnd) === l.windowId && one(f.title) === l.title) return undefined; }
+    if (Date.now() - good > (here ? 200 : 1500)) return here || before ? undefined : `I asked your browser for ${host}, but it shows another address.`; // another address: the site sent the browser on
   }
   if (arrived) return `I opened ${host}, but I cannot see yet that the page has loaded.`;
   if (saw) throw new Unsure(`Not finished: I asked to open ${host}, but the page did not load.`);
