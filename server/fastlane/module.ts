@@ -150,6 +150,7 @@ export default defineModule({
       const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
+      const film = await ctx.services.tryGet('video')?.heard(o); if (film) { drop(); return { handled: true, lane: 'recipe', say: film.say, ok: film.ok, long: true, ...(film.why ? { why: film.why } : {}), ms: ms() }; }
       if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       // "Open A, search for B, open the third picture and download it as C": every piece is an order a rule knows.

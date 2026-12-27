@@ -156,7 +156,12 @@ export interface MediaService {
   /** "Download 3 pictures of a burning sky", "open them" right after it: done without a model. Undefined = about something else. */
   heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string; /** why not, for the journal */ why?: 'refused' | 'stopped' } | undefined>;
 }
+/** server/video: editing and making videos */
+export interface VideoService {
+  /** "Cut the first 5 seconds of my latest video", understood without a model, and done before it answers. Undefined = about something else, or not clear enough. */
+  heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string; /** why not, for the journal */ why?: 'refused' | 'stopped' | 'no' } | undefined>;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; contacts: ContactsService; journal: JournalService; media: MediaService; poster: PosterService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; contacts: ContactsService; journal: JournalService; media: MediaService; poster: PosterService; video: VideoService;
 }

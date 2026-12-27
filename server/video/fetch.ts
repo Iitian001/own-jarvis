@@ -16,12 +16,13 @@ export const PINNED = { version: '9.1', url: 'https://www.gyan.dev/ffmpeg/builds
 export type Pinned = typeof PINNED;
 export const question = (dir: string, p = PINNED): string => `Get the video program ffmpeg ${p.version}\n\nSize: ${Math.round(p.bytes / 1e6)} MB to download, about 220 MB on the disk\nPublisher: ${p.publisher} (named by the ffmpeg project for Windows)\nLicence: ${p.licence}, free\nFrom: ${p.url}\nInto: ${dir}\n\nJarvis checks that it is exactly this file. Nothing is installed in Windows; to be rid of it, delete the folder.`;
 
-type Fake = { pinned?: Pinned; lookup?: Parameters<typeof safeStream>[1]['lookup'] };
+/** What tests put in the place of the publisher. */
+type Fake = { pinned?: Pinned; stream?: typeof safeStream };
 export async function fetchProgram(dir: string, o: { signal: AbortSignal; note(s: string): void } & Fake): Promise<Program> {
   const pin = o.pinned ?? PINNED; await fs.promises.mkdir(dir, { recursive: true }); const d = await fs.promises.statfs(dir).catch(() => null); if (d && d.bavail * d.bsize < 1e9) throw new Error('The disk is almost full, so I did not fetch ffmpeg.');
   const zip = path.join(dir, 'download.part');
   try {
-    const r = await safeStream(pin.url, { signal: o.signal, lookup: o.lookup });
+    const r = await (o.stream ?? safeStream)(pin.url, { signal: o.signal });
     // No other place is tried: an address nobody looked at would be a guess.
     if (r.status !== 200) { r.body.destroy(); throw new Error(r.status === 404 || r.status === 410 ? `The publisher does not offer ffmpeg ${pin.version} any more, and I take no other file by myself. Either update Jarvis, or install it yourself: open the Terminal and type  winget install "FFmpeg (Essentials Build)"  . I find it then.` : `The publisher's site answered ${r.status}. Please try again later.`); }
     if (r.length !== undefined && r.length !== pin.bytes) { r.body.destroy(); throw new Error('The publisher offers another file under this address than the one I know, so I did not take it.'); }

@@ -26,7 +26,7 @@ export function sound(name: SoundName): Float32Array {
   if (name === 'pop') return make(0.18, (t) => 0.5 * Math.sin(TAU * (hz(74) * t + hz(74) * 0.01 * (1 - Math.exp(-t / 0.02)))) * fall(t, 0.001, 0.045));
   if (name === 'ding') return make(0.9, (t) => 0.22 * (Math.sin(TAU * hz(84) * t) + 0.4 * Math.sin(TAU * hz(84) * 2.01 * t) + 0.2 * Math.sin(TAU * hz(84) * 3.02 * t)) * fall(t, 0.002, 0.25));
   if (name === 'click') return times(high(hiss(0.05, 5), 1800), (t) => 0.35 * fall(t, 0.0005, 0.006));
-  if (name === 'boom') return plus(make(1.6, (t) => 0.8 * Math.sin(TAU * (36 * t + 4.8 * (1 - Math.exp(-t / 0.08)))) * fall(t, 0.002, 0.45)), times(low(hiss(1.6, 3), 1800), (t) => 0.2 * fall(t, 0.001, 0.12)));
+  if (name === 'boom') return plus(make(1.6, (t) => 0.7 * Math.sin(TAU * (36 * t + 4.8 * (1 - Math.exp(-t / 0.08)))) * fall(t, 0.002, 0.45)), times(low(hiss(1.6, 3), 1800), (t) => 0.09 * fall(t, 0.001, 0.12)));
   const s = 0.6, src = hiss(s, 9), out = new Float32Array(src.length); let most = 0; for (let j = 0; j < 6; j++) { const c = 400 * 2 ** (j * 0.8), a = low(src, c * 1.5), b = low(src, c * 0.7); for (let i = 0; i < out.length; i++) { const u = i / out.length; out[i]! += (a[i]! - b[i]!) * Math.exp(-((u * 6 - j) ** 2) / 1.2); } }
   for (const v of out) most = Math.max(most, Math.abs(v)); return out.map((v, i) => { const u = i / out.length; return (0.45 * v * (u < 0.75 ? (u / 0.75) ** 2 : ((1 - u) / 0.25) ** 1.5)) / most; });
 }
