@@ -35,6 +35,8 @@ const G = Symbol.for('jarvis.tests.home'), root = path.resolve(import.meta.dirna
 const state = (globalThis[G] ??= { real: process.env.JARVIS_TEST_REAL ? JSON.parse(process.env.JARVIS_TEST_REAL) : findReal(), home: '', problems: [] });
 /** The owner's real places, as they were before the pretend home. Tests look at this; they never write there. */
 export const real = state.real;
+// The variable can be left behind in a shell with the values of another day, or made up. It may name more places, never fewer: the home the system itself names for this user is always one of them.
+{ let user = ''; try { user = path.resolve(os.userInfo().homedir); } catch { /* no entry for this user */ } if (user && path.parse(user).root !== user && !real.roots.includes(user)) real.roots.push(user); }
 process.env.JARVIS_TEST_REAL ??= JSON.stringify(real);
 /** What went wrong in this process: a write into the real home, a database used after it was closed. Not empty = the run ends red. */
 export const problems = state.problems;
@@ -45,7 +47,7 @@ export function problem(text) { if (problems.includes(text)) return; problems.pu
 let mine, allowed;
 /** Which real place a write to this path would change, or nothing. The temporary folder and this copy of the code are fine, also when they lie inside the home (on Windows both usually do). */
 export function owners(p) {
-  const at = place(p); mine ??= real.roots.map(place); allowed ??= [...new Set([os.tmpdir(), real.tmp, root])].map(place);
+  const at = place(p); mine ??= real.roots.map(place); allowed ??= [...new Set([os.tmpdir(), real.tmp, root])].map(place).filter((d) => !mine.some((r) => inside(r, d))); // a folder that holds the home is not free as a whole
   if (allowed.some((d) => inside(at, d))) return undefined; const i = mine.findIndex((d) => inside(at, d)); return i < 0 ? undefined : real.roots[i];
 }
 const asPath = (x) => (typeof x === 'string' ? x : x instanceof URL ? (x.protocol === 'file:' ? fileUrl(x) : undefined) : Buffer.isBuffer(x) ? x.toString() : undefined), fileUrl = (u) => { try { return decodeURIComponent(win ? u.pathname.replace(/^\/(?=[A-Za-z]:)/, '') : u.pathname); } catch { return undefined; } };

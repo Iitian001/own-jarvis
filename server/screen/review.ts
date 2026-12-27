@@ -82,8 +82,8 @@ export const secretText = (s: string): boolean => {
   return /\bsk-[\w-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_\w{20,}|\bAKIA[0-9A-Z]{16}\b/.test(s);
 };
 /** Tab, arrows, copy, find, undo and moving between tabs. Everything else asks. */
-/** Keys that write into a text, or take something out of it. */
-const WRITES = /^(ctrl\+[vx]|(ctrl\+)?(backspace|delete)|(shift\+)?enter|tab|space)$/;
+/** Keys that write into a text, or take something out of it. In Notepad F5 puts the time there, over marked text too, and Shift+Tab takes the indent of a line away. */
+const WRITES = /^(ctrl\+[vx]|(ctrl\+)?(backspace|delete)|(shift\+)?(enter|tab)|space|f5)$/;
 const KEYS = /^(tab|shift\+tab|esc|f5|f11|(shift\+)?(up|down|left|right|home|end|pageup|pagedown)|ctrl\+(shift\+)?(home|end)|ctrl\+[acfz]|ctrl\+t|ctrl\+tab|ctrl\+shift\+tab|alt\+(left|right)|ctrl\+(plus|minus|0))$/;
 /** A video page of YouTube, by its real address. */
 export const VIDEO = /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,20}(&|#|$)/;
@@ -202,7 +202,10 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     return GO;
   }
   if (a.do === 'drag') {
-    if (!desk || !f.within) return ask('unclear', 'it drags something from one place to another'); if (/^mspaint$/i.test(app) || calm || (LOCAL.test(app) && f.editable)) return GO; // drawing, marking text
+    if (!desk || !f.within) return ask('unclear', 'it drags something from one place to another');
+    // In a text a drag marks. Where text is marked already it moves that text to another place, and in a document of the owner nobody else does either without a yes.
+    if (f.editable && p.marked) return ask('unclear', 'text is marked here, and this drag can move it'); if (p.paper?.here && p.paper.whose === 'other' && p.by !== 'owner') return ask('unclear', 'this marks or moves text in a document of yours that I did not begin');
+    if (/^mspaint$/i.test(app) || calm || (LOCAL.test(app) && f.editable)) return GO; // drawing, marking text
     return ask('unclear', `it drags ${f.name ? `"${f.name}"` : 'what is at this spot'}`);
   }
   if (a.do === 'press') {

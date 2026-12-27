@@ -148,6 +148,6 @@ const WINDOW = /^((?:Switch to|Minimise|Maximise|Restore|Close)\s+|Move\s+)(.+?)
 export const reasonOf = (text: string, said: string, o: { gone?: Set<string>; step?: boolean } = {}): string => {
   const mine = new Set([...saidWords(said), 'will']), hard = (s: string): string => mask(s, { mine, strict: true }); let s = text.replace(/\s+/g, ' ').slice(0, 600);
   if (o.step) s = s.replace(WINDOW, (_, a: string, title: string, to: string | undefined) => `${a}${hard(title)}${to ?? ''}`);
-  // In quotes stand names of buttons, chats and windows. Two everyday words are a button, more are somebody's text.
-  s = s.replace(/(["“])([^"“”]{1,400})(["”])/g, (_, a: string, x: string, b: string) => `${a}${x.trim().split(/\s+/).length > 2 ? hard(x) : x}${b}`); if (o.gone?.size) s = s.replace(/[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)?/gu, (w) => (o.gone!.has(w.toLowerCase().normalize('NFKC').replace(/['’]/g, '')) ? CUT : w));
+  // In quotes stand names of buttons, chats and windows. Two everyday words are a button, more are somebody's text. That holds for a long text too, and for one whose end was cut off above.
+  s = s.replace(/(["“])([^"“”]{1,600})(["”]|$)/g, (_, a: string, x: string, b: string) => `${a}${x.trim().split(/\s+/).length > 2 ? hard(x) : x}${b}`); if (o.gone?.size) s = s.replace(/[\p{L}\p{M}\p{N}]+(?:['’]\p{L}+)?/gu, (w) => (o.gone!.has(w.toLowerCase().normalize('NFKC').replace(/['’]/g, '')) ? CUT : w));
   const t = mask(s, { mine }); return t.length > 260 ? `${t.slice(0, 259)}…` : t; };

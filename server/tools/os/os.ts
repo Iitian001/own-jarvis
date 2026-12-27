@@ -7,8 +7,12 @@ export type Folders = Partial<Record<'desktop' | 'documents' | 'pictures' | 'mus
 export type AppEntry = { name: string; id: string };
 /** The six usual folders, plainly inside a home. */
 export const usualIn = (home: string): Required<Folders> => ({ desktop: path.join(home, 'Desktop'), documents: path.join(home, 'Documents'), pictures: path.join(home, 'Pictures'), music: path.join(home, 'Music'), videos: path.join(home, 'Videos'), downloads: path.join(home, 'Downloads') });
-/** Tests only (tests/home.mjs sets JARVIS_PLAIN_FOLDERS): the home is a temporary folder, and Windows is not asked where the owner really keeps Pictures or Documents, so nothing a test makes lands there. */
-export const plainHome = (): string | undefined => (process.env.JARVIS_PLAIN_FOLDERS ? os.homedir() : undefined);
+/** Tests only (tests/home.mjs sets JARVIS_PLAIN_FOLDERS): the home is a temporary folder, and Windows is not asked where the owner really keeps Pictures or Documents, so nothing a test makes lands there.
+ *  The switch counts only while the home really lies in the temporary folder, as every home of a test does. Left behind in the owner's shell it does nothing: the real Jarvis asks Windows, and OneDrive counts, as always. */
+export const plainHome = (): string | undefined => {
+  if (!process.env.JARVIS_PLAIN_FOLDERS) return undefined; const h = os.homedir(), real = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } }, rel = path.relative(real(os.tmpdir()), real(h)); // the full names: Windows often writes the temporary folder in its short form
+  return rel && !/^\.\.(?:[\\/]|$)/.test(rel) && !path.isAbsolute(rel) ? h : undefined;
+};
 type Host = {
   ping: [object, { ps: string; apartment: string }];
   volume: [{ level?: number; change?: number; mute?: boolean }, { level: number; muted: boolean; before: { level: number; muted: boolean } }];
