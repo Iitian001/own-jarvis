@@ -4,8 +4,8 @@
  * What the cells say is data: it only decides where to click and is compared afterwards. The one thing carried out of a cell is a figure, never words.
  */
 import type { Control, Look } from '../../shared/index.ts';
-import { cell, cellEdit, formulaBar, nameBox, ribbon, wordDoc } from '../screen/office.ts';
-import { Replan, sleep } from '../screen/types.ts';
+import { cell, cellEdit, formulaBar, nameBox, ribbon } from '../screen/office.ts';
+import { Replan, sleep, type Step } from '../screen/types.ts';
 import type { Act, Ctx, Hit } from './grammar.ts';
 import { asSaid } from './text.ts';
 import { pasted } from './paste.ts';
@@ -82,6 +82,8 @@ function column(t: Table, name: string): string {
   if (l.length !== 1) throw new Unsure(l.length ? `More than one column is called "${name}". Which one do you mean?` : `I see no column called "${name}" in this table.`); return l[0]![0];
 }
 
+/** The end of a sentence, and not of a short form like "Rs.", where the figure comes after it. */
+const STOP = /(?<!(?<!\p{L})(?:rs|inr|usd|eur|no|nos|nr|approx|etc|ca|max|min|avg|mr|mrs|ms|dr))(?<=\p{L})\.\r?$/iu;
 const one = (s: string): string => s.replace(/\s+/g, ' ').trim(), on = (c?: Control): boolean => /\b(on|selected|ticked|checked)\b/.test(c?.role ?? ''), aid = (c: Control): string => c.automationId ?? c.aid ?? '';
 /** What was seen last, for the next order of the same sentence: nothing was done since, so the window is not read twice. */
 let glance: { l: Look; at: number; run: AbortSignal } | undefined;
@@ -176,14 +178,19 @@ export class Sheets {
   private async drop(bold: boolean): Promise<string> {
     const v = held?.value; held = undefined; if (!v || !FIGURE.test(v)) throw new Replan('I have no figure to write.'); const l = await this.b.look(); locked(l); const button = (l: Look): Control | undefined => ribbon(l, 'Bold') ?? l.controls.find((c) => /^(button|checkbox)\b/.test(c.role) && /^(bold|fett|negrita|gras|grassetto|negrito|बोल्ड)$/i.test(one(c.name)));
     // "the whole trip costs." and then 78300: the figure belongs before the full stop, which the ear or the owner put there. Nothing is taken away.
-    const page = wordDoc(l), stop = /\p{L}\.\r?$/u.test((page && (await this.b.control.whole(page, 'desktop', this.b.signal, true))) ?? ''), b = button(l), key = (chord: string): Promise<unknown> => this.b.step({ do: 'keys', chord }), put = (): Promise<unknown> => this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ await key('ctrl+end'); if (stop) await key('left');
+    const paper = async (): Promise<string | undefined> => (await this.b.control.desktop.sheet(this.b.signal)).text, was = await paper(), stop = STOP.test(was ?? ''), b = button(l), key = (chord: string): Step => ({ do: 'keys', chord }), words: Step = { do: 'type', text: ` ${v}`, replace: false }; // to the cursor: nothing is taken away
+    /** Several keys in one call. What did not go that way goes one by one, and may ask. */
+    const all = async (...l: Step[]): Promise<void> => { const r = l.length > 1 ? await this.b.many(l) : { n: 0 }; if (r.err && !(r.err instanceof Replan)) throw r.err; for (const s of l.slice(r.n)) await this.b.step(s); }, end = stop ? [key('ctrl+end')] : [];
+    /** Read back from the letter itself. A Word that does not tell its text is not said to have it. */
+    const stands = async (): Promise<void> => { const re = new RegExp(`(?:^|\\s)${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${stop ? '\\.' : ''}\\s*$`); let now: string | undefined; for (let n = 0; n < 6; n++) { now = await paper(); if (now !== undefined && re.test(now) && now.length > (was ?? '').length) return; await this.b.pause(60); } throw new Unsure(now === undefined ? `I wrote ${v}, but Word does not let me read the letter, so please have a look.` : `Not finished: ${v} does not stand at the end of the letter.`); };
+    const go = [key('ctrl+end'), ...(stop ? [key('left')] : [])];
     if (bold && this.b.control.few && b && /^bold$/i.test(one(b.name)) && !on(b)) { // in another language Ctrl+B means something else, so the button's own name decides
-      await key('ctrl+b'); await put(); const tells = /\b(?:on|off)\b/.test(b.role), dark = await this.b.when((l) => on(button(l)), tells ? 600 : 0); if (dark || !tells) await key('ctrl+b'); if (stop) await key('ctrl+end');
+      await all(...go, key('ctrl+b'), words); const tells = /\b(?:on|off)\b/.test(b.role), dark = await this.b.when((l) => on(button(l)), tells ? 600 : 0); await all(...(dark || !tells ? [key('ctrl+b')] : []), ...end); await stands();
       if (!dark) throw new Unsure(tells ? `${v} is in the letter, but it is not bold.` : `${v} is in the letter. Word does not tell me if it is bold, so please have a look.`); return `Done. ${v} is in the letter, in bold.`;
     }
-    await put(); if (!bold) { if (stop) await key('ctrl+end'); return `Done. ${v} is in the letter.`; }
+    await all(...go, words); if (!bold) { await all(...end); await stands(); return `Done. ${v} is in the letter.`; }
     const press = async (l: Look, want: boolean): Promise<Look | undefined> => { const c = button(l); if (!c) return undefined; if (on(c) !== want) await this.b.step({ do: 'press', at: { ref: c.ref } }).catch(still); return this.b.when((l) => on(button(l)) === want, 1000); };
     for (let i = 0; i < [...v].length; i++) await this.b.step({ do: 'keys', chord: 'shift+left' }); const dark = await press(await this.b.look(), true); await this.back(); await this.b.step({ do: 'keys', chord: 'ctrl+end' }); /* nothing stays marked: the next word would take its place */
-    if (!dark) throw new Unsure(`${v} is in the letter, but it is not bold.`); const off = await press((await this.b.when((l) => on(button(l)), 400)) ?? (await this.b.look()), false); /* the button shows how the letters at the new place look a moment later */ if (off) await this.back(); return `Done. ${v} is in the letter, in bold.`;
+    if (!dark) throw new Unsure(`${v} is in the letter, but it is not bold.`); const off = await press((await this.b.when((l) => on(button(l)), 400)) ?? (await this.b.look()), false); /* the button shows how the letters at the new place look a moment later */ if (off) await this.back(); await stands(); return `Done. ${v} is in the letter, in bold.`;
   }
 }

@@ -15,7 +15,7 @@ test('own orders that can be taken back run at once', () => {
 });
 test('deleting, sending, paying, passwords, commands and unknown things still ask, marked or not', () => {
   for (const kind of ['send', 'buy', 'delete', 'secret', 'shell'] as ActionKind[]) for (const risk of [1, 2, 3] as const) assert.equal(d({ risk, kind, free: true }), 'ask', kind);
-  assert.equal(d({ risk: 2, kind: 'unclear' }), 'ask'); assert.equal(d({ risk: 3, kind: 'unclear', free: true }), 'ask'); assert.equal(d({ risk: 2, kind: 'write', reversible: false }), 'ask');
+  assert.equal(d({ risk: 2, kind: 'unclear' }), 'ask'); assert.equal(d({ risk: 3, kind: 'unclear', free: true }), 'ask'); assert.equal(d({ risk: 2, kind: 'write', reversible: false }), 'ask'); assert.equal(d({ risk: 2, kind: 'external' }), 'ask', 'a switch in the house can start anything');
 });
 test('not for work the owner did not start, not when text from outside is in use, not when it is switched off, locked or stopped', () => {
   assert.equal(d({ risk: 2, kind: 'write' }, L(), S(), { on: true, mine: false }), 'ask'); assert.equal(d({ risk: 2, kind: 'unclear', free: true }, L(), S(), { on: true, mine: false }), 'ask'); assert.equal(d({ risk: 2, kind: 'unclear', free: true }, L(), S(), { on: false, mine: true }), 'ask');
@@ -46,4 +46,8 @@ test('PowerPoint: the next point and the next field of a slide are free for the 
     assert.equal(free({ do: 'keys', chord: k }, X('Title 1', { automationId: 'CommentBox' })), 'asks'); assert.equal(free({ do: 'keys', chord: k }, X('Title 1', { app: 'other.exe' })), 'asks'); assert.notEqual(free({ do: 'keys', chord: k }, X('Title 1', { editable: false, role: 'none' })), 'free');
     const m = review({ do: 'keys', chord: k }, X('Title 1'), { ...P, by: 'model' }), over = review({ do: 'keys', chord: k }, X('Title 1'), { ...P, marked: true }); for (const v of [m, over]) assert.ok(v.level === 'ask' && !v.free, k);
   }
+});
+test('PowerPoint: a copy of a slide is free when the owner asked for one', () => {
+  const X = { ...F('Slide 2'), app: 'powerpnt.exe', title: 'a - PowerPoint', role: 'item' } as never, v = (ownerText: string, by: 'owner' | 'model' = 'owner', f = X) => { const r = review({ do: 'keys', chord: 'ctrl+shift+d' }, f, { ...P, by, ownerText }); return r.level === 'ask' && !!r.free; };
+  assert.ok(v('duplicate this slide')); assert.ok(v('make a copy of the slide')); assert.ok(!v('go to the next slide')); assert.ok(!v('do not copy this slide')); assert.ok(!v('duplicate this slide', 'model')); assert.ok(!v('duplicate this slide', 'owner', { ...(X as object), app: 'other.exe' } as never));
 });
