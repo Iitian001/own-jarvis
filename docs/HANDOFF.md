@@ -1,4 +1,27 @@
-# Hand-off (27 Dec 2026)
+# Hand-off (28 Dec 2026)
+
+## START HERE: 28 Dec, 04:30, the owner goes on locally on the laptop
+The cloud session has stopped; nothing runs there. The owner wants to **test everything on the laptop first, then go on building there**. A new Claude does not know that chat, so what counts stands here.
+
+**1. Test `main`** (it holds everything that passed its tests; last full run 28 Dec: 1,737 program tests and 71 browser tests, 0 failed, on Linux). `npm run update` in the Jarvis folder, open Jarvis, then `docs/TESTED.md`, "Start here", step by step with the owner. Most likely to fail, because it never met a real Windows or Microsoft Office: Excel, Word and PowerPoint directly (`server/office`), Blender (`server/blender`), real ChatGPT planning. Blender on `main` builds a rocket, house, tree and snowman as lines, at once; **the castle, building by hand, and videos are not on `main`.** The owner's Blender is probably 5.2 (Help, About Blender).
+After the tests: a report (`npm run report`, "The journal" above), repair what failed there first, each with a failing test before.
+
+**2. Then these two branches.** Neither is on `main`. For work, use a second folder, so the Jarvis that runs stays on `main`: `git worktree add ../jarvis-work work/w-video`.
+- **`work/w-video`: editing and making videos** (`docs/VIDEO.md`, guides in `skills/packs/creator`, drafts in `docs/drafts`). Close to done, main b203dbb joined in. Its own tests are green, the last ones partly alone and not as one run; read for safety on 28 Dec (drawing, download, files, orders). Next: `tests/video` whole, then all tests, then `main`. Four tests in `tests/skills/skills.test.ts` failed there, probably only because of the linked `node_modules`: look at that first. On Windows try: fetching ffmpeg (asks once), Smart App Control, the encoders of the graphics chip, Hindi and spaces in file names, Stop, undo. No real model has chosen cuts yet.
+- **`work/w-blend`: Blender by hand, and models as plans** (`design.ts` the format, `plans.ts` castle, house, rocket, robot, car). HALF DONE, unit tests not run since `c14bdf8`. As lines on 5.2.6 castle 7 s, house 6 s, rocket 4 s, good to look at. By hand on 5.2.6: rocket right in the rig, 88 to 103 s (4.0.2: 34 to 37 s), because each new material blocks Blender for about 5 s without a graphics card; not proven three times in a row. The castle by hand fails on 5.2 at the ground ("Mesh Plane" is not found in the Shift+A search), all 29 parts stand before that. Next: 1) the ground by hand and the test of the key list, 2) all unit tests, rocket and castle three times each, 3) `docs/blender-plan.md` and then the tool with which the thinking model hands in a plan (does not exist; planned name `blender_build`; `drive()` refuses plans of a model on purpose, so think about the gate first), 4) dark metal in "studio" is nearly black, the horizon is a hard line. `docs/drafts/3d-model.md` on `work/w-video` is the guide for the model; only the name of the tool is missing.
+- **The castle film, asked for by the owner:** Jarvis builds a castle in Blender, once in the cloud and once on the laptop.
+
+**3. What the owner wants, said in the chat**
+- Tests are about controlling the screen with real programs and real sites, not sums; downloads also from other sites than NASA and Wikipedia. No real messages, no real accounts of others. The one allowed real message through the form of the owner's site was sent; no second one.
+- In Blender it should look like a person building: menus, numbers, one part after the other. "Quickly" may use lines.
+- Questions only before deleting and writing over, mail, messages and forms, payments, passwords, commands and installs, switches at home (`asks.few`).
+- Films for testing: no Jarvis window, no captions, Jarvis silent, the owner's spoken orders to be heard. Tell the owner when one is ready.
+- Reels for Instagram: intro only at the start (2 s), then the finished result, cuts on each action, close on what changes, the order in large clean words, own music, 25 to 40 s, upright, real speed unless the picture says otherwise, nothing that hides what is shown.
+- The owner writes own skills for websites, videos and Blender, and will use them instead of our guides. So nothing in the code may depend on our guides; an own skill with the same name wins already.
+- Few helpers at once, no waste. When a limit is reached, wait until the owner writes.
+- Later, when the owner says so: Jev against no Jev against a local model on the laptop; "About me" (only what the owner types, list shown before saving, never in GitHub, no passwords, bank, OTP or ID numbers); the plan for Instagram (English and Hinglish, goal followers); an idea that was only talked about: Office in the background while Blender is built in front.
+
+**Speed on `main`:** levels 1 to 6 of the ladder 25 of 26 right (13 before), the middle one about 1 s; other wording 11 of 26 without a model. Levels 7 to 12 never ran. `work/reels` holds the older reel script. Commits need `[skip ci]` in the first line while GitHub's Windows machines are blocked by the bill (only the owner can repair that).
 
 **What is done, half done and open is in `docs/PLAN.md`. This page says how things fit together.**
 
@@ -120,10 +143,5 @@ All ticks of one sentence are one question; the yes counts once, for these boxes
 
 **Open on the stage:** the `budget` chain cannot pass until LibreOffice's window for importing text is handled in `tests/stage/hands.ts`. "testapp" in the lists of programs is Jarvis's own practice window (`native/windows-hands/src/testapp.rs`) for the self-tests on Windows.
 
-## 27 Dec, 22:30: where to go on
+## The start of the page
 - `main` has direct Office, Blender by voice (as lines), the big website part and the start for slow computers (`web/src/parts/stage.tsx`: the code of the picture is fetched at once, only the drawing waits; fetched later it could come from another program on our port, `tests/attack/port.e2e.ts`).
-- **Next with the owner: a castle in Blender, built by Jarvis on both sides, in the cloud and on the owner's laptop** (asked for on 27 Dec). By hand if `work/w-blend` is on `main` by then, otherwise as lines.
-- `work/w-ladder-join`: faster reaction, joined with `main`. Levels 1 to 6: 13 of 26 right before, 25 of 26 now; other wording only 11 of 26 without a model. Needs the full tests, then `main`; levels 7 to 12 never ran.
-- `work/reels`: the script that cut the upright reel (`tests/stage/reel.py`).
-- `work/w-blend`: building in Blender by hand (menus, numbers panel, colours). The rocket stood four times in a row on the stage, 39 to 51 s. Not read for `main` yet; making it faster is the next step.
-- Freeze on the evening of 28 Dec; test on the owner's laptop on 29 Dec (`docs/TESTED.md`, "Start here").

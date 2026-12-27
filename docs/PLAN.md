@@ -5,6 +5,8 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 
 ✅ done · 🟡 half done · ⬜ not started. "Done" means built and tested on GitHub's Windows. What only the laptop can prove stands under "Laptop".
 
+**Now (28 Dec): the laptop has the turn.** First test `main` with the owner, then two half done branches: 🟡 `work/w-video` (editing and making videos, close to done) and 🟡 `work/w-blend` (Blender by hand, models as plans, castle). Everything about them: `docs/HANDOFF.md`, "START HERE".
+
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**
 2. **Before you start:** `git switch <branch>`, `git pull`, `npm install`, read this file.
