@@ -60,7 +60,7 @@ export function decide(a: GateAction, l: Labels, s: SafetyState, granted = false
   if (a.risk <= 1) return { do: 'run', reason: own ? 'the owner asked for exactly this' : 'low risk' };
   if (granted) return { do: 'run', reason: 'you allowed this earlier' };
   if (s.mode === 'auto' && a.reversible) return { do: 'run', reason: 'auto mode, can be undone' };
-  if (few.on && few.mine && a.reversible) return { do: 'run', reason: 'your own order, can be undone' };
+  if (few.on && few.mine && a.reversible && (a.kind === 'write' || a.kind === 'local')) return { do: 'run', reason: 'your own order, can be undone' };
   return ask(a.reversible ? 'This changes something outside Jarvis.' : 'This cannot be undone by itself.');
 }
 
