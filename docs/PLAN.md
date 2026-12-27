@@ -15,9 +15,9 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
-## Who works on what now (26 Dec 2026)
-- **Everything is in one branch: `work/join`.** It holds `grok-research` with all its parts, `work/next`, the skill packs, both repair branches (`work/grok-fix-a`, `work/grok-fix-b`), the journal, the downloads and the posters. The branch names at the parts below only say where a part came from. New work starts from `work/join`; `main` does not have it yet.
-- **Laptop:** the owner tries it. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
+## Who works on what now (27 Dec 2026)
+- **Everything is in `main`**, also the repairs after the laptop notes of 26 Dec and the spoken chains. New work starts from `main`. The branch names at the parts below only say where a part came from.
+- **Laptop:** the owner tries it, in the order at the end of `docs/TESTED.md`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - GitHub starts no Windows machines (billing) since 25 Dec, 13:33 UTC. What was added since is built and tested on Linux only.
 
 ## ✅ Done, on `main`
@@ -358,5 +358,16 @@ Node 24 and Git are enough for everything except `native/`. For Rust parts also:
 - [ ] `npm test` names each file as it ends and what runs now; Ctrl+C still says what passed and failed. `npm run test:quick` is a two minute look
 - [ ] Calculator: a key that landed is not taken for a failure when its figure comes late ("The screen did not change", `tests/fastlane/sum-late.test.ts`)
 - [ ] The Windows scripts on the owner's laptop (`tests/windows`): see `docs/TESTED.md`. They hide and close only their own windows, wait for resting hands, print of foreign windows only a length and a hash, count a refused Office call as right, and end with lines for this file
+- [ ] Notepad, which key: a new tab is made with Ctrl+T, and with Ctrl+N ("New tab" in the File menu) when Ctrl+T brought none and the window shows tabs of its own. An older Notepad and WordPad never get Ctrl+N. In a Windows that is not English Jarvis types nothing and says that the title does not tell it the document is new. Try: both keys by hand, then "open notepad and type hello" with an old tab open (`tests/fastlane/notepad-real.test.ts`)
+- [ ] "type twice": words typed at the cursor are found where the cursor stood, not only at the end of the text; two texts typed one after the other are checked as one (`tests/fastlane/at-cursor.test.ts`, `tests/fastlane/own-paper.test.ts`). Still open: the same rule for steps the chat model sends itself (`screen_do`), and fields with more than 200 letters when the cursor is not at the end
+- [ ] The browser's own new tab is known in Chrome, Edge, Brave and Firefox. Try: a new tab in each browser you have, then "close the tab" (`EMPTY` in `server/screen/desktop.ts`)
+- [ ] A minimised browser window is fetched to look for a tab only when its title names the site. Before, every "open ..." put minimised browser windows back on the screen. Try: two browser windows, one minimised, "open youtube" (`tests/fastlane/browser-real.test.ts`)
+- [ ] Task Manager is "off limits" for a step as well as for a look, and a look at any window that runs as administrator says so. Try: `programs-live.ts`, and Notepad started as administrator (`tests/screen/high-rights.test.ts`)
+- [ ] The 58.7 s of the WhatsApp check: the 2.4 s was only the second of its three sentences. `screen-live.ts` now prints the time of each part and how long Jarvis held still for the owner's hands
+
+**Needs a change in the Rust helper, so it needs a Windows machine to build on**
+- [ ] `text` answers "empty" when a document cannot be read; it must be an error
+- [ ] While a window with higher rights has the focus, the watcher probably hears no key, so Esc twice may not stop. Try it first with Task Manager in front of a longer job
+- [ ] After a window change the helper shows the last known list for a moment, marked only by its age
 
 **Not tried yet:** `npm run app` (own window, icon, start with Windows), a chain of sentences to the real Jarvis with the ChatGPT plan, voice, YouTube with a real song, posters and downloads by sentence, sleep and wake.

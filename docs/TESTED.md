@@ -70,6 +70,11 @@
 | Faster than Skydive | ❌ | Never raced. Do not claim it |
 | Find files by name, Files page, Downloads tidy asks and Undo | 🟡 | Linux tests (`tests/tools/find.test.ts`) and the Files page. Windows Search needs the laptop |
 | Windows notification read | 🟡 | Linux tests with a pretend list (`tests/tools/notify-read.test.ts`). Real Windows notifications were not read here |
+| Notepad of Windows 11: new tab by Ctrl+T or Ctrl+N, tab names from the first words, a Windows in another language | 🟡 | Linux, pretend desk (`tests/fastlane/notepad-real.test.ts`). Which key the real Notepad takes is not known |
+| Browsers as they are: address field without "https://", web app window, new-tab addresses of four browsers, a minimised second window | 🟡 | Linux, pretend browser (`tests/fastlane/browser-real.test.ts`). What Windows reports for a new tab is not known |
+| Windows that run as administrator, Task Manager | 🟡 | Linux, pretend desk (`tests/screen/high-rights.test.ts`). On the laptop a step in Task Manager said the wrong sentence on 26 Dec; not tried again |
+| Typing at the cursor in the middle of a text, two texts in a row | 🟡 | Linux, pretend desk (`tests/fastlane/at-cursor.test.ts`). Not yet in a real Notepad |
+| Scripts in `tests/windows` on the owner's laptop: only their own windows, nothing foreign printed, waiting for resting hands, a summary also after Ctrl+C | 🟡 | Linux: `tests/windows/lib/laptop.test.ts` (29), four scripts under Wine. Not yet on the laptop |
 
 ## Try these on the laptop, in this order
 1. **Update:** close Jarvis (Ctrl+C), then `git checkout -- package-lock.json`, `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
