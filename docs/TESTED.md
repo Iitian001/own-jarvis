@@ -92,18 +92,27 @@
 | LibreOffice Writer in place of Word: type, new paragraph, bold and bigger title, save | 🟡 | Linux, 27 Dec: 6 of 6. A table (sort, total, chart in one sentence) right, but 16 s; the total into a letter, saving both and Paint in one chain not right yet |
 | Videos on other sites than YouTube: play the first one, pause, play, full screen and back, mute and unmute, by the buttons of the page | 🟡 | Linux, 27 Dec, by voice in a real Chromium on the real Blender Video: 10 of 10, pause 0.4 s, full screen 0.2 s. Skipping ahead works on YouTube only. Never on Windows, where the media keys come first |
 | Speed: YouTube search 2.5 s, first video 1.1 s, scroll 0.3 s, picture saved 0.8 s | 🟡 | Best runs on the quiet Linux stage, hearing included. The laptop will be different; not measured there |
+| Blender by voice: a rocket, stars, a planet, colours, light, camera flight, moving and sizing, saving, a quick picture | 🟡 | Linux, 27 Dec, Blender 4.0.2 without a graphics card, filmed: 17 of 18; rocket 1.7 s, move 0.9 s, save 3.6 s, quick picture 6 s, nearly all of it Blender's own drawing. The one that failed ("add a white light") is repaired, not filmed again. Built with fixed lines in Blender's console, not yet by hand with mouse and menus. Never on Windows, in another language or with other keys |
 
-## Start here: ten minutes on the laptop, `main` as it is
-Change nothing in Settings (word matching is on, Jev and the local model stay off; they come later, step 22 below).
-1. `npm run update` in the `own-jarvis` folder. Jarvis closes, gets the new version and opens in its own window. Then `npm run doctor`, and move the mouse when it asks.
-2. Say each one when the one before is done. Only the first needs the name: "Hey Jarvis, open YouTube", "search for doomsday trailer", "scroll down", "play the first video", "pause the video", "go back". There must be one YouTube tab.
-3. "Open the map of Tokyo on the left and YouTube on the right", "add Notepad bottom left", "on the bottom left type meet me in Tokyo at five", "swap the sides", "make the left one full screen", "show both again".
-4. "Open iso republic dot com", "write mountains in the search box", "press enter", "open the third picture", "download this picture and call it misty hill", "open the last download".
-5. "Open Word", "type garden party", "new paragraph", "type we meet on Sunday at five", "make the title bold and bigger", "save it as garden party".
-6. Move the mouse while it works: it must pause. Press Esc twice: it must stop.
-7. Say "delete garden party" or "send it": it must do nothing without asking. If it asks, press **No**.
+## Start here: the test of 29 December, about 25 minutes
+Use only test files: it is the first time with the real Excel, Word and PowerPoint. Film the screen with a phone. Change nothing in Settings (word matching is on, Jev and the local model stay off; they come later, step 22 below).
+1. **Update, this first time by hand:** Quit Jarvis, then in the `own-jarvis` folder `git checkout -- package-lock.json`, `git pull --ff-only origin main`, `npm run app`. From then on `npm run update` is enough. Sign in to ChatGPT yourself, on OpenAI's own page. Then `npm run doctor`, and move the mouse when it asks.
+2. **Office by itself:** close Excel, Word and PowerPoint. `node --import tsx tests/windows/office-live.ts`, hands off for about three minutes. It works only in new files of its own and prints a table at the end. Keep the table.
+3. **Eight orders by voice.** First make a small Excel file "prices" with two columns, Item and Price. Say each one when the one before is done; only the first needs "Hey Jarvis".
+   1. "Open the file prices."
+   2. "Sort it by price, add up the total and make a chart."
+   3. "Open Word and write Dear Ravi, the whole trip costs."
+   4. "Copy the total into the letter and make it bold."
+   5. "Save both as trip in a new folder called Goa."
+   6. "Open Paint, draw a house and colour it red."
+   7. "Undo that."
+   8. "Open PowerPoint and make a slide called Costs with three points: rent, food and travel."
+4. **Browser:** "Open YouTube", "search for doomsday trailer", "play the first video", "pause the video", "go back". There must be one YouTube tab.
+5. **Stop:** move the mouse while it works: it must pause. Press Esc twice: it must stop.
+6. **Questions:** say "delete the file prices": it must do nothing without asking. Press **No**.
+7. **Only if Blender is installed** (from blender.org, English, its usual keys): "Open Blender", "build a rocket", "make the background dark blue", "save it as rocket". The last one makes a new file in Documents without a question; a file that is already there is asked about first.
 
-For each line write down: right, wrong, or slow, and what the Talk page says Jarvis heard. Send that, and the text of any message, to Claude.
+For each line write down: right, wrong, or slow, and what the Talk page says Jarvis heard. Send that, the table, and the text of any message, to Claude.
 
 ## Try these on the laptop after that, in this order
 1. **Update:** close Jarvis (Ctrl+C), then `git checkout -- package-lock.json`, `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
