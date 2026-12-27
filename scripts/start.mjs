@@ -9,6 +9,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { heal, lacking } from './packages.mjs';
 import { before, choose, dataFolder, giveUp, inspect, pageHash, pageIsOld, readManifest, readState, treeOf, versionName, writeState } from './versions.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), args = process.argv.slice(2), dev = args.includes('--dev');
@@ -16,7 +17,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), a
 const inApp = process.env.JARVIS_APP === '1', app = process.platform === 'win32' && !inApp && !dev && !args.includes('--browser') && process.env.JARVIS_NO_BROWSER !== '1';
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 13)) { console.error(`Jarvis needs Node 22.13 or newer. You have ${process.versions.node}. Get it from https://nodejs.org`); process.exit(1); }
-if (!fs.existsSync(path.join(root, 'node_modules', 'tsx'))) { console.error('Run "npm install" first.'); process.exit(1); }
+heal(root); const lost = lacking(root), GET = process.platform === 'win32' ? 'npm run app' : 'npm install';
+if (lost && !app) { console.error(`The package "${lost}" is not here or not complete. Connect to the internet and run "${GET}".`); if (!fs.existsSync(path.join(root, 'node_modules', 'tsx', 'dist', 'loader.mjs'))) process.exit(1); }
 
 const data = dataFolder(), dir = path.join(data, 'versions'), loader = pathToFileURL(path.join(root, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
 /** How long a new version is watched: until then any crash brings the old one back. */

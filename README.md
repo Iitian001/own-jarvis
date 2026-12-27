@@ -10,9 +10,9 @@ A personal AI assistant for one person's Windows laptop: chat, voice, memory, re
    ```
    git clone https://github.com/Iitian001/own-jarvis
    cd own-jarvis
-   npm install
    npm run app
    ```
+   The first time this gets the packages (about 200 MB). If the connection breaks off, run `npm run app` again: it goes on where it stopped.
    Git opens your browser once to sign in to GitHub, because this repository is private.
 3. Jarvis opens in its own window. Follow the setup, then choose **Sign in with ChatGPT**. You type your password only on OpenAI's page.
 
@@ -29,7 +29,7 @@ Your data is in `%LOCALAPPDATA%\Jarvis`, not in this folder. Voice downloads abo
 ## Good to know
 - Sending, paying, deleting, passwords and commands always ask you first. Start with small things until you trust it.
 - Move the mouse to pause Jarvis. Press Esc twice to stop it.
-- **Update:** `npm run update`. It closes Jarvis first, because Windows cannot replace files in use, then gets the new version and opens it again. By hand: Quit, `git checkout -- package-lock.json` (an older `npm install` can have changed that file, and then git refuses to update), `git pull`, `npm install`, `npm run app`.
+- **Update:** `npm run update`. It gets everything first, while Jarvis goes on running, and closes it only for the moment in which the files change places. On a bad network nothing changes and one sentence says what to do; run it again later. By hand: Quit, `git checkout -- package-lock.json` (an older `npm install` can have changed that file, and then git refuses to update), `git pull`, `npm run app`.
 - **Jarvis can improve its own code** (page Improve). It asks once, tests the change and restarts. Go back on that page, or with `npm start -- --previous` or `npm start -- --original` if the page does not open.
 - **Email** works with an app password for Gmail, Yahoo, iCloud and some Zoho accounts. Paste it only in Settings, Mail. Outlook does not work yet.
 - Windows may block `jarvis.exe` or `native/bin/jarvis-hands.exe`, because they are not signed. Without the first there is no window (`npm start -- --browser` still works), without the second no control of other apps.

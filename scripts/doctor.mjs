@@ -18,8 +18,8 @@ head('This computer');
 note(`${os.version()} (${os.release()}), ${os.cpus().length} processor cores, ${Math.round(os.totalmem() / 2 ** 30)} GB memory, ${Math.round(os.freemem() / 2 ** 30)} GB free`);
 const [major, minor] = process.versions.node.split('.').map(Number); if (major > 22 || (major === 22 && minor >= 13)) good(`Node ${process.versions.node}`); else no(`Node ${process.versions.node} is too old.`, 'Get version 22.13 or newer from https://nodejs.org');
 if (major < 24) note(`Node ${process.versions.node} works. Node 24 is recommended.`);
-if (!fs.existsSync(path.join(root, 'node_modules', 'tsx'))) { no('The packages are not installed.', 'Run "npm install", then this again.'); process.exit(1); }
-let Database; try { Database = (await import('better-sqlite3')).default; new Database(':memory:').close(); good('The packages are installed and the database program loads'); } catch (e) { no(`The database program does not load: ${plain(e)}`, 'Run "npm install" again.'); }
+if (!fs.existsSync(path.join(root, 'node_modules', 'tsx'))) { no('The packages are not installed.', 'Connect to the internet and run "npm run app", then this again.'); process.exit(1); }
+let Database; try { Database = (await import('better-sqlite3')).default; new Database(':memory:').close(); good('The packages are installed and the database program loads'); } catch (e) { no(`The database program does not load: ${plain(e)}`, 'Run "npm run app" with a working internet connection.'); }
 const { register } = await import('tsx/esm/api'); register();
 const look = await import('../server/core/look.ts');
 
@@ -61,12 +61,12 @@ async function voice() {
     else if (v.lightOk) good(`The light voice files are present and the checksums match (${v.light.reduce((n, x) => n + x.hashed, 0)} files)`);
     else note('Some light voice files are not here yet. Doctor does not download them.');
     for (const x of v.optional) { if (x.state === 'ok') good(`Optional voice files "${x.id}" are present and the checksums match`); else if (x.state === 'bad' || x.state === 'partial') no(`Optional voice files "${x.id}" do not match their checksums.`, 'Get them again from Settings, Voice. Doctor does not download them.'); }
-    try { (await import('node:module')).createRequire(path.join(root, 'package.json'))('sherpa-onnx-node'); good('The speech engine program loads'); } catch (e) { no(`The speech engine program does not load: ${plain(e)}`, 'Run "npm install" again.'); }
+    try { (await import('node:module')).createRequire(path.join(root, 'package.json'))('sherpa-onnx-node'); good('The speech engine program loads'); } catch (e) { no(`The speech engine program does not load: ${plain(e)}`, 'Run "npm run app" with a working internet connection.'); }
     if (v.lightOk) {
       const { EngineHost } = await import('../server/voice/engine-host.ts');
       const h = new EngineHost('moonshine-tiny', 'piper-cori', (id) => path.join(models, id));
       try { const t = Date.now(); await h.load(); good(`The light speech engines loaded in ${Date.now() - t} ms`); }
-      catch (e) { no(`The speech engines did not load: ${plain(e)}`, 'Press the microphone in Jarvis, or run "npm install" again.'); }
+      catch (e) { no(`The speech engines did not load: ${plain(e)}`, 'Press the microphone in Jarvis, or run "npm run app" with a working internet connection.'); }
       finally { h.close(); }
     } else note('The speech engines were not loaded, because the light voice files are not here. Doctor does not download them.');
   } catch (e) { no(`Voice files could not be checked: ${plain(e)}`); }

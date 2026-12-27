@@ -1,0 +1,5 @@
+export type Proxy = { url: string; no: string[] };
+export function readProxy(text: string): Proxy | null;
+export function systemProxy(env?: NodeJS.ProcessEnv, ask?: () => string): Proxy | null;
+export function wayEnv(p?: Proxy | null): Record<string, string>;
+export function netWords(e: unknown): string | undefined;
