@@ -196,7 +196,8 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (p.paper?.here && p.paper.whose === 'other') { if (a.into ? a.replace !== false : p.marked) return ask('unclear', 'this would replace text in a document of yours that I did not write'); if (p.by !== 'owner') return ask('unclear', 'this writes into a document of yours that I did not begin'); }
     // Word and Excel: replacing what is already in the document or a cell asks, tied to that exact overwrite.
     const size = desk && OFFICE.test(app) && p.by === 'owner' && f.automationId === 'FontSize' && /^\d{1,2}(\.\d)?$/.test(a.text); // like Bold: how the letters look, on the owner's word. No text is lost
-    if (desk && OFFICE.test(app) && !goes(f) && !size) {
+    const label = desk && f.class === '#32770' && /^save as$/i.test(f.title) && /^file name:?$/i.test(f.name) && wants(SAVE, p.ownerText); // only the name in the window for saving: nothing is lost by another one, and "Save" is judged by itself
+    if (desk && OFFICE.test(app) && !goes(f) && !size && !label) {
       const now = (f.value ?? '').trim(), over = a.into ? a.replace !== false : p.marked || (a.replace !== false && !f.deep); // words that go to the cursor take nothing away, unless text is marked
       if (over && now && (now !== a.text.trim() || (p.marked && !a.into))) return ask('unclear', `this would overwrite "${one(now, 80)}"`);
       if (over && f.unread) return ask('unclear', 'I cannot read what stands there now, and this would overwrite it');
