@@ -146,7 +146,7 @@ export class Web {
   private site(id: string): Site | undefined { return this.d.site?.(id) ?? siteById(id); }
   /** The web version: its open tab when there is one, otherwise its page. True: it was open already. */
   async open(id: string, by: By): Promise<boolean> {
-    const x = this.site(id); this.opened = undefined; if (!x) throw new Replan(`I do not know the site "${id}".`); if (await this.c.visit(looks(x), this.d.who(by))) return true;
+    const x = this.site(id); this.opened = undefined; if (!x) throw new Replan(`I do not know the site "${id}".`); if (!(await this.c.hidden(this.d.who(by).signal)) /* a private window keeps to itself: no tab of the ordinary one is fetched */ && (await this.c.visit(looks(x), this.d.who(by)))) return true;
     if (by !== 'owner') this.d.who(by).run.mark({ urls: [x.url] }); // a front page from our own list: whoever asked for it, it carries nothing
     await this.act({ do: 'open', url: x.url, built: true, here: true }, by); this.opened = x.url; return false;
   }

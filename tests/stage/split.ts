@@ -55,6 +55,17 @@ export const SPLITS: Record<string, Step[]> = {
     { say: 'make the left one full screen', right: sides(['whole', MAP]), settle: 4000 },
     { say: 'show both again', right: sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), settle: 5000 },
   ],
+  /** Without a video, so no site can ask for a sign-in in the middle. */
+  work: [
+    { say: 'open the map of Paris on the left and Wikipedia on the right', right: sides(['left', MAP, one], ['right', WIKI, one]), settle: 12000 },
+    { say: 'on the right search for robots', right: sides(['left', MAP], ['right', FOUND, one]), settle: 9000 },
+    { say: 'on the right scroll down', right: sides(['left', MAP], ['right', FOUND, moved(FOUND)]) },
+    { say: 'swap the sides', right: sides(['left', FOUND], ['right', MAP]) },
+    { say: 'add Notepad bottom right', right: sides(['left', FOUND], ['topright', MAP], ['bottomright', NOTE]), settle: 6000 },
+    { say: 'on the bottom right type book the train to Paris', right: and(sides(['left', FOUND], ['topright', MAP], ['bottomright', NOTE]), typed(/book the train to paris/i)) },
+    { say: 'make the left one full screen', right: sides(['whole', FOUND]), settle: 4000 },
+    { say: 'show both again', right: sides(['left', FOUND], ['topright', MAP], ['bottomright', NOTE]), settle: 5000 },
+  ],
   corners: [
     { say: 'open nasa.gov, bbc.com, openstreetmap.org and Notepad in four corners', typed: true, right: sides(['topleft', NASA, one], ['topright', BBC, one], ['bottomleft', OSM, one], ['bottomright', NOTE]), settle: 15000 },
     { say: 'on the top right open Wikipedia and search for black holes', right: sides(['topleft', NASA], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]), settle: 9000 },

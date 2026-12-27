@@ -177,6 +177,7 @@ export class Job {
       case 'tell': this.saidBack = a.text; return;
       case 'playHere': this.filled = []; this.saidBack = await playHere(this.web, this.d.control, { name: a.name, host: a.host, q: a.q, ...(a.id ? { site: this.d.own?.site(a.id) ?? siteById(a.id) } : {}) }, by); this.fromPage = true; this.page = undefined; return;
       case 'player': this.page = undefined; this.filled = []; this.saidBack = await player({ control: this.d.control, signal: this.signal, step: (s) => this.step(s, by), tool: this.d.tool }, a); return;
+      case 'mask': { this.page = undefined; this.filled = []; const c = this.d.control, who = this.who(by); if (by !== 'owner') throw new Refused('block', 'Only you can ask me for a private window.'); if (!(await c.mask(who))) { const app = (await c.desktop.apps()).find((x) => /^(google chrome|microsoft edge|(mozilla )?firefox|brave|chromium)/i.test(x.name))?.name; if (!app) throw new Refused('now', 'I found no browser to open.'); await this.step({ do: 'app', name: app }, by); await c.landed(this.signal); if (!(await c.mask(who))) throw new Refused('now', 'Your browser did not open.'); } return; }
       case 'closeEmpty': this.page = undefined; this.saidBack = await this.web.closeEmpty(by); return;
       case 'closeSite': this.page = undefined; this.saidBack = await this.web.close(a.id, by); return;
       case 'play': this.page = undefined; this.filled = []; this.saidBack = await this.web.play(a.q, by, () => this.d.tool('media', { do: 'pause' })); this.fromPage = true; return;

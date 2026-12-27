@@ -242,6 +242,20 @@ export class ScreenControl {
     });
   }
 
+  /** Private windows Jarvis opened itself. */ private masked = new Set<number>();
+  /** Is the browser window in front a private one? What the owner opens from there stays there: a page must never land in the ordinary window, with its history and its accounts, unasked. */
+  async hidden(signal: AbortSignal): Promise<boolean> { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (!f || !BROWSERS.test(f.app)) return false; if (this.masked.has(f.hwnd)) return true; const s = await this.glance(signal, 700); return s?.hwnd === f.hwnd && !!s.hidden; }
+  /** A new private window of the browser: the one in front, or the one used last. False: no browser is open. */
+  async mask(who: Who): Promise<boolean> {
+    const { signal } = who, d = this.desktop, w = await d.windows(), b = w.windows.find((x) => x.hwnd === w.front && BROWSERS.test(x.app)) ?? w.windows.find((x) => BROWSERS.test(x.app) && !x.admin && !isOwnPage(x)); if (!b) return false;
+    if (b.hwnd !== w.front) { await this.quiet(signal); await this.clear(signal); await d.raise(b.hwnd, signal); } const had = new Set(w.windows.map((x) => x.hwnd));
+    await this.act({ do: 'keys', chord: /^(firefox|librewolf|waterfox|floorp|zen|palemoon)/i.test(b.app) ? 'ctrl+shift+p' : 'ctrl+shift+n' }, 'desktop', who);
+    for (const end = Date.now() + 6000; ; await sleep(40, signal)) {
+      const n = await d.windows(), f = n.windows.find((x) => x.hwnd === n.front); if (f && !had.has(f.hwnd) && f.app === b.app) { const s = await this.glance(signal, 700); if (s?.hwnd === f.hwnd && (s.empty || s.hidden)) { this.masked.add(f.hwnd); return true; } }
+      if (Date.now() > end) throw new Refused('now', 'The private window did not open. Your school or company may have switched it off.');
+    }
+  }
+
   /** The sites a run has searched already. */ private searched = new WeakMap<RunHandle, Set<string>>();
   private offered?: Tab & { until: number };
   /** Does something in one tab and then gives the owner back the tab and window they were in. */
@@ -436,6 +450,10 @@ export class ScreenControl {
       if (lane === 'desktop' && f.ticket.box && ['press', 'type', 'keys', 'drag'].includes(s.do)) this.x.bus.emit({ type: 'screen.target', rect: f.ticket.box as [number, number, number, number], what: describe(s, f) });
       await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
+        if (lane === 'desktop' && s.do === 'open' && /^https?:/i.test(s.url) && (await this.hidden(signal))) { // inside the private window: this tab, or a new one there. Never the ordinary window
+          let done = !!(s.here && s.built) && (await this.desktop.over(s.url, signal)); if (!done) { await this.desktop.tabs(signal); done = await this.desktop.over(s.url, signal, true); }
+          if (!done) throw new Refused('now', 'I could not open that page in the private window, and I did not open it in your ordinary one.'); this.opening = this.late = undefined; this.came = Date.now(); this.kept = false; handed = true; return;
+        }
         if (lane === 'desktop' && s.do === 'open' && s.here && s.built) { const did = this.searched.get(run) ?? new Set<string>(), h = host(s.url), again = did.has(h); if (new URL(s.url).search) this.searched.set(run, did.add(h)); // two searches in one sentence: both results stay
           if (await this.desktop.over(s.url, signal, again)) { this.opening = this.late = undefined; this.came = Date.now(); this.kept = false; handed = true; return; } }
         if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(), was = this.opening, now = w.windows.find((x) => x.hwnd === w.front); if (was?.talk && now && !was.had.has(now.hwnd)) this.fetch(was.talk, now); /* the program started just before this one has come meanwhile */ this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Map(w.windows.map((x) => [x.hwnd, x.title])), tries: 0, next: Date.now() + 900, at: Date.now(), ...(s.do === 'open' ? { url: s.url } : {}), ...(s.do === 'app' ? { talk: talk(run) } : {}) }; this.late = undefined; this.kept = false; if (s.do === 'app' && (PADS.test(s.name) || /notepad|wordpad/i.test(`${f.program?.path ?? ''} ${f.program?.pkg ?? ''}`))) this.wanted = { talk: talk(run), had: this.wanted?.talk === talk(run) && Date.now() < this.wanted.until ? this.wanted.had : new Set(w.windows.map((x) => x.hwnd)), until: Date.now() + this.paperMs }; } else if (s.do === 'focus') { this.opening = this.late = undefined; this.came = Date.now(); this.fetch(talk(run), { hwnd: f.ticket.windowId ?? '', app: f.app }); }
