@@ -4,7 +4,7 @@
 import type { Control, Look } from '../../shared/index.ts';
 
 /** Office ribbon and document ids that stay the same when the UI language changes. Excel cells use the cell name (A1) as AutomationId. */
-export const OFFICE_IDS = ['TabHome', 'FontSize', 'FileSave', 'FileSaveAs', 'FileOpen', 'FileNew', 'FileClose', 'FilePrint', 'BackstageView', 'Bold', 'Italic', 'Underline', 'Font', 'FontName', 'AlignLeft', 'AlignCenter', 'AlignRight', 'TabInsert', 'TabReview', 'TabView', 'Document', 'Body', 'NameBox', 'Box', 'FormulaBar'] as const;
+export const OFFICE_IDS = ['TabHome', 'FontSize', 'FileSave', 'FileSaveAs', 'FileOpen', 'FileNew', 'FileClose', 'FilePrint', 'BackstageView', 'Bold', 'Italic', 'Underline', 'Font', 'FontName', 'AlignLeft', 'AlignCenter', 'AlignRight', 'TabInsert', 'TabReview', 'TabView', 'Document', 'Body', 'NameBox', 'Box', 'FormulaBar', 'TabData', 'TabFormulas', 'SortAscendingExcel', 'SortDescendingExcel', 'AutoSum'] as const;
 /** Excel cell AutomationId: A1, B4, AA12. */
 export const CELL_ID = /^[A-Z]{1,3}[1-9]\d{0,6}$/;
 /** Teams meeting buttons. Accessible names are inverted ("Unmute mic" means muted) and localized. */

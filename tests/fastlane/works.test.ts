@@ -151,3 +151,25 @@ test('a colour in Paint that is picked without the screen telling it: the house 
   await on(false, mute, async (r) => { const a = await r.say('draw a house and colour it red'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.log.filter((x) => /^press (Red|Fill)|^drag/.test(x)).slice(-3), ['press Red', 'press Fill', 'drag Canvas > Canvas']); assert.match(a.say, /does not tell me/); });
   await on(false, (d) => { mute(d); const l = d.front!.ctl; l.find((x) => x.name === 'Red')!.state = 'off'; l.find((x) => x.name === 'Yellow')!.state = 'on'; }, async (r) => { const a = await r.say('colour it red'); assert.ok(!a.ok); assert.ok(!r.d.log.some((x) => /^drag/.test(x)), r.d.log.join()); });
 });
+/** A letter whose program changes the words by itself. */
+const fixes = (fix: (s: string) => string) => (d: FakeDesk): void => { const c: Ctl = { ...d.edit('Page 1 content', ''), role: 'document', mute: true }; let v = ''; Object.defineProperty(c, 'value', { get: () => v, set: (x: string) => { v = fix(x); } }); d.win('winword.exe', 'Document1 - Word', [c]).focus = c.id; };
+test('Word turns quotes, dashes, dots and halves into its own signs: that is written; a word it corrected is told in plain words', async () => {
+  const signs = (s: string): string => s.replace(/(^| )"/g, '$1“').replace(/"/g, '”').replace(/'/g, '’').replace(/ -- /g, ' — ').replace(/\.\.\./g, '…').replace(/1\/2/g, '½').replace(/\(c\)/g, '©');
+  await on(false, fixes(signs), async (r) => { const a = await r.say('type he said "it\'s half past" -- or 1/2 an hour later... (c) Sam'); assert.ok(a.ok, a.say); assert.match(r.d.front!.ctl[0]!.value!, /“.*½.*…/); });
+  await on(false, fixes((s) => s.replace('teh', 'the')), async (r) => { const a = await r.say('type we meet at teh old bridge'); assert.ok(!a.ok); assert.match(a.say, /changed a word by itself/); assert.doesNotMatch(a.say, /bridge|teh/, 'the words of a letter are not repeated'); });
+  await on(false, fixes((s) => s.replace('bridge', 'station')), async (r) => { const a = await r.say('type we meet at the old bridge'); assert.ok(!a.ok); assert.match(a.say, /something else than I typed/); });
+});
+/** Word: F12 brings the window of Windows for saving; its own page or its small box ("Save this file") takes the keys until Esc. */
+const saves = (own: 'box' | 'page', open: boolean) => (d: FakeDesk): void => {
+  const c: Ctl = { ...d.edit('Page 1 content', 'Garden party'), role: 'document' }, w = d.win('winword.exe', 'Document1 - Word', [c]); w.focus = c.id; const mine = (own === 'box' ? ['Save this file', 'Choose a Location', 'More options...'] : ['Save As', 'Browse', 'This PC', 'OneDrive']).map((n, i) => d.btn(n, undefined, i ? 'button' : 'text')); let up = open; if (up) w.ctl = [...mine];
+  d.web = { open: () => {}, key: (k) => { if (k === 'ctrl+s') { up = true; w.ctl = [...mine]; w.focus = undefined as never; return true; } if (k === 'esc') { if (up) { up = false; w.ctl = [c]; w.focus = c.id; } return true; } if (k === 'f12') { if (!up) { const n = d.edit('File name:', 'Doc1'); d.win('winword.exe', 'Save As', [n, d.btn('Save', () => { d.effects.push(`saved ${n.value}`); d.wins.shift(); })], { class: '#32770' }).focus = n.id; } return true; } return false; } };
+};
+test("Word's own page for saving is closed first and the window of Windows is used; a new letter that only got that page is not called saved", async () => {
+  for (const own of ['box', 'page'] as const) {
+    await on(true /* a place of Linux always asks */, saves(own, true), async (r) => { const a = await r.say('save it as garden party'); assert.ok(a.ok, `${own}: ${a.say}`); assert.match(r.d.effects.join(), /saved .*garden party/); });
+    await on(false, saves(own, false), async (r) => { const a = await r.say('save it'); assert.ok(!a.ok, a.say); assert.match(a.say, /no name yet/); });
+  }
+});
+test('underline in the Word of today is a gallery with its own id', async () => {
+  await on(true, (d) => { const c: Ctl = { ...d.edit('Page 1 content', 'Garden party'), role: 'document' }, u = d.btn('Underline', () => { u.state = 'on'; }, 'button', undefined, 'UnderlineGallery'); u.state = 'off'; u.name = 'Unterstrichen'; d.win('winword.exe', 'Document1 - Word', [c, u]).focus = c.id; }, async (r) => { const a = await r.say('make the title underlined'); assert.ok(a.ok, a.say); });
+});

@@ -346,7 +346,7 @@ export class ScreenControl {
       if (many) throw new Replan(`More than one "${asked}" is here${many.length > 1 ? `: ${many.slice(0, 4).join(', ')}` : ''}. Use its ref.`); if (Date.now() > end) throw new Replan(`I cannot find "${asked}" on the screen.`);
     }
   }
-  async look(lane: Lane, o: { picture?: boolean; /** words only: a page that is still loading looks empty, and a picture of that costs time for nothing */ bare?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
+  async look(lane: Lane, o: { picture?: boolean; /** words only: a page that is still loading looks empty, and a picture of that costs time for nothing */ bare?: boolean; /** every cell on show in Excel */ cells?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
     const blocked = lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && offLimits({ ...w, program: w as Program }));
     if (o.picture && blocked) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
     if (lane === 'desktop' && this.opening) await this.arrived(o.signal, Math.min(2500, this.openWaitMs)); // still not there: then the look shows what is

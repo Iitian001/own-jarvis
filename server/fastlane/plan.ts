@@ -238,7 +238,7 @@ export class Job {
       if (Date.now() > end || Date.now() - still > 1500) { mark(); throw new Replan(`I cannot find "${asked}" on the screen.`); } await sleep(40, this.signal); await this.d.control.clear(this.signal);
     }
   }
-  private see1(): Promise<Look> { return this.d.control.look(this.lane, { signal: this.signal }); }
+  private see1(): Promise<Look> { return this.d.control.look(this.lane, { signal: this.signal, cells: true }); }
   /** The address in front before a page is opened. Only a browser has one, so no other window is looked at for it: one that cannot be read held this up for 4 s on the laptop. */
   /** the title of the browser in front before a page was opened */ private stoodAt?: string;
   private async was(): Promise<string | undefined> { this.stoodAt = undefined; if (this.lane === 'desktop') { const w = await this.d.control.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (w && !(f && BROWSERS.test(f.app))) return undefined; if (f) this.stoodAt = one(f.title); } return (await this.see1().catch(() => undefined))?.url; }
@@ -253,13 +253,16 @@ export class Job {
     for (const end = Date.now() + 2500; ; await sleep(80, this.signal)) { const w = await this.d.control.desktop.windows(); const x = w.windows.find((x) => String(x.hwnd) === id); if (!x) return; if (Date.now() > end) high(x, true); if (Date.now() > end) throw new Unsure('It is still open. It probably asks whether to save your work. Please choose there, or tell me what to do.'); }
   }
   private static saving = (l: Look): boolean => /^save as$/i.test(l.title) && l.controls.some((c) => /^file name:?$/i.test(c.name));
+  /** The page or the small box that Word, Excel and PowerPoint put up themselves for a file without a name. Esc closes it; F12 always brings the window of Windows. */
+  private static ownPage = (l: Look): boolean => /^(winword|excel|powerpnt)(\.exe)?$/i.test(l.app) && !Job.saving(l) && (l.controls.some((c) => /^(save this file|choose a location)$/i.test(c.name.trim())) || (l.controls.some((c) => /^browse$/i.test(c.name.trim())) && l.controls.some((c) => /^(this pc|save as|onedrive\b.*)$/i.test(c.name.trim()))));
   private async save(by: By): Promise<void> {
-    if (!Job.saving(await this.see1())) await this.calm({ do: 'keys', chord: 'ctrl+s' }, by); if (await this.when(Job.saving, 1200)) throw new Unsure('It has no name yet. Tell me one, for example: save it as shopping list in documents.'); this.saidBack = 'Saved.';
+    if (!Job.saving(await this.see1())) await this.calm({ do: 'keys', chord: 'ctrl+s' }, by); if (await this.when((l) => Job.saving(l) || Job.ownPage(l), 1200)) throw new Unsure('It has no name yet. Tell me one, for example: save it as shopping list in documents.'); this.saidBack = 'Saved.';
   }
   private async saveAs(a: Extract<Act, { do: 'saveAs' }>, by: By): Promise<void> {
     let l = await this.see1(), app = l.app.toLowerCase(), folder = a.folder; if (!folder && /^\W*(untitled|document ?\d*|book ?\d*|presentation ?\d*)( - |$)/i.test(l.title)) folder = 'Documents'; // a new one has no place yet
     const dir = folder ? this.d.folder?.(folder) : ''; if (dir === undefined) throw new Replan(`I cannot find the folder ${folder}.`); // asked first, so that no window for saving is left open
-    if (!Job.saving(l)) { await this.calm({ do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }, by); if (!(await this.when(Job.saving, 6000))) throw new Replan('The window for saving did not open.'); }
+    const shut = async (): Promise<void> => { for (let i = 0; i < 3 && Job.ownPage(l); i++) { await this.calm({ do: 'keys', chord: 'esc' }, by); l = (await this.when((x) => !Job.ownPage(x), 1500)) ?? l; } };
+    if (!Job.saving(l)) { await shut(); const key: Step = { do: 'keys', chord: /^(notepad|wordpad|testapp)\.exe$/.test(app) ? 'ctrl+shift+s' : 'f12' }; await this.calm(key, by); const up = await this.when((x) => Job.saving(x) || Job.ownPage(x), 6000); if (up && !Job.saving(up)) { l = up; await shut(); await this.calm(key, by); } if (!(await this.when(Job.saving, up ? 4000 : 0))) throw new Replan('The window for saving did not open.'); }
     await this.named({ do: 'type', into: { name: 'File name:' }, text: dir + a.name, replace: true }, by, 5000); await this.named({ do: 'press', at: { name: 'Save', role: 'button' } }, by, 3000);
     const after = await this.when((l) => !Job.saving(l) || l.controls.some((c) => /already exists/i.test(c.name)), 5000); if (!after) throw new Unsure('The window for saving is still open. Please look at what it says.');
     if (/^confirm save as$/i.test(after.title) || after.controls.some((c) => /already exists/i.test(c.name))) {

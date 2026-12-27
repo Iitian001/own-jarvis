@@ -102,12 +102,65 @@ test('the button for bold takes the cursor a moment later and keeps it: Esc give
     const l = letter(d), [page, bold] = l as [Ctl, Ctl], w = d.front!; let at = page.id; Object.defineProperty(w, 'focus', { get: () => { if (d.log.at(-1) === 'key esc') at = page.id; return at; }, set: (n: number) => { at = n; } });
     bold.on = () => { setTimeout(() => { at = bold.id; d.gen++; }, ms); bold.state = bold.state === 'on' ? 'off' : 'on'; d.effects.push(`bold ${bold.state}`); }; return l;
   };
-  let l: Ctl[] = []; for (const ms of [5, 40, 90]) await on(false, (d) => { book(d, [...FOOD, ['Total', '185']]); l = late(d, ms); }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(a.ok, `${ms}: ${a.say}`); assert.match(r.d.log.join(), /press Bold,key esc,type/, "nothing is typed before the letter has the cursor again"); assert.match(l[0]!.value!, /costs are 185$/); assert.deepEqual(r.d.effects.filter((x) => /^bold/.test(x)), ['bold on', 'bold off']); });
+  let l: Ctl[] = []; for (const ms of [5, 40, 90]) await on(false, (d) => { book(d, [...FOOD, ['Total', '185']]); l = late(d, ms); }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(a.ok, `${ms}: ${a.say}`); assert.match(r.d.log.join(), /type Page 1 content,(key shift\+left,){3}press Bold,key esc,key ctrl\+end,press Bold/, 'written first, then exactly the figure is marked, and no key goes to the button'); assert.match(l[0]!.value!, /costs are 185$/); assert.deepEqual(r.d.effects.filter((x) => /^bold/.test(x)), ['bold on', 'bold off']); });
 });
 test('the ear leaves the commas out: "open paint draw a house and color it red" and "sort it by price add up the total and make a chart"', () => {
   assert.equal(acts(at(PAD), 'open paint draw a house and color it red'), acts(at(PAD), 'open paint, draw a house and color it red')); assert.equal(acts(at(XL), 'sort it by price add up the total and make a chart'), 'order,by:price | sum | graph');
   assert.equal(acts(at(PAD), 'open the letter about how to draw a house'), 'model'); assert.ok(!/draw/.test(acts(at(PAD), 'search how to draw a house')));
 });
-test('bold that was lost before the figure was written is never called done', async () => {
-  let page!: Ctl; await on(false, (d) => { book(d, [...FOOD, ['Total', '185']]); const [p, bold] = letter(d) as [Ctl, Ctl]; page = p; let v = p.value; Object.defineProperty(p, 'value', { get: () => v, set: (x: string) => { v = x; bold.state = 'off'; } }); }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(!a.ok, a.say); assert.match(a.say, /185 is in the letter, but it is not bold/); assert.match(page.value!, /the costs are 185$/); });
+test('a figure that did not get bold is never called done', async () => {
+  let page!: Ctl; await on(false, (d) => { book(d, [...FOOD, ['Total', '185']]); const [p, bold] = letter(d) as [Ctl, Ctl]; page = p; bold.on = () => {}; }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(!a.ok, a.say); assert.match(a.say, /185 is in the letter, but it is not bold/); assert.match(page.value!, /the costs are 185$/); assert.equal(r.d.log.at(-1), 'key ctrl+end', 'nothing stays marked, or the next word would replace it'); });
+});
+test('the button for bold by its id in another language: found, and asked about, since its name is not known', async () => {
+  await on(true, (d) => { book(d, [...FOOD, ['Total', '185']]); const [, bold] = letter(d) as [Ctl, Ctl]; bold.name = 'Fett'; bold.aid = 'Bold'; }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects.filter((e) => /bold/.test(e)), ['bold on', 'bold off']); assert.ok(r.asked.some((x) => /Fett/.test(x))); });
+});
+
+/* ---------- how a real Excel or Word may differ from the plain one above ---------- */
+const TRIP = [['Item', 'Price'], ['Flights', '42000'], ['Hotel', '18500'], ['Food', '9000'], ['Taxi', '3200']], ALL3 = 'sort it by price, add up the total and make a chart';
+const ctl = (d: FakeDesk, name: string): Ctl => d.front!.ctl.find((c) => c.name === name)!;
+test('sort, total and chart look at the window only where something must be seen', async () => {
+  let b!: Book, n = 0; await on(true, (d) => { b = book(d); const ask = d.ask.bind(d); d.ask = async (op, m) => { if (op === 'list' && Number(m?.max) > 1) n++; return ask(op, m); }; }, async (r) => { n = 0; const a = await r.say(ALL3); assert.ok(a.ok, a.say); assert.deepEqual(b.charts, ['A1:B4']); console.log(`looks: ${n}`); assert.ok(n <= 9, `${n} looks, it was 17`); });
+});
+test('the sort button by its id, whatever it is called today; on a closed Data tab, in a folded group, in another language', async () => {
+  for (const [name, aid] of [['Sort Oldest to Newest', undefined], ['Sort Smallest to Largest', undefined], ['Nach Größe sortieren (aufsteigend)', 'SortAscendingExcel']] as const) for (const [tab, tid, group] of [['Data', undefined, false], ['Daten', 'TabData', false], ['Data', 'TabData', true]] as const) {
+    let b!: Book; await on(true, (d) => {
+      b = book(d); const w = d.front!, s = ctl(d, 'Sort Ascending'); s.name = name; if (aid) s.aid = aid; w.ctl.splice(w.ctl.indexOf(s), 1); const show = (): void => { if (!w.ctl.includes(s)) w.ctl.push(s); }, fold = d.btn('Sort & Filter', show);
+      w.ctl.push(d.btn(tab, () => { if (group) w.ctl.push(fold); else show(); }, 'tab', undefined, tid));
+    }, async (r) => { const a = await r.say('sort it by price'); assert.ok(a.ok, `${name}, ${tab}: ${a.say} [${r.asked.join()}]`); assert.equal(b.v.get('A2'), 'Bread'); assert.ok(r.asked.some((x) => x.includes(name)), 'sorting asks, whatever the button is called'); });
+  }
+});
+test('Excel takes the names of the columns for a row: everything is put back, and the owner hears it', async () => {
+  let b!: Book; await on(true, (d) => { b = book(d); const was = new Map(b.v); ctl(d, 'Sort Ascending').on = () => { for (const [k, v] of [['A1', 'Bread'], ['B1', '25'], ['A2', 'Tea'], ['B2', '40'], ['A3', 'Rice'], ['B3', '120'], ['A4', 'Item'], ['B4', 'Price']] as const) b.v.set(k, v); }; const key = d.web!.key; d.web!.key = (k) => { if (k === 'ctrl+z') { b.v.clear(); for (const [a, x] of was) b.v.set(a, x); return true; } return key(k); }; }, async (r) => {
+    const a = await r.say(ALL3); assert.ok(!a.ok); assert.match(a.say, /put it back/i); assert.equal(b.v.get('A1'), 'Item'); assert.equal(b.v.get('A2'), 'Tea'); assert.deepEqual(b.charts, []); assert.equal(b.v.get('A5'), undefined);
+  });
+});
+test('dates and prices with words are sorted by Excel; the rows are compared, and what cannot be judged is said', async () => {
+  const data = [['Item', 'Date'], ['Tea', '14-Jan-26'], ['Bread', '02-Feb-26'], ['Rice', '05-Jan-26']], done = [['Rice', '05-Jan-26'], ['Tea', '14-Jan-26'], ['Bread', '02-Feb-26']];
+  let b!: Book; await on(true, (d) => { b = book(d, data); const s = ctl(d, 'Sort Ascending'); s.name = 'Sort Oldest to Newest'; s.on = () => { done.forEach((x, i) => { b.v.set(`A${i + 2}`, x[0]!); b.v.set(`B${i + 2}`, x[1]!); }); }; }, async (r) => { const a = await r.say('sort it by date'); assert.ok(a.ok, a.say); assert.match(a.say, /check the order/); assert.equal(b.v.get('A2'), 'Rice'); });
+});
+test('a formula word this Excel does not know: the cells are added one by one', async () => {
+  let b!: Book; await on(true, (d) => { b = book(d, TRIP); d.front!.ctl = d.front!.ctl.map((c) => /^B\d$/.test(c.name) ? Object.defineProperty({ ...c }, 'state', Object.getOwnPropertyDescriptor(c, 'state')!) : c); for (const c of d.front!.ctl) if (/^B\d$/.test(c.name)) Object.defineProperty(c, 'value', { configurable: true, get: () => { const f = b.v.get(c.name) ?? ''; if (/^=SUM/.test(f)) return '#NAME?'; if (/^=B/.test(f)) return String(f.slice(1).split('+').reduce((s, x) => s + Number(b.v.get(x) ?? 0), 0)); return f; } }); }, async (r) => { const a = await r.say('add up the total'); assert.ok(a.ok, a.say); assert.equal(b.v.get('B6'), '=B2+B3+B4+B5'); assert.match(a.say, /72700/); });
+});
+test('no Name Box: Excel\'s own window "Go To" does it', async () => {
+  let b!: Book; await on(true, (d) => {
+    b = book(d); const w = d.front!; w.ctl.splice(w.ctl.findIndex((c) => c.name === 'Name Box'), 1); const key = d.web!.key; let go: Ctl | undefined;
+    d.web!.key = (k) => { if (k === 'f5') { go = d.edit('Reference:', ''); d.win('excel.exe', 'Go To', [go], { class: 'bosa_sdm_XL9' }).focus = go.id; return true; } if (k === 'enter' && go) { b.here = go.value!; go = undefined; d.wins.shift(); return true; } return key(k); };
+  }, async (r) => { const a = await r.say(ALL3); assert.ok(a.ok, a.say); assert.deepEqual(b.charts, ['A1:B4']); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); });
+});
+test('a chart shows itself in other ways: its tab, its name in the Name Box, a name in another language', async () => {
+  for (const how of ['tab', 'box', 'german'] as const) { let b!: Book; await on(true, (d) => { b = book(d, FOOD, false, true); const w = d.front!, key = d.web!.key; d.web!.key = (k) => { if (k === 'alt+f1') { if (how === 'tab') w.ctl.push(d.btn('Entwurf', undefined, 'tab', undefined, 'TabSetChartTools')); else ctl(d, 'Name Box').value = how === 'box' ? 'Chart 1' : 'Diagramm 1'; return true; } return key(k); }; }, async (r) => { const a = await r.say('make a chart'); assert.ok(a.ok, `${how}: ${a.say}`); }); }
+});
+test('a file from the internet is open only for reading: said in plain words, nothing pressed', async () => {
+  await on(true, (d) => { book(d); d.front!.title = 'prices.xlsx  -  Protected View - Excel'; }, async (r) => { r.d.log.length = 0; const a = await r.say('sort it by price'); assert.ok(!a.ok); assert.match(a.say, /Protected View/); assert.match(a.say, /Enable Editing/); assert.deepEqual(r.d.log.filter((x) => /^(press|set|key)/.test(x)), []); });
+});
+test('a big Excel window shows more than 400 things: the table is still read to its end', async () => {
+  let b!: Book; await on(true, (d) => { b = book(d); d.front!.ctl.unshift(...Array.from({ length: 420 }, (_, i) => d.btn(`Style ${i}`))); }, async (r) => { const a = await r.say(ALL3); assert.ok(a.ok, a.say); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); });
+});
+/** The Excel of today: the cell itself is written, in a field that is there only while it is open. */
+const inCell = (d: FakeDesk, b: Book): Ctl => {
+  const w = d.front!, bar = ctl(d, 'Formula Bar'), key = d.web!.key; let edit: Ctl | undefined;
+  d.web!.key = (k) => { if (k === 'f2') { edit = { ...d.edit('', ''), aid: 'CellEdit' }; w.ctl.push(edit); w.focus = edit.id; return true; } if (edit && (k === 'enter' || k === 'tab')) { b.v.set(b.here, edit.value!); b.here = k === 'tab' ? `${String.fromCharCode(b.here.charCodeAt(0) + 1)}${b.here.slice(1)}` : `${b.here[0]}${+b.here.slice(1) + 1}`; w.ctl.splice(w.ctl.indexOf(edit), 1); edit = undefined; w.focus = undefined as never; return true; } return key(k); }; return bar;
+};
+test('a formula bar that is not on show, or that takes no words from outside: the cell itself is written', async () => {
+  for (const how of ['gone', 'deaf'] as const) { let b!: Book; await on(true, (d) => { b = book(d); const bar = inCell(d, b), w = d.front!; if (how === 'gone') w.ctl.splice(w.ctl.indexOf(bar), 1); else Object.defineProperty(bar, 'value', { get: () => '', set: () => {} }); }, async (r) => { const a = await r.say('add up the total'); assert.ok(a.ok, `${how}: ${a.say} [${r.asked.join()}]`); assert.equal(b.v.get('A5'), 'Total'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); assert.ok(r.asked.length > 0 && r.asked.every((x) => /^Press (f2|enter|tab)$/.test(x)), `these keys in a cell are asked about: ${r.asked.join()}`); const one = await r.say('put 55 in cell C7'); assert.ok(one.ok, `${how}: ${one.say}`); assert.equal(b.v.get('C7'), '55'); }); }
 });
