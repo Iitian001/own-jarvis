@@ -11,16 +11,17 @@ import { netWords, wayEnv } from './way.mjs';
 const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return undefined; } }, there = (f) => !!fs.lstatSync(f, { throwIfNoEntry: false }), nap = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Trying again at once does not help with these. */
 const STOP = /disk is full|no internet|safely|wants a name/;
+const beside = (dir) => { const n = `.${path.basename(dir)}-`; return fs.readdirSync(path.dirname(dir)).some((x) => x.startsWith(n) && x.length === n.length + 8); };
 const fits = (list, me) => !list?.length || (!list.includes(`!${me}`) && (list.every((x) => x.startsWith('!')) || list.includes(me)));
 /** The packages this computer needs, from a package-lock.json. */
 const needed = (lock) => Object.entries(lock?.packages ?? {}).filter(([k, v]) => k && !v.link && fits(v.os, process.platform) && fits(v.cpu, process.arch) && !v.libc);
 /**
  * The first package that is not there as package-lock.json wants it, or '' when all are complete. npm cannot be asked: when a program for Windows (an "optional" package) does not arrive, npm says that all is well,
- * and when it was ended in the middle it leaves half a package. It writes its own list last, so a package that is newer than the list was cut off.
+ * and when it was ended in the middle it leaves half a package. It writes its own list last, and while it exchanges a package the old one lies beside it as ".name-1a2b3c4d". Both together mean: cut off. A newer folder alone means nothing, any tool may have written there, and a needless download is the last thing a weak line needs.
  */
 export function lacking(root, lock = read(path.join(root, 'package-lock.json'))) {
   const file = path.join(root, 'node_modules', '.package-lock.json'), have = read(file)?.packages; if (!lock?.packages) return ''; if (!have) return 'node_modules'; const at = fs.statSync(file).mtimeMs;
-  for (const [k, v] of needed(lock)) { const dir = path.join(root, k), st = fs.statSync(dir, { throwIfNoEntry: false }); if (!st || st.mtimeMs > at + 1 || have[k]?.version !== v.version || read(path.join(dir, 'package.json'))?.version !== v.version) return k.replace(/^.*node_modules\//, ''); } return '';
+  for (const [k, v] of needed(lock)) { const dir = path.join(root, k), st = fs.statSync(dir, { throwIfNoEntry: false }); if (!st || (st.mtimeMs > at + 1 && beside(dir)) || have[k]?.version !== v.version || read(path.join(dir, 'package.json'))?.version !== v.version) return k.replace(/^.*node_modules\//, ''); } return '';
 }
 /** The window was closed, or the power went, between the two renames. */
 export function heal(root) { const now = path.join(root, 'node_modules'); if (!there(now) && there(`${now}.old`)) again(() => fs.renameSync(`${now}.old`, now)); }
