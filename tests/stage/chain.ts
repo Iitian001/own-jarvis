@@ -10,6 +10,7 @@ import path from 'node:path';
 import { builtPage } from '../ui/drive.ts';
 import { Film } from './film.ts';
 import { missing, nap } from './screen.ts';
+import { SPLITS } from './split.ts';
 import { Stage, type PageEvent, type Seen } from './stage.ts';
 
 /** `right` gets the real page after and before the step: true, or what is wrong. */
@@ -41,6 +42,7 @@ const pause = (say: string): Step => ({ say, right: (n, w) => is(n.url === w.url
 const asked = (s: Seen, q: string): boolean => s.query.trim().toLowerCase() === q;
 const zoom = (say: string, to: (now: number, was: number) => boolean): Step => ({ say, right: (n, w) => is(n.url === w.url && to(n.zoom, w.zoom), `the zoom went from ${w.zoom} to ${n.zoom} percent`) });
 export const CHAINS: Record<string, Step[]> = {
+  ...SPLITS,
   short: [openYoutube, search('doomsday trailer'), down, top],
   owner: [openYoutube, search('doomsday trailer'), down, top, video('play the first video', 1), back(), video('open the second one', 2), back(), { ...search('storm sounds'), say: 'search for storm sounds instead' }, closeTab],
   youtube: [openYoutube, search('doomsday trailer'), down, { ...down, say: 'scroll down more' }, up, top, video('play the first video', 1), back(), search('relaxing piano'), closeTab],
@@ -63,7 +65,7 @@ export const CHAINS: Record<string, Step[]> = {
     { say: 'awaaz band karo', right: (n: Seen) => is(n.mute, 'the laptop is not muted') }, { say: 'awaaz chalu karo', right: (n: Seen) => is(!n.mute, 'the laptop is still muted') }].map((x) => ({ ...x, typed: true as const })),
 };
 
-type Line = { n: number; asked: string; said: string; heard: string; typed?: true; /** what Jarvis did with it: the way it took and its steps on the screen */ understood: string[]; answer: string; /** aloud */ spoken: string[]; ok: boolean; /** ms from the last word of the owner to Jarvis's result, and to the moment the page was right */ doneMs?: number; rightMs?: number; right: boolean; why?: string; /** the first try, when it was heard wrong and had to be said again */ before?: Line; /** ms of the recording: the owner begins, and has said the last word */ from: number; at: number; page: Omit<Seen, 'files'> };
+type Line = { n: number; asked: string; said: string; heard: string; typed?: true; /** what Jarvis did with it: the way it took and its steps on the screen */ understood: string[]; answer: string; /** aloud */ spoken: string[]; ok: boolean; /** ms from the last word of the owner to Jarvis's result, and to the moment the page was right */ doneMs?: number; rightMs?: number; right: boolean; why?: string; /** the first try, when it was heard wrong and had to be said again */ before?: Line; /** ms of the recording: the owner begins, and has said the last word */ from: number; at: number; page: Omit<Seen, 'files'>; /** ms after the last word: what Jarvis asked and did, and how long each took */ times: string[] };
 const arg = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 
 const same = (a: string, b: string): boolean => { const f = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return f(a) === f(b); };
@@ -72,7 +74,7 @@ const named = (t: string): string => `Hey Jarvis, ${t}.`, plain = (t: string): s
 /** The page alone is no proof: a typed sentence once landed in the site instead of in Jarvis, and its letters happened to do there what the judge looked for. */
 export const took = (handled: boolean, right: true | string): true | string => (handled ? right : 'Jarvis never took this step, so whatever the page shows is not its work');
 async function once(s: Stage, st: Step, n: number, said: string, t0: number): Promise<Line> {
-  const was = await s.look(), from = s.events.length, acts = s.hands.log.length, news = (): PageEvent[] => s.events.slice(from); let first = 0, over = false, now = was; const { start, end } = await (st.typed ? s.write(said) : s.sound.say(s.owner.line(said)));
+  const was = await s.look(), from = s.events.length, acts = s.hands.log.length, asks = s.hands.asks.length, news = (): PageEvent[] => s.events.slice(from); let first = 0, over = false, now = was; const { start, end } = await (st.typed ? s.write(said) : s.sound.say(s.owner.line(said)));
   const so = st.right(was, was) === true, proof = (x: Seen): true | string => (so ? 'it was so before the step already, so this proves nothing' : st.right(x, was));
   const eyes = (async () => { while (!over) { now = await s.look(); if (proof(now) === true) first ||= Date.now(); else first = 0; await nap(120); } })();
   const heard = (): PageEvent | undefined => news().find((e) => e.type === 'voice.turn' && e.do === 'heard' && e.action === 'command'), done = (): PageEvent | undefined => news().find((e) => e.type === 'lane' && e.result?.handled !== false) ?? news().find((e) => e.type === 'turn.end' || e.type === 'error');
@@ -82,6 +84,7 @@ async function once(s: Stage, st: Step, n: number, said: string, t0: number): Pr
     n, asked: st.say, said, ...(st.typed ? { typed: true as const } : {}), heard: st.typed ? said : String(heard()?.text ?? ''), answer, spoken: news().filter((x) => x.type === 'voice.speech').map((x) => String(x.item?.text ?? '')), ok: e?.result?.ok === true,
     understood: [...(e?.type === 'lane' ? [`way: ${String(e.result.lane)}`] : e ? ['way: the chat model'] : []), ...news().filter((x) => x.type === 'screen.action').map((x) => String(x.text)), ...s.hands.log.slice(acts).map((x) => `did: ${x.what}`)],
     ...(e ? { doneMs: e.at - end } : {}), ...(first ? { rightMs: first - end } : {}), right: right === true, ...(right === true ? {} : { why: right }), from: Math.round(start - t0), at: Math.round(end - t0), page,
+    times: [...s.hands.asks.slice(asks).map((x) => ({ at: x.at, t: `${x.op} ${x.ms}` })), ...s.hands.log.slice(acts).map((x) => ({ at: x.at, t: `DID ${x.what.slice(0, 40)} ${x.ms}` }))].sort((a, b) => a.at - b.at).map((x) => `${Math.round(x.at - end)} ${x.t}`),
   };
 }
 const show = (l: Line): string => `${l.right ? 'RIGHT' : 'WRONG'}  ${l.n}. "${l.said}" -> ${l.typed ? 'typed' : `heard "${l.heard}"`} -> ${l.understood.join(' | ')} -> "${l.answer}" ${l.doneMs ?? '-'} ms, page right after ${l.rightMs ?? '-'} ms${l.why ? ` (${l.why})` : ''}  [${l.page.url} at ${l.page.top} of ${l.page.end}, ${l.page.tabs.length} tabs, front: ${l.page.windows[0] ?? 'nothing'}]${l.page.wall ? ` the site says: ${l.page.wall}` : ''}`;
@@ -98,9 +101,10 @@ if (import.meta.filename === process.argv[1]) {
   if (!steps) { console.log(`Chains: ${Object.entries(CHAINS).map(([k, v]) => `\n  ${k}: ${v.map((s) => s.say).join(' / ')}`).join('')}\nOr your own: --say="open youtube / search for lofi / scroll down", with --typed to write it instead of saying it`); process.exit(name ? 1 : 0); }
   const no = missing(); if (no.length) { console.error(`The stage needs: ${no.join(', ')}`); process.exit(1); } for (const m of ['kokoro', arg('hearing') ?? 'moonshine-base', 'browser']) if (!fs.existsSync(path.join(models, m))) { console.error(`There are no voice files "${m}" in ${models}. Pass --models=<folder>.`); process.exit(1); }
   const out = path.resolve(arg('out') ?? path.join(os.tmpdir(), 'jarvis-stage', name || 'own')); fs.mkdirSync(out, { recursive: true }); console.log(`Building the stage. Results go to ${out}`);
-  const page = builtPage(), s = await Stage.open({ models, page, voices: path.join(out, '..', 'voices'), ...(arg('hearing') ? { hearing: arg('hearing')! } : {}), ...(arg('voice') ? { voice: arg('voice')! } : {}) }); let film: Film | undefined, code = 1; const stop = async (): Promise<void> => { await film?.stop().catch(() => {}); await s.close(); }; process.once('SIGINT', () => void stop().then(() => process.exit(130))); process.once('SIGTERM', () => void stop().then(() => process.exit(143)));
+  const clean = process.argv.includes('--clean'); // the film shows only the desktop, 1600 wide; Jarvis's window stands outside the picture
+  const page = builtPage(), s = await Stage.open({ models, page, voices: path.join(out, '..', 'voices'), ...(arg('hearing') ? { hearing: arg('hearing')! } : {}), ...(arg('voice') ? { voice: arg('voice')! } : {}), ...(clean ? { size: [2040, 900] as const } : {}) }); let film: Film | undefined, code = 1; const stop = async (): Promise<void> => { await film?.stop().catch(() => {}); await s.close(); }; process.once('SIGINT', () => void stop().then(() => process.exit(130))); process.once('SIGTERM', () => void stop().then(() => process.exit(143)));
   try {
-    await s.owner.learn(steps.filter((x) => !x.typed).flatMap((x) => [`Hey Jarvis, ${x.say}.`, `${x.say[0]!.toUpperCase()}${x.say.slice(1)}.`])); if (!process.argv.includes('--no-film')) film = await Film.start(s.screen, path.join(out, 'raw.mkv')); await nap(1500);
+    await s.owner.learn(steps.filter((x) => !x.typed).flatMap((x) => [`Hey Jarvis, ${x.say}.`, `${x.say[0]!.toUpperCase()}${x.say.slice(1)}.`])); if (!process.argv.includes('--no-film')) film = await Film.start(s.screen, path.join(out, 'raw.mkv'), clean ? 25 : 15, clean); await nap(1500);
     const log = await run(s, steps, film, console.log, async (n, before) => { fs.writeFileSync(path.join(out, `wrong-${n}.json`), JSON.stringify({ after: await s.view(), ...(before ? { before } : {}) })); }); await nap(1500); await film?.stop(); fs.writeFileSync(path.join(out, 'log.json'), JSON.stringify({ chain: name || 'own', date: new Date().toISOString(), hands: 'stand-in for the Windows helper', steps: log }, null, 1));
     if (film) { for (const l of log) film.still(film.t0 + l.at + (l.doneMs ?? 0) + 900, path.join(out, `step-${l.n}.jpg`)); if (film.small(path.join(out, 'film.mp4'))) fs.rmSync(film.file); } console.log(`${log.filter((l) => l.right && !l.before).length} of ${log.length} steps right at once, ${log.filter((l) => l.right).length} in the end. ${out}`); code = log.every((l) => l.right) ? 0 : 1;
   } catch (e) { console.error((e as Error).stack); } finally { await stop(); if (!process.env.JARVIS_TEST_DIST) fs.rmSync(path.dirname(page), { recursive: true, force: true }); } process.exit(code);

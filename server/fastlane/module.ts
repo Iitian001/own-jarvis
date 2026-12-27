@@ -14,8 +14,10 @@ import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type 
 import { Macros } from './macros.ts';
 import { nameProblem, Names, target } from './names.ts';
 import { Job, planLines, Unsure } from './plan.ts';
+import { Sides } from './sides.ts';
 import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
 import { followUp, nthThen, runWebTasks, shutsTab, webTasks } from './web-tasks.ts';
+import { splits } from './split.ts';
 import { command } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
@@ -79,7 +81,7 @@ export default defineModule({
     // Bounded, ephemeral context. A follow-up must also match the foreground site.
     /** Until when a sentence like "search for ..." belongs to the site that was opened last. Whether that site is still in front is looked at each time. */
     let web: { conversation: string; until: number } | undefined;
-    let wins: Ctx['open'] = [], winsAt = 0;
+    let wins: Ctx['open'] = [], winsAt = 0; const sides = new Sides();
     const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
@@ -125,30 +127,30 @@ export default defineModule({
         drop();
         // A screen job with no hands must say so. Passing it to the chat would look like Jarvis tried and then answered about something else.
         // Only a sentence that is really understood as one: "mujhe kal 7 baje remind karo" ends like a screen order and is none.
-        if (queue || mixed || handsOnly(o.text, key)) {
+        if (queue || mixed || handsOnly(o.text, key) || splits(o.text, { ...context(), apps: USUAL })) {
           const why = c?.status().note ?? (process.platform === 'win32' ? 'Screen control is not ready, so I cannot open or use programs here.' : 'Screen control works on Windows only.');
           return { handled: true, lane: 'instant', say: why, ok: false, ms: ms() };
         }
         return no;
       }
       if (!queue && Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
-      const hit: Hit = queue ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context()), mac = queue || hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
-      const planned = !queue && !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!queue && !hit && !mac && !planned) { drop(); return mixed ? apart() : no; }
+      const side = await sides.prepare(o.text, context(), c!); if (side) { drop(); queue = here = undefined; } // one screen, split: sides.ts
+      const hit: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context()), mac = queue || hit || side ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
+      const planned = !side && !queue && !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!side && !queue && !hit && !mac && !planned) { drop(); return mixed ? apart() : no; }
       if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, why: 'unclear', ms: ms() }; }
-      const lane: 'instant' | 'recipe' | 'macro' | 'plan' = queue ? 'recipe' : hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
+      const lane: 'instant' | 'recipe' | 'macro' | 'plan' = queue || side ? 'recipe' : hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
       const reports: string[] = [];
-      let incomplete = false;
+      let incomplete = false, go: { words: string; web: boolean } | undefined;
       let ok = false, say: string | undefined, why: Exclude<FastResult, { handled: false }>['why'], pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
-        const makeJob = () => new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text: o.text, signal });
+        /** An address that was heard, not typed: said back before it is opened. */
+        const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
+        const makeJob = (quiet = false) => new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i)), folder, prefer, choose, own }, { run, text: o.text, signal });
+        if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {
-            if (task.kind === 'inspect' && o.source === 'voice') {
-              await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true,
-                args: { host: task.host }, preview: `I heard “${task.host}”. Open this address?` },
-                { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {});
-            }
+            if (task.kind === 'inspect') await heardRight(task.host);
             return makeJob().webTask(task);
           }, line => reports.push(line));
           signal.throwIfAborted();
@@ -180,8 +182,9 @@ export default defineModule({
       }
       if (hit?.kind === 'do' && ['save', 'folder'].includes(hit.tag)) void files.scan(); // so the new name is known at once
       winsAt = 0; // our own step may have changed the windows
+      if (ok && go) { if (go.web) web = { conversation: o.conversationId, until: Date.now() + 90_000 }; run.finish('done'); return handle({ ...o, text: go.words }); } // the side is in front: the rest of the sentence is about that window
       run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return mixed ? apart() : no;
-      c!.time(queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
+      c!.time(side ? 'split' : queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
     lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text, signal }) });
