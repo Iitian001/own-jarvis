@@ -86,6 +86,8 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
   bind?(args: z.output<S>): Promise<string> | string;
   /** true, or the reason it cannot work here. Unavailable tools are hidden from the model. */
   available?(): Promise<true | string> | true | string;
+  /** Does this sentence of the owner ask for exactly this call? Only for something small that can be undone. Then the sentence is the yes (see Said). Leave it out: nothing said counts as a yes. */
+  said?(args: z.output<S>, ownerText: string): boolean;
   run(args: z.output<S>, ctx: ToolContext): Promise<unknown>;
   undo?(data: Json, ctx: { signal: AbortSignal }): Promise<void>;
 }
@@ -115,6 +117,11 @@ export type RunOptions = {
   maxToolCalls?: number;
   maxMs?: number;
 };
+/**
+ * The owner's own sentence as the yes for ONE call about the page in front of him. Only the direct lane makes one, for a step it built from that sentence; a model hands over a ToolCall and nothing more.
+ * It proves nothing by itself: Run checks the sentence, the page and the run again (runs.ts), and it is used up by the first call that shows it.
+ */
+export type Said = { /** the address the owner had in front when he said it */ page: string; /** the address in front now */ front(): Promise<string | undefined> };
 /** One piece of work: a chat turn, an agent, a job. Every action it takes goes through exec(). */
 export interface RunHandle {
   readonly id: string;
@@ -132,7 +139,7 @@ export interface RunHandle {
   /** Part of a private chat: its words must not be saved without the owner's OK. */
   readonly quiet?: boolean;
   toolDefs(filter?: (name: string) => boolean): ToolDef[];
-  exec(call: ToolCall): Promise<ToolResult>;
+  exec(call: ToolCall, said?: Said): Promise<ToolResult>;
   mark(l: Partial<Labels>): void;
   stop(why?: string): void;
   /** Call once when the work ends. A child's labels flow up to its parent. */

@@ -40,7 +40,7 @@ export class PageHand {
   }
   /** The thing to press, with its middle on the page. After a scroll it is looked for again by the same words, so nothing old is pressed. */
   private async near(r: Reach, s: Spot): Promise<{ c: Control; l: Look }> {
-    let f = await this.find(r, s, 'click'); for (let n = 0; n < 3; n++) { const by = rollTo(f.c, f.l), y = f.c.box?.[1]; if (!by) return f; await r.step({ do: 'scroll', dy: by }); for (const end = Date.now() + 400; ; await sleep(40, r.signal)) { f = await this.find(r, s, 'click'); if (f.c.box?.[1] !== y || Date.now() > end) break; } }
+    let f = await this.find(r, s, 'click'); for (let n = 0; n < 3; n++) { const by = rollTo(f.c, f.l), y = f.c.box?.[1]; if (!by) return f; await r.step({ do: 'scroll', dy: by }); for (let was = y, end = Date.now() + 1200, idle = Date.now() + 400; ; await sleep(40, r.signal)) { f = await this.find(r, s, 'click'); const now = f.c.box?.[1]; if (Date.now() > end || (now === was && (now !== y || Date.now() > idle))) break; was = now; } } // browsers glide: only a place that is the same twice is the place
     if (rollTo(f.c, f.l)) throw new Unsure(`I see ${said(s)} only at the edge of the page and cannot scroll to it.`); return f;
   }
   async run(a: PageAct, r: Reach, conversation: string): Promise<string | undefined> {

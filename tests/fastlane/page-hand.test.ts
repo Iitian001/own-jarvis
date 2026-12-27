@@ -58,3 +58,8 @@ test('a page that does not move: it says so and presses nothing; what is in view
   const h = new PageHand(), p = long(true), o = { conversationId: 'c', source: 'voice' as const, signal: p.r.signal }, a = await h.wish({ ...o, text: 'click on Niagara Falls' }, p.look, false); await assert.rejects(h.run(a!, p.r, 'c'), /only at the edge/); assert.deepEqual([...new Set(p.did)], ['scroll']);
   const q = long(), b = await h.wish({ ...o, text: 'click on prices' }, q.look, false); await h.run(b!, q.r, 'c'); assert.equal(q.did.length, 1); assert.match(q.did[0]!, /^press m/);
 });
+test('a page that glides after the scroll: the place is taken when it stands still, or a right click lands beside the picture', async () => {
+  const h = new PageHand(), p = long(); let top = 0, goal = 0, at = -1; const look = async (): Promise<Look> => { top += Math.min(120, goal - top); const l = await p.look(); return { ...l, controls: l.controls.map((c) => (c.ref === 'd' ? c : { ...c, box: [c.box![0]!, c.box![1]! - top, c.box![2]!, c.box![3]!] })) } as Look; };
+  const r: Reach = { ...p.r, look, step: (s) => { if (s.do === 'scroll') goal = s.dy; else if (s.do === 'press') at = top; return Promise.resolve(); } }, a = await h.wish({ text: 'right click on Niagara Falls', conversationId: 'c', source: 'voice', signal: r.signal }, look, false);
+  await h.run(a!, r, 'c'); assert.ok(goal > 200); assert.equal(at, goal, 'pressed only after the page had come to rest');
+});
