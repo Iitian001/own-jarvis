@@ -47,3 +47,7 @@ test('PowerPoint: the next point and the next field of a slide are free for the 
     const m = review({ do: 'keys', chord: k }, X('Title 1'), { ...P, by: 'model' }), over = review({ do: 'keys', chord: k }, X('Title 1'), { ...P, marked: true }); for (const v of [m, over]) assert.ok(v.level === 'ask' && !v.free, k);
   }
 });
+test('PowerPoint: a copy of a slide is free when the owner asked for one', () => {
+  const X = { ...F('Slide 2'), app: 'powerpnt.exe', title: 'a - PowerPoint', role: 'item' } as never, v = (ownerText: string, by: 'owner' | 'model' = 'owner', f = X) => { const r = review({ do: 'keys', chord: 'ctrl+shift+d' }, f, { ...P, by, ownerText }); return r.level === 'ask' && !!r.free; };
+  assert.ok(v('duplicate this slide')); assert.ok(v('make a copy of the slide')); assert.ok(!v('go to the next slide')); assert.ok(!v('do not copy this slide')); assert.ok(!v('duplicate this slide', 'model')); assert.ok(!v('duplicate this slide', 'owner', { ...(X as object), app: 'other.exe' } as never));
+});
