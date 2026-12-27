@@ -51,6 +51,7 @@ export class Screen {
     })); const at = (w: XWin): number => (w.id === this.front ? -1 : order.indexOf(w.id) < 0 ? 999 : order.indexOf(w.id));
     return all.sort((a, b) => at(a) - at(b));
   }
+  menus(): Promise<XWin['rect'][]> { return this.line?.menus() ?? Promise.resolve([]); }
   /** The window with the keyboard, as X11 says now. 0: none. */
   async active(): Promise<number> { if (this.line && !this.line.gone) return this.line.active(); return Number(/0x[0-9a-f]+/.exec(await this.tool('xprop', ['-root', '-notype', '_NET_ACTIVE_WINDOW']))?.[0] ?? 0); }
   async raise(id: number): Promise<boolean> { await this.tool('xdotool', ['windowactivate', String(id)]); for (let i = 0; i < 40; i++) { if ((await this.active()) === id) return true; await nap(15); } return false; }

@@ -96,6 +96,7 @@ test('a picture of a page is saved under the name the owner gave, asks when a pa
   const r = await rig({}); try {
     const q = autoAnswer(r.app, true), run = r.ctx.runs.create({ origin: 'owner', ownerText: 'download this picture', conversationId: 'c1' }); run.mark({ untrusted: true }); const x = await run.exec({ callId: 'p', name: 'download_page_picture', input: { page: `${at}/album`, picture: 'Lake', name: 'blue lake' } }); assert.equal(x.ok, true, JSON.stringify(x)); assert.equal(q.length, 1); assert.match(q[0]!.preview, /"Lake" as "Blue lake"\nfrom .*\/album/);
     assert.deepEqual(r.pics(), ['Blue lake.jpg', 'Sources.txt']); assert.match(fs.readFileSync(path.join(r.home, 'Pictures/Jarvis/Sources.txt'), 'utf8'), /Licence: not known[^]*\/pic-lake\.jpg \(on .*\/album\)/);
+    assert.equal((await run.exec({ callId: 'alone', name: 'download_page_picture', input: { page: `${at}/pic-tree.jpg`, picture: 'pic-tree.jpg (900x600)' } })).ok, true, 'a page that is only the picture'); assert.ok(r.pics().includes('Pic-tree.jpg')); fs.rmSync(path.join(r.home, 'Pictures/Jarvis/Pic-tree.jpg'));
     assert.equal((await run.exec({ callId: 'q', name: 'download_page_picture', input: { page: `${at}/album`, picture: 'Program' } })).ok, false, 'a page behind the picture is no picture'); assert.deepEqual(r.pics(), ['Blue lake.jpg', 'Sources.txt']); assert.equal((await run.exec({ callId: 's', name: 'download_page_picture', input: { page: 'https://www.instagram.com/p/x', picture: 'Lake' } })).ok, false); run.finish('done'); q.off();
   } finally { await r.end(); }
 });

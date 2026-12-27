@@ -2,6 +2,8 @@
 import { parseHTML } from 'linkedom';
 
 const FILE = /\.(?:jpe?g|png|webp)(?:$|[?#])/i, same = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** An address of a picture itself, not of a page. */
+export const isPicture = (u: string): boolean => /\.(?:jpe?g|png|webp)$/i.test(new URL(u).pathname);
 /** The entries of a srcset, the widest first. An address may hold commas, so it is cut at the size and not at every comma. */
 const widest = (set: string): string[] => [...set.matchAll(/(\S+?)(?:\s+(\d+(?:\.\d+)?)([wx]))?\s*(?:,\s|,?$)/g)].map((m) => ({ u: m[1]!, n: Number(m[2] ?? 1) * (m[3] === 'x' ? 1000 : 1) })).sort((a, b) => b.n - a.n).map((x) => x.u);
 /** `name`: what the browser calls the picture; `nth`: which one of those with this name, from 0. */

@@ -12,7 +12,7 @@ import { shareTools } from '../tools/shared.ts';
 import { looksSecret } from '../tools/web.ts';
 import { credit, get, type Got } from './get.ts';
 import { fileName, mb, save, sniff, sweep, type Saved } from './save.ts';
-import { pictureOn } from './onpage.ts';
+import { isPicture, pictureOn } from './onpage.ts';
 import { plain, type Item, type Kind, type look } from './sources.ts';
 import { closedSay, closedSite, DOOM, FILM, hear, MOST, type Want } from './words.ts';
 
@@ -72,9 +72,10 @@ export const mediaModule = (fake: Fake = {}) => defineModule({
       preview: (a) => `Save the picture "${plain(a.picture, 120)}"${a.name ? ` as "${fileName(a.name)}"` : ''}\nfrom ${looksSecret(new URL(a.page)) ? new URL(a.page).origin : a.page}`,
       run: async (a, c) => {
         const u = new URL(a.page), no = closedSite(u.hostname); if (no) throw new Error(closedSay(no)); if (looksSecret(u)) throw new Error('The address of this page holds a key, so I do not open it a second time.');
-        const g = await safeGet(u.href, { signal: c.signal, lookup: fake.lookup, max: 8_000_000 }); if (g.status !== 200) throw new Error('This page does not give its pictures to me. Use its own download button, or right click on the picture.');
-        const at = pictureOn(g.body.toString('utf8'), g.url, a.picture, a.nth); if (!at) throw new Error('I cannot find the file of this picture. Use the download button of the page, or right click on the picture.');
-        const s = await save(at, { kind: 'picture', name: fileName(a.name ?? a.picture), dir, signal: c.signal, lookup: fake.lookup, headers: { referer: g.url } }); write({ ...s, url: `${at} (on ${u.href})` }); c.undoable({ files: [{ path: s.path, bytes: s.bytes }] }); keepChat(c.conversationId, [s.path]);
+        const alone = isPicture(u.href); let at: string | undefined = alone ? u.href : undefined, from = u.origin; // the browser shows nothing but the picture itself
+        if (!at) { const g = await safeGet(u.href, { signal: c.signal, lookup: fake.lookup, max: 8_000_000 }); if (g.status !== 200) throw new Error('This page does not give its pictures to me. Use its own download button, or right click on the picture.'); at = pictureOn(g.body.toString('utf8'), g.url, a.picture, a.nth); from = g.url; }
+        if (!at) throw new Error('I cannot find the file of this picture. Use the download button of the page, or right click on the picture.');
+        const s = await save(at, { kind: 'picture', name: fileName(a.name ?? (alone ? path.posix.basename(u.pathname).replace(/\.\w+$/, '') : a.picture)), dir, signal: c.signal, lookup: fake.lookup, headers: { referer: from } }); write({ ...s, url: `${at} (on ${u.href})` }); c.undoable({ files: [{ path: s.path, bytes: s.bytes }] }); keepChat(c.conversationId, [s.path]);
         return `Saved as ${path.basename(s.path)}, ${mb(s.bytes)}.`;
       },
       undo: async (d) => bin((d as { files: { path: string; bytes: number }[] }).files),
