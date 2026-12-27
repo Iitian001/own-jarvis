@@ -94,11 +94,17 @@ const atCursor = (was: string | undefined, v: string, t: string): boolean => {
   for (let i = v.indexOf(t); i >= 0; i = v.indexOf(t, i + 1)) { const a = v.slice(0, i).trimEnd(), b = v.slice(i + t.length).trimStart(); if (a.length + b.length <= w.length && w.startsWith(a) && w.endsWith(b)) return true; }
   return false;
 };
-/** Word puts capitals by itself: at the start of a sentence, for a day, for a lone i. What is heard comes in small letters, so "dear ravi" stands there as "Dear ravi". Such a place is given back as it was typed. Only a small letter at the start of a word that became a capital counts: a lost capital or a word all in capitals is still something else. */
-const uncapped = (raw: string, text: string): string => {
-  const v = even(raw), t = even(text), low = (s: string): string => s.replace(/(^|[^\p{L}\p{N}])(\p{Lu})/gu, (m, a: string, b: string) => (b.toLowerCase().length === b.length ? a + b.toLowerCase() : m)), i = t ? low(v).lastIndexOf(low(t)) : -1; if (i < 0) return v;
-  const at = v.slice(i, i + t.length); for (let k = 0; k < t.length; k++) if (at[k] !== t[k] && at[k] !== t[k]!.toUpperCase()) return v; return v.slice(0, i) + t + v.slice(i + t.length);
+/** The signs Word makes out of plain ones while somebody types. */
+const signs = (s: string): string => even(s.replace(/…/g, '...').replace(/½/g, '1/2').replace(/¼/g, '1/4').replace(/¾/g, '3/4').replace(/©/g, '(c)').replace(/®/g, '(r)').replace(/™/g, '(tm)').replace(/→/g, '-->').replace(/←/g, '<--')).replace(/-{2,3}(?!>)/g, '-');
+/** What Word changes by itself: capitals at the start of a sentence, for a day, for a lone i, and typographic signs. What is heard comes in small letters, so "dear ravi" stands there as "Dear ravi". Such a place is given back as it was typed. Only a small letter at the start of a word that became a capital counts: a lost capital or a word all in capitals is still something else. */
+export const plainWord = (raw: string, text: string): string => {
+  const v = signs(raw), t = signs(text), low = (s: string): string => s.replace(/(^|[^\p{L}\p{N}])(\p{Lu})/gu, (m, a: string, b: string) => (b.toLowerCase().length === b.length ? a + b.toLowerCase() : m)), i = t ? low(v).lastIndexOf(low(t)) : -1; if (i < 0) return v;
+  const at = v.slice(i, i + t.length); for (let k = 0; k < t.length; k++) if (at[k] !== t[k] && at[k] !== t[k]!.toUpperCase()) return v; return v.slice(0, i) + even(text) + v.slice(i + t.length);
 };
+/** Up to two letters of a word are different, more or changed places: what a program does when it corrects a typing mistake. */
+const close = (a: string, b: string): boolean => { if (a === b) return true; if (Math.min(a.length, b.length) < 3 || Math.abs(a.length - b.length) > 1) return false; let i = 0; while (a[i] === b[i] && i < a.length) i++; let j = 0; while (j < Math.min(a.length, b.length) - i && a.at(-1 - j) === b.at(-1 - j)) j++; const x = a.length - i - j, y = b.length - i - j; return (x <= 1 && y <= 1) || (x === 2 && y === 2 && a[i] === b[i + 1] && a[i + 1] === b[i]); };
+/** The words stand there, but the program corrected a few of them. */
+const corrected = (raw: string, text: string): boolean => { const v = signs(raw).toLowerCase().split(' '), t = signs(text).toLowerCase().split(' '); for (let i = 0; i + t.length <= v.length; i++) { let n = 0; if (t.every((w, k) => close(w, v[i + k]!) && (w === v[i + k] || ++n <= Math.max(1, t.length / 4)))) return n > 0; } return false; };
 const shows = (raw: string, want: Filled): boolean => { const v = even(raw), t = even(want.text); return !t || (want.replace ? v === t || v.endsWith(t) || atCursor(want.was, v, t) : v.includes(t)); };
 /** As far as a look shows it. Cut off, a field that was replaced must begin with the new text; for words added to a long text a look cannot tell, but the helper compared them itself while typing. */
 const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (cutOff(raw) && (!want.replace || even(want.text).startsWith(even(raw.slice(0, -1)))));
@@ -106,7 +112,7 @@ const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (
 export function fieldHolds(l: Look, want: Filled): boolean { return meant(l, want).some((c) => looksRight(c.value ?? '', want)); }
 /** The same, but a field that the look cut off is read whole. Only when the window does not give it either, the look decides. */
 export async function reallyHolds(c: ScreenControl, l: Look, want: Filled, signal: AbortSignal, lane: Lane): Promise<boolean> {
-  for (const f of meant(l, want)) { const v = f.value ?? '', silent = !v && lane === 'desktop' && /^document\b/.test(f.role) /* Word shows no text in the list: it is asked for */, all = !shows(v, want) && (cutOff(v) || silent) ? await c.whole(f, lane, signal, silent) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want) || (silent && shows(uncapped(all, want.text), want))) return true; } return false;
+  for (const f of meant(l, want)) { const v = f.value ?? '', silent = !v && lane === 'desktop' && /^document\b/.test(f.role) /* Word shows no text in the list: it is asked for */, all = !shows(v, want) && (cutOff(v) || silent) ? await c.whole(f, lane, signal, silent) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want) || (silent && shows(plainWord(all, want.text), want))) return true; } return false;
 }
 
 /** After typing: look again. A mismatch is not finished, and the step is not typed again. */
@@ -117,7 +123,7 @@ export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: Ab
   for (let end = Date.now() + 1500, late = false; ; await sleep(60, signal)) {
     const l = await c.look(lane, { signal }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
     if (Date.now() > end && !late && (await behind(l))) { late = true; end += 2500; }
-    if (Date.now() > end) throw new Unsure('Not finished: the field shows something else than I typed.');
+    if (Date.now() > end) { for (const w of filled) for (const f of lane === 'desktop' ? meant(l, w) : []) if (/^document\b/.test(f.role) && corrected((await c.whole(f, lane, signal, true)) ?? '', w.text)) throw new Unsure('I typed it, but the program changed a word by itself (its automatic correction). Please have a look.'); throw new Unsure('Not finished: the field shows something else than I typed.'); }
   }
 }
 

@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { htmlTable, rtfTable, tabs, type Rows } from './rich.ts';
 
 export type Folders = Partial<Record<'desktop' | 'documents' | 'pictures' | 'music' | 'videos' | 'downloads', string>>;
 export type AppEntry = { name: string; id: string };
@@ -19,7 +20,7 @@ type Host = {
   media: [{ do: string }, { how: 'app' | 'key'; app?: string }];
   playing: [object, { playing: boolean; title?: string; artist?: string; album?: string; app?: string }];
   'clip.get': [object, { kind: 'text' | 'files' | 'picture' | 'empty'; text?: string; files?: string[] }];
-  'clip.set': [{ text: string }, object];
+  'clip.set': [{ text: string }, object]; 'clip.rich': [{ picture?: string; rtf?: string; html?: string; text?: string }, object]; 'clip.back': [object, { back: boolean }];
   toast: [{ title: string; body: string; stay?: boolean; silent?: boolean }, { setting: string; id: string }];
   apps: [object, { apps: AppEntry[] }]; 'open.app': [{ id: string }, object]; open: [{ what: string }, object]; show: [{ path: string }, object];
   windows: [object, { windows: { pid: number; name: string; title: string }[] }]; close: [{ pid: number; name: string }, { closed: boolean }];
@@ -74,6 +75,8 @@ export const run = (cmd: string, args: string[], o: { input?: string; ms?: numbe
   const p = execFile(cmd, args, { timeout: o.ms ?? 10_000, windowsHide: true, maxBuffer: 4 << 20 }, (e, out, err) => { if (e) no(new Error((err || e.message).trim().slice(0, 300))); else ok(out); });
   p.stdin?.on('error', () => {}); if (o.input !== undefined) p.stdin?.end(o.input);
 });
+/** The program that holds the clipboard stays behind, so its output never ends: only its first part, which reads the text, is waited for. */
+const hold = (cmd: string, args: string[], input: string | Buffer): Promise<void> => new Promise((ok, no) => { const p = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'] }); p.once('error', no); p.once('exit', (c) => (c ? no(new Error(`${cmd} ended with ${c}`)) : ok())); p.stdin.on('error', () => {}); p.stdin.end(input); });
 const has = (cmd: string): boolean => (process.env.PATH ?? '').split(path.delimiter).some((d) => { try { fs.accessSync(path.join(d, cmd), fs.constants.X_OK); return true; } catch { return false; } });
 const need = (...cmds: string[]): true | string => (cmds.some(has) ? true : `needs ${cmds.join(' or ')}`);
 
@@ -84,6 +87,8 @@ export interface Laptop {
   volume(a: { level?: number; change?: number; mute?: boolean }): Promise<{ level: number; muted: boolean; before: { level: number; muted: boolean } }>;
   media(what: string): Promise<void>; playing(): Promise<Host['playing'][1]>;
   readClipboard(): Promise<Host['clip.get'][1]>; writeClipboard(text: string): Promise<void>;
+  /** A picture file as a picture, rows as a table, or cells as plain text, for one paste into another program. What the owner had copied is kept, and `clipBack` puts it back. */
+  writeRich?(a: { picture: string } | { rows: Rows; colour?: string } | { cells: Rows }): Promise<void>; clipBack?(): Promise<void>;
   notify(title: string, body: string, o?: { stay?: boolean; silent?: boolean }): Promise<void>;
   apps(): Promise<AppEntry[]>; openApp(a: AppEntry): Promise<void>; open(what: string): Promise<void>; show(file: string): Promise<void>;
   windows(): Promise<Host['windows'][1]['windows']>; closeWindow(w: { pid: number; name: string }): Promise<boolean>;
@@ -101,7 +106,8 @@ function windows(host = new WindowsHost()): Laptop {
   return {
     can: () => true,
     volume: (a) => host.ask('volume', a), media: async (d) => { await host.ask('media', { do: d }); }, playing: () => host.ask('playing'),
-    readClipboard: () => host.ask('clip.get'), writeClipboard: async (text) => { await host.ask('clip.set', { text }); },
+    readClipboard: () => host.ask('clip.get'), writeClipboard: async (text) => { await host.ask('clip.set', { text }); }, clipBack: async () => { await host.ask('clip.back'); },
+    writeRich: async (a) => { await host.ask('clip.rich', 'picture' in a ? { picture: a.picture } : 'cells' in a ? { text: tabs(a.cells) } : { rtf: rtfTable(a.rows, a.colour), html: htmlTable(a.rows, a.colour), text: tabs(a.rows) }); },
     notify: async (title, body, o) => { const r = await host.ask('toast', { title, body, ...o }); if (r.setting !== 'Enabled') throw new Error('Windows notifications are turned off for Jarvis. Turn them on in Settings > System > Notifications.'); },
     apps: async () => { if (!apps || Date.now() - apps.at > 600_000) apps = { at: Date.now(), list: (await host.ask('apps', {}, 25_000)).apps }; return apps.list; },
     openApp: async (a) => { await host.ask('open.app', { id: a.id }); }, open: async (what) => { await host.ask('open', { what }); }, show: async (p) => { await host.ask('show', { path: p }); },
@@ -120,6 +126,9 @@ function linux(): Laptop {
   const no = (why: string) => (): never => { throw new Error(why); }; const home = os.homedir();
   const vol = async () => { const o = await run('wpctl', ['get-volume', '@DEFAULT_AUDIO_SINK@']); return { level: Math.round(Number(/[\d.]+/.exec(o)?.[0] ?? 0) * 100), muted: o.includes('MUTED') }; };
   const go = (cmd: string, args: string[]): Promise<void> => new Promise((ok, bad) => { const p = spawn(cmd, args, { detached: true, stdio: 'ignore' }); p.once('error', bad); p.once('spawn', () => { p.unref(); ok(); }); });
+  let kept: { type: string; data: Buffer } | undefined; const wl = !!process.env.WAYLAND_DISPLAY, raw = (args: string[]): Promise<Buffer> => new Promise((ok) => { execFile(wl ? 'wl-paste' : 'xclip', args, { timeout: 3000, encoding: 'buffer', maxBuffer: 64 << 20 }, (e, out) => ok(e ? Buffer.alloc(0) : out)); });
+  const clipNow = async (): Promise<{ type: string; data: Buffer }> => { const l = (await raw(wl ? ['-l'] : ['-selection', 'clipboard', '-t', 'TARGETS', '-o'])).toString().split('\n'), type = l.includes('image/png') ? 'image/png' : wl ? 'text/plain' : 'UTF8_STRING'; return { type, data: await raw(wl ? ['-n', '-t', type] : ['-selection', 'clipboard', '-t', type, '-o']) }; };
+  const clipSet = (type: string, data: string | Buffer): Promise<void> => (wl ? hold('wl-copy', ['-t', type], data) : hold('xclip', ['-selection', 'clipboard', '-t', type, '-i'], data));
   const display = !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
   return {
     can: (w) => ({ volume: need('wpctl'), media: need('playerctl'), clipboard: display ? need('wl-copy', 'xclip') : 'there is no desktop here', notify: display ? need('notify-send') : 'there is no desktop here', apps: display ? need('gtk-launch') : 'there is no desktop here', open: display ? need('xdg-open') : 'there is no desktop here', windows: 'only on Windows', lock: need('loginctl'), power: 'only on Windows', brightness: need('brightnessctl') })[w],
@@ -127,7 +136,11 @@ function linux(): Laptop {
     media: async (d) => { await run('playerctl', [d === 'toggle' ? 'play-pause' : d]); },
     playing: async () => { try { const [status, title, artist, album] = (await run('playerctl', ['metadata', '--format', '{{status}}\n{{title}}\n{{artist}}\n{{album}}'])).split('\n'); return { playing: status === 'Playing', title, artist, album }; } catch { return { playing: false }; } },
     readClipboard: async () => { const text = process.env.WAYLAND_DISPLAY ? await run('wl-paste', ['-n']) : await run('xclip', ['-selection', 'clipboard', '-o']); return text ? { kind: 'text', text } : { kind: 'empty' }; },
-    writeClipboard: async (t) => { if (process.env.WAYLAND_DISPLAY) await run('wl-copy', [], { input: t }); else await run('xclip', ['-selection', 'clipboard', '-i'], { input: t }); },
+    writeClipboard: async (t) => { if (process.env.WAYLAND_DISPLAY) await hold('wl-copy', [], t); else await hold('xclip', ['-selection', 'clipboard', '-i'], t); },
+    writeRich: async (a) => {
+      kept ??= await clipNow(); const type = 'picture' in a ? `image/${/\.jpe?g$/i.test(a.picture) ? 'jpeg' : 'png'}` : 'cells' in a ? 'UTF8_STRING' : 'text/rtf'; await clipSet(type, 'picture' in a ? await fs.promises.readFile(a.picture) : 'cells' in a ? tabs(a.cells) : rtfTable(a.rows, a.colour));
+    },
+    clipBack: async () => { const k = kept; kept = undefined; if (k) await clipSet(k.type, k.data); },
     notify: async (t, b) => { await run('notify-send', ['-a', 'Jarvis', '--', t, b]); },
     apps: async () => { const out: AppEntry[] = []; for (const d of ['/usr/share/applications', path.join(home, '.local/share/applications')]) for (const f of await fs.promises.readdir(d).catch(() => [])) { if (!f.endsWith('.desktop')) continue; const s = await fs.promises.readFile(path.join(d, f), 'utf8').catch(() => ''); const name = /^Name=(.+)$/m.exec(s)?.[1]; if (name && !/^NoDisplay=true$/m.test(s)) out.push({ name, id: f.slice(0, -8) }); } return out; },
     openApp: (a) => go('gtk-launch', [a.id]), open: (w) => go('xdg-open', [w]), show: (p) => go('xdg-open', [path.dirname(p)]),
