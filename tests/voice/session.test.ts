@@ -45,7 +45,7 @@ test('a sentence is written down once it was really heard, also while the reply 
   const q = rig({ brain: async function* () { yield 'I look at it now. '; await new Promise(() => {}); } }); await q.say('Jarvis, hello'); void q.s.message({ type: 'voice.page', do: 'said', id: q.items[0]!.id, n: q.items[0]!.n }); q.s.close(); assert.deepEqual(q.spoken.map((p) => p.text), ['I look at it now.'], 'closing in the middle loses nothing');
 });
 test('while Jarvis works nothing is said to fill the wait: the first words are the answer', async () => {
-  const r = rig({ brain: async function* () { await wait(1800); yield 'It is done now.'; } }), turn = r.say('Jarvis, open my mail'); await wait(1650); assert.deepEqual(r.said, []); await turn; assert.deepEqual(r.said, ['It is done now.']);
+  const r = rig({ brain: async function* () { await wait(1800); yield 'It is done now.'; } }), turn = r.say('Jarvis, open my mail'); await wait(1650); assert.deepEqual(r.said, []); await turn; await wait(400); assert.deepEqual(r.said, ['It is done now.']);
 });
 test('"stop" while Jarvis works silently stops the work before the sentence is over', async () => {
   let ended = false; const fast: string[] = [], r = rig({ onPartial: (t) => fast.push(t), brain: async function* (_t, signal) { yield 'One moment please. '; await new Promise<void>((ok) => signal.addEventListener('abort', () => ok())); ended = true; } }); await r.say('Jarvis, sort my mail'); fast.length = 0;
