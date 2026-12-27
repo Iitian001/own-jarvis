@@ -34,6 +34,7 @@ export class PageHand {
     const q = this.open?.conversation === o.conversationId && this.open.until > Date.now() ? this.open : undefined; this.open = undefined;
     const more = q && !other ? answerWords(o.text) : undefined; this.stood = undefined; this.ear = o.source === 'voice'; let a = more ? ({ ...q!.act, [q!.slot]: { ...(q!.act as never as Record<string, Spot>)[q!.slot], ...more } } as PageAct) : pageWords(o.text); if (a?.act === 'form') a = { ...a, rest: formRest(o.text) };
     if (!a || !CAN.has(a.act) || (other && !a.sure)) return undefined; if (o.source === 'voice') a = heard(a);
+    if (a.act === 'seek' && a.text) return a; // the browser looks for it, so the page need not be read first
     const slot = NEEDS[a.act], s = slot ? (a as never as Record<string, Spot>)[slot]! : undefined, usual = a.act === 'form' || (a.act === 'fill' && USUAL.test(s!.name ?? ''));
     for (const end = Date.now() + (usual ? 900 : 0); ; ) {
       const now = await look(); if (!now?.url || !BROWSERS.test(now.app)) return undefined; this.asked = { l: now, at: Date.now() }; if (this.far?.url !== now.url) this.far = undefined; else this.far!.see(now); const l = this.far?.whole() ?? now; this.stood ??= l.url;

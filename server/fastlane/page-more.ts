@@ -73,9 +73,8 @@ const finder = (l: Look, fresh = false): Control | undefined => { const all = l.
 const count = (l: Look): [number, number] | undefined => { const f = finder(l); if (f) for (const c of l.controls) { if (!/^(text|status)\b/.test(c.role) || Math.abs(cy(c) - cy(f)) > 16 || box(c)[0] < box(f)[0]) continue; const m = /^(?:result )?(\d+)\s*(?:\/|of)\s*(\d+)$/i.exec(c.name.trim()); if (m) return [+m[1]!, +m[2]!]; if (/^(?:no results|0\/0)$/i.test(c.name.trim())) return [0, 0]; } return undefined; };
 export async function seek(r: Reach, a: { text?: string; go?: 1 | -1 }): Promise<string | undefined> {
   const told = async (text?: string): Promise<string | undefined> => { let n: [number, number] | undefined; for (const end = Date.now() + 500; Date.now() < end && !(n = count(await r.look())); ) await sleep(50, r.signal); if (n && !n[1] && text) throw new Unsure(`"${text}" does not stand on this page.`); return n?.[1] ? `${n[0]} of ${n[1]}.` : undefined; };
-  let l = await r.look(), f = finder(l);
-  if (a.go) { if (!f) throw new Unsure('I am not searching on this page. Say for example: find weather on this page.'); if (!f.focused) await r.step({ do: 'press', at: { ref: f.ref } }); await r.step({ do: 'keys', chord: a.go > 0 ? 'enter' : 'shift+enter' }); await sleep(120, r.signal); return told(); }
-  await r.step({ do: 'keys', chord: 'ctrl+f' }); for (const end = Date.now() + 1500; ; await sleep(40, r.signal)) { l = await r.look(); f = finder(l, true); if (f) break; if (Date.now() > end) throw new Unsure('The browser did not open its search for this page.'); }
+  if (a.go) { const f = finder(await r.look()); if (!f) throw new Unsure('I am not searching on this page. Say for example: find weather on this page.'); if (!f.focused) await r.step({ do: 'press', at: { ref: f.ref } }); await r.step({ do: 'keys', chord: a.go > 0 ? 'enter' : 'shift+enter' }); await sleep(120, r.signal); return told(); }
+  let l: Look, f: Control | undefined; await r.step({ do: 'keys', chord: 'ctrl+f' }); /* no look before it: a whole book takes seconds to read */ for (const end = Date.now() + 1500; ; await sleep(40, r.signal)) { l = await r.look(); f = finder(l, true); if (f) break; if (Date.now() > end) throw new Unsure('The browser did not open its search for this page.'); }
   await r.write(f.ref, a.text!, l.title); await sleep(150, r.signal); return told(a.text);
 }
 
