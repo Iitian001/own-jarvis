@@ -64,7 +64,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
     const LOOK = '(?:bold|bigger|larger|smaller|italic|underlined?|mota|bada|chhota|size \\d{1,2}|\\d{1,2} points?)', which = (s: string): Part => (/title|heading|first|pehli/.test(s) ? 'title' : /last/.test(s) ? 'last' : 'all'), WHERE = '((?:the )?(?:title|heading|first line)|(?:the )?last line|everything|all the text|the (?:whole )?letter)';
     if (R(`make ${WHERE} (${LOOK}(?:(?:,| and|, and) ${LOOK})*)`) || R(`(title|heading|pehli line|first line|last line)(?: ko)? (${LOOK}(?: aur ${LOOK})*) (?:${DO}|${BIN})`)) {
       const l = m[2]!, n = /(\d{1,2})/.exec(l)?.[1]; return hit({ do: 'work', what: 'look', part: which(m[1]!), ...(/bold|mota/.test(l) ? { bold: true } : {}), ...(/italic/.test(l) ? { italic: true } : {}), ...(/underline/.test(l) ? { underline: true } : {}), ...(n ? { size: +n } : /bigger|larger|bada/.test(l) ? { size: 'more' } : /smaller|chhota/.test(l) ? { size: 'less' } : {}) }); }
-    if (R('(?:start |make |begin |add )?(?:a )?(?:new|next) paragraph|(?:naya|nayi|nai|agla) paragraph(?: (?:shuru|chalu) karo)?')) return hit({ do: 'work', what: 'paragraph' });
+    if (R('(?:start |make |begin |add )?(?:a )?(?:new|next) paragraphs?|(?:naya|nayi|nai|agla) paragraph(?: (?:shuru|chalu) karo)?')) return hit({ do: 'work', what: 'paragraph' });
   }
   if ((word || /^(notepad|wordpad|testapp)$/.test(app)) && (R(`(?:select|mark|highlight) (?:the )?(first|last) line`) || R(`(pehli|first|last|aakhri) line select ${DO}`))) return hit({ do: 'work', what: 'mark', part: /last|aakhri/.test(m[1]!) ? 'last' : 'title' });
 

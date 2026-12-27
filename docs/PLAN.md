@@ -16,7 +16,7 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and continue with <name of the part>."**
 
 ## Who works on what now (27 Dec 2026)
-- **Everything of 27 Dec is in `main`** (joined in `work/fix-all`): one tab, forms, downloads by voice, incognito, split screen, word matching, desktop programs, the speed changes. Still going on in branches of their own: `work/w-apps` (more desktop programs), `work/w-tasks` (more real websites). New work starts from `main`.
+- **Everything of 27 Dec is in `main`** (joined in `work/fix-all`): one tab, forms, downloads by voice, incognito, split screen, word matching, desktop programs, the speed changes. The branches `work/w-apps` and `work/w-tasks` are joined and finished. New work starts from `main`.
 - **Laptop:** the owner tries it, first the ten minutes under "Start here" in `docs/TESTED.md`, then the longer list after it; Jev and the local model only later. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - GitHub starts no Windows machines (billing) since 25 Dec, 13:33 UTC. What was added since is built and tested on Linux only.
 

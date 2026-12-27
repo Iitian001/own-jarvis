@@ -37,7 +37,7 @@ test('Paint: a shape, with a colour, and only in Paint', () => {
   all(at(WORD), 'model', 'draw a house'); all(at(PAINT), 'model', 'draw a house and send it to Ravi', 'draw a portrait of my boss');
 });
 test('Word: a part of the letter and how it looks', () => {
-  all(at(WORD), 'look,part:title,bold:true,size:more', 'make the title bold and bigger', 'title ko bold aur bada karo'); all(at(WORD), 'look,part:title,size:20', 'make the title size 20'); all(at(WORD), 'look,part:all,italic:true', 'make everything italic'); all(at(WORD), 'paragraph', 'new paragraph', 'start a new paragraph', 'naya paragraph');
+  all(at(WORD), 'paragraph', 'new paragraph', 'new paragraphs'); all(at(WORD), 'look,part:title,bold:true,size:more', 'make the title bold and bigger', 'title ko bold aur bada karo'); all(at(WORD), 'look,part:title,size:20', 'make the title size 20'); all(at(WORD), 'look,part:all,italic:true', 'make everything italic'); all(at(WORD), 'paragraph', 'new paragraph', 'start a new paragraph', 'naya paragraph');
   all(at(WORD), 'mark,part:last', 'select the last line', 'last line select karo'); all(at(PAD), 'mark,part:title', 'select the first line', 'pehli line select karo'); all(at(WEB), 'model', 'make the title bold and bigger');
 });
 test('Excel: a block of cells, its sum, its order, its chart, and one cell into the letter', () => {
