@@ -85,11 +85,25 @@
 | Desktop programs (folders, Word, Notepad): rename, move, open | 🟡 | Linux, pretend desk, and the programs of Linux behind Windows names. No real Word, Excel or File Explorer |
 | Word matching (on), a model like Jev and a local model (off) | 🟡 | Linux, 27 Dec, pretend desk. First count, 37 commands no rule knew, right: off 0, words 11, like Jev 20, local 14; none wrong; 0.7 s for each command with the model. After making the words better, 90 fresh sentences: 39 of 62 right, none wrong. The real Jev was never tried: it runs only at its maker |
 | The same 12 spoken sentences on a real site (Blender Video), filmed | 🟡 | Linux, 27 Dec: all off **4 of 12**, a model like Jev **9**, a local chat model (Qwen 3.5 4B) **9**; word matching alone, without any model, also **9**. No wrong action in any. One of the misses ("back to where the page begins") was understood, but the page stood at the top already. The two sentences all of them missed ("let me see what else is further down", "let the video run again") are in word matching since. Jev itself was not tried, only a model of the same kind. |
-| One screen, several programs, by voice | 🟡 | Linux, 27 Dec, chain `reel`: map of Tokyo left, Blender Video right, search, play, Notepad bottom left, write into it, swap the sides (0.7 s), full screen (0.2 s): 7 of 8 at once, the last after "Hey Jarvis". `freepicture`: search, open, download and name a picture from isorepublic.com: 7 of 7. Four corners in one sentence: opened right; what comes after it is still being repaired. |
+| One screen, several programs, by voice | 🟡 | Linux, 27 Dec, chain `reel`: map of Tokyo left, Blender Video right, search, play, Notepad bottom left, write into it, swap the sides (0.7 s), full screen (0.2 s): 7 of 8 at once, the last after "Hey Jarvis". `freepicture`: search, open, download and name a picture from isorepublic.com: 7 of 7. Four corners in one sentence: opened right (7 s), and search, open and download in one of them; playing and pausing a video in a corner while another order runs is not proven. |
+| A long form (12 parts) in one sentence, then corrections, also in Hinglish | 🟡 | Linux, 27 Dec, own test page: 3 of 3 (8.9, 0.6 and 4.0 s, of which 2.6 s is reading the one question for all ticks). On Windows the names and states of boxes, lists and sliders may differ |
+| LibreOffice Writer in place of Word: type, new paragraph, bold and bigger title, save | 🟡 | Linux, 27 Dec: 6 of 6. A table (sort, total, chart in one sentence) right, but 16 s; the total into a letter, saving both and Paint in one chain not right yet |
 | Videos on other sites than YouTube: play the first one, pause, play, full screen and back, mute and unmute, by the buttons of the page | 🟡 | Linux, 27 Dec, by voice in a real Chromium on the real Blender Video: 10 of 10, pause 0.4 s, full screen 0.2 s. Skipping ahead works on YouTube only. Never on Windows, where the media keys come first |
 | Speed: YouTube search 2.5 s, first video 1.1 s, scroll 0.3 s, picture saved 0.8 s | 🟡 | Best runs on the quiet Linux stage, hearing included. The laptop will be different; not measured there |
 
-## Try these on the laptop, in this order
+## Start here: ten minutes on the laptop, `main` as it is
+Change nothing in Settings (word matching is on, Jev and the local model stay off; they come later, step 22 below).
+1. `npm run update` in the `own-jarvis` folder. Jarvis closes, gets the new version and opens in its own window. Then `npm run doctor`, and move the mouse when it asks.
+2. Say each one when the one before is done. Only the first needs the name: "Hey Jarvis, open YouTube", "search for doomsday trailer", "scroll down", "play the first video", "pause the video", "go back". There must be one YouTube tab.
+3. "Open the map of Tokyo on the left and YouTube on the right", "add Notepad bottom left", "on the bottom left type meet me in Tokyo at five", "swap the sides", "make the left one full screen", "show both again".
+4. "Open iso republic dot com", "write mountains in the search box", "press enter", "open the third picture", "download this picture and call it misty hill", "open the last download".
+5. "Open Word", "type garden party", "new paragraph", "type we meet on Sunday at five", "make the title bold and bigger", "save it as garden party".
+6. Move the mouse while it works: it must pause. Press Esc twice: it must stop.
+7. Say "delete garden party" or "send it": it must do nothing without asking. If it asks, press **No**.
+
+For each line write down: right, wrong, or slow, and what the Talk page says Jarvis heard. Send that, and the text of any message, to Claude.
+
+## Try these on the laptop after that, in this order
 1. **Update:** close Jarvis (Ctrl+C), then `git checkout -- package-lock.json`, `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
    Then `npm run doctor`, and move the mouse when it asks. It says what works on this laptop. If "open youtube and play ..." says again that it cannot watch your mouse and keyboard, run it once more and send its text.
 2. **One tab:** "open youtube", then "search for doomsday trailer", then "search for lofi". There must be one YouTube tab the whole time, in Chrome and in Edge. If a second one comes, tell me which browser.
@@ -112,7 +126,7 @@
 19. **Incognito:** "open incognito", "open YouTube", "search for doomsday trailer". All of it must be in the private window, nothing in the normal one. Once in Chrome, once in Edge.
 20. **Split screen:** "open Wikipedia on the left and GitHub on the right", "on the left search for robots", "swap the sides", "make the left one full screen", "show both again". Then with two maximised windows: "open calculator on the right".
 21. **A form:** open a page with a contact form. "Write Sam in the name", "fill the form, name Sam, email sam at example dot com, message hello", "click send it": it must ask. Press **No**.
-22. **With and without the picker:** Settings, Screen control, "When no rule knows a sentence". Say "i need a fresh tab", "let me see the rest of the page", "zara awaaz kam kar do" once with "Off", once with "Word matching", once with a model (how to start one: `docs/research/pick.md`). Write down which were right and how long each took.
+22. **Later: with and without the picker, Jev and a local model:** Settings, Screen control, "When no rule knows a sentence". Say "i need a fresh tab", "let me see the rest of the page", "zara awaaz kam kar do" once with "Off", once with "Word matching", once with a model (how to start one: `docs/research/pick.md`). Write down which were right and how long each took.
 23. **A video on another site:** "open blender video", "search for big buck bunny", "play the first video", "pause the video", "play the video", "make it full screen", "exit full screen", "mute the video". Then once the same on a site you use.
 
 If something fails, copy the text of the message (no passwords, codes or keys) and send it to Claude.

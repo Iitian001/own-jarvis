@@ -100,3 +100,6 @@ The start lines follow the clock, the picture gets simpler by itself when frames
 - Prototypes are Linux-era experiments: some contain absolute paths under `/tmp/claude-0/...` and expect npm installs. Reuse the code, do not run them blindly.
 - Reports mention lab paths; `prototypes/` holds the source. Models, recordings and third-party clones were left out; `open-source.md` lists where to download them, with checksums.
 - `voice/src/phonemize-upstream.mjs` comes from another project: check its licence before shipping.
+
+## 27 Dec, evening
+All ticks of one sentence are one question; the yes counts once, for these boxes on this page. "Write ..." types when the window on that side is Notepad, WordPad or Word. "Play the first video" scrolls down at most five times. In Notepad all after "type" is text, unless the sentence names another program, file or window. After a silent answer Jarvis listens 12 s, and a sentence counts when it began in that time.

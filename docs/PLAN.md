@@ -17,7 +17,7 @@ To continue, start Claude Code in this folder and say: **"Read docs/PLAN.md and 
 
 ## Who works on what now (27 Dec 2026)
 - **Everything of 27 Dec is in `main`** (joined in `work/fix-all`): one tab, forms, downloads by voice, incognito, split screen, word matching, desktop programs, the speed changes. Still going on in branches of their own: `work/w-apps` (more desktop programs), `work/w-tasks` (more real websites). New work starts from `main`.
-- **Laptop:** the owner tries it, in the order at the end of `docs/TESTED.md`. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
+- **Laptop:** the owner tries it, first the ten minutes under "Start here" in `docs/TESTED.md`, then the longer list after it; Jev and the local model only later. Write what goes wrong under "Found on the laptop" at the end of this file, or tell Claude in the chat.
 - GitHub starts no Windows machines (billing) since 25 Dec, 13:33 UTC. What was added since is built and tested on Linux only.
 
 ## ✅ Done, on `main`
@@ -379,6 +379,9 @@ Node 24 and Git are enough for everything except `native/`. For Rust parts also:
 - [ ] Split screen: "open Wikipedia on the left and GitHub on the right", four corners, "swap the sides", "make the left one full screen", "show both again" (`split.ts` knows the words, `sides.ts` runs them). Try: is there a second browser window with no empty tab left; Calculator in a quarter; a video in full screen, then "open Wikipedia on the right"; two monitors
 - [ ] Forms on a page by voice: "write Sam in the name", "fill the form, name ..., email ..., message ...", "click send it" asks first (`page-hand.ts`, `page-words.ts`)
 - [ ] Quicker: an opened page is proven by the title of its window, and a page that still loads is not read again and again (`pages.ts`: `named`, `loaded`, `stood`). A YouTube search went from 4.7 to 2.5 s and "play the first video" from 3.8 to 1.1 s on the stage
+- [ ] Next in the cloud: `bosscorners` steps 2 and 3 (play and pause in a corner), then `boss` in one take; `office` from sentence 4 on, and faster; the website chains not begun; Rust: whose menu entry it is, sliders set directly, whether a box stands in a form.
+- [ ] On the laptop, with made-up files: sort + total + chart in Excel, a figure from Excel into Word (it may stand there without being bold, Jarvis says so), a house in Paint. Most likely faults and what Jarvis says then: no button for sorting, no Name Box, "I see no chart" although there is one, "I cannot find the paint pot", "The window for saving did not open".
+- [ ] Alt+F1 (a chart of what is marked) goes without a question, only in Excel and only when the owner's own sentence says chart or graph; "Sort Ascending" asks.
 - [ ] Several orders in one breath ("write ..., scroll down and play the first video"): done one after the other; a sentence an older rule knows as a whole stays whole, and work for the model is not cut. In Notepad all after "type" is text ("type meet me in Tokyo at 5").
 - [ ] Word matching, on by default for harmless commands: a sentence no rule knows ("i need a fresh tab", "zara awaaz kam kar do") is taken by its words, in no time, and Jarvis says "I took this as: ...". 90 fresh sentences: 39 of 62 right (24 before), none wrong. Optional, off: a model like Jev or a small local model, and buttons (`server/pick/`, `docs/research/pick.md`). A model was no clear gain in speed
 - [ ] "Download this picture and call it misty hill" saves at once when the owner says it about the page in front; every other download asks as before (`Said` in `server/core/runs.ts`, `tests/media/spoken.test.ts`)
