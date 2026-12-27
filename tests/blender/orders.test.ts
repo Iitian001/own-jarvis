@@ -17,12 +17,13 @@ import { autoAnswer, testApp } from '../helpers.ts';
 import { ALL } from './samples.ts';
 import { PretendBlender } from './pretend-blender.ts';
 
-type Rig = { d: PretendBlender; few(on: boolean): void; asked: { title: string; preview: string }[]; documents: string; say(s: string): Promise<{ ok: boolean; say: string }>; order(o: Order, by?: Who['by'], origin?: string): Promise<string> };
+type Rig = { d: PretendBlender; few(on: boolean): void; asked: { title: string; preview: string }[]; documents: string; /** may it begin before the pause at the end? */ early(s: string): unknown; say(s: string): Promise<{ ok: boolean; say: string }>; order(o: Order, by?: Who['by'], origin?: string): Promise<string> };
 async function on(yes: Parameters<typeof autoAnswer>[1], f: (r: Rig) => Promise<void>, d = new PretendBlender()): Promise<void> {
   const documents = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-blend-')); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); c.clip = { read: async () => (d.paper === 'PICTURE' ? undefined : d.paper), write: async (t) => { d.paper = t; } }; c.documents = async () => documents; ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run();
     await f({ d, documents, few: (v) => { app.core.settings.ownerPatch({ asks: { few: v } }); }, get asked() { return asks as unknown as Rig['asked']; },
+      early: (t) => ctx.services.get('fastlane').whole?.(t),
       say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; },
       order: async (o, by = 'owner', origin = 'owner') => { const run = ctx.runs.create({ origin } as never); return c.blend(o, { run, signal: new AbortController().signal, by, ownerText: 'x' } as never); } });
   } finally { await app.close(); fs.rmSync(documents, { recursive: true, force: true }); }
@@ -121,3 +122,6 @@ test('"it plays" is said only when Blender’s frames really run', async () => {
   await on(false, async ({ d, say, few }) => { few(true); d.frozen = true; const r = await say('play it'); assert.ok(!r.ok); assert.match(r.say, /nothing moves/); });
 });
 void nothing;
+test('an order in Blender waits for the normal end of the sentence: "move it up 2" can still become "move it up 2 and colour it red"', async () => {
+  await on(false, async ({ early, say, few }) => { few(true); assert.ok((await say('move it up 1')).ok); for (const t of ['move it up 2', 'build a rocket', 'delete the cube', 'colour it red', 'quickly add a ball', 'add a cube and move it up 2']) assert.equal(early(t), undefined, t); });
+});

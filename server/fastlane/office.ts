@@ -27,7 +27,7 @@ export class Office {
   private async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
     const { signal } = this.d.who(by); for (const end = Date.now() + ms; ; ) {
       let why: string; try { const r = f(await this.look(by)); if (typeof r !== 'string') return r; why = r; } catch (e) { if (!(e instanceof Replan)) throw e; why = e.message; }
-      if (Date.now() > end) throw new Refused('now', why); await sleep(90, signal); await this.c.clear(signal);
+      if (Date.now() > end) throw new Refused('now', why); await sleep(25, signal); await this.c.clear(signal);
     }
   }
 
@@ -43,18 +43,18 @@ export class Office {
   }
 
   /** Read back after a change. A mismatch is not finished, and the step is not done again. */
-  private async check(by: By, want: string, o: { cell?: string; font?: boolean }, miss: string): Promise<void> {
+  private async check(by: By, want: string, o: { cell?: string; font?: boolean }, miss: string): Promise<Look> {
     for (const end = Date.now() + 1500; ; ) {
-      const l = await this.look(by); if (matches(l, want, o)) return;
+      const l = await this.look(by); if (matches(l, want, o)) return l;
       if (Date.now() > end) throw new Unsure(`Not finished: ${miss}`);
-      await sleep(60, this.d.who(by).signal);
+      await sleep(25, this.d.who(by).signal);
     }
   }
 
   async run(a: OfficeAct, by: By): Promise<string> {
     if (a.act === 'type') return this.typeWord(a.text, by);
     if (a.act === 'cell') return this.putCell(a.cell, a.text, by);
-    if (a.act === 'goto') return this.goto(a.cell, by);
+    if (a.act === 'goto') return this.goto(a.cell, by).then(() => `Done. ${cellAddr(a.cell)}`);
     if (a.act === 'font') return this.setFont(a.app, a.size, by);
     return this.bold(a.app, by);
   }
@@ -67,38 +67,35 @@ export class Office {
     const signal = this.d.who(by).signal, read = async (l: Look): Promise<string | undefined> => { const d = wordDoc(l); return d && this.c.whole(d, 'desktop', signal, true); }, count = (s: string): number => even(plainWord(s, text)).split(even(text)).length - 1;
     const was = await read(doc.l), t = was && /\S$/.test(was) ? ` ${text}` : text;
     await this.act({ do: 'type', into: place(doc.d), text: t, replace: false }, by);
-    for (const end = Date.now() + 1500; ; await sleep(60, signal)) {
+    for (const end = Date.now() + 1500; ; await sleep(25, signal)) {
       const now = await read(await this.look(by)); if (now !== undefined && even(now).startsWith(even(was ?? '')) && count(now) > count(was ?? '')) return 'Done.';
       if (Date.now() > end) throw new Unsure(now === undefined ? 'I typed it at the end, but I cannot read the Word document back, so please check it.' : 'Not finished: the Word document shows something else than I typed.');
     }
   }
 
   /** `settle`: also waits until the formula bar shows this cell. It follows the jump a moment later, and until then it holds the text of the cell before. */
-  private async goto(addr: string, by: By, settle = false): Promise<string> {
+  private async goto(addr: string, by: By, settle = false): Promise<Look> {
     const a = cellAddr(addr); if (!a) throw new Unsure('Say the cell as A1 or B4.');
     await this.front('excel', by);
     const box = await this.until(by, (l) => { const no = this.ready('excel', l); if (no) return no; const n = nameBox(l); return n ? { n, was: formulaBar(l)?.value ?? '' } : 'I cannot find the Excel Name Box by its control id.'; });
     await this.act({ do: 'type', into: place(box.n), text: a, replace: true }, by);
     await this.act({ do: 'keys', chord: 'enter' }, by);
-    await this.until(by, (l) => { const n = nameBox(l); const v = (n?.value ?? '').toUpperCase(); return v === a || v.startsWith(a) || cell(l, a)?.focused ? { ok: true as const } : `Excel did not go to ${a}.`; });
-    let last: string | undefined; const t0 = Date.now(); if (settle) await this.until(by, (l) => {
-      const bar = formulaBar(l), v = bar?.value ?? '', own = (cell(l, a)?.value ?? '').trim(), again = last === v; last = v; if (!bar) return { ok: true as const }; // then the cell itself is opened, and what stands in it is seen there
-      if (own && !v.trim()) return `I cannot read what stands in ${a}, so I wrote nothing.`; return (own && matches(l, v, { cell: a })) || (again && v !== box.was) || (again && Date.now() - t0 > 500) ? { ok: true as const } : `Excel did not show what stands in ${a}, so I wrote nothing.`;
-    });
-    return `Done. ${a}`;
+    const there = await this.until(by, (l) => { const n = nameBox(l); const v = (n?.value ?? '').toUpperCase(); return v === a || v.startsWith(a) || cell(l, a)?.focused ? { l } : `Excel did not go to ${a}.`; }); if (!settle) return there.l;
+    let last: string | undefined, first: Look | undefined = there.l, since = 0; const t0 = Date.now(), full = (l: Look): { l: Look } | string => {
+      const bar = formulaBar(l), v = bar?.value ?? '', own = (cell(l, a)?.value ?? '').trim(), same = last === v, again = same && Date.now() - since >= 90; /* two readings right after each other are one reading */ if (!same) since = Date.now(); last = v; if (!bar) return { l }; // then the cell itself is opened, and what stands in it is seen there
+      if (own && !v.trim()) return `I cannot read what stands in ${a}, so I wrote nothing.`; return (own && matches(l, v, { cell: a })) || (again && v !== box.was) || (again && Date.now() - t0 > 500) ? { l } : `Excel did not show what stands in ${a}, so I wrote nothing.`;
+    };
+    return (await this.until(by, (l) => { const f = first; first = undefined; const got = f && full(f); return got && typeof got !== 'string' ? got : full(l); })).l; // the look that saw the cell arrive is the first reading of the bar
   }
 
   private async putCell(addr: string, text: string, by: By): Promise<string> {
-    await this.goto(addr, by, true);
-    const a = cellAddr(addr)!;
-    const bar = await this.until(by, (l) => { const no = this.ready('excel', l); return no ?? { f: formulaBar(l), was: cell(l, a)?.value }; });
+    const at = await this.goto(addr, by, true), a = cellAddr(addr)!, bar = { f: formulaBar(at), was: cell(at, a)?.value };
     const write = async (f: Control): Promise<void> => { await this.act({ do: 'type', into: place(f), text, replace: true }, by); await this.act({ do: 'keys', chord: 'enter' }, by); };
     const inside = async (): Promise<void> => { await this.act({ do: 'keys', chord: 'f2' }, by); const e = await this.until(by, (l) => { const f = cellEdit(l); return f ? { f } : 'I cannot open this cell for writing.'; }); await write(e.f); };
     if (!bar.f) await inside();
-    else { await write(bar.f); for (const end = Date.now() + 700; ; await sleep(60, this.d.who(by).signal)) { const l = await this.look(by); if (matches(l, text, { cell: a }) || !cell(l, a) || (cell(l, a)?.value ?? '') !== (bar.was ?? '')) break; if (Date.now() > end) { await this.goto(addr, by); await inside(); break; } } } // the bar took no words: the cell still shows what it did
-    await this.check(by, text, { cell: a }, `cell ${a} shows something else than I typed.`);
-    const l = await this.look(by), got = readBack(l, { cell: a });
-    if (got === undefined || !matches(l, text, { cell: a })) throw new Unsure(`Not finished: cell ${a} shows something else than I typed.`);
+    else { await write(bar.f); for (const end = Date.now() + 700; ; await sleep(25, this.d.who(by).signal)) { const l = await this.look(by); if (matches(l, text, { cell: a }) || !cell(l, a) || (cell(l, a)?.value ?? '') !== (bar.was ?? '')) break; if (Date.now() > end) { await this.goto(addr, by); await inside(); break; } } } // the bar took no words: the cell still shows what it did
+    const l = await this.check(by, text, { cell: a }, `cell ${a} shows something else than I typed.`);
+    if (readBack(l, { cell: a }) === undefined) throw new Unsure(`Not finished: cell ${a} shows something else than I typed.`);
     return `Done. ${a} = ${text}`;
   }
 

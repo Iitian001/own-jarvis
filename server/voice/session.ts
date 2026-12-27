@@ -16,6 +16,8 @@ export type SessionDeps = {
   onPartial?(text: string): void;
   /** these words are an order of their own, to be done after or beside the one that is at work */
   another?(text: string): boolean;
+  /** a complete order that a rule knows. 'now': it only shows something, no need to wait for a longer silence. 'soon': a second of silence is enough, whatever the melody says */
+  whole?(text: string): 'now' | 'soon' | undefined;
   /** Someone is talking to us: warm the connection up. */
   onAddressed?(): void;
   /** What was really said aloud, for an honest history. */
@@ -56,8 +58,9 @@ export class VoiceSession {
   message(m: VoicePageMessage): Promise<void> | void {
     if (this.closed) return;
     switch (m.do) {
-      case 'hearing': this.begin(m.from, true); this.open = m.from; this.partialAt = m.from + 6; this.lull = undefined; break;
+      case 'hearing': if (this.early?.from === m.from) this.early.more = true; this.begin(m.from, true); this.open = m.from; this.partialAt = m.from + 6; this.lull = undefined; break;
       case 'lull': this.begin(m.from); if (this.open === undefined) this.open = m.from; this.lull = { from: m.from, to: m.to, text: this.hear([...this.segs, this.audio(m.from, m.to)]) }; this.lull.text.catch(() => {}); break;
+      case 'over': void this.soon(m.from, m.to); break;
       case 'wake': this.addressed(); break;
       case 'segment': this.onSegment(m); break;
       case 'endTurn': return this.onEndTurn();
@@ -97,11 +100,28 @@ export class VoiceSession {
   private own(text: string, cmd: string): boolean { return !STOP.test(cmd) && !MUTE.test(cmd) && (this.active || this.over || this.d.now() - this.recentAt < 1500 ? isEcho(text, this.recent) || (this.byName && (this.over || !!this.active?.parts.some((p) => !p.said)) && names(this.recent)) : false); }
   private meant(named: boolean, text: string): boolean { if (named && this.own(text, wake(text, 'jarvis', this.acoustic).command)) return false; return this.active ? named || (!this.byName && !isEcho(text, this.recent) && !BACKCHANNEL.test(text)) : this.awake || (named && this.d.options().wakeWord); }
 
+  /** An order that was begun at a short quiet, before the silence was long enough to be the end. `more`: the owner spoke on after it. */
+  private early?: { from: number; cmd: string; more?: true };
+  /** The melody says "over" after a fifth of a second. A complete order that a rule knows is begun then; everything else waits for the longer silence. When the owner speaks on, only what is new is done, or the whole sentence takes its place. */
+  private async soon(from: number, to: number): Promise<void> {
+    const l = this.lull; if (!l || l.from !== from || l.to !== to || this.segs.length || this.active?.parts.length || this.d.engines().better) return;
+    const r = await l.text.catch(() => undefined); if (!r || this.closed || this.lull !== l || this.open !== from || this.active?.parts.length) return; const { action, cmd } = this.classify(r.text); if (action !== 'command' || unfinished(cmd) || JOINS.test(cmd)) return;
+    if (this.early?.from === from) { if (same(this.early.cmd, cmd)) delete this.early.more; return; } if (this.d.whole?.(cmd) !== 'now') return;
+    this.early = { from, cmd }; this.d.transcript({ utteranceId: `u${this.uid}`, text: cmd, final: true }); this.d.send({ do: 'heard', action, sttMs: r.ms, text: cmd }); this.order(cmd);
+  }
+  private order(cmd: string): void {
+    const p = this.reply; // the thought went on just after we started thinking: answer the whole of it
+    const joined = p?.user && !p.parts.length && !this.d.another?.(cmd) /* an order of its own while the first is being done */ && this.d.now() - p.endedAt < 2500 ? `${p.user} ${cmd}` : cmd;
+    this.cancel('new request'); void this.respond(joined, this.d.brain);
+  }
+
   private onSegment(m: Extract<VoicePageMessage, { do: 'segment' }>): void {
+    const e = this.early?.from === m.from ? this.early : (this.early = undefined);
+    if (e && !e.more) { this.open = undefined; this.lull = undefined; this.partialAt = 0; this.early = undefined; this.reset(); this.ended = ++this.segNo; return; } // it was done at the short quiet
     this.begin(m.from); this.saidAt = this.d.now(); const l = this.lull, reuse = l && m.lull === l.to && l.from === m.from; this.open = undefined; this.lull = undefined; this.segNo++; this.partialAt = 0;
     const a = this.audio(m.from, m.to); this.text = reuse ? l.text : this.hear([...this.segs, a]); this.segs.push(a);
-    this.acoustic ||= m.acoustic; this.over ||= m.over; if (this.active) { this.paused = m.playedMs; this.judged = false; }
-    const seg = this.segNo; this.text.then((r) => { this.judgeInterruption(r); if (seg === this.segNo && this.open === undefined && this.segs.length === 1) { const c = this.classify(r.text); if (c.action === 'command' && WHOLE.test(c.cmd)) void this.onEndTurn(); } }, () => {});
+    this.acoustic ||= m.acoustic; this.over ||= m.over; if (this.active && !e) { this.paused = m.playedMs; this.judged = false; }
+    const seg = this.segNo; this.text.then((r) => { if (!e) this.judgeInterruption(r); if (seg === this.segNo && this.open === undefined) { const c = this.classify(r.text); if (c.action !== 'command') return; if (this.segs.length === 1 && WHOLE.test(c.cmd)) return void this.onEndTurn(); const w = unfinished(c.cmd) || JOINS.test(c.cmd) ? undefined : this.d.whole?.(c.cmd); if (w === 'now') void this.onEndTurn(); else if (w) setTimeout(() => { if (seg === this.segNo && this.open === undefined && !this.closed) void this.onEndTurn(); }, Math.max(0, SURE - 420 - r.ms)).unref(); } }, () => {});
   }
   private classify(text: string): { action: HeardAction; cmd: string; yes?: boolean; /** the question that was answered */ id?: string } {
     const o = this.d.options(), w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text, busy = !!this.active, echo = this.d.now() - this.recentAt < 10_000 && isEcho(text, this.recent) && (busy || this.over || this.d.now() - this.recentAt < 1500);
@@ -136,7 +156,8 @@ export class VoiceSession {
     if (better && ['command', 'awake'].includes(this.classify(r.text).action)) try { const text = await better.transcribe(join(this.segs)); if (text) r = { ...r, text }; } catch { /* its wrapper already said so; the local words stand */ }
     if (unfinished(r.text)) await wait(1800);
     if (seg !== this.segNo || this.open !== undefined || this.closed || this.ended === seg) return; // more speech came while we were transcribing
-    const hadReply = !!this.active || this.cut, { action, cmd, yes, id } = this.classify(r.text), utteranceId = `u${this.uid}`; this.reset(); this.ended = seg;
+    const hadReply = !!this.active || this.cut, was = this.early; let { action, cmd, yes, id } = this.classify(r.text), alone = false; const utteranceId = `u${this.uid}`; this.early = undefined; this.reset(); this.ended = seg;
+    if (was && action === 'command') { if (same(was.cmd, cmd)) return; const rest = after(was.cmd, cmd); if (rest && STOP.test(rest)) { action = 'stop'; cmd = rest; } else if (rest && this.d.another?.(rest)) cmd = rest; else alone = true; } // the first part is being done: only what is new, or the whole sentence in its place
     const mine = action === 'command' || action === 'stop' || action === 'answer';
     if (mine) this.d.transcript({ utteranceId, text: cmd, final: true });
     this.d.send({ do: 'heard', action, sttMs: r.ms, ...(mine ? { text: cmd } : {}) });
@@ -148,9 +169,7 @@ export class VoiceSession {
       this.listen();
     } else if (action === 'awake') { this.cancel('interrupted'); this.listen(); }
     else if (action === 'command') {
-      const p = this.reply; // the thought went on just after we started thinking: answer the whole of it
-      const joined = p?.user && !p.parts.length && !this.d.another?.(cmd) /* an order of its own while the first is being done */ && this.d.now() - p.endedAt < 2500 ? `${p.user} ${cmd}` : cmd;
-      this.cancel('new request'); void this.respond(joined, this.d.brain);
+      if (alone) { this.cancel('new request'); void this.respond(cmd, this.d.brain); } else this.order(cmd);
     }
   }
   private ended = -1;
@@ -202,4 +221,11 @@ export class VoiceSession {
     r.sent = true; this.d.send({ do: 'done', id: r.id }); if (!r.parts.length) this.finish(r, 0);
   }
 }
+/** ms of silence after which a complete order is over, also when the melody says that more is coming: the page would hold it for 2.5 s. The longest pauses in the middle of a sentence are shorter (tests/voice/pauses.test.ts). */
+const SURE = 1000;
+/** Ends in a word that joins, English or Hinglish: more is coming, whatever the melody says. */
+const JOINS = /\b(?:and|then|or|but|with|of|the|a|an|to|in|on|at|for|from|by|as|named|called|aur|phir|ya|lekin|ka|ki|ke|ko|me|mein|se|par|pe|wala|wali)[\s,.!…-]*$/i;
+/** The same words, whatever the marks. And what was said after them. */
+const plain = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}']+/gu) ?? [], same = (a: string, b: string): boolean => plain(a).join(' ') === plain(b).join(' ');
+const after = (a: string, b: string): string | undefined => { const x = plain(a), all = [...b.matchAll(/[\p{L}\p{N}']+/gu)]; return all.length > x.length && x.every((w, i) => all[i]![0].toLowerCase() === w) ? b.slice(all[x.length]!.index).trim() : undefined; };
 export function join(parts: Float32Array[]): Float32Array { if (parts.length === 1) return parts[0]!; const out = new Float32Array(parts.reduce((a, p) => a + p.length, 0)); let i = 0; for (const p of parts) { out.set(p, i); i += p.length; } return out; }

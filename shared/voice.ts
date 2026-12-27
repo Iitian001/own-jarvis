@@ -46,7 +46,7 @@ export type VoiceTurn =
   | { do: 'error'; message: string };
 /** The listening page -> server ("voice.page"). `from`/`to` are mic frame numbers (the tag on the mic channel). */
 export type VoicePageMessage = { type: 'voice.page' } & (
-  | { do: 'hearing'; from: number } | { do: 'lull'; from: number; to: number } | { do: 'wake' }
+  | { do: 'hearing'; from: number } | { do: 'lull'; from: number; to: number } | /** the melody says that the sentence ended at this short quiet */ { do: 'over'; from: number; to: number } | { do: 'wake' }
   | { do: 'segment'; from: number; to: number; acoustic: boolean; playedMs: number; over: boolean; /** same `to` as the last lull when nothing was said since */ lull?: number }
   | { do: 'endTurn' } | { do: 'paused'; playedMs: number } | { do: 'finished'; id: string } | /** sentence `n` was played to its end */ { do: 'said'; id: string; n: number } | { do: 'stop'; playedMs: number }
   | { do: 'mic'; echoCancelled: boolean } | { do: 'listen' } | { do: 'state'; state: VoiceState } | { do: 'conversation'; id: string; incognito?: boolean });

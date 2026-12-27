@@ -1,7 +1,7 @@
 /**
  * Stand-in for jarvis-hands.exe on the stage: same questions, same answers, same limits and tickets (native/windows-hands/src: hands.rs, tickets.rs, routes.rs, eyes.rs),
  * but behind it are a real browser and a small editor on a virtual Linux screen. TESTS ONLY: Jarvis itself never loads this file, and on Windows the real helper does this work.
- * What it cannot be: there is no watcher for the owner's mouse, because nobody sits at this screen. Real Windows has to prove that part, and all speeds.
+ * What it cannot be: there is no watcher for the owner's mouse, because nobody sits at this screen; only a test can say that his hand is on it (owner()). Real Windows has to prove that part, and all speeds.
  */
 import { COUNT, findBar, type Finding } from './find-bar.ts';
 import path from 'node:path';
@@ -37,10 +37,13 @@ export function grave(c: Pick<Ctl, 'role' | 'name' | 'full' | 'value' | 'passwor
   const n = c.name.toLowerCase(), w = n.split(/[^\p{L}\p{N}]+/u), has = (l: string): boolean => l.split(' ').some((x) => w.includes(x)); if (has('pay buy purchase donate bezahlen kaufen pagar comprar payer acheter') || /भुगतान|खरीद|支付|购买/.test(n)) return 'pays for something'; if (has('delete erase uninstall löschen eliminar borrar supprimer') || /हटा|删除/.test(n)) return 'deletes something'; return undefined;
 }
 
+const FLOWS = /^(enter|space|backspace|delete|(ctrl\+|shift\+|ctrl\+shift\+)?(left|right|up|down|home|end)|ctrl\+[abiucvxyz])$/;
 export class StageHands extends EventEmitter implements HandsApi {
   private x: Screen; private progs: Program[]; private speaker: Speaker; watching = false; readonly blind = false; task = 0; private live = false; private working = false; private paused = false; private asked = false; private halted = false; private tickets = new Map<string, Ticket>(); private acts = 0; private batch = Number.MAX_SAFE_INTEGER; private last?: Model; private busy?: Promise<Model>; private seen = 0; private beat?: NodeJS.Timeout; private queue: Promise<unknown> = Promise.resolve();
   /** What was really done, for the log of a recording. */ readonly log: { at: number; what: string; ms: number; ok: boolean }[] = [];
-  private home: { real: string; win: string } | undefined;
+  private home: { real: string; win: string } | undefined; private input = 0;
+  /** The owner's hand on the mouse for so long: the pointer really moves, and this stand-in tells it as the watcher of the real helper does: his input is counted, and work holds still until it is told to go on. */
+  async owner(ms: number): Promise<void> { for (const end = Date.now() + ms; Date.now() < end; await nap(40)) { this.input++; if (this.working && !this.paused) { this.paused = true; this.asked = false; } await this.x.tool('xdotool', ['mousemove_relative', '--', String(6 * (this.input % 2 ? 1 : -1)), '3']); } }
   /** `home`: the folder that stands in for C:\Users\Sam. A place in it is typed and read as Windows would write it, so the rules of Jarvis see a Windows path. */
   constructor(x: Screen, progs: Program[], speaker: Speaker, home?: { real: string; win: string }) { super(); this.x = x; this.progs = progs; this.speaker = speaker; this.home = home; }
   private get desk(): Desk | undefined { return this.progs.find((p) => p.desk)?.desk; }
@@ -59,18 +62,19 @@ export class StageHands extends EventEmitter implements HandsApi {
   private get empty(): XWin { return { id: DESKTOP, pid: 0, title: 'Program Manager', class: 'Progman', min: false, full: false, rect: [0, 0, this.x.size[0] - this.x.side, this.x.size[1] - this.x.low] }; } // what is left of Jarvis's column is the screen that windows are put on
   private async all(): Promise<{ front: XWin; list: XWin[] }> { const [list, f] = await Promise.all([this.x.windows(), this.x.active()]); return { front: list.find((w) => w.id === f && !w.min) ?? this.empty, list }; }
   /** The window in front with everything in it. Never older than the last step of our own. */
-  private model(fresh = false): Promise<Model> { if (!fresh && this.last && now() - this.last.at < 60) return Promise.resolve(this.last); return (this.busy ??= this.build().finally(() => { this.busy = undefined; })); }
+  private async model(fresh = false): Promise<Model> { if (!fresh && this.last && now() - this.last.at < 60) return this.last; const o = this.old; if (!fresh && !this.busy && o?.prog?.desk && this.oldActs === this.acts && now() - o.at < 1500) { const { front: w } = await this.all(); if (w.id === o.hwnd && w.title === o.win.title && String(w.rect) === String(o.win.rect) && (await o.prog.desk.still(w)) && this.old === o && this.oldActs === this.acts) return (this.last = o); } /* nothing was done and the program told of no change: the real helper has its list ready then */ return (this.busy ??= this.build().finally(() => { this.busy = undefined; })); }
   /** For a step at a place on the screen the real helper asks Windows for the one thing under the pointer and reads no window. Here the last reading of a real program stands in for that, while its window is in front and it is not old. */
   private async around(): Promise<Model> { const m = this.old; if (!m?.prog?.desk || now() - m.at > 4000) return this.model(true); const { front: w } = await this.all(); return w.id === m.hwnd && w.title === m.win.title && String(w.rect) === String(m.win.rect) ? m : this.model(true); }
   /** For one step in a real program: the last reading, with the control it is about asked for again, as the real helper does it (it never lists a whole window for one element). The whole window is read when that control is gone or another one now, when another window is in front, when the cursor may have moved since, and always for a question to the owner. */
   private async near(s: Msg, act: string): Promise<Model> {
     if (this.old?.prog?.kind === 'canvas') { const o = this.old, { front: w } = await this.all(); if (w.id === o.hwnd && w.title === o.win.title && String(w.rect) === String(o.win.rect)) return o; }
     if (act === 'drag' || s.x !== undefined) return this.around();
-    const m = this.old, d = m?.prog?.desk, writes = act === 'key' || act === 'type', id = !m || !d ? undefined : writes ? (m.ctls.some((c) => c.id === d.writing) ? d.writing : this.oldActs === this.acts ? this.focused(m)?.id : undefined) : /^(press|set|click)$/.test(act) && typeof s.id === 'number' ? s.id : undefined, was = m?.ctls.find((c) => c.id === id);
+    const m = this.old, d = m?.prog?.desk, writes = act === 'key' || act === 'type', id = !m || !d ? undefined : writes ? (m.ctls.some((c) => c.id === d.writing) ? d.writing : this.oldActs === this.acts || (this.flows && this.focused(m)?.role === 'document') ? this.focused(m)?.id : undefined) : /^(press|set|click)$/.test(act) && typeof s.id === 'number' ? s.id : /^(press|set|click)$/.test(act) && s.aid ? ((l) => (l.length === 1 ? l[0]!.id : undefined))(m.ctls.filter((c) => c.aid === s.aid && c.enabled && !c.off)) : undefined, was = m?.ctls.find((c) => c.id === id);
+    if (writes && d && m && !id && !(s.ticket && this.tickets.get(s.ticket as string)?.asked) && now() - m.at < 4000) { const { front: w } = await this.all(), same = w.id === m.hwnd && w.title === m.win.title && String(w.rect) === String(m.win.rect), c = same && m.app === 'excel.exe' ? await d.cell(w) : undefined; if (c) return { ...m, ctls: [...m.ctls.filter((x) => x.id !== c.id).map((x) => (x.focus ? { ...x, focus: false } : x)), c] }; } // the cursor went on in the sheet
     if (!m || !d || !was || (s.ticket && this.tickets.get(s.ticket as string)?.asked) || now() - m.at > 4000) return this.model(true); const { front: w } = await this.all(); if (w.id !== m.hwnd || w.title !== m.win.title || String(w.rect) !== String(m.win.rect)) return this.model(true);
     const c = await d.again(w, was); return !c || (writes && !c.focus) ? this.model(true) : { ...m, ctls: m.ctls.map((x) => (x === was ? c : x)) };
   }
-  private oldActs = -1;
+  private oldActs = -1; /** the last step wrote on in a letter: the cursor can only be where it was, and that is asked of that letter alone */ private flows = false;
   private stale(): void { this.last = undefined; this.busy = undefined; }
   private async build(): Promise<Model> {
     const { front: w } = await this.all(), p = this.prog(w), n = w.id === DESKTOP ? { app: 'explorer.exe', title: 'Program Manager', class: 'Progman', path: 'C:\\Windows\\explorer.exe', pkg: '' } : this.named(w), c = p?.chrome; let ctls: Ctl[] = [], page: Page | undefined, tabs: Tab[] = [], on: Tab | undefined, title = n.title, cls = n.class;
@@ -158,6 +162,7 @@ export class StageHands extends EventEmitter implements HandsApi {
       }
       case 'press': case 'click': {
         const at = s.x !== undefined ? { m: await this.around(), c: undefined } : await this.target(s), { m } = at, c = at.c ?? this.under(m, s.x as number, s.y as number), [x, y] = s.x !== undefined ? [Number(s.x), Number(s.y)] : mid(c!); this.gate(m, s, act, c, act === 'press' ? '' : '', act === 'click' ? this.clicked(s, x, y) : ''); this.check(); if (this.saver && c?.role === 'edit') throw new No('unchanged'); if (s.button === 'right' && m.prog?.kind === 'browser' && m.ctls.some((p) => p.role === 'image' && holds(p.box, [x, y]))) this.menu = now() + 1500;
+        if (act === 'press' && c?.role === 'button' && c.name === 'Save' && m.app === 'notepad.exe' && m.prog?.desk && m.ctls.some((f) => f.name === 'File name:' && f.focus && f.full && !/\.[^.\\/]{1,5}$/.test(f.full))) await this.letters('.txt', m.hwnd); // Windows adds the ending of a text file by itself, and the editor here does not
         if (c?.ui) { if ('tab' in c.ui) await m.prog!.chrome!.show(c.ui.tab); else await this.x.chord(c.ui.keys); } // the browser's own tabs and buttons: DevTools does not tell their exact place
         else if (s.x !== undefined) await this.x.click(x, y, s.button as 'left', Number(s.count ?? 1)); else { const p = await this.aim(m, c!); if (p) await this.x.click(...p, s.button as 'left', Number(s.count ?? 1)); else if (act === 'click' || !(await m.prog!.chrome?.invoke(c!))) throw new No('covered', { found: '' }); }
         // The real helper learns of a change from Windows itself. Reading the whole window to find out takes longer here than the step, so first only what was pressed is asked again, and on bare ground only the window and its menus.
@@ -174,7 +179,7 @@ export class StageHands extends EventEmitter implements HandsApi {
     if (!this.working || m.task !== this.task) return { ok: false, done: 0, err: 'old_task' }; const h = this.stopped(); if (h) return { ok: false, done: 0, err: h, why: this.asked ? 'asked' : 'owner' }; this.batch = this.acts; let done = 0, fail: Msg | undefined;
     for (const [at, s] of steps.entries()) {
       const h = this.stopped(); if (h) { fail = { err: h, at }; break; } const t = now(), what = `${s.do} ${String(s.target ?? s.keys ?? s.what ?? (s.dy === undefined ? s.name ?? s.id ?? '' : Number(s.dy) > 0 ? 'up' : 'down'))}`.trim();
-      try { await this.step(s); done++; } catch (e) { fail = { ...(e instanceof No ? e.m : { err: 'failed', msg: String((e as Error).message) }), at }; } this.log.push({ at: Date.now(), what, ms: Math.round(now() - t), ok: !fail }); this.stale(); if (s.do !== 'front' && s.do !== 'nap') this.acts++; if (fail) break;
+      try { await this.step(s); done++; } catch (e) { fail = { ...(e instanceof No ? e.m : { err: 'failed', msg: String((e as Error).message) }), at }; } this.log.push({ at: Date.now(), what, ms: Math.round(now() - t), ok: !fail }); this.stale(); if (s.do !== 'front' && s.do !== 'nap') this.acts++; this.flows = s.do === 'type' || (s.do === 'key' && FLOWS.test(String(s.keys ?? '').toLowerCase().replaceAll(' ', ''))); if (fail) break;
     }
     this.batch = Number.MAX_SAFE_INTEGER; return { ok: !fail, done, ...(fail ? { fail } : {}), ...(m.observe !== undefined ? { see: await this.list({ since: m.observe }) } : {}) };
   }
@@ -198,13 +203,13 @@ export class StageHands extends EventEmitter implements HandsApi {
     if (!this.watching) return { err: 'helper_gone' };
     try {
       switch (op) {
-        case 'status': return { paused: this.paused, stopped: this.halted, asked: this.asked, task: this.task, watched: true, desktop_ok: true, owner: 0, foreign: 0 };
+        case 'status': return { paused: this.paused, stopped: this.halted, asked: this.asked, task: this.task, watched: true, desktop_ok: true, owner: this.input, foreign: 0 };
         case 'pause': this.paused = this.asked = true; return { ok: true }; case 'resume': if (!this.halted) this.paused = this.asked = false; return { ok: !this.halted }; case 'stop': this.halted = true; this.live = false; return { ok: true };
         case 'task': this.tickets.clear(); this.paused = this.asked = false; this.working = this.live = m.on === true; if (this.working) { this.task++; this.halted = false; } return { ok: true };
         case 'arm': return { ok: true, armed: false }; // no real keyboard here: a yes is a click on Jarvis's page, or a word where that is allowed
         case 'windows': { const { front, list } = await this.all(); return { front: front.id, windows: [...list, this.empty].map((w) => ({ hwnd: w.id, ...(w.id === DESKTOP ? { app: 'explorer.exe', title: w.title, class: w.class, path: 'C:\\Windows\\explorer.exe' } : this.named(w)), pid: w.pid, min: w.min, admin: false, rect: w.rect })).filter((w) => w.title) }; }
         case 'apps': return { apps: this.progs.flatMap((p) => (p.start ? [{ name: p.start, target: `app:${p.start}` }] : [])) }; case 'list': return await this.list(m); case 'fact': return await this.fact(m);
-        case 'text': { const c = (await this.model()).ctls.find((x) => x.id === m.id && !x.off); return c ? { text: c.password ? '(hidden)' : (c.full || c.value).slice(0, Number(m.max ?? 20000)) } : { err: 'not_found' }; } // the whole text of one field, as `text` in eyes.rs: without it an empty new document cannot be told from one that could not be read
+        case 'text': { const o = this.old, was = o?.prog?.desk && now() - o.at < 4000 ? o.ctls.find((x) => x.id === m.id && x.role === 'document') : undefined, c = (was && (await o!.prog!.desk!.again(o!.win, was).catch(() => undefined))) || (await this.model()).ctls.find((x) => x.id === m.id && !x.off); return c ? { text: c.password ? '(hidden)' : (c.full || c.value).slice(0, Number(m.max ?? 20000)) } : { err: 'not_found' }; } // the whole text of one field, as `text` in eyes.rs: without it an empty new document cannot be told from one that could not be read
         case 'ticket': { const s = m.step as Msg, t = String(s.target ?? ''); if (s.do !== 'open') return { err: 'unknown_step' }; const j = this.desk?.place(t) ?? judge(t, s.from as string | undefined, this.progs.flatMap((p) => p.start ?? [])); return j ? this.pass(JSON.stringify(['open', t]), '', j.must, m.asked === true) : { free: true }; }
         case 'shot': return Array.isArray(m.rect) ? await this.shot(m.rect as number[], m.half === true, Number(m.q ?? 70)) : { err: 'full_desktop' }; case 'volume': return await this.speaker.level(m); case 'media': return await this.media(String(m.cmd ?? 'info')); case 'watch': case 'config': case 'box': return { ok: true }; default: return { err: 'unknown_op' };
       }

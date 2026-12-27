@@ -152,7 +152,7 @@ export class Voice implements VoiceControl {
     if (!this.open) return; this.link.sendBinary(Channel.mic, bytes(f), n); this.cur.push(f);
     this.quiet = p < 0.35 ? this.quiet + 1 : 0; if (this.lull && !this.quiet) { this.lull = undefined; this.say({ do: 'hearing', from: this.from }); } // talking again
     // A short quiet: start on the words now, so they are ready when the pause turns out to be the end.
-    if (this.quiet === LULL && !this.lull && this.cur.length > 12) { this.lull = { to: n, p: this.finished() }; this.say({ do: 'lull', from: this.from, to: n }); }
+    if (this.quiet === LULL && !this.lull && this.cur.length > 12) { const l = (this.lull = { to: n, p: this.finished() }), from = this.from; this.say({ do: 'lull', from, to: n }); void l.p.then((x) => { if (x >= TURN_AT && this.lull === l) this.say({ do: 'over', from, to: l.to }); }); } // the server may then begin with a short, clear order
     if (this.cur.length >= MAX_SEGMENT) this.endSegment();
   }
   private onWake(score: number): void {

@@ -98,6 +98,8 @@ function service(what: string, x: Ctx): Hit {
 const ownOf = (what: string, x: Ctx): Own | undefined => (x.own?.length ? x.own.find((o) => o.key === keyOf(what)) : undefined);
 function opening(what: string, x: Ctx, sites = true): Hit {
   const mine = ownOf(what, x); if (mine) return mine.url ? one([{ do: 'site', id: `own:${mine.key}` }], 'open') : opening(mine.target!, { ...x, own: [] }, sites);
+  // "the trip plan, not the old one": what carries that word is out of the choice.
+  const but = /^(.+?) (?:and |but )?not (?:the |my )?(.+?)(?: (?:one|file))?$/.exec(what); if (but) { const no = new RegExp(`\\b${but[2]!.replace(/[^\p{L}\p{N} ]/gu, '.')}\\b`, 'i'), files = x.files.filter((f) => !f.names.some((n) => no.test(n))); return files.length < x.files.length ? opening(but[1]!, { ...x, files }, sites) : null; }
   // "the file prices" can only be a file, and so can "prices in Excel": the one of that name that this program opens.
   const said = /^(?:the |my )?file (?:called |named |with the name )?(.+)$/.exec(what), via = /^(?:the |my )?(?:file )?(.+?) (?:in|with) (?:microsoft |ms )?(excel|word|notepad|powerpoint)$/.exec(what);
   if (said || via) { const kind = via && { excel: /\.(xlsx?|csv)$/i, word: /\.docx?$/i, notepad: /\.(txt|md)$/i, powerpoint: /\.pptx?$/i }[via[2] as 'excel'], p = pick((via ?? said)![1]!, x.files.filter((f) => (kind ? kind.test(f.path) : !/[\\/]$/.test(f.path)))); if (p.kind === 'one') return one([{ do: 'path', path: p.item.path }], 'open'); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.path).slice(0, 5) }; if (said) return null; }
@@ -113,7 +115,7 @@ function opening(what: string, x: Ctx, sites = true): Hit {
   const files = x.files.map((f): Row => ({ names: [...f.names, ...f.names.flatMap((n) => (/^(the|my|mera|meri|mere) \S/i.test(n) ? [n.replace(/^\S+ /, '')] : []))], // "my resume" is also "My Resume.pdf"
     act: { do: 'path', path: f.path } })).filter((f) => !f.names.some((n) => taken.has(n.toLowerCase())));
   const m = pick(what, [...uniq, ...apps, ...places, ...files]);
-  if (m.kind === 'none') { const short = what.replace(/ (app|application|website|site|window|file|folder)$/, ''); return short !== what ? opening(short, x, sites && !/ (window|file|folder)$/.test(what)) : null; }
+  if (m.kind === 'none') { const said = what.split(' ').filter((w) => !/^(?:the|my|of|from|for|in|file|folder|and|with|ka|ki|ke|wala|wali)$/.test(w)), all = said.length > 1 ? x.files.filter((f) => f.names.some((n) => { const l = clean(n).split(/[\s_.-]+/); return said.every((w) => l.includes(w)); })) : []; if (all.length === 1) return one([{ do: 'path', path: all[0]!.path }], 'open'); /* "the prices of last year": the only file that has all these words in its name */ const short = what.replace(/ (app|application|website|site|window|file|folder)$/, ''); return short !== what ? opening(short, x, sites && !/ (window|file|folder)$/.test(what)) : null; }
   if (m.kind === 'many') return { kind: 'which', choices: [...new Set(m.items.map((i) => i.names[0]!))].slice(0, 5) };
   return m.item.hit ?? one([m.item.act!], 'open');
 }
@@ -229,12 +231,13 @@ function single(t: string, raw: string, x: Ctx): Hit {
 /** Word and Excel sentences that name the document work. The screen job finds controls by AutomationId and reads the value back. */
 function officeWords(t: string, raw: string, x: Ctx): Hit {
   const front = x.open.find((w) => !w.mine), wordOn = !!front && /^(winword|word)(\.exe)?$/i.test(front.app), excelOn = !!front && /^excel(\.exe)?$/i.test(front.app);
+  if (excelOn || /\bexcel\b/.test(t)) { const whole = (s: string): string => s.replace(/(^|\b(?:in|into|to|cell) )([a-z]) (\d{1,4})(?=$| (?:in|of|on) (?:microsoft )?excel$| (?:me|mein|main) )/i, '$1$2$3'); t = whole(t); raw = whole(raw.trim().replace(/[.!]+$/, '')); } // "in a 1" is how A1 is heard now and then
   let m!: RegExpExecArray; const R = (re: RegExp): boolean => { const k = re.exec(t); if (k) m = k; return !!k; };
   if (R(/^(?:in |into )?(?:microsoft )?word[,:]? (?:type|write) (.+)$/) || R(/^(?:type|write) (.+) (?:in|into) (?:microsoft )?word$/) || (wordOn && R(/^(?:type|write) (.+) (?:in|into) (?:the |this )?(?:document|word)$/))) {
     const text = asSaid(raw, m[1]!); return text ? one([{ do: 'office', app: 'word', act: 'type', text }], 'office') : null; }
   if (excelOn && (R(SUM_AT) || R(SUM_HI))) return one([{ do: 'work', what: 'sum', at: (m[1] ?? m[2])!.toUpperCase() }], 'office');
   if (R(/^(?:put|type|write|enter) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6}) (?:in|of|on) (?:microsoft )?excel$/) || (excelOn && R(/^(?:put|type|write|enter) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:put|type|write) (.+) (?:in|into) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)) {
-    if (TWO_CELLS.test(m[1]!)) return null; const text = asSaid(raw, m[1]!), cell = m[2]!.toUpperCase(); return text ? one([{ do: 'office', app: 'excel', act: 'cell', cell, text }], 'office') : null; }
+    if (TWO_CELLS.test(m[1]!)) return null; const text = asSaid(raw, m[1]!.replace(/^(?:like|about|maybe) (?=[-+\d.,]+$)/, '')), cell = m[2]!.toUpperCase(); return text ? one([{ do: 'office', app: 'excel', act: 'cell', cell, text }], 'office') : null; }
   if ((excelOn || /\bexcel\b/.test(t)) && R(PUT_HI)) { if (TWO_CELLS.test(m[3]!)) return null; const text = asSaid(raw, m[3]!); return text ? one([{ do: 'office', app: 'excel', act: 'cell', cell: m[2]!.toUpperCase(), text }], 'office') : null; }
   if ((excelOn || /\bexcel\b/.test(t)) && (R(/^(?:go to|select|jump to) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})(?: (?:in|on) (?:microsoft )?excel)?$/) || R(/^(?:in |into )?(?:microsoft )?excel[,:]? (?:go to|select) (?:cell )?([a-z]{1,3}[1-9]\d{0,6})$/)))
     return one([{ do: 'office', app: 'excel', act: 'goto', cell: m[1]!.toUpperCase() }], 'office');
@@ -248,11 +251,11 @@ function officeWords(t: string, raw: string, x: Ctx): Hit {
 /** A name in this order has swallowed the next one. On its own here, so that a sentence Jarvis teaches itself does not touch it. */
 const cutShort = (h: Hit): boolean => h?.kind === 'do' && swallowed(h.acts);
 /** The window that is in front once these steps are done, as far as words can tell: the next part of the same sentence is meant for it, not for what was in front when the sentence began. An entry without names is never picked by name. */
-const later = (acts: Act[], x: Ctx): Ctx => {
+export const later = (acts: Act[], x: Ctx): Ctx => {
   let open = x.open; const put = (app: string): void => { const w = open.find((o) => !o.mine && o.app.toLowerCase() === app); open = [w ?? { hwnd: '', app, names: [] }, ...open.filter((o) => o !== w)]; };
   for (const a of acts) {
     if (a.do === 'focus') { const w = open.find((o) => o.hwnd === a.windowId); if (w) open = [w, ...open.filter((o) => o !== w)]; } else if (a.do === 'front') put(a.app.toLowerCase());
-    else if (a.do === 'app') put(`${Object.keys(EXE).find((k) => EXE[k]!.some((n) => appNames(a.name).includes(n))) ?? 'unknown'}.exe`); else if (a.do === 'folder') put('explorer.exe'); else if (a.do === 'path') put('unknown.exe');
+    else if (a.do === 'app') put(`${Object.keys(EXE).find((k) => EXE[k]!.some((n) => appNames(a.name).includes(n))) ?? 'unknown'}.exe`); else if (a.do === 'folder') put('explorer.exe'); else if (a.do === 'path') put(/\.(?:xls[xm]?|csv)$/i.test(a.path) ? 'excel.exe' : /\.docx?$/i.test(a.path) ? 'winword.exe' : 'unknown.exe');
     else if (a.do === 'use' && a.recipe.startsWith('settings.')) put('systemsettings.exe'); else if (['site', 'play', 'playHere', 'open', 'use'].includes(a.do)) put(open.find((o) => !o.mine && BROWSERS.test(o.app))?.app.toLowerCase() ?? 'chrome.exe');
   }
   return open === x.open ? x : { ...x, open };

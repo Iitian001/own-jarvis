@@ -111,6 +111,8 @@ export interface FastLaneService {
   tryHandle(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult>;
   /** Words so far while the owner is still speaking: prepare, never act. */
   preview?(partial: string): void;
+  /** Is this a complete order that a rule knows? 'now': it only brings something to the front, so the voice may begin at the first short quiet. 'soon': the voice waits for a full second of quiet, and no longer than that when the melody sounds as if more were coming. */
+  whole?(text: string): 'now' | 'soon' | undefined;
   /** An order that comes while another one of this chat is still at work on the screen. 'now': it needs neither mouse nor window and runs beside it. 'after': it is done when the other one is through. Undefined: it takes the place of the other one, as "stop", "no" and a question do. */
   goesOn?(text: string, conversationId: string): 'now' | 'after' | undefined;
   /** Is an order of this chat at work on the screen now? */
