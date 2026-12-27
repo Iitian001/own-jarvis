@@ -7,14 +7,15 @@ import type { Control, Look } from '../../shared/index.ts';
 import { isOwnPage } from '../screen/desktop.ts';
 import { Replan } from '../screen/types.ts';
 import type { Act, Ctx, Hit } from './grammar.ts';
-import { pairs } from './sheets.ts';
+import { pasted } from './paste.ts';
+import { borrowed, pairs } from './sheets.ts';
 import { asSaid } from './text.ts';
 import { Unsure } from './web.ts';
-import type { Bench } from './works.ts';
+import { LOOK, looksOf, type Bench, type Looks } from './works.ts';
 
 export type SlideField = 'title' | 'subtitle' | 'points';
 export type SlideAct = /** words into a field of the slide in front */ { do: 'work'; what: 'words'; where: SlideField; lines: string[] } | /** a new slide after this one */ { do: 'work'; what: 'leaf'; title?: string; points?: string[] }
-  | { do: 'work'; what: 'turn'; to: 'next' | 'back' | 'first' | 'last' | number } | /** the show on the full screen */ { do: 'work'; what: 'show'; how: 'start' | 'here' | 'end' } | /** a picture of the owner on the slide: the newest, or the one of this name */ { do: 'work'; what: 'picture'; name?: string } | /** a real table on the slide */ { do: 'work'; what: 'plate'; rows: string[][] } | /** a second one of the slide in front */ { do: 'work'; what: 'twin' };
+  | { do: 'work'; what: 'turn'; to: 'next' | 'back' | 'first' | 'last' | number } | /** the show on the full screen */ { do: 'work'; what: 'show'; how: 'start' | 'here' | 'end' } | /** a picture of the owner on the slide: the newest, or the one of this name */ { do: 'work'; what: 'picture'; name?: string } | /** a real table on the slide */ { do: 'work'; what: 'plate'; /** without: the table that was just read in Excel */ rows?: string[][] } | /** how a text of the slide looks */ ({ do: 'work'; what: 'style'; where: SlideField } & Looks) | /** a second one of the slide in front */ { do: 'work'; what: 'twin' };
 
 const DO = '(?:karo|karna|kar do|kardo|kar de|kar dena)', BIN = '(?:banao|bana do|banana)', NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, ek: 1, do: 2, teen: 3, char: 4, paanch: 5 }, N = `(\\d{1,2}|${Object.keys(NUM).join('|')})`, count = (s: string): number => NUM[s] ?? +s;
 const MORE = /\b(?:and|then|aur|phir) (?:then |please )?(?:send|mail|email|e-mail|message|whatsapp|post|share|upload|save|delete|remove|open|close|print|insert|start|run|play|show|copy|duplicate|move|go|export|bhejo|bhej do|kholo|hatao|save karo)\b/;
@@ -33,6 +34,7 @@ export function slides(t: string, raw: string, x: Ctx): Hit | undefined {
   if (R(`${NEW} (?:called|named|titled|with the title|about) (.+?) ${WITH}`)) { const p = points(asSaid(raw, m[3]!), m[2] ? count(m[2]) : undefined); return p && hit({ do: 'work', what: 'leaf', title: own(m[1]!), points: p }); }
   if (R(`${NEW} (?:called|named|titled|with the title|about) (.+)`) || R(`(?:ek )?(?:naya|nayi|new) slide ${BIN} (.+?) (?:naam se|naam ka|naam)`)) return m[1]!.length < 80 ? hit({ do: 'work', what: 'leaf', title: own(m[1]!) }) : undefined;
   if (R(`(?:write|add|put|type) (?:the |these )?(?:${N} )?(?:bullet )?(?:points?|bullets?)(?: |: ?)(.+)`)) { const p = points(asSaid(raw, m[2]!), m[1] ? count(m[1]) : undefined); return p && hit({ do: 'work', what: 'words', where: 'points', lines: p }); }
+  if (R(`(?:make|turn) (?:the )?(sub ?title|title|heading|points|bullets|text) (${LOOK}(?:(?:,| and|, and) ${LOOK})*)`) || R(`(sub ?title|title|heading|points)(?: ko)? (${LOOK}(?: aur ${LOOK})*) ${DO}`)) return hit({ do: 'work', what: 'style', where: /^sub/.test(m[1]!) ? 'subtitle' : /^(?:title|heading)/.test(m[1]!) ? 'title' : 'points', ...looksOf(m[2]!) });
   if (R('(?:write|make|set|put|type|change|add) (?:the |a )?(sub ?title|title|heading)(?: (?:of|on) (?:this|the) slide)?(?: (?:to|as))?(?: |: ?)(.+)') || R('(?:the )?(sub ?title|title|heading)(?: of (?:this|the) slide)? (?:is|should be) (.+)') || R(`(sub ?title|title|heading)(?: me| mein)? (.+?) (?:likho|likh do|rakho|${DO})`)) return /^(?:bold|bigger|larger|smaller|italic|underlined?|red|blue|green|yellow|black|white|orange|purple|pink|size \d|mota|bada|chhota)\b/.test(m[2]!) || m[2]!.length > 120 ? undefined : hit({ do: 'work', what: 'words', where: /^sub/.test(m[1]!) ? 'subtitle' : 'title', lines: [own(m[2]!)] });
   if (R('(?:(?:go to|show|open) )?(?:the )?(next|previous|last|first) slide') || R('go (back) (?:a|one) slide') || R(`(agli|pichhli|pichli|pehli|aakhri) slide(?: (?:pe jao|par jao|dikhao|kholo))?`)) return hit({ do: 'work', what: 'turn', to: /next|agli/.test(m[1]!) ? 'next' : /prev|back|pich/.test(m[1]!) ? 'back' : /first|pehli/.test(m[1]!) ? 'first' : 'last' }, 'key');
   if (R(`(?:go to |show |open )?slide (?:number )?${N}(?: (?:pe jao|par jao|dikhao|kholo))?`)) return hit({ do: 'work', what: 'turn', to: count(m[1]!) }, 'key');
@@ -56,8 +58,8 @@ export function at(l: Look): { n: number; of?: number } | undefined {
   const on = l.controls.filter((c) => /^(?:item|tab)\b.*\bselected\b/.test(c.role)).map((c) => /^slide (\d+)\b/i.exec(one(c.name))).filter(Boolean); return on.length === 1 ? { n: +on[0]![1]! } : undefined;
 }
 export class Slides {
-  private b: Bench; constructor(b: Bench) { this.b = b; }
-  async run(a: SlideAct): Promise<string> { switch (a.what) { case 'words': return this.write(a.where, a.lines); case 'leaf': return this.leaf(a.title, a.points); case 'turn': return this.turn(a.to); case 'show': return this.show(a.how); case 'twin': return this.twin(); case 'picture': return this.picture(a.name); case 'plate': return this.paste({ rows: a.rows }, /^table\b/i, 'table'); } }
+  private b: Bench; private looks: (a: Looks) => Promise<string>; constructor(b: Bench, looks: (a: Looks) => Promise<string>) { this.b = b; this.looks = looks; }
+  async run(a: SlideAct): Promise<string> { switch (a.what) { case 'words': return this.write(a.where, a.lines); case 'leaf': return this.leaf(a.title, a.points); case 'turn': return this.turn(a.to); case 'show': return this.show(a.how); case 'twin': return this.twin(); case 'picture': return this.picture(a.name); case 'style': { const l = await this.edits(), c = await this.enter(a.where, l); if (!one(c.value ?? '')) throw new Unsure('Nothing is written there yet.'); await this.key('ctrl+a'); const did = await this.looks(a); await this.out(await this.b.look()); return `Done. ${did}.`; } case 'plate': { const rows = a.rows ?? borrowed(); if (!rows) throw new Replan('I have no table to put there.'); return this.paste({ rows, colour: '1F4E9E' }, /^table\b/i, 'table'); } } }
   private key(k: string): Promise<unknown> { return this.b.step({ do: 'keys', chord: k }); }
   /** The window the show runs in fills the screen and has a class of its own. A typed order leaves Jarvis's own page in front: then the one behind it counts. */
   private async running(): Promise<boolean> { const w = await this.b.control.desktop.windows(), top = w.windows.find((x) => x.hwnd === w.front), on = top && isOwnPage(top) ? w.windows.find((x) => !x.min && !isOwnPage(x)) : top; return !!on && /^screenclass$/i.test(on.class); }
@@ -85,9 +87,9 @@ export class Slides {
     if (!files.length) throw new Unsure(name ? `I find no picture called ${name}.` : 'I find no picture in your folders.'); if (!pick) throw new Unsure(`I find ${files.length} pictures with that name. Say the whole name of one.`); return this.paste({ picture: pick }, /^(?:picture|image|graphic|photo)\b/i, 'picture');
   }
   /** One key instead of a walk through the ribbon and the window for files, whose names differ from version to version. What comes onto the slide is counted before and after. */
-  private async paste(what: { picture: string } | { rows: string[][] }, is: RegExp, name: string): Promise<string> {
-    const many = (l: Look): number => l.controls.filter((c) => is.test(one(c.name)) && !/^(?:button|menuitem|tab|splitbutton|menu|combo)\b/.test(c.role) || (/^image\b/.test(c.role) && name === 'picture')).length, l = await this.out(await this.edits()), was = many(l), r = await this.b.tool('copy_to_paste', what); if (!r.ok) throw new Unsure(`I cannot copy the ${name}, so nothing was changed.`);
-    await this.key('ctrl+v'); if (!(await this.b.when((l) => many(l) > was, 4000))) throw new Unsure(`I pasted the ${name}, but I cannot see it on the slide. Please have a look.`); return 'Done.';
+  private async paste(what: { picture: string } | { rows: string[][]; colour?: string }, is: RegExp, name: string): Promise<string> {
+    const many = (l: Look): number => l.controls.filter((c) => is.test(one(c.name)) && !/^(?:button|menuitem|tab|splitbutton|menu|combo)\b/.test(c.role) || (/^image\b/.test(c.role) && name === 'picture')).length, l = await this.out(await this.edits()), was = many(l);
+    if (!(await pasted(this.b, what, `I cannot copy the ${name}, so nothing was changed.`, () => this.b.when((l) => many(l) > was, 4000)))) throw new Unsure(`I pasted the ${name}, but I cannot see it on the slide. Please have a look.`); return 'Done.';
   }
   private async turn(to: Extract<SlideAct, { what: 'turn' }>['to']): Promise<string> {
     if (await this.running()) { if (to !== 'next' && to !== 'back') { await this.key(to === 'first' ? 'home' : 'end'); return 'Done.'; } await this.key(to === 'next' ? 'pagedown' : 'pageup'); return 'Done.'; }

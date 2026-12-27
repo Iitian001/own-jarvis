@@ -35,12 +35,15 @@ namespace JarvisOs {
   public static class Keys {
     [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
     [DllImport("user32.dll")] public static extern bool LockWorkStation();
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     public static void Press(byte k) { keybd_event(k, 0, 1, UIntPtr.Zero); keybd_event(k, 0, 3, UIntPtr.Zero); }
   }
 }
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Runtime.WindowsRuntime
 $asTask = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+# Out of the clipboard history and the cloud (a format Windows knows for that): it is only there for one paste.
+function ClipOut($d) { $d.SetData('ExcludeClipboardContentFromMonitorProcessing', (New-Object System.IO.MemoryStream (,[byte[]](1)))); [System.Windows.Forms.Clipboard]::SetDataObject($d, $true, 5, 60) }
 function Await($op, $type) { AwaitFor $op $type 4000 }
 function AwaitFor($op, $type, $ms) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); if (-not $t.Wait($ms)) { throw 'Windows did not answer in time.' }; $t.Result }
 function MediaSession {
@@ -111,13 +114,20 @@ $todo = @{
     if ([System.Windows.Forms.Clipboard]::ContainsImage()) { return @{ kind = 'picture' } }
     @{ kind = 'empty' } }
   'clip.set'     = { param($a) if ($a.text) { [System.Windows.Forms.Clipboard]::SetText($a.text) } else { [System.Windows.Forms.Clipboard]::Clear() }; @{} }
+  # NOT YET RUN ON WINDOWS. What the owner had copied is kept here, in this process only, and put back by clip.back. It is never sent on or written down.
   'clip.rich'    = { param($a)
+    if (-not ($script:kept -and $script:mine -eq [JarvisOs.Keys]::GetClipboardSequenceNumber())) {
+      $old = [System.Windows.Forms.Clipboard]::GetDataObject(); $script:kept = New-Object System.Windows.Forms.DataObject
+      if ($old) { foreach ($f in 'UnicodeText', 'Rich Text Format', 'HTML Format', 'Csv', 'FileDrop', 'Bitmap') { if ($old.GetDataPresent($f)) { $v = $old.GetData($f); if ($null -ne $v) { $script:kept.SetData($f, $v) } } } } }
     $d = New-Object System.Windows.Forms.DataObject
     if ($a.picture) { $f = [System.Drawing.Image]::FromFile($a.picture); try { $d.SetImage((New-Object System.Drawing.Bitmap $f)) } finally { $f.Dispose() } }
     if ($a.rtf) { $d.SetData([System.Windows.Forms.DataFormats]::Rtf, $a.rtf) }
     if ($a.html) { $d.SetData([System.Windows.Forms.DataFormats]::Html, $a.html) }
     if ($a.text) { $d.SetText($a.text) }
-    [System.Windows.Forms.Clipboard]::SetDataObject($d, $true); @{} }
+    ClipOut $d; $script:mine = [JarvisOs.Keys]::GetClipboardSequenceNumber(); @{} }
+  'clip.back'    = { param($a)
+    $k = $script:kept; $script:kept = $null; if (-not $k -or $script:mine -ne [JarvisOs.Keys]::GetClipboardSequenceNumber()) { return @{ back = $false } } # the owner copied something new meanwhile: that stays
+    if (@($k.GetFormats($false)).Count) { ClipOut $k } else { [System.Windows.Forms.Clipboard]::Clear() }; @{ back = $true } }
   'toast'        = { param($a)
     [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
     $x = New-Object Windows.Data.Xml.Dom.XmlDocument

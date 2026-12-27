@@ -436,6 +436,8 @@ export class ScreenControl {
     else if (k !== undefined ? UNMARKS.test(k) : s.do === 'type' || (s.do === 'press' && s.button !== 'right')) { this.marked.delete(`${w} ${f.id}`); if (f.editable) this.marked.delete(`${w} `); }
   }
   private sel(f: Found): boolean { const w = f.ticket.windowId; return !!w && (this.marked.has(`${w} ${f.id}`) || this.marked.has(`${w} `)); }
+  /** The owner's setting for fewer questions: then an own order may use a key where it would otherwise press a button to be spared a question. */
+  get few(): boolean { return this.x.settings.get().asks.few; }
   /** One step, start to finish. Every caller (grammar, plan, macro, model tool) comes through here. */
   async act(s: Step, lane: Lane, who: Who): Promise<Found> {
     const t0 = performance.now(), d = this.driver(lane), signal = who.signal, run = who.run; s = structuredClone(s);

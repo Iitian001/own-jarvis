@@ -19,7 +19,7 @@ test('orders for slides, in English and Hinglish, and only with PowerPoint in fr
   assert.equal(acts('make a new slide with two points: bed and breakfast, taxi'), 'leaf,points:["Bed and breakfast","Taxi"]'); assert.equal(acts('make a new slide with five points: rent and food'), 'model', 'another number than was said');
   for (const s of ['new slide', 'make a new slide', 'nayi slide banao']) assert.equal(acts(s), 'leaf', s); assert.equal(acts('ek nayi slide banao Kharcha naam se'), 'leaf,title:Kharcha');
   for (const s of ['write the title Our trip to Goa', 'title is Our trip to Goa', 'title me Our trip to Goa likho']) assert.equal(acts(s), 'words,where:title,lines:["Our trip to Goa"]', s); assert.equal(acts('make the subtitle June 2027'), 'words,where:subtitle,lines:["June 2027"]');
-  assert.equal(acts('write three points: sun, sea and sand'), 'words,where:points,lines:["Sun","Sea","Sand"]'); assert.equal(acts('make the title bold'), 'model');
+  assert.equal(acts('write three points: sun, sea and sand'), 'words,where:points,lines:["Sun","Sea","Sand"]'); assert.equal(acts('make the title bold and bigger'), 'style,where:title,bold:true,size:more'); assert.equal(acts('make the points italic'), 'style,where:points,italic:true'); assert.equal(acts('title bold karo'), 'style,where:title,bold:true');
   assert.equal(acts('next slide'), 'turn,to:next'); assert.equal(acts('go to slide 3'), 'turn,to:3'); assert.equal(acts('go to the last slide'), 'turn,to:last'); assert.equal(acts('pichhli slide'), 'turn,to:back'); assert.equal(acts('copy this slide'), 'twin');
   assert.equal(acts('start the slide show'), 'show,how:start'); assert.equal(acts('start the slideshow from here'), 'show,how:here'); assert.equal(acts('end the show'), 'show,how:end'); assert.equal(acts('slide show shuru karo'), 'show,how:start');
   for (const s of ['make a new slide called Costs', 'next slide', 'start the slide show']) assert.doesNotMatch(acts(s, pad), /leaf|turn|show/, s); for (const s of ['make a new slide called Costs and send it to Ravi', 'write the title Costs and delete the old one']) assert.doesNotMatch(acts(s), /send|delete/, s); assert.equal(acts('make a new slide called Sun and sea'), 'leaf,title:Sun and sea');
@@ -29,9 +29,15 @@ test('a picture and a table on a slide: what is meant', () => {
   for (const s of ['insert the newest picture', 'put the latest photo on this slide', 'nayi photo lagao']) assert.equal(acts(s), 'picture', s); for (const s of ['insert the picture beach', 'put the beach picture on this slide', 'add the photo called beach here', 'beach wali photo lagao']) assert.equal(acts(s), 'picture,name:beach', s);
   assert.equal(acts('make a table: rent 12000, food 8000'), 'plate,rows:[["Item","Amount"],["Rent","12000"],["Food","8000"]]'); assert.equal(acts('add a table with name and price: tea 40, bread 25 on this slide'), 'plate,rows:[["Name","Price"],["Tea","40"],["Bread","25"]]'); assert.equal(acts('insert it picture'), 'model'); assert.doesNotMatch(acts('insert the newest picture and send it to Ravi'), /^picture/);
 });
+test('the table of Excel goes onto the slide: read there, pasted here', async () => {
+  const both: Ctx = { ...ppt, open: [ppt.open[0]!, { hwnd: '9', app: 'excel.exe', names: windowNames('excel.exe', 'prices.xlsx - Excel') }] }; for (const s of ['put the table from Excel on this slide', 'copy the table into the presentation', 'excel ka table slide me daalo']) assert.equal(acts(s, both), 'windowId:9 | lend | windowId:7 | plate', s);
+  let k!: Deck; await on(false, (d) => { const c: Record<string, string> = { A1: 'Item', B1: 'Price', A2: 'Hotel', B2: '18500', A3: 'Food', B3: '9000', A4: 'Total', B4: '27500', A5: 'Average', B5: '13750', C6: '' }; d.win('excel.exe', 'prices.xlsx - Excel', Object.entries(c).map(([n, v]) => { const x = d.btn(n, undefined, 'item', 0); x.value = v; x.aid = n; return x; }), { class: 'XLMAIN' }); k = deck(d); }, async (r) => {
+    const a = await r.say('put the table from Excel on this slide'); assert.ok(a.ok, a.say); assert.deepEqual(JSON.parse(k.put[0]!), [['Item', 'Price'], ['Hotel', '18500'], ['Food', '9000'], ['Total', '27500'], ['Average', '13750']]); assert.deepEqual(r.asked, []);
+  });
+});
 test('the table for the clipboard: every sign keeps its meaning, and Windows finds the piece', () => {
   const r = rtfTable([['Name', 'Price'], ['a\\b {c} ₹ 😀', '4'], ['Tea']]); assert.match(r, /a\\\\b \\\{c\\\} \\u8377\? \\u-10179\?\\u-8704\?/); assert.equal(r.match(/\\cell(?!x)/g)!.length, 6); assert.equal(r.match(/\\row/g)!.length, 3);
-  const h = Buffer.from(htmlTable([['A₹', 'B'], ['<b>', '&']])), n = (k: string): number => Number(new RegExp(`${k}:(\\d+)`).exec(h.toString())![1]); assert.equal(h.subarray(n('StartFragment'), n('EndFragment')).toString(), '<table><tr><th>A₹</th><th>B</th></tr><tr><td>&lt;b&gt;</td><td>&amp;</td></tr></table>'); assert.equal(h.subarray(n('StartHTML'), n('StartHTML') + 6).toString(), '<html>'); assert.equal(n('EndHTML'), h.length);
+  const h = Buffer.from(htmlTable([['A₹', 'B'], ['<b>', '&']])), n = (k: string): number => Number(new RegExp(`${k}:(\\d+)`).exec(h.toString())![1]); assert.equal(h.subarray(n('StartFragment'), n('EndFragment')).toString(), '<table><tr><th>A₹</th><th>B</th></tr><tr><td>&lt;b&gt;</td><td>&amp;</td></tr></table>'); assert.equal(h.subarray(n('StartHTML'), n('StartHTML') + 6).toString(), '<html>'); assert.equal(n('EndHTML'), h.length); assert.match(rtfTable([['A'], ['B']], '1F4E9E'), /\\red31\\green78\\blue158;.*\\clcbpat1\\cellx/); assert.match(htmlTable([['A'], ['B']], '1F4E9E'), /bgcolor="#1F4E9E"/);
 });
 
 type Slide = { title: string; body: string };
@@ -58,8 +64,8 @@ async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk
   const d = new FakeDesk(); let ctx!: ModuleContext; const app = await (careful ? carefulApp : testApp)([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
-    const tool = (name: string, run: (a: { name?: string; picture?: string; rows?: string[][] }) => unknown): unknown => ctx.tools.register(defineTool({ name, title: name, description: 'test', input: z.object({ type: z.string().optional(), max: z.number().optional(), name: z.string().optional(), picture: z.string().optional(), rows: z.array(z.array(z.string())).optional() }), risk: 0, kind: 'read', reversible: true, preview: () => '', run: (a) => Promise.resolve(run(a)) }));
-    tool('find_files', (a) => { const l = PICS.filter((x) => !a.name || x.includes(a.name)); return l.length ? { files: l.map((path) => ({ path })) } : 'Nothing found in Pictures.'; }); tool('copy_to_paste', (a) => { d.clip = a.picture ? `picture ${a.picture}` : JSON.stringify(a.rows); return 'Copied.'; });
+    const tool = (name: string, run: (a: { name?: string; picture?: string; rows?: string[][] }) => unknown): unknown => ctx.tools.register(defineTool({ name, title: name, description: 'test', input: z.object({ type: z.string().optional(), max: z.number().optional(), name: z.string().optional(), picture: z.string().optional(), rows: z.array(z.array(z.string())).optional(), colour: z.string().optional() }), risk: 0, kind: 'read', reversible: true, preview: () => '', run: (a) => Promise.resolve(run(a)) }));
+    tool('find_files', (a) => { const l = PICS.filter((x) => !a.name || x.includes(a.name)); return l.length ? { files: l.map((path) => ({ path })) } : 'Nothing found in Pictures.'; }); let kept = ''; tool('clipboard_back', () => { d.clip = kept; return 'Done.'; }); tool('copy_to_paste', (a) => { kept = d.clip; d.clip = a.picture ? `picture ${a.picture}` : JSON.stringify(a.rows); return 'Copied.'; });
     await f({ d, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
   } finally { asks.off(); await app.close(); }
 }
@@ -92,9 +98,16 @@ test("typed on Jarvis's own page while the show runs: the show goes on, and ends
 });
 test('pictures and a table go onto the slide with one key each, also when the cursor stood in a text; two pictures of one name are asked about', async () => {
   let k!: Deck; await on(false, (d) => { k = deck(d); }, async (r) => {
+    r.d.clip = 'what the owner copied';
     for (const s of ['write the title Our trip', 'insert the newest picture', 'insert the picture boat', 'make a table: rent 12000, food 8000']) { const a = await r.say(s); assert.ok(a.ok, `${s}: ${a.say}`); }
     assert.deepEqual(k.put, [`picture ${PICS[0]!}`, `picture ${PICS[2]!}`, '[["Item","Amount"],["Rent","12000"],["Food","8000"]]']); assert.equal(k.s[0]!.title, 'Our trip'); assert.deepEqual(r.asked, []);
-    const no = await r.say('insert the picture mountain'); assert.ok(!no.ok); assert.match(no.say, /no picture called mountain/); const two = await r.say('insert the picture bea'); assert.ok(!two.ok); assert.match(two.say, /2 pictures/); assert.equal(k.put.length, 3);
+    const no = await r.say('insert the picture mountain'); assert.ok(!no.ok); assert.match(no.say, /no picture called mountain/); const two = await r.say('insert the picture bea'); assert.ok(!two.ok); assert.match(two.say, /2 pictures/); assert.equal(k.put.length, 3); assert.equal(r.d.clip, 'what the owner copied', 'the clipboard is as it was');
   });
-  await on(false, (d) => { k = deck(d, { deaf: true }); }, async (r) => { const a = await r.say('insert the newest picture'); assert.ok(!a.ok); assert.match(a.say, /cannot see it on the slide/); });
+  await on(false, (d) => { k = deck(d, { deaf: true }); }, async (r) => { r.d.clip = 'mine'; const a = await r.say('insert the newest picture'); assert.ok(!a.ok); assert.match(a.say, /cannot see it on the slide/); assert.equal(r.d.clip, 'mine', 'also when it went wrong'); });
+});
+test('bold and bigger for the title: the words are marked first, the button tells, and an empty field is not touched', async () => {
+  let k!: Deck, size!: Ctl; const seen: boolean[] = []; await on(false, (d) => { k = deck(d); const w = d.front!, b = d.btn('Bold', () => { seen.push(!!w.all); b.state = b.state === 'on' ? 'off' : 'on'; }); b.aid = 'Bold'; b.state = 'off'; size = d.edit('Font Size', '44'); size.aid = 'FontSize'; size.role = 'combo'; w.ctl.push(b, size); }, async (r) => {
+    const no = await r.say('make the title bold'); assert.ok(!no.ok); assert.match(no.say, /Nothing is written/); for (const s of ['write the title Our trip', 'make the title bold and bigger']) { const a = await r.say(s); assert.ok(a.ok, `${s}: ${a.say} [${r.asked.join()}]`); }
+    assert.deepEqual(seen, [true]); assert.equal(size.value, '70'); assert.equal(k.s[0]!.title, 'Our trip'); assert.deepEqual(r.asked, []);
+  });
 });

@@ -4,19 +4,22 @@
  * What the cells say is data: it only decides where to click and is compared afterwards. The one thing carried out of a cell is a figure, never words.
  */
 import type { Control, Look } from '../../shared/index.ts';
-import { cell, cellEdit, formulaBar, nameBox, ribbon } from '../screen/office.ts';
+import { cell, cellEdit, formulaBar, nameBox, ribbon, wordDoc } from '../screen/office.ts';
 import { Replan, sleep } from '../screen/types.ts';
 import type { Act, Ctx, Hit } from './grammar.ts';
 import { asSaid } from './text.ts';
+import { pasted } from './paste.ts';
 import { Unsure } from './web.ts';
 import type { Bench } from './works.ts';
 
 type Stat = 'total' | 'average' | 'largest' | 'smallest';
 export type SheetAct = /** a new table into an empty sheet, all its cells at once */ { do: 'work'; what: 'grid'; head: [string, string]; rows: [string, string][] } | /** several figures under the table */ { do: 'work'; what: 'stats'; of: Stat[] } | /** the rows of the table in front, by the column with this name */ { do: 'work'; what: 'order'; by: string; down?: true } | /** a total under the table */ { do: 'work'; what: 'sum'; of?: string } | /** a chart of the table */ { do: 'work'; what: 'graph'; of?: string }
-  | /** reads the total of the table in front */ { do: 'work'; what: 'lift' } | /** writes the figure that was just read at the end of the letter in front */ { do: 'work'; what: 'drop'; bold?: true };
+  | /** reads the whole table in front, for the slide that comes to the front next */ { do: 'work'; what: 'lend' } | /** the names over the columns in bold on a colour */ { do: 'work'; what: 'crown'; colour: string } | /** reads the total of the table in front */ { do: 'work'; what: 'lift' } | /** writes the figure that was just read at the end of the letter in front */ { do: 'work'; what: 'drop'; bold?: true };
 
-const DO = '(?:karo|karna|kar do|kardo|kar de|kar dena)', IT = '(?:it|this|that|them|(?:the |this |my )?(?:table|list|sheet|rows|data))', AS = '(?:(ascending|smallest first|lowest first|cheapest first|a to z)|(descending|largest first|biggest first|highest first|most expensive first|z to a))';
-export const FIGURE = /^[₹$€£]?\s?-?\d[\d,]*(?:\.\d+)?$/;
+const DO = '(?:karo|karna|kar do|kardo|kar de|kar dena)', IT = '(?:it|this|that|them|(?:the |this |my )?(?:table|list|sheet|rows|data))', AS = '(?:(ascending|(?:the )?smallest first|lowest first|cheapest first|a to z)|(descending|(?:the )?(?:largest|biggest|highest) first|most expensive first|z to a))';
+/** Dark enough for white letters. */
+export const HUES: Record<string, string> = { blue: '1F4E9E', green: '1E7B3A', red: 'B3261E', orange: 'C55A11', purple: '6B3FA0', black: '222222', grey: '555555', gray: '555555' };
+const FIGURE = /^[₹$€£]?\s?-?\d[\d,]*(?:\.\d+)?$/;
 const num = (s: string): number => (FIGURE.test(s.trim()) ? parseFloat(s.replace(/[^\d.-]/g, '')) : NaN), flat = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), TOTAL = /^(?:grand |sub ?)?(?:total|sum)\b/i, FOOT = /^(?:(?:grand |sub ?)?(?:total|sum)|average|mean|largest|biggest|highest|maximum|max|smallest|lowest|minimum|min)$/i;
 const STAT: Record<Stat, [RegExp, string]> = { total: [/^(?:total|sum)$/, 'SUM'], average: [/^(?:average|mean|ausat)$/, 'AVERAGE'], largest: [/^(?:largest|biggest|highest|maximum|max|sabse bada)(?: (?:one|number|value|amount|price))?$/, 'MAX'], smallest: [/^(?:smallest|lowest|minimum|min|sabse chhota)(?: (?:one|number|value|amount|price))?$/, 'MIN'] };
 
@@ -43,8 +46,12 @@ export function tables(t: string, raw: string, x: Ctx): Hit | undefined {
     if (R('(?:add(?: up)?|write|put|show|calculate|work out) (?:the |a )?(?:total|sum)(?: (?:of|for) (?:the |all the )?(.+?))?(?: (?:under|below) (?:it|the table|them))?') || R('(?:add|sum) up (?:the |all the )?(.+?)(?: column)?') || R(`(?:(?:iska|table ka|sab ka) )?total (?:nikalo|nikaalo|nikal do|nikaal do|jodo|likho|${DO})`)) { const of = m[1] && !/^(?:it|this|them|total|sum|table|everything|all)$/.test(m[1]) ? said(m[1]) : undefined; return m[1] && /\b[a-z]{1,2}\d/.test(m[1]) ? undefined : hit([{ do: 'work', what: 'sum', ...(of ? { of } : {}) }]); }
     if (R(`(?:make|create|insert|draw|add|show)(?: me)? (?:a |the )?(?:chart|graph)(?: (?:of|from|with|for|out of) ${IT})?`) || R('(?:(?:iska|table ka|ek) )?(?:chart|graph) (?:banao|bana do|banana)')) return hit([{ do: 'work', what: 'graph' }]);
   }
+  if (excel || exe(open[0]) === 'powerpnt') {
+    const from = win('excel'), to = win('powerpnt'); if (R('(?:copy|put|insert|bring|add|paste) (?:the |my )?(?:whole )?(?:excel )?(?:table|numbers|prices|costs)(?: from (?:the )?excel)?(?: (?:on|onto|in|into|to) (?:the |this |my )?(?:slide|presentation|powerpoint|deck))?') || R('excel (?:ka |ki |wali )?table (?:slide|powerpoint|presentation) (?:me|mein|pe|par) (?:da?alo|daal do|lagao|laga do)')) return from && to ? hit([{ do: 'focus', windowId: from }, { do: 'work', what: 'lend' }, { do: 'focus', windowId: to }, { do: 'work', what: 'plate' }], 'paste') : undefined;
+  }
   if (excel || exe(open[0]) === 'winword') {
     const from = win('excel'), to = win('winword');
+    if (R(`(?:make|colou?r|paint|fill) (?:the |its |my )?(?:headers?|heading|header row|top row|first row|headings|column names)(?: row)?(?: in)? (?:bold and )?(${Object.keys(HUES).join('|')})(?: and bold)?`) || R(`(?:header|heading|pehli line)(?: ko)? (${Object.keys(HUES).join('|')}) ${DO}`)) return hit([{ do: 'work', what: 'crown', colour: m[1]! }]);
     if (R('(?:copy|put|write|bring) the (?:total|sum) (?:from (?:the )?(?:excel|table) )?(?:in|into|to) (?:the |my )?(?:letter|word|document)(?: in word)?(?: and (?:then )?(?:make it|in) (bold))?') || R(`total (?:ko )?(?:copy (?:karke|kar ke) )?(?:letter|word) (?:me|mein|main) (?:da?alo|daal do|likho|paste ${DO}|copy ${DO})(?: aur (?:use |ise |isko )?(bold) ${DO})?`)) return from && to ? hit([{ do: 'focus', windowId: from }, { do: 'work', what: 'lift' }, { do: 'focus', windowId: to }, { do: 'work', what: 'drop', ...(m[1] ? { bold: true as const } : {}) }], 'paste') : undefined;
   }
   // Two documents, one new folder. Each is saved under its own kind, so the same name does not hit the other.
@@ -55,7 +62,7 @@ export function tables(t: string, raw: string, x: Ctx): Hit | undefined {
   return undefined;
 }
 
-export type Table = { /** column letters */ cols: string[]; head: number; first: number; last: number; /** the row of a total that stands under it already */ foot?: number; at(col: string, row: number): string };
+export type Table = { /** column letters */ cols: string[]; head: number; first: number; last: number; /** the row of a total that stands under it already */ foot?: number; /** the last row, with all figures under the table */ end: number; at(col: string, row: number): string };
 const col = (n: number): string => { let s = ''; for (let k = n; k; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + ((k - 1) % 26)) + s; return s; }, nr = (c: string): number => [...c].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
 /** The one table on the sheet, as far as the window shows it. Undefined when there is none, when there are two, or when it runs out of the window: then nothing about its end is known. */
 export function table(l: Look): Table | undefined {
@@ -66,7 +73,7 @@ export function table(l: Look): Table | undefined {
   if (end >= right || last >= low || all.some(([c, r]) => c < left || c > end || r > last)) return undefined;
   const end2 = last; while (last > top + 1 && cols.some((c) => FOOT.test(at(c, last)))) last--; const foot = last < end2 ? last + 1 : undefined; // a total, an average and the like stand under the table, they are no rows of it
   if (last <= top || cols.some((c) => !Number.isNaN(num(at(c, top))))) return undefined; // the first row must be names
-  return { cols, head: top, first: top + 1, last, ...(foot ? { foot } : {}), at };
+  return { cols, head: top, first: top + 1, last, end: end2, ...(foot ? { foot } : {}), at };
 }
 const rows = (t: Table): string[][] => Array.from({ length: t.last - t.first + 1 }, (_, i) => t.cols.map((c) => t.at(c, t.first + i))), figures = (t: Table): string[] => t.cols.filter((c) => rows(t).every((_, i) => !Number.isNaN(num(t.at(c, t.first + i)))));
 /** The column that was named: "price" for "Price (₹)". Never a guess between two. */
@@ -105,10 +112,12 @@ function inOrder(v: string[], down: boolean): boolean | undefined {
   return v.every((x) => /^[\p{L}\p{M} ]+$/u.test(x)) ? pairs((i) => v[i - 1]!.localeCompare(v[i]!, undefined, { sensitivity: 'base' })) : undefined;
 }
 type Goto = (a: string, all?: string, l?: Look) => Promise<Look>;
-let held: { value: string; at: number } | undefined;
+let held: { value: string; at: number } | undefined, lent: string[][] | undefined;
+/** The table that was just read, once. */
+export const borrowed = (): string[][] | undefined => { const l = lent; lent = undefined; return l; };
 export class Sheets {
   private b: Bench; private goto: Goto; constructor(b: Bench, goto: Goto) { this.b = b; this.goto = goto; }
-  async run(a: SheetAct): Promise<string> { switch (a.what) { case 'grid': return this.grid(a.head, a.rows); case 'stats': return this.stats(a.of); case 'order': return this.order(a.by, !!a.down); case 'sum': return this.sum(a.of); case 'graph': return this.graph(a.of); case 'lift': return this.lift(); case 'drop': return this.drop(!!a.bold); } }
+  async run(a: SheetAct): Promise<string> { switch (a.what) { case 'grid': return this.grid(a.head, a.rows); case 'stats': return this.stats(a.of); case 'order': return this.order(a.by, !!a.down); case 'sum': return this.sum(a.of); case 'graph': return this.graph(a.of); case 'lift': return this.lift(); case 'drop': return this.drop(!!a.bold); case 'lend': { const { t } = await this.see(await this.b.look()), all = [...Array(t.end - t.last)].map((_, i) => t.last + 1 + i); lent = [t.head, ...rows(t).map((_, i) => t.first + i), ...all].map((r) => t.cols.map((c) => t.at(c, r))); return 'Done.'; } case 'crown': return this.crown(a.colour); } }
   private async see(l?: Look): Promise<{ t: Table; l: Look }> { l ??= await sight(this.b); locked(l); let t = table(l); if (!t) { l = (await this.b.when((l) => !!table(l), 1500)) ?? l; t = table(l); } if (!t) throw new Replan('I do not see one whole table with names over its columns here.'); return { t, l }; }
   private pick(t: Table, of?: string): string { if (of) { const c = column(t, of); if (!figures(t).includes(c)) throw new Unsure(`Not every cell under "${of}" is a number.`); return c; } const l = figures(t); if (l.length !== 1) throw new Unsure(l.length ? 'More than one column has numbers. Tell me which one.' : 'I see no column of numbers in this table.'); return l[0]!; }
   /** One cell of the column, then the button: the program takes the whole table along and leaves its names on top. Whether every row stayed whole is compared afterwards; if not, it is all put back. */
@@ -139,18 +148,25 @@ export class Sheets {
     if (!end || wrong) throw new Unsure(Number.isNaN(got) ? `Not finished: ${into} shows no number.` : `Not finished: ${into} shows ${got}, and I make it ${want}.`); glanced(this.b, end); return `Done. The total is ${text(end, into) || got}.`;
   }
   /** Many cells with one paste, as a person does it. What was copied before is gone then: Jarvis does not read it, so it cannot bring it back. */
-  private async paste(block: string[][], at: string, l: Look): Promise<void> { await this.goto(at, undefined, l); const r = await this.b.tool('write_clipboard', { text: block.map((x) => x.join('\t')).join('\n') }); if (!r.ok) throw new Unsure('I cannot copy on this computer, so I wrote nothing.'); await this.b.step({ do: 'keys', chord: 'ctrl+v' }); }
+  private async paste<T>(cells: string[][], at: string, l: Look, seen: () => Promise<T>): Promise<T> { await this.goto(at, undefined, l); return pasted(this.b, { cells }, 'I cannot copy on this computer, so I wrote nothing.', seen); }
   private async grid(head: [string, string], list: [string, string][]): Promise<string> {
     const l = await sight(this.b); locked(l); if (l.controls.some((c) => /^[A-Z]{1,3}[1-9]\d*$/.test(aid(c)) && (c.value ?? '').trim())) throw new Unsure('Something stands in this sheet already. Open a new one, then I make the table there.');
-    await this.paste([head, ...list], 'A1', l); const end = await this.b.when((l) => list.every(([n, v], i) => (cell(l, `A${i + 2}`)?.value ?? '').trim().toLowerCase() === n.toLowerCase() && num(cell(l, `B${i + 2}`)?.value ?? '') === +v), 2500); if (!end) throw new Unsure('Not finished: the cells show something else than I wrote.'); glanced(this.b, end); return `Done. ${list.length} rows.`;
+    const end = await this.paste([head, ...list], 'A1', l, () => this.b.when((l) => list.every(([n, v], i) => (cell(l, `A${i + 2}`)?.value ?? '').trim().toLowerCase() === n.toLowerCase() && num(cell(l, `B${i + 2}`)?.value ?? '') === +v), 2500)); if (!end) throw new Unsure('Not finished: the cells show something else than I wrote.'); glanced(this.b, end); return `Done. ${list.length} rows.`;
+  }
+  /** The names are pasted over themselves with their looks: one key, and no walk through the palette of colours, whose names differ. A colour cannot be read back from Excel, so that is said. */
+  private async crown(colour: string): Promise<string> {
+    const { t, l } = await this.see(), names = t.cols.map((c) => t.at(c, t.head)), at = `${t.cols[0]!}${t.head}`; await this.goto(at, undefined, l); const same = (l: Look): boolean => t.cols.every((c, i) => (cell(l, `${c}${t.head}`)?.value ?? '').trim() === names[i]!.trim());
+    const end = await pasted(this.b, { rows: [names], colour: HUES[colour]! }, 'I cannot copy on this computer, so I changed nothing.', async () => { await this.b.pause(250); return this.b.when(same, 1500); }); if (!end) { await this.b.step({ do: 'keys', chord: 'ctrl+z' }); throw new Unsure('Not finished: the names over the columns changed, so I took it back.'); } glanced(this.b, end); return `Done. I cannot see colours in Excel, so please look if it is ${colour}.`;
   }
   private async stats(of: Stat[]): Promise<string> {
     const { t, l } = await this.see(), c = this.pick(t), before = t.cols[t.cols.indexOf(c) - 1], v = rows(t).map((r) => num(r[t.cols.indexOf(c)]!)), sum = v.reduce((a, b) => a + b, 0), want: Record<Stat, number> = { total: sum, average: sum / v.length, largest: Math.max(...v), smallest: Math.min(...v) }; if (t.foot) throw new Unsure('Figures stand under this table already.'); if (!before) throw new Unsure('There is no room for the names of the figures beside this column.');
-    await this.paste(of.map((k) => [k[0]!.toUpperCase() + k.slice(1), `=${STAT[k][1]}(${c}${t.first}:${c}${t.last})`]), `${before}${t.last + 1}`, l); const shown = (l: Look, i: number): string => cell(l, `${c}${t.last + 1 + i}`)?.value?.trim() ?? '';
-    const end = await this.b.when((l) => of.every((k, i) => { const s = shown(l, i), n = num(s), d = (s.split('.')[1] ?? '').length; return Math.abs(n - want[k]) <= 0.5 * 10 ** -d + 1e-9; }), 2500); if (!end) throw new Unsure('Not finished: the figures under the table are not what I make them.'); glanced(this.b, end); return `Done. ${of.map((k, i) => `${k[0]!.toUpperCase() + k.slice(1)} ${shown(end, i)}`).join(', ')}.`;
+    const shown = (l: Look, i: number): string => cell(l, `${c}${t.last + 1 + i}`)?.value?.trim() ?? '', end = await this.paste(of.map((k) => [k[0]!.toUpperCase() + k.slice(1), `=${STAT[k][1]}(${c}${t.first}:${c}${t.last})`]), `${before}${t.last + 1}`, l, () => this.b.when((l) => of.every((k, i) => { const s = shown(l, i), n = num(s), d = (s.split('.')[1] ?? '').length; return Math.abs(n - want[k]) <= 0.5 * 10 ** -d + 1e-9; }), 2500)); if (!end) throw new Unsure('Not finished: the figures under the table are not what I make them.'); glanced(this.b, end); return `Done. ${of.map((k, i) => `${k[0]!.toUpperCase() + k.slice(1)} ${shown(end, i)}`).join(', ')}.`;
   }
   private async graph(of?: string): Promise<string> { const { t, l } = await this.see(), c = this.pick(t, of), from = t.cols.find((x) => !figures(t).includes(x)) ?? c; const [a, z] = [from, c].sort((x, y) => nr(x) - nr(y)); return charted(this.b, await this.goto(`${a}${t.head}`, `${a}${t.head}:${z}${t.last}`, l)); }
-  private async lift(): Promise<string> { held = undefined; const { t } = await this.see(await this.b.look()), sums = t.foot ? t.cols.filter((c) => !Number.isNaN(num(t.at(c, t.foot!)))) : []; if (sums.length !== 1) throw new Unsure(t.foot ? (sums.length ? 'More than one total stands under this table.' : 'The total under this table shows no figure.') : 'I see no total under this table.'); const value = t.at(sums[0]!, t.foot!); held = { value, at: Date.now() }; return 'Done.'; }
+  private async lift(): Promise<string> {
+    held = undefined; const { t } = await this.see(await this.b.look()), under = Array.from({ length: t.end - t.last }, (_, i) => t.last + 1 + i).filter((r) => t.cols.some((c) => TOTAL.test(t.at(c, r)))), sums = under.length === 1 ? t.cols.filter((c) => !Number.isNaN(num(t.at(c, under[0]!)))) : []; // an average may stand there too
+    if (sums.length !== 1) throw new Unsure(!under.length ? 'I see no total under this table.' : under.length > 1 || sums.length ? 'More than one total stands under this table.' : 'The total under this table shows no figure.'); held = { value: t.at(sums[0]!, under[0]!), at: Date.now() }; return 'Done.';
+  }
   /** The button may take the cursor, also a moment after the press, and keep it. The letter must have it, and still have it a moment later, before the next key; if not, Esc gives it back, as in every ribbon. */
   private async back(): Promise<void> {
     const has = (l: Look): boolean => l.controls.some((c) => /^document\b/.test(c.role) && !!c.focused); let since = 0, esc = false;
@@ -158,8 +174,15 @@ export class Sheets {
   }
   /** The figure goes to the end of the letter. For bold it is written first and then exactly its own signs are marked, so it does not matter where the cursor goes after the button, and nothing else in the letter changes. */
   private async drop(bold: boolean): Promise<string> {
-    const v = held?.value; held = undefined; if (!v || !FIGURE.test(v)) throw new Replan('I have no figure to write.'); locked(await this.b.look()); await this.b.step({ do: 'keys', chord: 'ctrl+end' }); await this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ if (!bold) return `Done. ${v} is in the letter.`;
-    const button = (l: Look): Control | undefined => ribbon(l, 'Bold') ?? l.controls.find((c) => /^(button|checkbox)\b/.test(c.role) && /^(bold|fett|negrita|gras|grassetto|negrito|बोल्ड)$/i.test(one(c.name))), press = async (l: Look, want: boolean): Promise<Look | undefined> => { const c = button(l); if (!c) return undefined; if (on(c) !== want) await this.b.step({ do: 'press', at: { ref: c.ref } }).catch(still); return this.b.when((l) => on(button(l)) === want, 1000); };
+    const v = held?.value; held = undefined; if (!v || !FIGURE.test(v)) throw new Replan('I have no figure to write.'); const l = await this.b.look(); locked(l); const button = (l: Look): Control | undefined => ribbon(l, 'Bold') ?? l.controls.find((c) => /^(button|checkbox)\b/.test(c.role) && /^(bold|fett|negrita|gras|grassetto|negrito|बोल्ड)$/i.test(one(c.name)));
+    // "the whole trip costs." and then 78300: the figure belongs before the full stop, which the ear or the owner put there. Nothing is taken away.
+    const page = wordDoc(l), stop = /\p{L}\.\r?$/u.test((page && (await this.b.control.whole(page, 'desktop', this.b.signal, true))) ?? ''), b = button(l), key = (chord: string): Promise<unknown> => this.b.step({ do: 'keys', chord }), put = (): Promise<unknown> => this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ await key('ctrl+end'); if (stop) await key('left');
+    if (bold && this.b.control.few && b && /^bold$/i.test(one(b.name)) && !on(b)) { // in another language Ctrl+B means something else, so the button's own name decides
+      await key('ctrl+b'); await put(); const tells = /\b(?:on|off)\b/.test(b.role), dark = await this.b.when((l) => on(button(l)), tells ? 600 : 0); if (dark || !tells) await key('ctrl+b'); if (stop) await key('ctrl+end');
+      if (!dark) throw new Unsure(tells ? `${v} is in the letter, but it is not bold.` : `${v} is in the letter. Word does not tell me if it is bold, so please have a look.`); return `Done. ${v} is in the letter, in bold.`;
+    }
+    await put(); if (!bold) { if (stop) await key('ctrl+end'); return `Done. ${v} is in the letter.`; }
+    const press = async (l: Look, want: boolean): Promise<Look | undefined> => { const c = button(l); if (!c) return undefined; if (on(c) !== want) await this.b.step({ do: 'press', at: { ref: c.ref } }).catch(still); return this.b.when((l) => on(button(l)) === want, 1000); };
     for (let i = 0; i < [...v].length; i++) await this.b.step({ do: 'keys', chord: 'shift+left' }); const dark = await press(await this.b.look(), true); await this.back(); await this.b.step({ do: 'keys', chord: 'ctrl+end' }); /* nothing stays marked: the next word would take its place */
     if (!dark) throw new Unsure(`${v} is in the letter, but it is not bold.`); const off = await press((await this.b.when((l) => on(button(l)), 400)) ?? (await this.b.look()), false); /* the button shows how the letters at the new place look a moment later */ if (off) await this.back(); return `Done. ${v} is in the letter, in bold.`;
   }
