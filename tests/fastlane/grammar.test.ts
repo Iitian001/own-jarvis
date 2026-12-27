@@ -18,6 +18,8 @@ const expect = (want: string, ...say: string[]): void => assert.deepEqual(say.ma
 
 test('an address whose dot was not heard is still that address; a lookalike and a word like "com port" are not', () => {
   for (const t of ['bbc com', 'bbc comm', 'BBC dot com', 'bbc.com']) assert.deepEqual(address(t), { host: 'bbc.com' }, t); assert.deepEqual(address('bbc co uk'), { host: 'bbc.co.uk' });
+  for (const [t, h] of [['iso republic dot com', 'isorepublic.com'], ['iso republic.com', 'isorepublic.com'], ['good free photos dot com', 'goodfreephotos.com'], ['the times of india dot com', 'timesofindia.com']] as const) assert.deepEqual(address(t), { host: h }, `${t}: a site is written in one word, and nobody says it so`); const two = address('you tube dot com'); assert.ok(two && 'site' in two && two.site.id === 'youtube');
+  for (const t of ['new tab bbc.com', 'the website bbc.com', 'chrome bbc dot com', 'facebook and bbc dot com', 'bbc.com in edge', 'you tub dot com', 'my notes from bbc dot com', 'mail to sam at example dot com', 'the first link of bbc dot com', 'a b c d e f dot com']) assert.equal(address(t), undefined, t);
   const yt = address('youtube com'); assert.ok(yt && 'site' in yt); for (const t of ['youtub com', 'com', 'news in', 'go to com', 'com port']) assert.equal(address(t), undefined, t);
 });
 test('a quote mark the ear left at the end is not part of what is written to somebody', () => {

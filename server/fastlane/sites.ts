@@ -65,9 +65,12 @@ export function siteNamed(said: string, strict = false): Site | undefined {
   const l = SITES.map((x) => ({ x, n: Math.max(0, ...x.names.filter((n) => flat(n)[0] === flat(said)[0]).map((n) => sim(said, n))) })).sort((a, b) => b.n - a.n); return nearEnough(said, l[0]!.n) && l[0]!.n - l[1]!.n > 0.1 ? l[0]!.x : undefined;
 }
 const HOST = /^(?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]{0,60}[a-z0-9])?\.)+(?:com|org|net|in|io|co|ai|dev|app|edu|gov|info|tv|me|uk|eu|ca|au|de|fr|xyz|shop|store|blog|news|so|us))\/?$/;
+/** "iso republic.com": a site is written in one word, but said and heard in several. Two to four words that are nothing else in such a sentence. */
+const TALK = /^(a|an|the|my|and|or|in|on|at|to|from|for|with|by|aur|new|next|last|first|second|third|other|this|that|tab|tabs|window|page|website|site|link|address|url|app|browser|chrome|edge|firefox|google|search|open|close|go|show|then|also|www|https?|mail|email|message|news)$/;
+const oneWord = (s: string): string => { const m = /^((?:[a-z0-9]+ ){1,3}[a-z0-9]+)(\.[a-z.]{2,6})$/.exec(s); return m && !m[1]!.split(' ').some((w) => TALK.test(w)) ? m[1]!.replaceAll(' ', '') + m[2]! : s; };
 /** An address the owner said or typed: "flipkart.com", "bbc dot com". Only a plain one, and never one that is nearly but not quite one of ours ("youtub.com" may be a trap). */
 export function address(what: string): { site: Site } | { host: string } | undefined {
-  const m = HOST.exec(clean(what).replace(/^(the|my) /, '').replace(/ (?:dot|point) /g, '.').replace(/^([a-z0-9-]{2,}) (com+|org|net|co uk|co in)$/, (_, n: string, e: string) => `${n}.${e.replace(/^com+$/, 'com').replace(' ', '.')}`)); // the ear often loses the dot of "bbc.com"
+  const m = HOST.exec(oneWord(clean(what).replace(/^(the|my) /, '').replace(/ (?:dot|point) /g, '.')).replace(/^([a-z0-9-]{2,}) (com+|org|net|co uk|co in)$/, (_, n: string, e: string) => `${n}.${e.replace(/^com+$/, 'com').replace(' ', '.')}`)); // the ear often loses the dot of "bbc.com"
   if (!m || m[1]!.length > 80 || /(^|\.)xn--/.test(m[1]!)) return undefined; const host = m[1]!, bare = host.replace(/^www\./, '');
   const main = bare.split('.')[0]!, named = /^[a-z0-9-]+\.(com|in)$/.test(bare) && bare !== 'amazon.com' ? exact.get(flat(main)) : undefined;
   const site = SITES.find((x) => x.hosts.some((h) => h === host || h === bare || h === `www.${bare}`) && (!x.path || x.path.test(`https://${host}/`))) ?? named; if (site) return { site };

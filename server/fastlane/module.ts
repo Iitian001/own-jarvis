@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod';
-import { defineTool, errorText, type FastResult, type GateAction, type Labels, type Look, type RunHandle } from '../../shared/index.ts';
+import { defineTool, errorText, type FastResult, type GateAction, type Labels, type Look, type RunHandle, type Said } from '../../shared/index.ts';
 import { GateRefused } from '../core/gate.ts';
 import { defineModule, type ModuleContext } from '../core/module.ts';
 import { ASKS_BUTTON, Picker } from '../pick/picker.ts';
@@ -92,7 +92,7 @@ export default defineModule({
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
     ctx.onStop(() => { clearTimeout(timer); drop(); });
 
-    const tool = async (run: RunHandle, name: string, input: unknown): Promise<{ ok: boolean; text: string }> => { const r = await run.exec({ callId: `fast-${crypto.randomUUID()}`, name, input }); return { ok: r.ok, text: r.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n') }; };
+    const tool = async (run: RunHandle, name: string, input: unknown, said?: Said): Promise<{ ok: boolean; text: string }> => { const r = await run.exec({ callId: `fast-${crypto.randomUUID()}`, name, input }, said); return { ok: r.ok, text: r.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n') }; };
     /** Learned only from a plan that worked first time and was made without seeing any screen. `made` = the labels the run had when that plan was asked for, so the gate judges what the plan was really made from. If the gate would ask, nothing is learned. */
     const learn = async (run: RunHandle, text: string, lines: string[], made: Labels): Promise<void> => {
       const m = macros.make(text, lines); if (!m) return; const a: GateAction = { tool: 'macro_save', args: m, risk: 1, kind: 'local', reversible: true, flow: { persists: true }, preview: `Remember how to do: ${m.phrase}` };
@@ -163,7 +163,7 @@ export default defineModule({
       const work = async (signal: AbortSignal): Promise<void> => {
         /** An address that was heard, not typed: said back before it is opened. */
         const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
-        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i)), folder, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, prefer, choose, own }, { run, text: o.text, signal });
         if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {

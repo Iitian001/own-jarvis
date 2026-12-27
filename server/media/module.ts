@@ -9,6 +9,7 @@ import { safeGet } from '../tools/net.ts';
 import { laptop } from '../tools/os/os.ts';
 import { Places } from '../tools/places.ts';
 import { shareTools } from '../tools/shared.ts';
+import { pageWords } from '../fastlane/page-words.ts';
 import { looksSecret } from '../tools/web.ts';
 import { credit, get, type Got } from './get.ts';
 import { fileName, mb, save, sniff, sweep, type Saved } from './save.ts';
@@ -69,6 +70,8 @@ export const mediaModule = (fake: Fake = {}) => defineModule({
       name: 'download_page_picture', title: 'Download a picture from a page', risk: 1, kind: 'write', reversible: true, timeoutMs: 120_000, flow: { egress: true, persists: true }, target: (a) => ({ url: a.page }),
       description: 'Save one picture of a public web page into Pictures/Jarvis. Give the address of the page and the name of the picture as the screen shows it (its text for people who cannot see it).',
       input: z.object({ page: z.string().max(3000), picture: z.string().trim().min(1).max(300), nth: z.number().int().min(0).max(50).default(0), name: z.string().trim().min(1).max(80).optional() }),
+      // "Download this picture and call it lake": the whole sentence is about this one picture, with this name.
+      said: (a, text) => { const w = pageWords(text), u = new URL(a.page); return w?.act === 'save' && !looksSecret(u) && !closedSite(u.hostname) && (w.as ?? '').toLowerCase() === (a.name ?? '').toLowerCase(); },
       preview: (a) => `Save the picture "${plain(a.picture, 120)}"${a.name ? ` as "${fileName(a.name)}"` : ''}\nfrom ${looksSecret(new URL(a.page)) ? new URL(a.page).origin : a.page}`,
       run: async (a, c) => {
         const u = new URL(a.page), no = closedSite(u.hostname); if (no) throw new Error(closedSay(no)); if (looksSecret(u)) throw new Error('The address of this page holds a key, so I do not open it a second time.');

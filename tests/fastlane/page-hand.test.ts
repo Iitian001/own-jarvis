@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import { run, type Rig } from '../screen/web-rig.ts';
 import { autoAnswer } from '../helpers.ts';
 import type { Draw } from '../screen/practice.ts';
+import { PageHand, type Reach } from '../../server/fastlane/page-hand.ts';
+import type { Control, Look } from '../../shared/index.ts';
+import type { Step } from '../../server/screen/types.ts';
 
 const URL_ = 'https://practice.example/';
 /** A contact form as the laptop shows one: names on the fields, a hidden trap for robots, and a button that sends. */
@@ -41,3 +44,22 @@ test('two buttons with one name: it asks which one, and the answer is enough', (
   assert.equal((await r.say('the second one')).ok, true); assert.deepEqual(hit, ['Bach']); assert.equal((await r.say('click edit next to Doe')).ok, true); assert.deepEqual(hit, ['Bach', 'Doe']); assert.equal((await r.say('click the first edit')).ok, true); assert.deepEqual(hit, ['Bach', 'Doe', 'Smith']);
 }));
 test('a sentence about something else is left alone, also when it sounds alike', () => run(async (r) => { const f = form([]); open(r, f.draw); for (const s of ['put the kettle on the stove', 'in the evening write my diary', 'change the subject to something nicer']) { const a = await r.say(s); assert.equal(a.handled && a.ok === true, false, s); } assert.equal(f.value('name') ?? '', ''); }));
+/** A page 4000 high in a window that shows 800 of it, as Windows tells it: boxes on the screen, whatever is scrolled away too. */
+const long = (stuck = false): { r: Reach; look(): Promise<Look>; did: string[] } => {
+  let top = 0; const did: string[] = [], c = (ref: string, role: string, name: string, y: number, h: number): Control => ({ ref, role, name, box: [90, 90 + y - top, 450, h], ...(role === 'link' ? { value: `https://practice.example/${ref}` } : {}) });
+  const look = (): Promise<Look> => Promise.resolve({ epoch: 1, at: 0, lane: 'desktop', app: 'chrome.exe', title: 'Practice', url: URL_, controls: [{ ref: 'd', role: 'document', name: 'Practice', box: [0, 90, 1500, 800] }, c('a', 'image', 'Niagara Falls in a sunny day.', 780, 256), c('b', 'link', 'Niagara Falls in a sunny day', 780, 254), c('m', 'link', 'Prices', 10, 30), c('far', 'link', 'Old harbour', 2500, 250)] } as Look);
+  return { look, did, r: { look, step: (s: Step) => { if (s.do === 'scroll') { did.push('scroll'); if (!stuck) top = Math.max(0, top + s.dy); } else if (s.do === 'press') did.push(`press ${(s.at as { ref: string }).ref} at ${870 - top}`); return Promise.resolve(); }, write: () => Promise.reject(new Error('nothing is written here')), mark: () => {}, signal: new AbortController().signal } };
+};
+test('what shows only its edge at the end of the window is scrolled to first; the link over the picture is pressed, once', async () => {
+  const h = new PageHand(), p = long(), o = { text: 'click on Niagara Falls', conversationId: 'c', source: 'voice' as const, signal: p.r.signal }, a = await h.wish(o, p.look, false); assert.ok(a, 'the page has it'); await h.run(a, p.r, 'c');
+  assert.equal(p.did.length, 2); assert.equal(p.did[0], 'scroll'); const at = /^press b at (\d+)$/.exec(p.did[1]!); assert.ok(at, p.did.join()); assert.ok(+at[1]! + 127 > 90 && +at[1]! + 127 < 890, 'its middle is on the page');
+});
+test('a page that does not move: it says so and presses nothing; what is in view is pressed without a scroll', async () => {
+  const h = new PageHand(), p = long(true), o = { conversationId: 'c', source: 'voice' as const, signal: p.r.signal }, a = await h.wish({ ...o, text: 'click on Niagara Falls' }, p.look, false); await assert.rejects(h.run(a!, p.r, 'c'), /only at the edge/); assert.deepEqual([...new Set(p.did)], ['scroll']);
+  const q = long(), b = await h.wish({ ...o, text: 'click on prices' }, q.look, false); await h.run(b!, q.r, 'c'); assert.equal(q.did.length, 1); assert.match(q.did[0]!, /^press m/);
+});
+test('a page that glides after the scroll: the place is taken when it stands still, or a right click lands beside the picture', async () => {
+  const h = new PageHand(), p = long(); let top = 0, goal = 0, at = -1; const look = async (): Promise<Look> => { top += Math.min(120, goal - top); const l = await p.look(); return { ...l, controls: l.controls.map((c) => (c.ref === 'd' ? c : { ...c, box: [c.box![0]!, c.box![1]! - top, c.box![2]!, c.box![3]!] })) } as Look; };
+  const r: Reach = { ...p.r, look, step: (s) => { if (s.do === 'scroll') goal = s.dy; else if (s.do === 'press') at = top; return Promise.resolve(); } }, a = await h.wish({ text: 'right click on Niagara Falls', conversationId: 'c', source: 'voice', signal: r.signal }, look, false);
+  await h.run(a!, r, 'c'); assert.ok(goal > 200); assert.equal(at, goal, 'pressed only after the page had come to rest');
+});

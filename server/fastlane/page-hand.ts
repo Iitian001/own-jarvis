@@ -5,12 +5,12 @@
 import type { Control, Look } from '../../shared/index.ts';
 import { BROWSERS, sleep, type Step } from '../screen/types.ts';
 import { answerWords, mailText, pageWords, type PageAct, type Part, type Spot } from './page-words.ts';
-import { labelOf, pictures, reading, resolve, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
+import { labelOf, pictures, reading, resolve, rollTo, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
 import { pick } from './text.ts';
 import { page, Unsure } from './web.ts';
 
 /** What a job lends for this: its look, its steps and its labels. */
-export type Reach = { look(): Promise<Look>; step(s: Step): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; /** one picture of the page as a file; the words that say how it went */ save?(p: { page: string; picture: string; nth: number; name?: string }): Promise<string>; mark(l: Look): void; signal: AbortSignal };
+export type Reach = { look(): Promise<Look>; step(s: Step): Promise<unknown>; write(ref: string, text: string, title: string): Promise<void>; /** several fields in one go; how many of them are done */ all?(s: { ref: string; text: string }[]): Promise<number>; /** one picture of the page as a file; the words that say how it went */ save?(p: { page: string; picture: string; nth: number; name?: string; /** the page that was in front when the owner said it */ was?: string }): Promise<string>; mark(l: Look): void; signal: AbortSignal };
 type Open = { act: PageAct; slot: string; conversation: string; until: number };
 const WAIT = 1500, even = (s: string): string => s.replace(/\s+/g, ' ').trim(), NEEDS: Partial<Record<PageAct['act'], string>> = { click: 'what', fill: 'into', tick: 'what', choose: 'option', save: 'what' };
 /** The names nearly every form uses. Such a field may still be on its way when the page was just opened. */
@@ -19,15 +19,15 @@ const USUAL = /^(?:your |full |first |last )?(?:name|e-?mail|message|subject|pho
 const spoken = (text: string, name: string): string => (/\b(?:sur|first |last |full |your )?name\b/i.test(name) && !/[@\d]/.test(text) ? text.replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase()) : /message|comment|note|feedback/i.test(name) ? text.replace(/^\p{Ll}/u, (x) => x.toUpperCase()) : text);
 
 export class PageHand {
-  private last?: { ref: string; name: string }; private open?: Open; private asked?: { l: Look; at: number };
+  private last?: { ref: string; name: string }; private open?: Open; private asked?: { l: Look; at: number }; private stood?: string;
   /** Is this sentence about the page in front? Only when the page has what it names, or when the words can mean nothing else. */
   async wish(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }, look: () => Promise<Look | undefined>, other: boolean): Promise<PageAct | undefined> {
     const q = this.open?.conversation === o.conversationId && this.open.until > Date.now() ? this.open : undefined; this.open = undefined;
-    const more = q && !other ? answerWords(o.text) : undefined; let a = more ? ({ ...q!.act, [q!.slot]: { ...(q!.act as never as Record<string, Spot>)[q!.slot], ...more } } as PageAct) : pageWords(o.text);
+    const more = q && !other ? answerWords(o.text) : undefined; this.stood = undefined; let a = more ? ({ ...q!.act, [q!.slot]: { ...(q!.act as never as Record<string, Spot>)[q!.slot], ...more } } as PageAct) : pageWords(o.text);
     if (!a || !CAN.has(a.act) || (other && !a.sure)) return undefined; if (o.source === 'voice') a = heard(a);
     const slot = NEEDS[a.act], s = slot ? (a as never as Record<string, Spot>)[slot]! : undefined, usual = a.act === 'form' || (a.act === 'fill' && USUAL.test(s!.name ?? ''));
     for (const end = Date.now() + (usual ? 900 : 0); ; ) {
-      const l = await look(); if (!l?.url || !BROWSERS.test(l.app)) return undefined; this.asked = { l, at: Date.now() };
+      const l = await look(); if (!l?.url || !BROWSERS.test(l.app)) return undefined; this.asked = { l, at: Date.now() }; this.stood ??= l.url;
       const f = a.act === 'form' ? a.parts.map((p) => resolve(l, p.into, 'form')).find((x) => !('none' in x)) ?? { none: true } : a.act === 'choose' ? (this.options(l, a.option).length || combos(l, a.from).length ? { hit: true } : { none: true }) : s ? resolve(l, s, a.act, this.last) : { hit: true };
       if (!('none' in f)) return a; if (Date.now() >= end) return a.sure || more ? a : undefined; await sleep(80, o.signal);
     }
@@ -38,12 +38,17 @@ export class PageHand {
     for (const end = Date.now() + wait; ; ) { f = resolve(l, s, want, this.last); if (!('none' in f) || Date.now() > end) break; await sleep(60, r.signal); l = await r.look(); }
     r.mark(l); if ('hit' in f) return { c: f.hit, l }; if ('many' in f) throw new Many(said(s), f.many.map((m) => m.near)); throw new Unsure(`I do not see ${said(s)} on this page.`);
   }
+  /** The thing to press, with its middle on the page. After a scroll it is looked for again by the same words, so nothing old is pressed. */
+  private async near(r: Reach, s: Spot): Promise<{ c: Control; l: Look }> {
+    let f = await this.find(r, s, 'click'); for (let n = 0; n < 3; n++) { const by = rollTo(f.c, f.l), y = f.c.box?.[1]; if (!by) return f; await r.step({ do: 'scroll', dy: by }); for (let was = y, end = Date.now() + 1200, idle = Date.now() + 400; ; await sleep(40, r.signal)) { f = await this.find(r, s, 'click'); const now = f.c.box?.[1]; if (Date.now() > end || (now === was && (now !== y || Date.now() > idle))) break; was = now; } } // browsers glide: only a place that is the same twice is the place
+    if (rollTo(f.c, f.l)) throw new Unsure(`I see ${said(s)} only at the edge of the page and cannot scroll to it.`); return f;
+  }
   async run(a: PageAct, r: Reach, conversation: string): Promise<string | undefined> {
     try { return await this.go(a, r); } catch (e) { const slot = NEEDS[a.act]; if (e instanceof Many && slot) this.open = { act: a, slot, conversation, until: Date.now() + 90_000 }; throw e; }
   }
   private async go(a: PageAct, r: Reach): Promise<string | undefined> {
     switch (a.act) {
-      case 'click': { const { c } = await this.find(r, a.what, 'click'); this.last = { ref: c.ref, name: c.name }; await r.step({ do: 'press', at: { ref: c.ref }, ...(a.how === 'double' ? { count: 2 } : a.how === 'right' ? { button: 'right' } : {}) }); return undefined; }
+      case 'click': { const { c } = await this.near(r, a.what); this.last = { ref: c.ref, name: c.name }; await r.step({ do: 'press', at: { ref: c.ref }, ...(a.how === 'double' ? { count: 2 } : a.how === 'right' ? { button: 'right' } : {}) }); return undefined; }
       case 'fill': { const { c, l } = await this.find(r, a.into, 'fill'); if (/^combo/.test(c.role) && !/edit/.test(c.role) && a.text && await this.fromList(r, c, { name: a.text })) return undefined; await this.put(r, c, l, a.text); return undefined; }
       case 'form': return this.form(r, a.parts);
       case 'tick': {
@@ -61,7 +66,7 @@ export class PageHand {
       }
       case 'save': {
         const { c, l } = await this.find(r, a.what, 'copy'); this.last = { ref: c.ref, name: c.name }; if (!c.name.trim() || !r.save) throw new Unsure('This picture has no name on the page, so I cannot tell which file it is. Use the download button of the page.');
-        const { all } = page(l), twins = pictures(all).filter((x) => x.name === c.name); return r.save({ page: l.url!, picture: c.name, nth: Math.max(0, twins.findIndex((x) => x.ref === c.ref)), ...(a.as ? { name: a.as } : {}) });
+        const { all } = page(l), twins = pictures(all).filter((x) => x.name === c.name); return r.save({ page: l.url!, picture: c.name, nth: Math.max(0, twins.findIndex((x) => x.ref === c.ref)), ...(a.as ? { name: a.as } : {}), ...(this.stood ? { was: this.stood } : {}) });
       }
       default: throw new Unsure('I cannot do that on a page yet.');
     }

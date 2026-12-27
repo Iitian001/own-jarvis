@@ -20,7 +20,7 @@ export type GateAction = {
   steps?: ApprovalStep[];
   changes?: ApprovalChange[];
 };
-export type GateContext = { runId: string; origin: RunOrigin; labels: Labels; signal: AbortSignal; agentId?: string; /** a private chat: the log says what kind of thing was done, not the words */ quiet?: boolean };
+export type GateContext = { runId: string; origin: RunOrigin; labels: Labels; signal: AbortSignal; agentId?: string; /** digest of the one action the owner's own sentence asked for (see Said). Set by Run after its checks, never by a tool. */ said?: string; /** a private chat: the log says what kind of thing was done, not the words */ quiet?: boolean };
 export type Decision = { do: 'run' | 'ask' | 'refuse'; reason: string };
 
 /** One step of a longer plan, in plain words. `detail` holds text it will type or an address it will open: complete, never cut. */
