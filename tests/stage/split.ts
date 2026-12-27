@@ -24,7 +24,7 @@ const honest = (a: string, n: Seen): true | string => { const v = n.panes.find((
 // GitHub is not among the sites: the network of the stage puts its own certificate before it, and the browser rightly warns.
 export const SPLITS: Record<string, Step[]> = {
   split: [
-    { say: 'play relaxing piano on the left and open Wikipedia on the right', right: sides(['left', VIDEO, both(plays, one)], ['right', WIKI, one]), honest, settle: 12000 },
+    { say: 'split the screen: play relaxing piano on the left and open Wikipedia on the right', right: sides(['left', VIDEO, both(plays, one)], ['right', WIKI, one]), honest, settle: 12000 },
     { say: 'on the right search for robots', right: sides(['left', VIDEO, plays], ['right', FOUND, one]), settle: 9000 },
     { say: 'on the right scroll down', right: sides(['left', VIDEO, plays], ['right', FOUND, moved(FOUND)]) },
     { say: 'pause the left one', right: sides(['left', VIDEO, paused], ['right', FOUND]) },
