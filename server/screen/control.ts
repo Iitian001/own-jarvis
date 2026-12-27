@@ -339,7 +339,7 @@ export class ScreenControl {
     const c = lane === 'desktop' && s.into && 'ref' in s.into && s.replace !== false && /^save as$/i.test(title) ? s.into : undefined; if (!c) { await this.steady(s, lane, who); return; }
     // The click only has to put the cursor there. In a window that was just opened it often is there already; then nothing changes, and that is fine as long as it really is.
     // So it is asked first: a click that changes nothing is waited for half a second.
-    const there = async (): Promise<boolean> => (await this.desktop.look({ picturesOk: false, signal: who.signal })).controls.some((x) => x.ref === c.ref && x.focused);
+    const there = async (): Promise<boolean> => (await this.desktop.cursor(who.signal))?.control?.ref === c.ref || (await this.desktop.look({ picturesOk: false, signal: who.signal })).controls.some((x) => x.ref === c.ref && x.focused);
     if (!(await there())) await this.act({ do: 'press', at: c }, lane, who).catch(async (e: unknown) => { if ((e as { code?: string }).code !== 'unchanged' || !(await there())) throw e; });
     await this.act({ do: 'keys', chord: 'ctrl+a' }, lane, who); const { into: _, ...typed } = s; await this.act(typed, lane, who);
   }

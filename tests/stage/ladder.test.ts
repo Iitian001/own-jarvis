@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cover, parts, sum, table, type Level } from './ladder.ts';
 import { LEVELS } from './ladder-levels.ts';
+import { spoken } from './sound.ts';
 
 const level = (n: number): Level => ({ n: 1, name: 'one', model: 'none is needed', orders: Array.from({ length: n }, () => ({ say: 'open Paint', budget: 1000, right: () => true as const })), held: [] });
 const line = (more: object = {}): never => ({ say: 'x', heard: 'x', way: 'recipe', answer: '', right: true, ms: 800, budget: 1000, parts: { hearing: 300, looks: 200, keys: 100, rest: 200 }, steps: [], times: [], ...more }) as never;
@@ -17,4 +18,7 @@ test('a level passes only with every order right, in time, without a false "done
 });
 test('twelve levels, each with a second wording that is not the first one', () => {
   assert.deepEqual(LEVELS.map((l) => l.n), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]); for (const l of LEVELS) { assert.ok(l.model.length > 10, l.name); assert.ok(l.orders.length && l.held.length === l.orders.length, l.name); const said = new Set(l.orders.map((o) => o.say)); for (const o of [...l.orders, ...l.held]) assert.ok(o.budget >= 300, o.say); if (l.n > 1) assert.ok(l.held.filter((o) => said.has(o.say)).length <= l.held.length / 2, l.name); }
+});
+test('the clock starts at the last word, not at the soft breath after it', () => {
+  const said = new Float32Array(24_000 * 2); said.fill(0.3, 0, 24_000); said.fill(0.015, 24_000, 24_000 + 14_400); assert.equal(spoken(said), 24_000); assert.equal(spoken(new Float32Array(100)), 0);
 });
