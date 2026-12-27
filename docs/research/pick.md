@@ -14,10 +14,10 @@ Settings, Screen control, "When no rule knows a sentence":
 |---|---|---|
 | Off | every unknown sentence goes to ChatGPT | nothing |
 | Word matching | your words in any order, and usual names of pictures (gear, microphone, thumbs up). No model | nothing |
-| Jev | a small model that can only choose | 1.08 GB |
-| Local model | an ordinary small chat model (qwen3.5-4b) | 2.74 GB |
+| Model like Jev | a small model that can only choose | 1.08 GB |
+| Small chat model | an ordinary small chat model (qwen3.5-4b) | 2.74 GB |
 
-With Jev and Local model, word matching goes first, because it takes no time. The switch "Also for buttons" lets the helper pick a button too; it is off at first.
+With both models, word matching goes first, because it takes no time. The switch "Also for buttons" lets the helper pick a button too; it is off at first.
 
 Word matching alone never goes back a page (typed text could be lost) and never sets the full volume (it could hurt your ears), unless a rule knows your sentence.
 
@@ -53,7 +53,7 @@ C:\llama\llama-server.exe -m C:\llama\Qwen3.5-4B-Q4_K_M.gguf --host 127.0.0.1 --
 ```
 With a graphics card (Vulkan or NVIDIA file) add ` -ngl 99` at the end. `127.0.0.1` means that only this laptop can reach it.
 
-**4. Turn it on.** In Settings choose "Jev" or "Local model". The line below says "The local server answers", and after some sentences how long the picks took. No sentence is kept.
+**4. Turn it on.** In Settings choose "Model like Jev" or "Small chat model". The line below says "The local server answers", and after some sentences how long the picks took. No sentence is kept.
 
 **5. Stop it.** Click the PowerShell window and press Ctrl+C. Jarvis goes on without it.
 
