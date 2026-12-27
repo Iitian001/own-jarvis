@@ -8,6 +8,7 @@ import { BROWSERS } from '../screen/types.ts';
 import { address, asked, choose, flat, isApp, searchUrl, siteNamed, SITES, type Choice } from './sites.ts';
 import { ANY_SONG, hostOf, keyOf, naming, type Own } from './names.ts';
 import { programs } from './programs.ts';
+import { everyday } from './everyday.ts';
 import { officeRefuse } from './office.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
 
@@ -17,7 +18,8 @@ export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'fini
   | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: ChatService; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
   | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number }
   | /** the owner's own name for a page or a program: made, taken away */ { do: 'name'; name: string; url?: string; target?: string } | { do: 'unname'; key: string } | { do: 'tell'; text: string } | /** presses Play on the page that was just opened */ { do: 'playHere'; q: string; name: string; id?: string; host: string }
-  | { do: 'office'; app: 'word' | 'excel'; act: 'type'; text: string } | { do: 'office'; app: 'excel'; act: 'cell'; cell: string; text: string } | { do: 'office'; app: 'word' | 'excel'; act: 'font'; size: string } | { do: 'office'; app: 'word' | 'excel'; act: 'bold' } | { do: 'office'; app: 'excel'; act: 'goto'; cell: string } | { do: 'officeBan'; why: string };
+  | { do: 'office'; app: 'word' | 'excel'; act: 'type'; text: string } | { do: 'office'; app: 'excel'; act: 'cell'; cell: string; text: string } | { do: 'office'; app: 'word' | 'excel'; act: 'font'; size: string } | { do: 'office'; app: 'word' | 'excel'; act: 'bold' } | { do: 'office'; app: 'excel'; act: 'goto'; cell: string } | { do: 'officeBan'; why: string }
+  | /** the player of the video in front, by its own keys and never blind (player.ts). times: how many steps of ten seconds */ { do: 'player'; what: 'full' | 'window' | 'mute' | 'unmute' | 'ahead' | 'back'; times?: number };
 export type Service = 'whatsapp' | 'telegram';
 export type ChatService = Service | 'teams';
 export type Contact = Named & { phone?: string; email?: string };
@@ -86,6 +88,7 @@ function service(what: string, x: Ctx): Hit {
 const ownOf = (what: string, x: Ctx): Own | undefined => (x.own?.length ? x.own.find((o) => o.key === keyOf(what)) : undefined);
 function opening(what: string, x: Ctx, sites = true): Hit {
   const mine = ownOf(what, x); if (mine) return mine.url ? one([{ do: 'site', id: `own:${mine.key}` }], 'open') : opening(mine.target!, { ...x, own: [] }, sites);
+  if (/^(?:the |my )?(?:text )?editor$/.test(what) && x.apps.some((a) => /^notepad$/i.test(a))) what = 'notepad'; // "the editor" is Notepad, unless the owner gave that name to something else: their own names were looked at above
   const web = sites && service(what, x); if (web) return web;
   const own = [...x.apps, ...x.files.flatMap((f) => [...f.names, f.path.split(/[\\/]/).pop()!])].some((n) => flat(n) === flat(what)), at = sites && !own ? address(what) : undefined; if (at) return one([ 'site' in at ? { do: 'site', id: at.site.id } : { do: 'open', url: `https://${at.host}/` }], 'open');
   what = what.replace(/^(the|my|a|an|mera|meri|mere) (?!document|new)/, ''); type Row = Named & { act?: Act; hit?: Hit };
@@ -154,6 +157,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
   let m!: RegExpMatchArray; const R = (re: RegExp): boolean => { const k = t.match(re); if (k) m = k; return !!k; };
   const banned = officeRefuse(t); if (banned) return one([{ do: 'officeBan', why: banned }], 'office');
   const office = officeWords(t, raw, x); if (office) return office;
+  const day = everyday(t, x); if (day !== undefined) return day;
   if (R(/^(?:turn |put |set )?(?:the )?volume (?:to |at )?(\w+(?: hundred)?)(?: percent| %|%)?$/) && num(m[1]!) !== undefined && num(m[1]!)! <= 100) return one([{ do: 'volume', level: num(m[1]!)! }], 'volume');
   if (R(/^(?:turn )?(?:the )?(?:volume|sound|awaaz|awaz) (?:thoda |thodi )?(up|down|kam|badhao|badha do|kam karo|kam kar do)(?: karo| a (?:bit|little))?$/) || R(/^(increase|raise|lower|decrease|reduce) (?:the )?(?:volume|sound)$/) || R(/^turn (up|down) (?:the )?(?:volume|sound)$/) || R(/^(?:turn|make) it (up|down|louder|quieter|softer)(?: a (?:bit|little))?$/) || R(/^(louder|quieter|softer)$/)) return one([{ do: 'volume', by: /up|badha|incr|raise|loud/.test(m[1]!) ? 10 : -10 }], 'volume');
   if (R(/^(?:open|launch|start|use) (?:up )?(?:the |my )?calc(?:ulator)?(?: app)? (?:and then|and|then|to) (?:work out |calculate |compute |do |find |type |enter |solve )?(.+?)(?: (?:in|on|with) it| there)?$/) || R(/^(?:work out|calculate|compute|do|solve) (.+?) (?:in|on|with|using) (?:the |my )?calc(?:ulator)?(?: app)?$/) || R(/^(add .+?) (?:in|on|with|using) (?:the |my )?calc(?:ulator)?(?: app)?$/)) { const after = /^(.+?) (?:and then|and|then) (?:copy|paste) (?:it|the (?:answer|result)|that)(?: (?:in|into|to) (.+))?$/.exec(m[1]!), a = sum(after?.[1] ?? m[1]!), to = after?.[2] ? programs(`paste it in ${after[2]}`, raw, x, opening) : undefined; if (after?.[2] && to?.kind !== 'do') return null; if (a && (x.apps.some((n) => /^calculator$/i.test(n)) || x.open.some((w) => w.names.includes('calculator')))) return one([a, ...(after ? [{ do: 'keys', chord: 'ctrl+c' } as Act] : []), ...(to?.kind === 'do' ? to.acts : [])], 'sum'); }
@@ -179,7 +183,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
     // Several windows of one program: the front one, and that is said. The window that shows Jarvis itself is never meant.
     const others = p.kind === 'many' ? p.items.filter((i) => !i.mine) : []; if (others.length && others.every((i) => i.app === others[0]!.app)) return one([{ do: 'window', what: 'close', windowId: others[0]!.hwnd }], 'close', 'instant', others.length > 1 ? `That was the one in front. ${others.length - 1} more of ${others[0]!.names[0]} ${others.length > 2 ? 'are' : 'is'} still open.` : undefined);
     if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.names[0]!) }; return p.kind === 'one' && p.score >= 0.85 ? shut(p.item.hwnd) : null; }
-  if (R(/^(?:switch|change|go)(?: back)? to (?!(?:the )?(?:previous|last|other|next) window$)(.+)$/) || (R(/^(?:wapas )?(.+?) (?:pe|par) (?:wapas )?(?:jao|chalo|wapas jao)$/) && !!siteNamed(asked(m[1]!).name, true))) { const p = pick(m[1]!, x.open), web = p.kind === 'one' && p.exact && !asked(m[1]!).how ? null : service(m[1]!, x); if (web) return web; if (p.kind === 'one') return one([{ do: 'focus', windowId: p.item.hwnd }], 'switch'); const same = p.kind === 'many' && p.items.every((i) => i.app === p.items[0]!.app); return same ? one([{ do: 'focus', windowId: (p as { items: { hwnd: string }[] }).items[0]!.hwnd }], 'switch') : opening(m[1]!, x); }
+  if (R(/^(?:switch(?:ed)?|change|go)(?: back)? to (?!(?:the )?(?:previous|last|other|next) window$)(.+)$/) || (R(/^(?:wapas )?(.+?) (?:pe|par) (?:wapas )?(?:jao|chalo|wapas jao)$/) && !!siteNamed(asked(m[1]!).name, true))) { const p = pick(m[1]!, x.open), web = p.kind === 'one' && p.exact && !asked(m[1]!).how ? null : service(m[1]!, x); if (web) return web; if (p.kind === 'one') return one([{ do: 'focus', windowId: p.item.hwnd }], 'switch'); const same = p.kind === 'many' && p.items.every((i) => i.app === p.items[0]!.app); return same ? one([{ do: 'focus', windowId: (p as { items: { hwnd: string }[] }).items[0]!.hwnd }], 'switch') : opening(m[1]!, x); }
   const p = programs(t, raw, x, opening); if (p !== undefined) return p;
   const msg = message(t); if (msg) {
     const { service, text } = msg; if (JOIN.test(text)) return null; const body = asSaid(raw, text, true).replace(/^(["“'‘])(.+)(["”'’])$/s, (all, a: string, b: string, c: string) => ('"“\'‘'.indexOf(a) === '"”\'’'.indexOf(c) && !/["“”]/.test(b) ? b : all));
@@ -219,6 +223,16 @@ function officeWords(t: string, raw: string, x: Ctx): Hit {
   return null;
 }
 
+/** The window that is in front once these steps are done, as far as words can tell: the next part of the same sentence is meant for it, not for what was in front when the sentence began. An entry without names is never picked by name. */
+const later = (acts: Act[], x: Ctx): Ctx => {
+  let open = x.open; const put = (app: string): void => { const w = open.find((o) => !o.mine && o.app.toLowerCase() === app); open = [w ?? { hwnd: '', app, names: [] }, ...open.filter((o) => o !== w)]; };
+  for (const a of acts) {
+    if (a.do === 'focus') { const w = open.find((o) => o.hwnd === a.windowId); if (w) open = [w, ...open.filter((o) => o !== w)]; } else if (a.do === 'front') put(a.app.toLowerCase());
+    else if (a.do === 'app') put(`${Object.keys(EXE).find((k) => EXE[k]!.some((n) => appNames(a.name).includes(n))) ?? 'unknown'}.exe`); else if (a.do === 'folder') put('explorer.exe'); else if (a.do === 'path') put('unknown.exe');
+    else if (a.do === 'use' && a.recipe.startsWith('settings.')) put('systemsettings.exe'); else if (['site', 'play', 'playHere', 'open', 'use'].includes(a.do)) put(open.find((o) => !o.mine && BROWSERS.test(o.app))?.app.toLowerCase() ?? 'chrome.exe');
+  }
+  return open === x.open ? x : { ...x, open };
+};
 export function instant(raw: string, x: Ctx): Hit {
   if (STOP.test(raw.trim())) return { kind: 'stop' };
   const bare = /^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+(.+?)\W*$/i.exec(raw)?.[1]; if (bare && siteNamed(bare, true)) return service(clean(bare), x); // "Jarvis, YouTube"
@@ -227,8 +241,8 @@ export function instant(raw: string, x: Ctx): Hit {
   // The exact words first ("click buy now"), then without polite endings ("open chrome please").
   const h = single(t, raw.trim(), x) ?? (full !== t ? single(full, raw.trim(), x) : null); if (h) return h;
   // "open notepad and mute": only when every part is a complete instant command by itself.
-  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && raw.includes(',') ? command(raw.replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, /** a spoken "and" is often heard as "an" */ parts = chain.replace(/ an (?=(?:open|launch|start|play|pause|mute|unmute|scroll|search|go) )/g, ' and ').split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 12) return null;
-  const hs = parts.map((p) => (/^(click|press|tap|select|type|close)/.test(p) ? null : single(p, p, x))); // parts that depend on the screen need a fresh look first
+  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && (bare ?? raw).includes(',') ? command((bare ?? raw).replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, /** a spoken "and" is often heard as "an" */ parts = chain.replace(/ an (?=(?:open|launch|start|play|pause|mute|unmute|scroll|search|go) )/g, ' and ').split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi|zoom (?:in|out)\b|(?:exit |leave )?full[ -]?screen|make (?:it|this|the video) |(?:next|previous) tab|refresh|reload|skip |rewind|fast[ -]?forward)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 12) return null;
+  let now = x; const hs = parts.map((p) => { const h = /^(click|press|tap|select|type|close)/.test(p) ? null : single(p, p, now); if (h?.kind === 'do') now = later(h.acts, now); return h; }); // parts that depend on the screen need a fresh look first
   if (hs.some((y) => y?.kind !== 'do' || y.acts.some((a) => a.do === 'finish'))) return null; return one(hs.flatMap((y) => (y as { acts: Act[] }).acts), 'chain');
 }
 /** Sentences worth a screen plan. Everything else belongs to the normal chat brain. */

@@ -15,7 +15,7 @@ import { Macros } from './macros.ts';
 import { nameProblem, Names, target } from './names.ts';
 import { Job, planLines, Unsure } from './plan.ts';
 import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
-import { followUp, nthVideo, runWebTasks, shutsTab, webTasks } from './web-tasks.ts';
+import { followUp, nthThen, runWebTasks, shutsTab, webTasks } from './web-tasks.ts';
 import { command } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
@@ -112,11 +112,11 @@ export default defineModule({
       const mixed = queue?.length === 0; if (mixed) queue = undefined;
       const prior = web?.conversation === o.conversationId && web.until > Date.now() ? web : undefined;
       if (!prior) web = undefined; // A step that works starts the time again below. One that fails, or that nobody here knows, does not end the chain: the site is still in front, and that is looked at first.
-      const nth = nthVideo(key), next = prior && !notPlan(key) ? followUp(key) : undefined, shut = shutsTab(key);
+      const nth = nthThen(key), next = prior && !notPlan(key) ? followUp(key) : undefined, shut = shutsTab(key);
       if (!queue && !mixed && (nth || next || shut) && ready()) {
         const url = (await c!.look('desktop', { signal: o.signal }).catch(() => undefined))?.url; // also puts Jarvis's own window aside, when this was typed there
         if (shut) { const id = SITES.find((s) => onSite(s, url))?.id; if (id) here = { act: { do: 'closeSite', id }, tag: 'close' }; else if (!url && (await c!.desktop.strip(o.signal).catch(() => undefined))?.empty) here = { act: { do: 'closeEmpty' }, tag: 'close' }; }
-        else if (onSite(siteById('youtube')!, url)) queue = [nth ? { kind: 'result', nth } : next!];
+        else if (onSite(siteById('youtube')!, url)) queue = nth ?? [next!];
         else if (next?.kind === 'youtube' && !next.play) { const s = SITES.find((s) => s.search && onSite(s, url)); if (s) here = { act: { do: 'site', id: s.id, q: next.query }, tag: 'search' }; }
       }
       if (queue || here) drop();
