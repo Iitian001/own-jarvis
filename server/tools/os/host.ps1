@@ -570,12 +570,12 @@ function PpDress($x, $o) { # how a text of this slide looks: one style per part,
 function PpRoom($x, $s) { # the free part of the slide under its title
   $w = [double]$x.deck.PageSetup.SlideWidth; $h = [double]$x.deck.PageSetup.SlideHeight; $top = $h * 0.08; $t = PpPlace $s 'title'; if ($t) { $top = [double]$t.Top + [double]$t.Height + 10 }; if ($top -gt $h * 0.6) { $top = $h * 0.28 }; @{ left = $w * 0.08; top = $top; width = $w * 0.84; height = $h * 0.94 - $top }
 }
-function PpClear($s) { foreach ($k in 'points') { $h = PpPlace $s $k; if ($h -and (PpText $h).Trim() -eq '') { $h.Delete() } } } # an empty box for points would show through
 function PpTable($x, $o) {
   $s = PpHere $x; $rows = @($o.rows); if ($rows.Count -lt 1 -or $rows.Count -gt 25) { OfficeStop 'cannot' 'That table does not fit on a slide.' }; $wide = @($rows[0]).Count; if ($wide -lt 1 -or $wide -gt 8) { OfficeStop 'cannot' 'That table does not fit on a slide.' }; foreach ($q in $rows) { if (@($q).Count -ne $wide) { OfficeStop 'cannot' 'The rows are not of one length.' } }
   $m = PpRoom $x $s; $rec = PpRec $x 'shape' $s; $n = [int]$s.Shapes.Count; PpStart $x $rec; $high = [Math]::Min($m.height, 30 * $rows.Count); $h = $s.Shapes.AddTable($rows.Count, $wide, $m.left, $m.top, $m.width, $high); $rec.shape = [int]$h.Id; $size = 18; if ($rows.Count -gt 10) { $size = 12 }
   for ($i = 1; $i -le $rows.Count; $i++) { for ($k = 1; $k -le $wide; $k++) { $r = $h.Table.Cell($i, $k).Shape.TextFrame.TextRange; $r.Text = (OfficeText @($rows[$i - 1])[$k - 1] 300).Replace("`n", ' '); $r.Font.Size = $size } }
-  if ([int]$s.Shapes.Count -ne $n + 1 -or [string]$h.Table.Cell($rows.Count, $wide).Shape.TextFrame.TextRange.Text -cne (OfficeText @($rows[-1])[$wide - 1] 300).Replace("`n", ' ')) { OfficeStop 'check' 'The table did not come out as it should.' }; @{ undo = (PpKeep $x $rec $s) }
+  $need = @(); $all = 0; for ($k = 0; $k -lt $wide; $k++) { $q = 5; foreach ($row in $rows) { $q = [Math]::Max($q, [Math]::Min(40, ([string]@($row)[$k]).Length + 2)) }; $need += $q; $all += $q }; for ($k = 1; $k -le $wide; $k++) { $h.Table.Columns.Item($k).Width = $m.width * $need[$k - 1] / $all } # as wide as their words need
+  if ([int]$s.Shapes.Count -lt $n -or [int]$h.HasTable -eq 0 -or [string]$h.Table.Cell($rows.Count, $wide).Shape.TextFrame.TextRange.Text -cne (OfficeText @($rows[-1])[$wide - 1] 300).Replace("`n", ' ')) { OfficeStop 'check' 'The table did not come out as it should.' }; @{ undo = (PpKeep $x $rec $s) }
 }
 function PpPicture($x, $o) {
   $p = OfficeText $o.path 260; if ($p -notmatch '^[A-Za-z]:\\[^:*?"<>|/\n\t]+\.(png|jpe?g|gif|bmp)$' -or $p -match '(^|\\)\.{1,2}(\\|$)' -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { OfficeStop 'cannot' 'That is not a picture I can put in.' }

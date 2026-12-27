@@ -536,6 +536,8 @@ def pp_table(x, o):
         if len(l[0]) > m.Columns.Count: m.Columns.insertByIndex(m.Columns.Count, len(l[0]) - m.Columns.Count)
         for r, row in enumerate(l):
             for c, v in enumerate(row): q = m.getCellByPosition(c, r); q.setString(v); q.CharHeight = 12.0 if len(l) > 10 else 18.0
+        need = [max(5, *(min(40, len(row[c]) + 2) for row in l)) for c in range(len(l[0]))]
+        for c, k in enumerate(need): m.Columns.getByIndex(c).Width = w * k // sum(need) # as wide as their words need
         if m.getCellByPosition(len(l[0]) - 1, len(l) - 1).getString() != l[-1][-1]: raise Stop('check', 'The table did not come out as it should.')
     return change(x, 'Table', go, pp_state(x, p))
 def pp_picture(x, o):
