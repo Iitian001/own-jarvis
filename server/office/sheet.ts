@@ -67,7 +67,8 @@ export function sheetParts(now: SheetFacts, acts: Work[]): Part[] {
   }
   return out;
 
-  function more(o: Order): Part | undefined {
+  function more(said: Order): Part | undefined {
+    let o = said; if (o.hint) { const { hint, ...rest } = o; o = (the().cols.filter((c) => [hint, `${hint}s`].includes(flat(c.name))).length === 1 ? { ...rest, of: hint } : rest) as Order; }
     const names = (l: Column[]): string => l.map((c) => c.name || 'the numbers').join(' and '), value = (v: string | number): string => String(v);
     switch (o.what) {
       case 'column': {
