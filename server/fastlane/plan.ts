@@ -275,7 +275,10 @@ export class Job {
     await this.calm({ do: 'keys', chord: a.do === 'rename' ? 'f2' : 'ctrl+shift+n' }, by); const open = (l: Look): boolean => l.controls.some((c) => c.focused && /^edit\b/.test(c.role) && !/address|search/i.test(c.name));
     if (a.do === 'newFolder' && !(await this.when(open, 4000)) && (await this.see1()).controls.some((c) => /^(item|row) selected/.test(c.role) && /^new folder( \(\d+\))?$/i.test(c.name))) await this.step({ do: 'keys', chord: 'f2' }, by); // it is there, but its name was not opened for writing
     if (!(await this.when(open, 4000))) throw new Replan(a.do === 'rename' ? 'Nothing is selected in this folder.' : 'I cannot make a folder here.'); const steady = (s: Step): Promise<unknown> => this.d.control.steady(s, this.lane, this.who(by));
-    await steady({ do: 'type', text: a.name }); await steady({ do: 'keys', chord: 'enter' }); await this.when((l) => !open(l), 2000);
+    // F2 marks only the part before the ending, and a hidden ending is not in the field at all: what is typed never brings the ending with it, or the file would be called "draft.txt.txt".
+    const l0 = await this.see1(), was = l0.controls.find((c) => c.focused && /^edit\b/.test(c.role))?.value ?? '', end = /\.\w{2,5}$/.exec(was)?.[0] ?? /\.(txt|md|csv|rtf|docx?|xlsx?|pptx?|png|jpe?g|bmp|gif|pdf|mp[34])$/i.exec(a.name)?.[0] ?? '', bare = a.do === 'rename' && end && a.name.length > end.length && a.name.toLowerCase().endsWith(end.toLowerCase()) ? a.name.slice(0, -end.length) : a.name;
+    await steady({ do: 'type', text: bare }); await steady({ do: 'keys', chord: 'enter' }); const shut = await this.when((l) => !open(l), 2000), after = (a.do === 'rename' && (await this.when((l) => l.windowId !== l0.windowId, 300))) || shut; // the question comes a moment after the field closed
+    if (after && after.windowId !== l0.windowId && /explorer/i.test(after.app)) throw new Unsure(`Windows asks something about the name ${a.name}: "${one(after.title)}". Please look at it, I have not answered.`); // the name is taken, or another program has the file open
   }
   private async use(name: string, args: Args, by: By): Promise<void> {
     const r = recipe(name); if (!r) throw new Replan(`There is no recipe "${name}".`); const a: Args = { ...args };

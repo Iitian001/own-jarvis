@@ -91,6 +91,20 @@ test('"replace it" presses Yes only in the window that asks for it, and only aft
   await on(true, box, async (r) => { const a = await r.say('replace it'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['Yes']); assert.equal(r.asked.length, 1); }); await on(false, box, async (r) => { assert.ok(!(await r.say('replace it')).ok); assert.deepEqual(r.d.effects, []); });
   await on(true, (d) => d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'x'), d.btn('Yes')]), async (r) => { await r.say('replace it').catch(() => {}); assert.deepEqual(r.d.effects, []); });
 });
+/** A folder window as Windows 11 has it: F2 opens a field on the chosen file with its whole name in it, and only the part before the ending is marked, so what is typed takes the place of that part. */
+const files = (shown: string, answer?: string) => (d: FakeDesk): void => {
+  const f = d.btn(shown, undefined, 'item'), w = d.win('explorer.exe', 'Documents - File Explorer', [f], { class: 'CabinetWClass' }), key = d.web?.key; f.state = 'selected'; let e: Ctl | undefined;
+  d.web ??= {} as NonNullable<FakeDesk['web']>; d.web.key = (k) => {
+    if (k === 'f2') { e = d.edit('', shown); const end = /\.\w{2,5}$/.exec(shown)?.[0] ?? ''; e.value = ''; let typed = ''; Object.defineProperty(e, 'value', { configurable: true, enumerable: true, get: () => (typed ? typed + end : shown), set: (v: string) => { typed = v.startsWith(shown) ? v.slice(shown.length) : v; } }); w.ctl.push(e); w.focus = e.id; return true; }
+    if (k === 'enter' && e) { const n = e.value!; w.ctl = w.ctl.filter((c) => c !== e); e = undefined; if (answer) d.win('explorer.exe', 'Rename File', [d.btn(answer, undefined, 'text', 0), d.btn('Yes'), d.btn('No')], { class: '#32770' }); else { f.name = n; d.effects.push(`renamed ${n}`); } return true; }
+    return key?.(k) ?? false;
+  };
+};
+test('a new name in a folder: the ending is not written twice, and a question of Windows is not called done', async () => {
+  await on(true, files('letter.txt'), async (r) => { const a = await r.say('rename it to draft'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['renamed draft.txt']); });
+  await on(true, files('letter.txt'), async (r) => { const a = await r.say('rename it to draft.txt'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['renamed draft.txt']); });
+  await on(true, files('letter.txt', 'There is already a file with the same name in this location.'), async (r) => { const a = await r.say('rename it to draft'); assert.ok(!a.ok, a.say); assert.match(a.say, /Windows asks/); assert.deepEqual(r.d.effects, []); });
+});
 /** Paint with a sheet; every press and drag is written down, and a tool or colour that was pressed is the chosen one. */
 const paint = (d: FakeDesk): void => { const kids = ['Rectangle', 'Line', 'Oval', 'Fill', 'Red', 'Yellow'].map((n, i) => { const c: Ctl = d.btn(n, () => { for (const k of kids) if (k.box![1] === c.box![1]) delete k.state; c.state = 'on'; }, i < 4 ? 'button' : 'item'); c.box = [i * 40, i < 4 ? 10 : 50, 30, 30]; return c; }); d.win('mspaint.exe', 'Untitled - Paint', [{ ...d.btn('', () => {}, 'pane', 0), box: [0, 100, 1200, 700] }, { ...d.btn('Canvas', undefined, 'custom', 0), box: [100, 100, 800, 500] }, ...kids], { path: 'C:\\Program Files\\WindowsApps\\Paint\\mspaint.exe', pkg: 'Microsoft.Paint_8wekyb3d8bbwe', rect: [0, 0, 1200, 800] }); };
 test('a house in Paint: walls, roof, door and window with the right tools, then the paint pot inside it, and no question', () => on(false, paint, async (r) => {
