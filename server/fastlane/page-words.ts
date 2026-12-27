@@ -2,6 +2,7 @@
  * What the owner says about the page he sees: "click on the second one", "put Delhi in the first box", "fill the form: name ..., email ...". Words in, wish out; nothing happens here.
  * Which thing on the page he means is found by page-spots.ts on a fresh look, and page-hand.ts does it, step by step through the gate like everything else.
  */
+import { nthVideo } from './web-tasks.ts';
 import { asSaid, clean, command } from './text.ts';
 
 export type Kind = 'field' | 'button' | 'link' | 'tick' | 'combo' | 'slider' | 'tab' | 'option' | 'picture';
@@ -14,7 +15,7 @@ export type Part = { into: Spot; text: string };
 export type PageAct = { do: 'page'; sure?: true } & (
   | { act: 'click'; what: Spot; how?: 'double' | 'right' } | { act: 'fill'; into: Spot; text: string } | { act: 'form'; parts: Part[]; /** all that was said after "fill the form": what else the page asks for is looked up there */ rest?: string } | { /** "change the city to Jaipur and the guests to 2" */ act: 'fix'; pairs: { name: string; text: string }[]; ticks?: { name: string; on: boolean }[] } | { act: 'choose'; option: Spot; from?: Spot } | { act: 'tick'; what: Spot; on: boolean }
   | { act: 'slide'; what: Spot; to?: number; percent?: number; by?: number } | { act: 'drag'; what: Spot; to?: Spot; dir?: Dir; far?: number } | { act: 'scroll'; in: Spot; dy: number }
-  | { act: 'copy'; what: Spot } | { act: 'paste'; into?: Spot } | { act: 'popup' } | { act: 'save'; what: Spot; as?: string } | { act: 'find'; text: string });
+  | { /** this video of a site that is not YouTube */ act: 'play'; what: Spot } | { act: 'copy'; what: Spot } | { act: 'paste'; into?: Spot } | { act: 'popup' } | { act: 'save'; what: Spot; as?: string } | { act: 'find'; text: string });
 
 const NTH: Record<string, number> = { last: -1, aakhri: -1, akhri: -1 };
 for (const [i, l] of ['first 1st pehla pehle pehli pahla pahle pahli', 'second 2nd doosra doosre doosri dusra dusre dusri', 'third 3rd teesra teesre teesri tisra tisre tisri', 'fourth 4th chautha chauthe chauthi', 'fifth 5th paanchva paanchve panchva', 'sixth 6th', 'seventh 7th', 'eighth 8th', 'ninth 9th', 'tenth 10th'].entries()) for (const w of l.split(' ')) NTH[w] = i + 1;
@@ -122,6 +123,7 @@ export function pageWords(raw: string): PageAct | undefined {
   if (R(/^(?:choose|select|pick) (.+?) (?:from|in|under|for|out of|as) (?:the )?(.+)$/)) { const option = S(m[1]!), from = S(m[2]!); if (option && from) return act({ act: 'choose', option, from }, !!from.kind); }
   if (R(/^(?:choose|select|pick) (.+)$/) || R(new RegExp(`^(.+?) (?:ko )?(?:select ${DO}|choose ${DO}|chuno|chun lo)$`))) { const option = S(m[1]!); return option && act({ act: 'choose', option }, option.kind === 'option' || points(option)); }
   if (R(/^(double|right)[ -]?click(?: on)? (.+)$/) || R(new RegExp(`^()(.+?) (?:pe|par|ko) right[ -]?click ${DO}$`))) { const what = S(m[2]!); return what && act({ act: 'click', what, how: m[1] === 'double' ? 'double' : 'right' }); }
+  { const n = /\b(?:play|start|watch|chala\w*|chala do|baja\w*)\b/.test(t) ? nthVideo(t) : undefined; if (n) return act({ act: 'play', what: { nth: n, kind: 'picture' } }, false); } // on YouTube the web jobs have taken it already
   if (R(/^(?:click|press|tap|hit)(?: on)? (.+)$/) || R(new RegExp(`^(.+?) (?:(?:pe|par|ko) )?(?:click ${DO}|tap ${DO}|press ${DO}|dabao|daba do)$`))) { if (/^(?:the )?(?:enter|return|escape|esc|tab|space|space ?bar|delete|backspace|(?:ctrl|control|alt|shift|win(?:dows)?)\b.*|f\d{1,2})(?: key)?$/.test(m[1]!)) return undefined; const what = S(m[1]!); return what && act({ act: 'click', what }, points(what)); }
   if (R(/^(?:open|show(?: me)?|go to) (?:up )?(.+)$/) || R(new RegExp(`^(.+?) (?:kholo|khol do|open ${DO}|dikhao|dikha do)$`))) { const what = S(m[1]!); return points(what) && what.kind !== 'tab' ? act({ act: 'click', what }) : undefined; } // a plain name is a program or a site
   return undefined;
