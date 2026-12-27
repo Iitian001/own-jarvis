@@ -372,6 +372,14 @@ Node 24 and Git are enough for everything except `native/`. For Rust parts also:
 - [ ] Journal: words of a page in quotes are never kept, also when long, cut off, or with quotes of their own (`tests/journal/page-words.test.ts`)
 - [ ] Open from that review: "In: title" of a kept question can hold the first line of an unsaved note (repair it if the laptop shows it); WordPad: Ctrl+T of the model changes the paragraph without a question; two conversations share one memory of "an editor was asked for"; a Notepad text that begins with an address refuses the owner's own "type"
 
+**Built on 27 Dec for the owner's wishes, right on the Linux stage with real pages, not tried on Windows**
+- [ ] Incognito: "open incognito", "open YouTube in incognito", "incognito kholo". What is opened from the private window stays in it; if that fails Jarvis says so and does not use the ordinary window (`ScreenControl.mask`, `hidden`; `tests/fastlane/incognito.test.ts`). Try it in Chrome, Edge and Firefox
+- [ ] Split screen: "open Wikipedia on the left and GitHub on the right", four corners, "swap the sides", "make the left one full screen", "show both again" (`split.ts` knows the words, `sides.ts` runs them). Try: is there a second browser window with no empty tab left; Calculator in a quarter; a video in full screen, then "open Wikipedia on the right"; two monitors
+- [ ] Forms on a page by voice: "write Sam in the name", "fill the form, name ..., email ..., message ...", "click send it" asks first (`page-hand.ts`, `page-words.ts`)
+- [ ] Quicker: an opened page is proven by the title of its window, and a page that still loads is not read again and again (`pages.ts`: `named`, `loaded`, `stood`). A YouTube search went from 4.7 to 2.5 s and "play the first video" from 3.8 to 1.1 s on the stage
+- [ ] Optional picker, off by default: word matching, a model like Jev, or a small local model picks ONE command or ONE real button when no rule knows the sentence, before ChatGPT is asked (`server/pick/`, `docs/research/pick.md`). Measured: right, but no clear gain in speed. Next: teach the word matching more, it costs no time
+- [ ] The buttons of a long question are no longer covered by the "Using your screen" panel in a narrow window (`web/src/hud.css`)
+
 **Needs a change in the Rust helper, so it needs a Windows machine to build on**
 - [ ] `text` answers "empty" when a document cannot be read; it must be an error
 - [ ] While a window with higher rights has the focus, the watcher probably hears no key, so Esc twice may not stop. Try it first with Task Manager in front of a longer job

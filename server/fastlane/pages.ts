@@ -28,27 +28,32 @@ export function sorry(l: Look): string | undefined {
   if (!inBrowser(l)) return undefined; const names = seen(l).map((c) => c.name.trim()).filter(Boolean), text = names.join(' '); if (names.length > 25 || text.length > 1500) return undefined;
   const top = [l.title.replace(/ [-–—] [^-–—]*$/, ''), ...names.slice(0, 4)]; return SORRY.find(([r]) => r.test(text) && top.some((t) => t.length < 90 && /^((\w+ )?error|[45]\d\d|(page )?not found|too many requests|access denied|forbidden|bad gateway|service (temporarily )?unavailable|internal server error)\b/i.test(t)))?.[1];
 }
-/** The title of a browser window that has no page with a name yet. */
-export const NO_PAGE = /^(new tab|untitled|about:blank|loading)|^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?( [-–—] |$)/i;
 /** Titles that may be a page about a failure, or a check for robots: such a page is looked at with care. */
 const DOUBT = /error|denied|forbidden|not found|unavailable|too many|blocked|captcha|are you|human|moment|attention|verify|privacy|security|problem|can[’']t|cannot|unsafe|warning|offline|sign ?in|log ?in|\b[45]\d\d\b/i;
+/** The title of a window that can only come from a page of this site that is there: "relaxing piano - YouTube". Not the bare address a browser shows while it loads or when it failed, and no title of an error. Reading a big page while it loads takes a second; this takes nothing. */
+export function named(title: string, host: string): boolean {
+  const brand = host.replace(/^www\./, '').split('.').at(-2) ?? '', t = title.replace(/ [-–—] [^-–—]*$/, ''); if (brand.length < 4 || !new RegExp(`(^|[^\\p{L}\\p{N}.])${brand}($|[^\\p{L}\\p{N}.])`, 'iu').test(t)) return false;
+  return !/[\w-]+\.[a-z]{2,}([/:?]|$| )/i.test(t) && !DOUBT.test(t) && !/\brobot/i.test(t);
+}
+/** The title of a browser window that has no page with a name yet. */
+export const NO_PAGE = /^(new tab|untitled|about:blank|loading)|^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?( [-–—] |$)/i;
 /** The page that was asked for is there: this window's own address says so, and the page has given it a proper name, whatever pictures still come. One short look, much cheaper than `loaded`. False: not proven this way, then `loaded` looks at the page itself. */
 export async function stood(c: ScreenControl, url: string, hwnd: number, before: string | undefined, signal: AbortSignal): Promise<boolean> {
   const s = await c.desktop.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), title = s?.title.replace(/ [-–—] [^-–—]*$/, '') ?? ''; if (!s?.url || s.hwnd !== hwnd || s.url === before || !title || NO_PAGE.test(title) || DOUBT.test(title) || /^https:\/\/www\.google\.[a-z.]+\/sorry\//.test(s.url)) return false;
   const want = hostOf(url), h = hostOf(s.url); if (h !== want && !h.endsWith('.' + want) && !want.endsWith('.' + h)) return false; c.here(); return true;
 }
-/** The title of a window that can only come from a page of this site that is there: "relaxing piano - YouTube". Not the bare address a browser shows while it loads or when it failed, and no title of an error. Reading a big page while it loads takes a second; this takes nothing. */
-export function named(title: string, host: string): boolean {
-  const brand = host.replace(/^www\./, '').split('.').at(-2) ?? '', t = title.replace(/ [-–—] [^-–—]*$/, ''); if (brand.length < 4 || !new RegExp(`(^|[^\\p{L}\\p{N}.])${brand}($|[^\\p{L}\\p{N}.])`, 'iu').test(t)) return false;
-  return !/[\w-]+\.[a-z]{2,}([/:?]|$| )/i.test(t) && !/\b([45]\d\d|error|denied|forbidden|not found|blocked|unavailable|sign ?in|log ?in|captcha|robot|problem)\b/i.test(t);
-}
 /** Waits until a fresh look shows the page that was asked for. Throws when it did not open or never came to the front. A text: the address is right, but nothing on the page can be seen, and the owner hears that. `before`: the address in front before the opening. Without it nobody can tell the page from before and a page the site sent the browser to apart, and the text says so. `quick`: in the middle of a job the right address is enough, because the next step looks for what it needs. The owner may use the mouse meanwhile; nothing is touched here. */
 export async function loaded(c: ScreenControl, url: string, signal: AbortSignal, lane: Lane = 'desktop', before?: string, quick = false, /** the title of the browser window in front before the opening. Not given: another program was in front */ old?: string): Promise<string | undefined> {
   const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, saw = false, arrived = false, last = '', blind = false;
+  /** the new title of the browser in front; null: still the one from before; undefined: nothing to go by */
+  const title = async (): Promise<string | null | undefined> => { if (old === undefined || lane !== 'desktop' || !c.desktop) return undefined; const w = await c.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); return !f || !BROWSERS.test(f.app) ? undefined : one(f.title) === old ? null : one(f.title); };
   for (; Date.now() - t0 < ms; await sleep(90, signal)) {
-    if (old !== undefined && lane === 'desktop' && c.desktop) { const w = await c.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (f && BROWSERS.test(f.app) && one(f.title) !== old && named(f.title, host)) return undefined; }
-    const limit = AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, ms - (Date.now() - t0)))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
-    const l = await c.look(lane, { signal: limit, bare: true }).catch((e: unknown) => { blind = e instanceof Replan && /^I cannot read this window/.test(e.message); if (e instanceof Replan || (e instanceof Refused && !signal.aborted) || (limit.aborted && !signal.aborted)) return undefined; throw e; }); if (l) blind = false;
+    const now = await title(); if (now && named(now, host)) return undefined;
+    // Still the old title, or only an address: the page is on its way. Reading a half loaded page takes up to a second, in which nobody would see that it has come. So the title is watched first, for a moment.
+    if (now !== undefined && Date.now() - t0 < (now === null ? 700 : NO_PAGE.test(now) ? 1800 : 0)) { await sleep(20, signal); continue; }
+    const seenIt = new AbortController(), limit = AbortSignal.any([signal, seenIt.signal, AbortSignal.timeout(Math.max(1, ms - (Date.now() - t0)))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
+    let by = false; const watch = now === undefined ? undefined : (async () => { while (!limit.aborted) { await sleep(60, limit); const t = await title(); if (t && named(t, host)) { by = true; seenIt.abort(); } } })().catch(() => undefined); // the title may prove it while the page is still being read
+    const l = await c.look(lane, { signal: limit, bare: true }).catch((e: unknown) => { blind = e instanceof Replan && /^I cannot read this window/.test(e.message); if (e instanceof Replan || (e instanceof Refused && !signal.aborted) || (limit.aborted && !signal.aborted)) return undefined; throw e; }); seenIt.abort(); await watch; if (by) return undefined; if (l) blind = false;
     // A browser our list of names does not know counts when it shows the asked-for site and has an address field of its own with that site in it.
     if (!l || !(inBrowser(l) || (!!l.url && there(l.url) && (await c.desktop?.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }))?.bar))) { good = 0; if (c.kept) break; continue; }
     saw = true; const bad = broken(l) ?? sorry(l); if (bad) throw new Unsure(`Not finished: ${host} did not open: ${bad}.`); const here = arrived = !!l.url && there(l.url); if (!l.url || (seen(l).length < 1 && !(quick && here)) || (!here && l.url === before)) { good = 0; continue; } // the page from before
