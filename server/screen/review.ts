@@ -113,6 +113,8 @@ const shows = (f: Seen): boolean => {
 };
 /** The owner asked for a song, and our own code found the button for it on the page: "Play Kesariya". Nothing in its names may hint at money, sending, deleting or access. */
 const plays = (f: Seen, words: string): boolean => { const all = f.labels.map(norm).filter(Boolean); return wants(/\b(play|put on|start|chala\w*|baja\w*|laga\w*)\b/i, words) && all.length > 0 && !red(all.join(' | ')) && /^(shuffle play|play\b|▶)/i.test(all[0]!) && !all.some((l) => l.length > 140 || NEVER.test(l) || /[₹$€£¥]|\b(rs|inr|usd|coins?|credits?|tokens?|bet|win|cash)\b/i.test(l)); };
+/** The player's own button of the video in front, for the owner's own sentence about exactly that. "Pause" and "Play" alone are known to do no harm (SAFE); YouTube writes its key behind them. Needed where two videos are to be seen: the media keys of Windows go to whichever played last. */
+const pauses = (f: Seen, p: Policy): boolean => { const all = f.labels.map(norm).filter(Boolean), k = /^(pause|play)(?: \(k\)| keyboard shortcut k)?$/i, w = k.exec(all[0] ?? '')?.[1]?.toLowerCase(); return p.by === 'owner' && f.lane === 'desktop' && f.role === 'button' && VIDEO.test(f.url ?? '') && !!w && all.every((l) => k.test(l)) && wants(w === 'pause' ? /\b(paused?|stop|roko|ruko|rok do)\b/i : /\b(play|resume|continue|unpause|chalao|chala do)\b/i, p.ownerText); };
 /** What pressing this control would do. Same answer whether it is reached by name, by pixel, by Enter or by Space. */
 export function pressing(f: Seen): Verdict {
   const desk = f.lane === 'desktop', app = f.app.replace(/\.exe$/i, ''), web = !desk || !!f.url;
@@ -220,7 +222,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (desk && !a.button && a.count !== 2 && f.class === '#32770' && /^confirm save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'No') return GO; // keeps the old file
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
     if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
-    if (p.by === 'owner' && a.is && f.url && a.count !== 2 && f.role === 'button' && !f.submits && plays(f, p.ownerText)) return GO;
+    if (p.by === 'owner' && a.is && f.url && a.count !== 2 && f.role === 'button' && !f.submits && (plays(f, p.ownerText) || pauses(f, p))) return GO;
     return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);
   }
   const k = chord(a.chord);

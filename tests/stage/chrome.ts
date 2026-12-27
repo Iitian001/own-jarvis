@@ -39,6 +39,8 @@ export type Page = { tab: Tab; url: string; title: string; at: Box; ctls: Ctl[];
 const ROLE: Record<string, string> = { link: 'link', button: 'button', popupbutton: 'button', switch: 'button', togglebutton: 'button', StaticText: 'text', heading: 'text', LabelText: 'text', Legend: 'text', textbox: 'edit', searchbox: 'edit', combobox: 'combo', checkbox: 'checkbox', radio: 'radio', tab: 'tab', tablist: 'tabs', menuitem: 'menuitem', menuitemcheckbox: 'menuitem', menuitemradio: 'menuitem', menu: 'menu', menubar: 'menubar', listitem: 'item', option: 'item', MenuListOption: 'item', list: 'list', listbox: 'list', image: 'image', img: 'image', slider: 'slider', spinbutton: 'spinner', table: 'table', grid: 'grid', treegrid: 'grid', row: 'row', cell: 'row', gridcell: 'row', columnheader: 'headeritem', rowheader: 'headeritem', progressbar: 'progress', tree: 'tree', treeitem: 'treeitem', toolbar: 'toolbar', status: 'status', article: 'group', dialog: 'pane', alertdialog: 'pane' };
 const FIELD = /^(edit|combo|spinner|slider|document)$/, clip = (s: string, n: number): string => { const x = s.replace(/[\r\n\t]/g, ' '), c = [...x]; return c.length > n ? c.slice(0, n).join('') + '…' : x; };
 
+/** How badly a window of the browser fits a window of the screen: the way between their corners and sizes in pixels, and more when the title is another one. */
+export const away = (b: Any | undefined, w: XWin, title: string): number => (b ? Math.abs(b.left - w.rect[0]) + Math.abs(b.top - w.rect[1]) + Math.abs(b.width - w.rect[2]) + Math.abs(b.height - w.rect[3]) : 4000) + (title && w.title.startsWith(title) ? 0 : 60);
 export class Chrome {
   readonly screen: Screen; readonly profile: string; /** more words for the command line */ private flags: string[]; private p?: ChildProcess; private dt?: DevTools; tabs: Tab[] = []; private n = 0; private ids = new Map<string, number>(); private static next = 1000; private starting?: Promise<void>;
   constructor(screen: Screen, profile: string, flags: string[] = []) { this.screen = screen; this.profile = profile; this.flags = flags; }
@@ -85,7 +87,8 @@ export class Chrome {
     const d = this.dt; if (!d) return { tabs: [] }; const all = this.tabs, wins = [...new Set(all.map((t) => t.window))];
     // Several windows: the one whose page on show has the name that stands in the title of this window.
     const shown = (await Promise.all(all.map(async (t) => ((await d.value<string>(t.session, 'document.visibilityState', 1200)) === 'visible' ? t : undefined)))).filter((t) => !!t);
-    const on = shown.length === 1 ? shown[0] : shown.find((t) => w.title.startsWith(t.title)) ?? shown.at(-1); return { tabs: wins.length > 1 && on ? all.filter((t) => t.window === on.window) : all, ...(on ? { on } : {}) };
+    // Two windows can show pages of the same name, so the browser is asked where each of its windows stands.
+    const far = wins.length > 1 ? await Promise.all(shown.map(async (t) => away((await d.ask('Browser.getWindowForTarget', { targetId: t.id }, undefined, 1200))?.bounds as Any | undefined, w, t.title))) : [], on = shown.length < 2 ? shown[0] : shown[far.indexOf(Math.min(...far))] ?? shown.at(-1); return { tabs: wins.length > 1 && on ? all.filter((t) => t.window === on.window) : all, ...(on ? { on } : {}) };
   }
   /** Everything the accessibility tree says about the page in this tab, with places on the screen. `off`: it is there, but scrolled away. */
   async read(t: Tab, w: XWin): Promise<Page | undefined> {

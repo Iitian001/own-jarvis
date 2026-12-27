@@ -85,7 +85,8 @@ export class Job {
   private async shown(): Promise<void> { if (this.page) this.doubt = await loaded(this.d.control, this.page, this.signal, this.lane, this.before, true); }
 
   /** One isolated web request. The caller keeps the screen lock across the entire queue. */
-  async webTask(task: WebTask): Promise<string> {
+  /** `there`: its page was asked for already, in this window (sides.ts). */
+  async webTask(task: WebTask, there = false): Promise<string> {
     this.signal.throwIfAborted();
     if (task.kind === 'youtube') {
       await this.use('youtube.search', { q: task.query }, 'owner');
@@ -111,7 +112,7 @@ export class Job {
     }
     let target: string;
     if (task.kind === 'repository') {
-      await this.step({ do: 'open', url: 'https://github.com/', built: true }, 'owner');
+      if (!there) await this.step({ do: 'open', url: 'https://github.com/', built: true }, 'owner');
       const path = await this.web.until('owner', l => {
         if (l.url !== 'https://github.com/' && l.url !== 'https://github.com/dashboard') return 'Open your signed-in GitHub dashboard first.';
         const match = repositoryPath(task.name, page(l).all.filter(c => c.role === 'link' && !c.secret).map(c => c.value ?? ''));
@@ -121,7 +122,7 @@ export class Job {
       await this.step({ do: 'open', url: target }, 'model');
     } else {
       target = 'https://' + task.host + '/';
-      await this.step({ do: 'open', url: target }, 'owner');
+      if (there) this.page = target; else await this.step({ do: 'open', url: target }, 'owner');
     }
     const note = await this.confirm();
     if (note) throw new Unsure(note);

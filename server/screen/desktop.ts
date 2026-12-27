@@ -143,10 +143,10 @@ export class Desktop implements Driver {
    * Goes to an address in the tab in front instead of opening one more. Only when that tab shows the same site (by its real address) or is empty, and nothing the owner wrote on it would be lost.
    * What stands in the address field is read before Enter: a browser likes to add the end of an address it knows. False: not done, and nothing was opened.
    */
-  async over(url: string, signal: AbortSignal): Promise<boolean> {
+  async over(url: string, signal: AbortSignal, /** only into an empty tab: what this one shows is still wanted */ empty = false): Promise<boolean> {
     const w = await this.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (!f || f.admin || !BROWSERS.test(f.app)) return false;
     const brief = AbortSignal.any([signal, AbortSignal.timeout(700)]), both = await (async () => ({ at: await this.strip(brief), now: await this.items(brief, MANY) }))().catch((e: unknown) => { if (e instanceof Replan || (brief.aborted && !signal.aborted)) return undefined; throw e; }); if (!both) return false; // a window that cannot be read right now holds nobody up: then a new tab
-    const { at, now } = both, page = pageOf(now.items); if (now.hwnd !== at.hwnd || !page || !BROWSERS.test(at.app) || !at.tabs.some((t) => t.on) || !(at.empty || (at.url && at.bar && sameTab(at.url, url) && !written(now.items, page, at.url)))) return false;
+    const { at, now } = both, page = pageOf(now.items); if (now.hwnd !== at.hwnd || !page || !BROWSERS.test(at.app) || !at.tabs.some((t) => t.on) || !(at.empty || (!empty && at.url && at.bar && sameTab(at.url, url) && !written(now.items, page, at.url)))) return false;
     const bar = async (): Promise<Item | undefined> => { const r = await this.items(signal, MANY), p = pageOf(r.items); if (r.hwnd !== at.hwnd || !p) return undefined; const l = r.items.filter((i) => i[1] === 'edit' && i[5] & F.focus && !holds(p, i)); return l.length === 1 ? l[0] : undefined; }, soon = async (ok: () => Promise<boolean>, ms: number): Promise<boolean> => { for (const end = Date.now() + ms; ; await sleep(30, signal)) { if (await ok()) return true; if (Date.now() > end) return false; } };
     let mine = false;
     try {
