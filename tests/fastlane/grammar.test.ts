@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { instant, windowNames, type Contact, type Ctx } from '../../server/fastlane/grammar.ts';
 import { officeRefuse } from '../../server/fastlane/office.ts';
 import { dates, recipe } from '../../server/fastlane/recipes.ts';
+import { address } from '../../server/fastlane/sites.ts';
 import { pick } from '../../server/fastlane/text.ts';
 
 const PEOPLE: Contact[] = [{ names: ['Amma', 'mom'], phone: '919800000001', email: 'amma@example.in' }, { names: ['Rahul Sharma'], phone: '919800000002' }, { names: ['Rahul Verma'], phone: '919800000003' }, { names: ['Priya'], phone: '919800000004', email: 'priya@example.in' }, { names: ['boss'], phone: '919800000005', email: 'iyer@example.in' }];
@@ -15,6 +16,10 @@ const x: Ctx = {
 const got = (s: string): string => { const h = instant(s, x); if (!h) return 'model'; if (h.kind === 'stop') return 'stop'; if (h.kind === 'which') return 'asks'; const a = h.acts[0]!; return a.do === 'use' ? 'use:' + a.recipe + (h.acts.at(-1)!.do === 'finish' ? '+finish' : '') : a.do === 'app' ? 'app:' + a.name.toLowerCase() : a.do === 'path' ? 'path' : a.do === 'keys' ? 'key:' + a.chord : a.do === 'site' ? 'site:' + a.id : a.do; };
 const expect = (want: string, ...say: string[]): void => assert.deepEqual(say.map((s) => `${s} -> ${got(s)}`), say.map((s) => `${s} -> ${want}`));
 
+test('an address whose dot was not heard is still that address; a lookalike and a word like "com port" are not', () => {
+  for (const t of ['bbc com', 'bbc comm', 'BBC dot com', 'bbc.com']) assert.deepEqual(address(t), { host: 'bbc.com' }, t); assert.deepEqual(address('bbc co uk'), { host: 'bbc.co.uk' });
+  const yt = address('youtube com'); assert.ok(yt && 'site' in yt); for (const t of ['youtub com', 'com', 'news in', 'go to com', 'com port']) assert.equal(address(t), undefined, t);
+});
 test('a route takes both places, in either order and in Hinglish', () => {
   const of = (t: string) => { const w = instant(t, x); const a = w?.kind === 'do' ? w.acts[0] : undefined; return a?.do === 'use' ? [a.recipe, a.args] : w; };
   for (const [t, want] of [['directions from Paris to Brussels', { from: 'paris', to: 'brussels' }], ['directions to Kempegowda airport from Whitefield', { from: 'whitefield', to: 'kempegowda airport' }], ['route from Pune to Mumbai', { from: 'pune', to: 'mumbai' }], ['show me the route from Pune to Mumbai', { from: 'pune', to: 'mumbai' }], ['Pune se Mumbai ka rasta dikhao', { from: 'pune', to: 'mumbai' }], ['Goa ka rasta batao', { to: 'goa' }], ['navigate to Mysore Palace', { to: 'mysore palace' }]] as const) assert.deepEqual(of(t), ['maps.route', want], t);

@@ -67,7 +67,8 @@ export function siteNamed(said: string, strict = false): Site | undefined {
 const HOST = /^(?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]{0,60}[a-z0-9])?\.)+(?:com|org|net|in|io|co|ai|dev|app|edu|gov|info|tv|me|uk|eu|ca|au|de|fr|xyz|shop|store|blog|news|so|us))\/?$/;
 /** An address the owner said or typed: "flipkart.com", "bbc dot com". Only a plain one, and never one that is nearly but not quite one of ours ("youtub.com" may be a trap). */
 export function address(what: string): { site: Site } | { host: string } | undefined {
-  const m = HOST.exec(clean(what).replace(/^(the|my) /, '').replace(/ (?:dot|point) /g, '.')); if (!m || m[1]!.length > 80 || /(^|\.)xn--/.test(m[1]!)) return undefined; const host = m[1]!, bare = host.replace(/^www\./, '');
+  const m = HOST.exec(clean(what).replace(/^(the|my) /, '').replace(/ (?:dot|point) /g, '.').replace(/^([a-z0-9-]{2,}) (com+|org|net|co uk|co in)$/, (_, n: string, e: string) => `${n}.${e.replace(/^com+$/, 'com').replace(' ', '.')}`)); // the ear often loses the dot of "bbc.com"
+  if (!m || m[1]!.length > 80 || /(^|\.)xn--/.test(m[1]!)) return undefined; const host = m[1]!, bare = host.replace(/^www\./, '');
   const main = bare.split('.')[0]!, named = /^[a-z0-9-]+\.(com|in)$/.test(bare) && bare !== 'amazon.com' ? exact.get(flat(main)) : undefined;
   const site = SITES.find((x) => x.hosts.some((h) => h === host || h === bare || h === `www.${bare}`) && (!x.path || x.path.test(`https://${host}/`))) ?? named; if (site) return { site };
   const reg = (h: string): string => h.split('.').slice(-2).join('.'); if (SITES.some((x) => x.hosts.some((h) => reg(h) === reg(host)))) return { host }; // another part of the same house
