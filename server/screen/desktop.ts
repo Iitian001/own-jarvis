@@ -56,6 +56,12 @@ const siteIn = (v: string): string => v.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//
 const hasBar = (items: Item[]): boolean => { const p = pageOf(items), h = p && /^https?:/.test(p[3]) ? siteIn(p[3]) : ''; return !!p && !!h && items.some((i) => { if (i[1] !== 'edit' || siteIn(i[3]) !== h) return false; const x = i[6] + i[8] / 2, y = i[7] + i[9] / 2; return x < p[6] || x > p[6] + p[8] || y < p[7] || y > p[7] + p[9]; }); };
 /** The browser's own tabs. A page can call anything a tab, but it can only draw inside itself. */
 const ownTabs = (items: Item[]): Item[] => { const p = pageOf(items); return items.filter((i) => { if (i[1] !== 'tab') return false; const x = i[6] + i[8] / 2, y = i[7] + i[9] / 2; return !p || x < p[6] || x > p[6] + p[8] || y < p[7] || y > p[7] + p[9]; }); };
+const holds = (p: Item, i: Item): boolean => { const x = i[6] + i[8] / 2, y = i[7] + i[9] / 2; return x >= p[6] && x <= p[6] + p[8] && y >= p[7] && y <= p[7] + p[9]; };
+const bareUrl = (v: string): string => v.trim().replace(/^https:\/\/(www\.)?/i, '').replace(/\/$/, '');
+/** The same site for going on in its tab. Google keeps many services on one address: there the first part of the path has to be the same as well. */
+const sameTab = (a: string, b: string): boolean => { try { const x = new URL(a), y = new URL(b), h = (u: URL): string => u.host.toLowerCase().replace(/^www\./, ''); return x.protocol === y.protocol && h(x) === h(y) && (!/(^|\.)google\.[a-z.]+$/.test(h(x)) || x.pathname === '/' || x.pathname.split('/')[1] === y.pathname.split('/')[1]); } catch { return false; } };
+/** Something stands in a field of the page that is not a search and not part of its address: a comment, a mail, a form. */
+const written = (items: Item[], p: Item, url: string): boolean => { let u = url; try { u = decodeURIComponent(url.replace(/\+/g, ' ')); } catch { /* as it is */ } u = u.toLowerCase(); return items.some((i) => /^(edit|document)$/.test(i[1]) && i !== p && !(i[5] & F.readonly) && holds(p, i) && !/^https?:/.test(i[3]) && !!i[3].trim() && !/\bsearch\b/i.test(i[2]) && !u.includes(i[3].trim().toLowerCase())); };
 export type AppEntry = { name: string; target: string };
 
 export class Desktop implements Driver {
@@ -130,6 +136,27 @@ export class Desktop implements Driver {
   async strip(signal: AbortSignal): Promise<Strip> {
     const r = await this.items(signal, MANY), url = addressOf(r.items);
     return { hwnd: r.hwnd as number, app: r.app as string, title: r.title as string, tabs: ownTabs(r.items).map((i) => ({ id: i[0], name: i[2], on: /selected|chosen/.test(i[4]) })), ...(url ? { url } : EMPTY.test(pageOf(r.items)?.[3] ?? '') ? { empty: true as const } : {}), ...(url && hasBar(r.items) ? { bar: true } : {}) };
+  }
+  /** One step of the browser's own, outside what the owner is asked about: only `over` and showTab use it. */
+  private async own(step: Msg, signal: AbortSignal): Promise<void> { const k = await this.h.ask('fact', { step }); if (k.err) throw trouble(k); if (k.mustAsk) throw new Replan('That needs a question.'); await this.run([this.with(step, { pass: k.ticket })], signal); }
+  /**
+   * Goes to an address in the tab in front instead of opening one more. Only when that tab shows the same site (by its real address) or is empty, and nothing the owner wrote on it would be lost.
+   * What stands in the address field is read before Enter: a browser likes to add the end of an address it knows. False: not done, and nothing was opened.
+   */
+  async over(url: string, signal: AbortSignal): Promise<boolean> {
+    const w = await this.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (!f || f.admin || !BROWSERS.test(f.app)) return false;
+    const brief = AbortSignal.any([signal, AbortSignal.timeout(700)]), both = await (async () => ({ at: await this.strip(brief), now: await this.items(brief, MANY) }))().catch((e: unknown) => { if (e instanceof Replan || (brief.aborted && !signal.aborted)) return undefined; throw e; }); if (!both) return false; // a window that cannot be read right now holds nobody up: then a new tab
+    const { at, now } = both, page = pageOf(now.items); if (now.hwnd !== at.hwnd || !page || !BROWSERS.test(at.app) || !at.tabs.some((t) => t.on) || !(at.empty || (at.url && at.bar && sameTab(at.url, url) && !written(now.items, page, at.url)))) return false;
+    const bar = async (): Promise<Item | undefined> => { const r = await this.items(signal, MANY), p = pageOf(r.items); if (r.hwnd !== at.hwnd || !p) return undefined; const l = r.items.filter((i) => i[1] === 'edit' && i[5] & F.focus && !holds(p, i)); return l.length === 1 ? l[0] : undefined; }, soon = async (ok: () => Promise<boolean>, ms: number): Promise<boolean> => { for (const end = Date.now() + ms; ; await sleep(30, signal)) { if (await ok()) return true; if (Date.now() > end) return false; } };
+    let mine = false;
+    try {
+      let b: Item | undefined; mine = true; await this.own({ do: 'key', keys: 'ctrl+l' }, signal); if (!(await soon(async () => !!(b = await bar()), 600))) return false;
+      await this.own({ do: 'set', id: b![0], text: url }, signal).catch((e: unknown) => { if (!(e instanceof Replan) || e instanceof Moved) throw e; }); // "reads as something else": the end the browser added
+      const reads = async (): Promise<boolean> => { const i = await bar(); if (!i) return false; const t = await this.h.ask('text', { id: i[0] }); return bareUrl(String(t.text ?? '')) === bareUrl(url); };
+      await this.own({ do: 'key', keys: 'delete' }, signal); if (!(await soon(reads, 500))) return false; // takes away only what is marked, which is that end
+      await this.own({ do: 'key', keys: 'enter' }, signal); mine = !(await soon(async () => !(await bar()) || (await this.strip(signal)).url !== at.url, 1500)); return !mine;
+    } catch (e) { if (e instanceof Replan) return false; throw e; }
+    finally { if (mine && !signal.aborted) try { if (await bar()) for (let n = 0; n < 2; n++) await this.own({ do: 'key', keys: 'esc' }, signal); } catch (e) { if (!(e instanceof Replan)) throw e; } } // the address field as it was
   }
   async raise(hwnd: number, signal: AbortSignal): Promise<void> { if ((await this.windows()).front !== hwnd) await this.run([{ do: 'front', hwnd }], signal); }
   /** Goes to a tab and waits until its page tells its address. While the page changes, the old address can still be there, so one that does not fit has to stay for a moment before it counts. */

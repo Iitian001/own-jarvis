@@ -199,7 +199,7 @@ export class Job {
   }
   private async site(id: string, q: string | undefined, by: By): Promise<void> {
     const x = this.d.own?.site(id) ?? siteById(id); if (!x) throw new Replan(`I do not know the site "${id}".`); const url = q ? searchUrl(x, q) : x.url; if (!url) throw new Replan(`${x.name} has no address for a search. Open it and use its search box.`);
-    if (q || this.lane !== 'desktop') await this.step({ do: 'open', url, built: true }, by); else { this.filled = []; this.page = undefined; this.before = await this.was(); await this.web.open(id, by); this.page = this.web.opened; }
+    if (q || this.lane !== 'desktop') await this.step({ do: 'open', url, built: true, here: true }, by); else { this.filled = []; this.page = undefined; this.before = await this.was(); await this.web.open(id, by); this.page = this.web.opened; }
   }
   private async start(name: string, by: By): Promise<void> {
     const mine = this.d.own?.find(name); if (mine?.url) return this.site(`own:${mine.key}`, undefined, by); if (mine?.target) name = mine.target;
@@ -264,7 +264,7 @@ export class Job {
     const r = recipe(name); if (!r) throw new Replan(`There is no recipe "${name}".`); const a: Args = { ...args };
     for (const k of ['phone', 'to']) if (a[k]?.startsWith('@')) { const n = a[k]!.slice(1), p = this.d.people(n).filter((c) => (k === 'phone' ? c.phone : c.email)); if (p.length !== 1) throw new Unsure(p.length ? `Which ${n}?` : `I do not know the ${k === 'phone' ? 'number' : 'email address'} of ${n}. Save them on the Contacts page.`); a[k] = (k === 'phone' ? p[0]!.phone : p[0]!.email)!; a.name = p[0]!.names[0]!; }
     let url: string; try { url = r.url(a); } catch (e) { throw new Replan(`Recipe ${name}: ${e instanceof Error ? e.message : 'bad arguments'}`); }
-    await this.step({ do: 'open', url, built: true }, by); this.last = r.final ? { ...r.final(a), args: { recipe: name, ...a }, ...(name.startsWith('whatsapp.') ? { stop: (l: Look) => signedOut('whatsapp', l) } : {}) } : undefined;
+    await this.step({ do: 'open', url, built: true, ...(/\.(search|home|route)$/.test(name) ? { here: true } : {}) }, by); this.last = r.final ? { ...r.final(a), args: { recipe: name, ...a }, ...(name.startsWith('whatsapp.') ? { stop: (l: Look) => signedOut('whatsapp', l) } : {}) } : undefined;
   }
   private async finish(by: By): Promise<void> { const f = this.last; if (!f) throw new Replan('There is nothing prepared to finish.'); this.last = undefined; await this.d.control.finish(f, this.lane, { run: this.run, by, ownerText: this.ownerText, signal: this.signal }); this.saidBack = 'Done.'; }
 
