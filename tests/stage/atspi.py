@@ -49,7 +49,7 @@ def label(a):
 
 
 class Window:
-    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None; self.area = None
+    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None; self.charts = 0; self.area = None
 
     def add(self, a, role, name, b, st, **k):
         c = dict(id=key(a), role=role, name=clean(name), value='', full='', state='', aid=clean(a.get_accessible_id() or ''), box=b, off=False, enabled=st.contains(S.ENABLED) or st.contains(S.SENSITIVE), focus=st.contains(S.FOCUSED), password=False, readonly=False, hasValue=False, press=False, expand=False, toggle=False, select=False, native=True)
@@ -146,6 +146,8 @@ class Window:
             if off: return
             return self.rows(a, b, clip)
         if r == 'document spreadsheet': return self.deep(a, n, clip, depth, r)
+        if r == 'embedded' and clean(a.get_name()).startswith('OLEShape') and seen and not off: # a chart that lies on a sheet: Excel calls it by its number
+            self.charts += 1; self.add(a, 'image', f'Chart {self.charts}', seen, st); return
         if r == 'table': return None if off else self.sheet(a, b, seen)
         if r in ('document text', 'document frame'):
             ps = [a.get_child_at_index(i) for i in range(min(n, 400))]; f = False; t = []

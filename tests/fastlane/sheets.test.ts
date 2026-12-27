@@ -37,12 +37,12 @@ test('a folder that was named is a folder, and never becomes part of the name of
 /** A small Excel: the Name Box jumps, the formula bar writes, Tab and Enter go on, the button sorts the block around the cursor and leaves the first row. */
 const FOOD = [['Item', 'Price'], ['Tea', '40'], ['Bread', '25'], ['Rice', '120']];
 type Book = { v: Map<string, string>; charts: string[]; here: string };
-function book(d: FakeDesk, data = FOOD, broken = false): Book {
+function book(d: FakeDesk, data = FOOD, broken = false, blind = false): Book {
   const b: Book = { v: new Map(), charts: [], here: 'A1' }; data.forEach((r, i) => r.forEach((x, k) => b.v.set(`${'ABCDEF'[k]}${i + 1}`, x)));
   const cells: Ctl[] = []; for (let r = 1; r <= 9; r++) for (const c of 'ABCDEF') { const c1: Ctl = { ...d.btn(`${c}${r}`, undefined, 'item'), aid: `${c}${r}` }; Object.defineProperty(c1, 'value', { get: () => { const f = b.v.get(c1.name) ?? '', m = /^=SUM\(([A-Z])(\d+):[A-Z](\d+)\)$/.exec(f); if (!m) return f; let s = 0; for (let i = +m[2]!; i <= +m[3]!; i++) s += Number(b.v.get(`${m[1]}${i}`) ?? 0); return String(s); } }); Object.defineProperty(c1, 'state', { get: () => (b.here.split(':')[0] === c1.name ? 'selected' : '') }); cells.push(c1); }
   const box: Ctl = { ...d.edit('Name Box', 'A1'), aid: 'NameBox' }, bar: Ctl = { ...d.edit('Formula Bar', ''), aid: 'FormulaBar' }, sort = d.btn('Sort Ascending', () => { const c = b.here[0]!, n = data.length, rows = Array.from({ length: n - 1 }, (_, i) => data[0]!.map((_x, k) => b.v.get(`${'ABCDEF'[k]}${i + 2}`)!)), k = 'ABCDEF'.indexOf(c), order = [...rows].sort((p, q) => Number(p[k]) - Number(q[k])); rows.forEach((r, i) => r.forEach((_x, j) => b.v.set(`${'ABCDEF'[j]}${i + 2}`, broken && j !== k ? r[j]! : order[i]![j]!))); });
   const w = d.win('excel.exe', 'Book1 - Excel', [box, bar, sort, ...cells]);
-  d.web = { open: () => {}, key: (k) => { if (k === 'alt+f1') { b.charts.push(b.here); return true; } if (k !== 'enter' && k !== 'tab') return false; if (w.focus === box.id) { b.here = box.value!; w.focus = undefined as never; } else { b.v.set(b.here, bar.value!); b.here = k === 'tab' ? `${String.fromCharCode(b.here.charCodeAt(0) + 1)}${b.here.slice(1)}` : `${b.here[0]}${+b.here.slice(1) + 1}`; } bar.value = b.v.get(b.here.split(':')[0]!) ?? ''; return true; } };
+  d.web = { open: () => {}, key: (k) => { if (k === 'alt+f1') { if (!blind) { b.charts.push(b.here); w.ctl.push(d.btn(`Chart ${b.charts.length}`, undefined, 'image')); } return true; } if (k !== 'enter' && k !== 'tab') return false; if (w.focus === box.id) { b.here = box.value!; w.focus = undefined as never; } else { b.v.set(b.here, bar.value!); b.here = k === 'tab' ? `${String.fromCharCode(b.here.charCodeAt(0) + 1)}${b.here.slice(1)}` : `${b.here[0]}${+b.here.slice(1) + 1}`; } bar.value = b.v.get(b.here.split(':')[0]!) ?? ''; return true; } };
   return b;
 }
 async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> }) => Promise<void>): Promise<void> {
@@ -91,4 +91,7 @@ test('orders that build on each other are one job that stops at the first fault,
 test('a file opens also when nothing but Jarvis\'s own page is on the desktop', async () => {
   const docs = path.join(os.homedir(), 'Documents'), f = path.join(docs, 'alone costs.xlsx'); fs.mkdirSync(docs, { recursive: true }); fs.writeFileSync(f, 'x');
   try { await on(true, (d) => { d.wins.length = 0; d.win('chrome.exe', 'Jarvis', []); d.on1[f] = (x) => { x.win('excel.exe', 'alone costs - Excel', []); }; }, async (r) => { await new Promise((ok) => setTimeout(ok, 1100)); const a = await r.say('open the file alone costs'); assert.ok(a.ok, a.say); }); } finally { fs.rmSync(f, { force: true }); }
+});
+test('a chart that does not come is not said to be there', async () => {
+  await on(true, (d) => { book(d, FOOD, false, true); }, async (r) => { const a = await r.say('make a chart'); assert.ok(!a.ok); assert.match(a.say, /see no chart/); });
 });

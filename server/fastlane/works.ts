@@ -11,7 +11,7 @@ import { findControl } from '../screen/find.ts';
 import { cell, cellAddr, fontSize, nameBox, officeApp, ribbon } from '../screen/office.ts';
 import { Replan, sleep, type By, type Step, type Who } from '../screen/types.ts';
 import { figure, type Act, type Ctx, type Hit } from './grammar.ts';
-import { Sheets, tables, type SheetAct } from './sheets.ts';
+import { charted, Sheets, tables, type SheetAct } from './sheets.ts';
 import { asSaid, clean, pick } from './text.ts';
 import { Unsure } from './web.ts';
 
@@ -201,7 +201,7 @@ export class Worker {
     await this.range(from, to); const re = down ? /^sort (descending|z to a|largest to smallest)$/i : /^sort (ascending|a to z|smallest to largest)$/i, see = (l: Look): Control | undefined => l.controls.find((c) => /^(button|splitbutton|menuitem)\b/.test(c.role) && re.test(one(c.name)));
     let b = see(await this.b.look()); if (!b) { await this.press(await this.get('Data', kind(/^tab\b/), 'the tab')); await this.b.when((l) => !!see(l), 2000); b = see(await this.b.look()); } if (!b) throw new Replan('I cannot find the button for sorting.'); await this.press(b); return 'Done. It is sorted.';
   }
-  private async chart(from: string, to: string): Promise<string> { await this.range(from, to); await this.b.step({ do: 'keys', chord: 'alt+f1' }); return 'Done. The chart is in the table.'; }
+  private async chart(from: string, to: string): Promise<string> { await this.range(from, to); return charted(this.b); }
 }
 /** Every cell of a block, at most a thousand. */
 export function cells(from: string, to: string): string[] {
