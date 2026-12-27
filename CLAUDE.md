@@ -5,6 +5,7 @@ Personal AI assistant for ONE owner on a WINDOWS laptop. **Read `docs/PLAN.md` f
 
 ## Owner's rules
 - Windows first. Speed of screen control ("our own Skydive") is the top priority. It must really work: no mock-ups, no stubs.
+- **Sleeping time is 22:30 Indian time (17:00 UTC), every day, until the owner changes it.** By then everything is committed and pushed, all helpers and programs of ours are stopped, and the owner has a short summary. Afterwards nothing runs and nothing wakes up by itself: work goes on when the owner writes again.
 - Ask few questions: decide, then say what you chose. Explain in short, simple English.
 - Runs on the owner's ChatGPT plan through OpenAI's official "Sign in with ChatGPT"; a settings page adds other providers by base URL + API key. Never call `chatgpt.com/backend-api`. The owner signs in personally; never ask for passwords, codes or keys in chat.
 - Original look and an openly licensed voice. No film footage, sounds, or actor's voice.

@@ -119,3 +119,9 @@ All ticks of one sentence are one question; the yes counts once, for these boxes
 **The file of the spoken orders and the self-improvement.** In `server/fastlane/grammar.ts` a name imported from another part of Jarvis must not be used on what `single()` gives back, except in a small function of its own (`cutShort`). Otherwise `server/improve/look.ts` takes every new sentence for a change of that part, and Jarvis can learn none.
 
 **Open on the stage:** the `budget` chain cannot pass until LibreOffice's window for importing text is handled in `tests/stage/hands.ts`. "testapp" in the lists of programs is Jarvis's own practice window (`native/windows-hands/src/testapp.rs`) for the self-tests on Windows.
+
+## 27 Dec, 22:30: where to go on
+- `main` has direct Office, Blender by voice (as lines), the big website part and the start for slow computers (`web/src/parts/stage.tsx`: the code of the picture is fetched at once, only the drawing waits; fetched later it could come from another program on our port, `tests/attack/port.e2e.ts`).
+- `work/w-ladder-fast`: faster reaction. Server part read and accepted; needs the full tests and a before/after table, then `main`.
+- `work/w-blend`: building in Blender by hand (menus, numbers panel, colours). The rocket stood four times in a row on the stage, 39 to 51 s. Not read for `main` yet; making it faster is the next step.
+- Freeze on the evening of 28 Dec; test on the owner's laptop on 29 Dec (`docs/TESTED.md`, "Start here").
