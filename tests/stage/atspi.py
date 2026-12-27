@@ -12,6 +12,7 @@ ROLE = {'push button': 'button', 'toggle button': 'button', 'check box': 'checkb
 # the ones Windows has as plain holders: they are looked through, not listed (`useful` in eyes.rs)
 HOLDERS = {'panel', 'filler', 'scroll pane', 'viewport', 'split pane', 'root pane', 'frame', 'window', 'dialog', 'alert', 'application', 'section', 'separator', 'scroll bar', 'layered pane', 'internal frame', 'unknown', 'ruler', 'directory pane', 'info bar', 'popup menu', 'grouping', 'embedded', 'file chooser', 'color chooser', 'option pane', 'glass pane', 'drawing area', 'canvas', 'paragraph', 'tool tip'}
 ids = {}; apps = {}; here = {}
+came = {} # how every control of the last reading was come to, to ask for one of them again
 
 
 def key(a):
@@ -49,11 +50,13 @@ def label(a):
 
 
 class Window:
-    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None; self.charts = 0; self.area = None
+    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None; self.charts = 0; self.area = None; self.at = None
 
     def add(self, a, role, name, b, st, **k):
-        c = dict(id=key(a), role=role, name=clean(name), value='', full='', state='', aid=clean(a.get_accessible_id() or ''), box=b, off=False, enabled=st.contains(S.ENABLED) or st.contains(S.SENSITIVE), focus=st.contains(S.FOCUSED), password=False, readonly=False, hasValue=False, press=False, expand=False, toggle=False, select=False, native=True)
-        c.update(k); c['value'] = ' '.join(c['full'].split('\r'))[:200].replace('\n', ' '); self.out.append(c); return c
+        c = dict(id=key(a), role=role, name=clean(name), value='', full='', state='', aid='' if 'aid' in k else clean(a.get_accessible_id() or ''), box=b, off=False, enabled=st.contains(S.ENABLED) or st.contains(S.SENSITIVE), focus=st.contains(S.FOCUSED), password=False, readonly=False, hasValue=False, press=False, expand=False, toggle=False, select=False, native=True)
+        c.update(k); c['value'] = ' '.join(c['full'].split('\r'))[:200].replace('\n', ' '); self.out.append(c)
+        if self.at and self.at[0] is a: came[c['id']] = (self.at, role, c['name'])
+        return c
 
     def rows(self, a, b, clip):
         """A list with columns: one line is one item with the name in its first column, as Explorer has it."""
@@ -127,10 +130,11 @@ class Window:
                 while q: q, z = divmod(q - 1, 26); n = chr(65 + z) + n
                 n = f'{n}{r + 1}'; c = t.get_accessible_at(r, k); mark = any(x == n or x.startswith((n + ' ', 'Cell ' + n + ' ')) or x == 'Cell ' + n for x in on); s = c.get_state_set() if mark or not plain else plain
                 plain = plain or s
-                i = self.add(c, 'item', n, self.cut([e[0], d[1], e[2], d[3]], clip), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected' if mark else '', aid=n, focus=mark and s.contains(S.FOCUSED)); i['id'] = 690_000_000 + r * 1000 + k
+                i = self.add(c, 'item', n, self.cut([e[0], d[1], e[2], d[3]], clip), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected' if mark else '', aid=n, focus=mark and s.contains(S.FOCUSED)); i['id'] = 690_000_000 + r * 1000 + k; came[i['id']] = ((None, t, r, k), 'item', n)
                 if i['focus']: f = c.get_attributes().get('Formula', ''); self.cell = dict(name=n, formula='=' + f if f and f != i['full'] else i['full'])
 
     def walk(self, a, clip, depth=0, inside='', over=None):
+        self.at = (a, clip, depth, inside, over, self.dy, self.bars, self.office, self.area)
         st = a.get_state_set(); r = a.get_role_name()
         if depth and not st.contains(S.SHOWING): return
         b = box(a)
@@ -220,7 +224,19 @@ def app(pid):
     return None
 
 
+def again(m):
+    """One control of the last reading as it is now, by the same rules; nothing when it is gone, or called or built differently now. So does the real helper (`refetch` in eyes.rs) before a step."""
+    s = came.get(m['one'])
+    if not s: return None
+    at, role, name = s
+    if at[0] is None:
+        c = at[1].get_accessible_at(at[2], at[3]); st = c.get_state_set(); return dict(id=m['one'], full=whole(c, 400), state='selected' if st.contains(S.SELECTED) or st.contains(S.FOCUSED) else '', focus=st.contains(S.FOCUSED), cell=True)
+    a, clip, depth, inside, over, dy, bars, office, area = at; q = Window(m['pid'], [0, 0, 0, 0]); q.dy = dy; q.bars = bars; q.office = office; q.area = area; q.walk(a, clip, depth, inside, over)
+    c = next((c for c in q.out if c['id'] == m['one']), None); return c if c and c['role'] == role and c['name'] == name else None
+
+
 def read(m):
+    came.clear()
     a = app(m['pid']); x, y, w, h = m['rect']; q = Window(m['pid'], m['rect'])
     if not a: return dict(ctls=[], found=False)
     if m.get('deep'): q.looks = []
@@ -245,6 +261,6 @@ for line in sys.stdin:
     except ValueError: continue
     t = time.time(); r = {}
     for _ in range(2):
-        try: r = dict(ok=read(m)); break
+        try: r = dict(ok=again(m) if 'one' in m else read(m)); break
         except Exception as e: r = dict(err=type(e).__name__); time.sleep(0.02)  # a control went away while it was read: once more
     r['n'] = m.get('n'); r['ms'] = round((time.time() - t) * 1000); sys.stdout.write(json.dumps(r) + '\n'); sys.stdout.flush()
