@@ -2,6 +2,7 @@
  * The instant lane: whole-sentence rules, no model. A rule must explain EVERY word, otherwise the sentence goes on to the model.
  * English plus common Hinglish word order ("YouTube kholo", "volume kam karo").
  */
+import type { PageAct } from './page-words.ts';
 import type { Step } from '../screen/types.ts';
 import type { Args } from './recipes.ts';
 import { BROWSERS } from '../screen/types.ts';
@@ -14,7 +15,7 @@ import { officeRefuse } from './office.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
-export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
+export type Act = Step | PageAct | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
   | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** the browser's own empty tab, when it is in front */ { do: 'closeEmpty' } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
   | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: ChatService; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
   | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number }

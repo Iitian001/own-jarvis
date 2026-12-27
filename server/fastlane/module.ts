@@ -7,7 +7,7 @@ import { defineModule, type ModuleContext } from '../core/module.ts';
 import { controlOf } from '../screen/control.ts';
 import { isOwnPage } from '../screen/desktop.ts';
 import { ownerWords } from '../screen/module.ts';
-import { OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
+import { BROWSERS, OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
 import { closeLaptop } from '../tools/os/os.ts';
 import { Places } from '../tools/places.ts';
 import { Direct } from './direct.ts';
@@ -15,6 +15,7 @@ import { PAPER } from './programs.ts';
 import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Act, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
 import { nameProblem, Names, target } from './names.ts';
+import { PageHand } from './page-hand.ts';
 import { Job, planLines, Unsure } from './plan.ts';
 import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
 import { followUp, nthThen, runWebTasks, shutsTab, webTasks } from './web-tasks.ts';
@@ -81,7 +82,7 @@ export default defineModule({
     // Bounded, ephemeral context. A follow-up must also match the foreground site.
     /** Until when a sentence like "search for ..." belongs to the site that was opened last. Whether that site is still in front is looked at each time. */
     let web: { conversation: string; until: number } | undefined;
-    let wins: Ctx['open'] = [], winsAt = 0;
+    let wins: Ctx['open'] = [], winsAt = 0; const hand = new PageHand();
     const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
@@ -136,7 +137,10 @@ export default defineModule({
         return no;
       }
       if (!queue && Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
-      const hit: Hit = queue ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context()), mac = queue || hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
+      const usual: Hit = queue ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context());
+      // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
+      const wish = queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
+      const hit: Hit = wish ? { kind: 'do', lane: 'instant', acts: [wish], tag: 'page' } : usual, mac = queue || hit ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       const planned = !queue && !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!queue && !hit && !mac && !planned) { drop(); return mixed ? apart() : no; }
       if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, why: 'unclear', ms: ms() }; }
       const lane: 'instant' | 'recipe' | 'macro' | 'plan' = queue ? 'recipe' : hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
@@ -145,7 +149,7 @@ export default defineModule({
       let incomplete = false;
       let ok = false, say: string | undefined, why: Exclude<FastResult, { handled: false }>['why'], pass = false, saw = false; // saw: `say` may hold words from the screen
       const work = async (signal: AbortSignal): Promise<void> => {
-        const makeJob = () => new Job({ control: c!, brain, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = () => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text: o.text, signal });
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {
             if (task.kind === 'inspect' && o.source === 'voice') {
@@ -162,7 +166,7 @@ export default defineModule({
         }
         const job = makeJob();
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { const missed = await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; if (missed) throw new Refused('now', `${missed} The rest is done.`); } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again after "${hit.tag}"`); /* not why: that sentence can hold words from the screen */ await plan(); } return; }
+        if (hit?.kind === 'do') { try { const missed = await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage; if (missed) throw new Refused('now', `${missed} The rest is done.`); } catch (e) { if (!(e instanceof Replan) || !brain || !['click', 'type', 'page', 'sum', 'save', 'paste', 'folder', 'play'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again after "${hit.tag}"`); /* not why: that sentence can hold words from the screen */ await plan(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
