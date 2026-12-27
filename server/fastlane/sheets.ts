@@ -85,10 +85,15 @@ export class Sheets {
   }
   private async graph(of?: string): Promise<string> { const t = await this.see(), c = this.pick(t, of), from = t.cols.find((x) => !figures(t).includes(x)) ?? c; const [a, z] = [from, c].sort((x, y) => nr(x) - nr(y)); await this.goto(`${a}${t.head}`, `${a}${t.head}:${z}${t.last}`); return charted(this.b); }
   private async lift(): Promise<string> { held = undefined; const t = await this.see(), sums = t.foot ? t.cols.filter((c) => !Number.isNaN(num(t.at(c, t.foot!)))) : []; if (sums.length !== 1) throw new Unsure(t.foot ? 'More than one total stands under this table.' : 'I see no total under this table.'); const value = t.at(sums[0]!, t.foot!); held = { value, at: Date.now() }; return 'Done.'; }
+  /** The button may take the cursor, also a moment after the press, and keep it. The letter must have it, and still have it a moment later; if not, Esc gives it back, as in every ribbon. */
+  private async back(): Promise<void> {
+    const has = (l: Look): boolean => l.controls.some((c) => /^document\b/.test(c.role) && !!c.focused); let since = 0, esc = false;
+    for (const end = Date.now() + 2500; Date.now() < end; ) { const l = await this.b.look(); if (has(l)) { since ||= Date.now(); if (Date.now() - since > 220) return; } else { since = 0; if (!esc && !(await this.b.when(has, 350))) { esc = true; await this.b.step({ do: 'keys', chord: 'esc' }); } } await this.b.when(() => false, 60); }
+  }
   /** The figure goes to the end of the letter. Bold is on only while it is written, so nothing else in the letter changes. */
   private async drop(bold: boolean): Promise<string> {
     const v = held?.value; held = undefined; if (!v || !FIGURE.test(v)) throw new Replan('I have no figure to write.'); await this.b.step({ do: 'keys', chord: 'ctrl+end' });
     const press = async (want: boolean): Promise<void> => { const is = (l: Look): Control | undefined => l.controls.find((c) => /^(button|checkbox)\b/.test(c.role) && /^bold$/i.test(c.name.trim())), on = (l: Look): boolean => /\bon\b/.test(is(l)?.role ?? ''); const l = await this.b.look(), c = is(l); if (!c) throw new Replan('I cannot find the button for bold.'); if (on(l) !== want) await this.b.step({ do: 'press', at: { ref: c.ref } }); };
-    if (bold) { await press(true); await this.b.when((l) => l.controls.some((c) => /^document\b/.test(c.role) && !!c.focused), 1500); /* the letter gets the cursor back a moment after the button */ } await this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ if (bold) await press(false); return `Done. ${v} is in the letter.`;
+    if (bold) { await press(true); await this.back(); } await this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ if (bold) await press(false); return `Done. ${v} is in the letter.`;
   }
 }
