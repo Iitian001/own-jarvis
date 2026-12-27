@@ -10,6 +10,8 @@ import { ownerWords } from '../screen/module.ts';
 import { OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../screen/types.ts';
 import { closeLaptop } from '../tools/os/os.ts';
 import { Places } from '../tools/places.ts';
+import { Direct } from './direct.ts';
+import { PAPER } from './programs.ts';
 import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Act, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
 import { nameProblem, Names, target } from './names.ts';
@@ -98,6 +100,7 @@ export default defineModule({
     const mails = (key: string) => /^(?:(?:send|write|draft|compose) (?:an? |the )?)?(?:e-?mail|mail) (?!kholo|khol|band)\S/.test(key) && !!ctx.services.tryGet('mail')?.accounts().length;
     /** Without the screen, is this still clearly an order for it? The list of programs may be missing then, so the usual names stand in. */
     const handsOnly = (text: string, key: string): boolean => { if (notPlan(key)) return false; const x = context(), h = instant(text, x.apps.length ? x : { ...x, apps: USUAL }); return h?.kind === 'do' ? !needless(h.acts) && !(h.tag === 'click' && /^select /.test(key)) : h?.kind === 'which' || !!macros.match(text); };
+    const simple = new Direct(ctx, () => { const f = wins.find((w) => !w.mine); return !!f && PAPER.test(f.app); });
     const handle = async (o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
       const c = control();
@@ -106,6 +109,7 @@ export default defineModule({
       const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
+      if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       let queue = webTasks(o.text), here: { act: Extract<Act, { do: 'closeSite' | 'closeEmpty' | 'site' }>; tag: 'close' | 'search' } | undefined; // what "close the tab" or "search for ..." means on the page in front
       // A web job with something else behind it, which the queue cannot take apart. The rules for whole sentences and the planner come first, as for every other sentence.

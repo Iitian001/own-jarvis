@@ -5,6 +5,7 @@
 import type { Step } from '../screen/types.ts';
 import type { Args } from './recipes.ts';
 import { BROWSERS } from '../screen/types.ts';
+import { translate } from './translate.ts';
 import { address, asked, choose, flat, isApp, searchUrl, siteNamed, SITES, type Choice } from './sites.ts';
 import { ANY_SONG, hostOf, keyOf, naming, type Own } from './names.ts';
 import { programs } from './programs.ts';
@@ -237,6 +238,7 @@ export function instant(raw: string, x: Ctx): Hit {
   if (STOP.test(raw.trim())) return { kind: 'stop' };
   const bare = /^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+(.+?)\W*$/i.exec(raw)?.[1]; if (bare && siteNamed(bare, true)) return service(clean(bare), x); // "Jarvis, YouTube"
   if (raw.length < 300) { const n = naming(raw, { apps: x.apps, own: x.own, names: appNames }); if (n) return n; } // only as a whole sentence, never as a part of one
+  const other = raw.length < 600 && translate(command(raw), raw.trim()); if (other) return other; // before the questions: "how do you say … in Hindi" is one
   const t = command(raw), full = clean(clean(raw).replace(/^((hey|ok|okay|hi) )?jarvis /, '').replace(/^(please|can you|could you) /, '')); if (!t || t.length > 300 || notPlan(t)) return null;
   // The exact words first ("click buy now"), then without polite endings ("open chrome please").
   const h = single(t, raw.trim(), x) ?? (full !== t ? single(full, raw.trim(), x) : null); if (h) return h;

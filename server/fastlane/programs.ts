@@ -9,7 +9,7 @@ type Out = Hit | undefined;
 const DO = '(?:karo|karna|kar do|kardo|kar de|kar dena)', IN = '(?:me|mein|main|par|pe)', IT = '(?:it|this|that|isko|ise|isse|ye|yeh)';
 const MORE = /\b(and|then|aur|phir|if|unless|except|after)\b/;
 /** Programs in which "save it" and "undo" mean the document in front. */
-const PAPER = /^(notepad|wordpad|winword|excel|powerpnt|mspaint|testapp)(\.exe)?$/i;
+export const PAPER = /^(notepad|wordpad|winword|excel|powerpnt|mspaint|testapp)(\.exe)?$/i;
 const FOLDER = '(desktop|documents?|downloads?|pictures?|music|videos?)', full = (f: string): string => ({ document: 'Documents', download: 'Downloads', picture: 'Pictures', video: 'Videos' })[f] ?? f[0]!.toUpperCase() + f.slice(1);
 /** A name Windows takes for a file or a folder, and that cannot reach another place. */
 const okName = (s: string): boolean => /^[^\\/:*?"<>|\p{Cc}]{1,100}$/u.test(s) && !/^[. ]|[. ]$/.test(s);
