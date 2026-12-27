@@ -108,3 +108,14 @@ The start lines follow the clock, the picture gets simpler by itself when frames
 
 ## 27 Dec, evening
 All ticks of one sentence are one question; the yes counts once, for these boxes on this page. "Write ..." types when the window on that side is Notepad, WordPad or Word. "Play the first video" scrolls down at most five times. In Notepad all after "type" is text, unless the sentence names another program, file or window. After a silent answer Jarvis listens 12 s, and a sentence counts when it began in that time.
+
+## 27 Dec, night: Office directly, Blender, fewer questions
+**Excel, Word and PowerPoint directly (`server/office`).** Orders go to the running Office as named operations (`host.ps1 -Office`), are read back and can be taken back; the keys stay as the fallback. On the Linux stage with LibreOffice behind a stand-in: office 8 of 8, deck 15 of 15; sort + total + chart about 1.5 s after the last word (the work 0.4 s) instead of about 8.6 s. Never run with a real Microsoft Office. Most likely to fail on the laptop: Office not found right after it starts (`GetActiveObject` may see it only after its window lost the front once; the proposal then is `AccessibleObjectFromWindow` with `OBJID_NATIVEOM`), layouts and theme colours of PowerPoint, folders of OneDrive.
+
+**Blender (`server/blender`, `docs/research/blender.md`).** Fixed lines from `lines.ts` go into Blender's console; values are checked, and no text of a model or a page can get into them. One line may write a file: a new .blend in the owner's Documents, never over another one without a question. Tried with Blender 4.0.2 and 5.2.6, on Linux only.
+
+**Fewer questions (`asks.few`, on by default).** Still asked: deleting and writing over, email, messages and forms, payments, passwords, commands and installs, switches of the home, buttons nobody can recognise.
+
+**The file of the spoken orders and the self-improvement.** In `server/fastlane/grammar.ts` a name imported from another part of Jarvis must not be used on what `single()` gives back, except in a small function of its own (`cutShort`). Otherwise `server/improve/look.ts` takes every new sentence for a change of that part, and Jarvis can learn none.
+
+**Open on the stage:** the `budget` chain cannot pass until LibreOffice's window for importing text is handled in `tests/stage/hands.ts`. "testapp" in the lists of programs is Jarvis's own practice window (`native/windows-hands/src/testapp.rs`) for the self-tests on Windows.

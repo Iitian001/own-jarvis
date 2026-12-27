@@ -273,6 +273,12 @@ export class Desktop implements Driver {
     const stop = () => { void this.h.ask('pause'); }; o.signal.addEventListener('abort', stop, { once: true });
     try { await this.run(steps, o.signal, {}, o.handed); } finally { o.signal.removeEventListener('abort', stop); if (t.box) setTimeout(() => void this.h.ask('box'), 500).unref(); }
   }
+  /** Keys and clicks for Blender (server/blender/seat.ts), which looks at its own pictures after them: in one call, without the look at the controls that Blender does not have. */
+  async quick(list: { s: Step; f: Found }[], signal: AbortSignal): Promise<void> {
+    for (const { f } of list) if (f.mustAsk) throw trouble({ err: 'must_ask', why: f.mustAsk }); const stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });
+    try { await this.run(list.map(({ f }) => this.with(f.ticket.step!, f.ticket)), signal); } finally { signal.removeEventListener('abort', stop); }
+  }
+  /** Only moves the pointer. */ async point(x: number, y: number, signal: AbortSignal): Promise<void> { await this.run([{ do: 'move', x: Math.round(x), y: Math.round(y) }], signal); }
   /** Several steps that need no new question, in one helper call, then a look. Stops at the first failure. Never retries a step that already ran. */
   /** `blind`: nobody wants to know what changed, so the helper does not wait for that either. */
   async emitMany(list: { s: Step; f: Found }[], signal: AbortSignal, blind = false): Promise<Msg> {

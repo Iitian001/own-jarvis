@@ -286,6 +286,20 @@ A closed list of named operations in `server/tools/os/host.ps1`, used by `server
 - [x] Slides seen by eye on the stage and put right: the show begins at the first slide, points with their dots, a table with a dark line of names and the numbers at the right, "make it look good", the newest picture; the judge of the stage reads the deck itself (`tests/stage/deck-look.py`)
 - [ ] On the laptop: `tests/windows/office-live.ts` with the real Office, every operation with its time
 
+### 26. The ladder: real programs, harder every level, and speed under it. Branch `work/w-ladder`
+`tests/stage/ladder.ts`: twelve levels of spoken orders in real programs on the Linux stage, judged by the files and windows only. Each has a second wording (`--held`) that nothing is repaired against. LibreOffice stands in for Excel and Word there; **nothing of this ran on the laptop**.
+
+- [x] Levels 1 to 6, before and after, 27 Dec, clock from the last word: 13 of 26 orders right before, 25 of 26 after. Of the 13 that were right both times the middle one took 2.3 s before and 0.9 s after; that is the direct way to Office (`work/w-direct`), a faster and truer reader of the stage, and the points below together, not this branch alone. Passed: 1 and 4. Right, too slow: 2, 5, 6. Level 3 falls: "arrival" is heard as "a rival"
+- [x] A file counts as open when its name is on the window; "undo that" only when something changed; "put the total in B3" writes the total and not the words; "no, I meant 1300", and never for an older order when another one came in between
+- [x] Several orders joined by a comma, "the trip plan, not the old one", "add ... at the end", a file that is open already comes to the front
+- [x] An order that only brings something to the front begins at the first short quiet; another complete one after a second; closing, deleting, sending and Enter wait for the normal end (`tests/voice/pauses.test.ts`, `tests/screen/cursor.test.ts`)
+- [x] The clock of the stage counted the breath after the last word as speech: spoken times measured before 27 Dec are 0.1 to 0.7 s too good
+- [ ] **The second wording shows how far the rules reach: 11 of 26 as counted, 13 without two faults of the judge (a full stop after the total).** Not known: "take that back", "show me my prices table", "last year's trip prices", "save that file", "write down ...". They need the model
+- [ ] Hearing is the largest part now, about 0.6 s of an order that takes 0.8 s. "Save it" waits a full second, because "save it as ..." begins the same way
+- [ ] Saving under a name in Notepad takes 2.3 s on the stage, mostly reading the window for saving
+- [ ] A total into a named cell works the direct way only; without it Jarvis says so
+- [ ] Levels 7 to 12 are written and have never been run
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`

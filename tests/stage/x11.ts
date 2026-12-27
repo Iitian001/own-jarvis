@@ -59,6 +59,9 @@ export class X11 {
   async drag(a: [number, number], b: [number, number], ms = 120): Promise<void> { await this.move(...a, 0); this.fake(4, 1); const n = Math.max(4, Math.floor(ms / 8)); for (let i = 1; i <= n; i++) { await nap(ms / n); this.fake(6, 0, Math.round(a[0] + ((b[0] - a[0]) * i) / n), Math.round(a[1] + ((b[1] - a[1]) * i) / n)); } this.at = b; this.fake(5, 1); await this.sync(); }
   /** Letters as real keys. false: this keyboard has no key for one of them, and nothing was typed. */
   async type(text: string): Promise<boolean> { const l = [...text].map((c) => this.keys.get(c.codePointAt(0)!)); if (l.some((k) => !k) || !this.shift) return false; for (const [code, up] of l as [number, boolean][]) { if (up) this.fake(2, this.shift); this.fake(2, code); this.fake(3, code); if (up) this.fake(3, this.shift); await nap(3); } await this.sync(); return true; }
+  private lastKey = 0;
+  /** One key with others held down, by X11's numbers for them. false: this keyboard has none of that name. */
+  async chord(syms: number[]): Promise<boolean> { const l = syms.map((s) => this.keys.get(s)?.[0]); if (l.some((c) => !c)) return false; const k = l.at(-1)!; if (k === this.lastKey) await nap(5); /* two in the same millisecond count as one key held down */ this.lastKey = k; for (const c of l) this.fake(2, c!); for (const c of l.reverse()) this.fake(3, c!); await this.sync(); return true; }
   /** Until X11 has done everything that was asked of it. */
   private async sync(): Promise<void> { await this.active(); }
   close(): void { this.s.destroy(); }

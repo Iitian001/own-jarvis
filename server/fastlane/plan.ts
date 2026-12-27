@@ -206,6 +206,7 @@ export class Job {
         return; }
       case 'office': { const no = officeRefuse(this.ownerText); if (no) throw new Refused('block', no); this.filled = []; this.saidBack = await this.office.run(a as OfficeAct, by); return; }
       case 'work': { this.filled = []; this.sure({ do: 'keys', chord: 'esc' }); this.page = undefined; this.saidBack = await new Worker({ dir: (n) => this.d.dir?.(n), control: this.d.control, signal: this.signal, who: (b) => this.who(b), look: () => this.see1(), step: (s, again) => (again ? this.d.control.act(s, this.lane, { ...this.who(by), again }) : this.step(s, by)), draw: (s, windows) => this.d.control.act(s, this.lane, { ...this.who(by), easel: { windows, save: '', open: '' } }), many: (l, windows) => this.d.control.together(l, { ...this.who(by), ...(windows ? { easel: { windows, save: '', open: '' } } : { chain: true as const }) }), named: (s) => this.named(s, by), when: (ok, ms) => this.when(ok, ms), calm: (s) => this.calm(s, by), pause: (ms) => sleep(ms, this.signal), tool: (n, i) => this.d.tool(n, i) }).run(a); return; }
+      case 'blend': if (by !== 'owner') throw new Refused('block', 'Only you can give orders in Blender like this.'); this.filled = []; this.page = undefined; this.saidBack = await this.d.control.blend(a.order, this.who(by)); return;
       case 'officeBan': throw new Refused('block', a.why);
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
       case 'page': {
