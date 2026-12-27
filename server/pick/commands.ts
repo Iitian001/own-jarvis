@@ -29,7 +29,22 @@ export function named(said: string, x: Ctx): Choice[] {
   const score = (n: string): number => { const parts = [squash(n), ...n.toLowerCase().split(' ').slice(-1).filter((p) => p.length > 3)]; return Math.max(...parts.flatMap((p) => bits.map((b) => (Math.abs(b.length - p.length) > 3 ? 0 : sim(b, p))))); };
   return [...all.values()].map((n) => ({ n, s: bits.length ? score(n) : 0 })).filter((r) => r.s >= 0.65).sort((a, b) => b.s - a.s).slice(0, 4).map(({ n }) => c(`open:${n}`, `open ${n}`, `open ${n}`));
 }
+/** Which commands a sentence can be about at all, by its words. A sentence without any such word is not for the picker: it goes on at once, so ordinary questions wait for nothing, and the model gets a short list, which is what makes it quick. Wide on purpose: a word too many only makes the list longer. */
+const ABOUT: [RegExp, RegExp][] = [
+  [/^vol\./, /\b(volumes?|sounds?|loud\w*|quiet\w*|silen\w*|noise|noisy|hear\w*|audio|a+wa+[zj]|speakers?|chup|shor|sunai|tez|dhee?r[ea]|dhimi?|mute\w*|crank|wall ?y?oum|soft\w*)\b/],
+  [/^media\./, /\b(songs?|sung|music|gaa?na\w*|gaa?ne|tracks?|tunes?|sangeet|paus\w*|paws|pose|videos?|films?|movies?|play\w*|bajao?|baja)\b/],
+  [/^player\./, /\b(videos?|films?|movies?|clips?|scenes?|part|full ?screen|full|poori screen|puri screen|rewind|forward|starting|shuru\w*|said|missed)\b/],
+  [/^scroll\./, /\b(pages?|down|below|neeche|niche|upar|upp?ar|top|bottom|end|further|scr\w*|crawl|last)\b/],
+  [/^page\./, /\b(pages?|site|before|pichh?l[ae]|pehle|back|wapas)\b/],
+  [/^zoom\./, /\b(pages?|letters?|text|font|writing|words|read|padh\w*|likha\w*|zoom\w*|big\w*|small\w*|tiny|size|bada|badi|chh?ota|chh?oti|shrink|enlarge)\b/],
+  [/^tab\./, /\b(tabs?|taps?|tub)\b/],
+  [/^win\./, /\b(windows?|wind(?:er|o)|desktop|khidki)\b/],
+  [/^bright\./, /\b(bright\w*|dark\w*|dim\w*|roshni|light|ujala|andhera|eyes?|aankh\w*|screen)\b/],
+  [/^(folder|set)\./, /\b(folders?|files?|downloads?|downloaded|documents?|settings?|pages?|blue ?tooth|wi-?fi|internet|network|display|headphones?|earphones?|cheeze?|cheezein)\b/],
+  [/^open:/, /./],
+];
+const fits = (id: string, said: string): boolean => ABOUT.some(([k, w]) => k.test(id) && w.test(said));
 /** What can be chosen now, each with the steps the grammar makes of it. One that does not fit the window in front (a tab in Excel) is not offered. */
-export function choices(said: string, x: Ctx): (Choice & { acts: Act[]; say?: string })[] {
-  return [...FIXED, ...named(said, x)].flatMap((k) => { const h = instant(k.run, x); return h?.kind === 'do' ? [{ ...k, acts: h.acts, ...(h.say ? { say: h.say } : {}) }] : []; });
+export function choices(said: string, x: Ctx, fixed = FIXED.filter((k) => fits(k.id, clean(said)))): (Choice & { acts: Act[]; say?: string })[] {
+  return [...fixed, ...named(said, x)].flatMap((k) => { const h = instant(k.run, x); return h?.kind === 'do' ? [{ ...k, acts: h.acts, ...(h.say ? { say: h.say } : {}) }] : []; });
 }
