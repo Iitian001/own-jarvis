@@ -159,16 +159,19 @@ export class Worker {
   private async over(): Promise<string> { const l = await this.b.look(); if (!/^confirm save as$/i.test(l.title) && !l.controls.some((c) => /already exists/i.test(c.name))) throw new Replan('No window asks whether to replace a file.'); await this.b.named({ do: 'press', at: { name: 'Yes', role: 'button' } }); return 'Done. The old file is replaced.'; }
 
   /* ---------- Paint ---------- */
-  private easel: ReadonlySet<string> = new Set(); private rest?: P; /** the tool this order chose last */ private held?: string | undefined; /** the window as it was at the last look of this order: the tools and which of them is chosen */ private seen?: Look;
+  private easel: ReadonlySet<string> = new Set(); private rest?: P; /** the tool this order chose last */ private held?: string | undefined; /** the window as it was at the last look of this order: the tools and which of them is chosen */ private seen?: Look; /** something was pressed since, so only the places in it are still true */ private stale = false;
   /** False: it was pressed, but this Paint does not tell which one is chosen. The helper waits only a moment after a press, so "nothing changed" is looked at again: a picker that says something else is chosen stops the work.
    * Pressed with the mouse, at its place: the tools of the new Paint answer "done" to UI Automation and do nothing. The first click after a window came forward can be lost, so one that did not take is given once more. A click at a place is free only on the tools (review.ts, painting); a colour is therefore pressed by its name first, and the click after that asks. */
   private async tool(re: RegExp, what: string): Promise<boolean> {
     if (this.held === what) return true; this.held = undefined; const did = (v: boolean): boolean => { if (v && !/^the (?:colour|paint pot)/.test(what)) this.held = what; return v; }; // Paint keeps its tool until another one is chosen, and between two strokes nobody else chooses
     const pick = (l: Look): Control | undefined => l.controls.find((c) => /^(button|splitbutton|item|radio)\b/.test(c.role) && re.test(one(c.name))), tells = (l: Look): boolean => { const n = pick(l); return on(n) || /\boff\b/.test(n?.role ?? '') || (!!n?.box && l.controls.some((k) => k.ref !== n.ref && on(k) && !!k.box && k.role.split(' ')[0] === n.role.split(' ')[0] && Math.abs(k.box[1] - n.box![1]) < 60)); };
     for (let n = 0; ; n++) {
-      const c = pick((!n && this.seen) || (await this.b.look())); if (!c) throw new Replan(`I cannot find ${what} in Paint.`); if (on(c)) return did(true); // strokes change no tool, so the last look is good for the whole drawing
+      const old = n ? undefined : this.seen, was = old ?? (await this.b.look()), c = pick(was); if (!c) throw new Replan(`I cannot find ${what} in Paint.`); if (on(c) && !(old && this.stale)) return did(true); // strokes move no button, so the last look is good for the whole drawing
       const b = c.box, moved = await this.b.draw({ do: 'press', at: b && (n || /^(line|rectangle|oval|fill)$/i.test(one(c.name))) ? { x: Math.round(b[0] + b[2] / 2), y: Math.round(b[1] + b[3] / 2) } : { ref: c.ref } }, this.easel).then(() => true, (e: unknown) => { still(e); return false; });
-      const l = (this.seen = await this.b.look()); if (on(pick(l))) return did(true); if (!tells(l)) return moved; const late = await this.b.when((l) => on(pick(l)), 1000); if (late) { this.seen = late; return did(true); } if (n) throw new Unsure(`Not finished: ${what} was not chosen in Paint.`);
+      this.stale = true; if (!tells(was)) return moved; // this Paint shows of none of them whether it is chosen: a look would tell nothing
+      // Only what was pressed is asked again. The whole window is read when that does not say it.
+      if (b) { const f = await this.b.control.desktop.fact({ do: 'press', at: { x: Math.round(b[0] + b[2] / 2), y: Math.round(b[1] + b[3] / 2) } }, this.b.signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); if (f?.on && re.test(one(f.name))) return did(true); }
+      const l = (this.seen = await this.b.look()); this.stale = false; if (on(pick(l))) return did(true); if (!tells(l)) return moved; const late = await this.b.when((l) => on(pick(l)), 1000); if (late) { this.seen = late; this.stale = false; return did(true); } if (n) throw new Unsure(`Not finished: ${what} was not chosen in Paint.`);
     }
   }
   /** The new Paint has other names for two of them. */
@@ -185,7 +188,7 @@ export class Worker {
       if (!box && !n) box = drawn((await this.b.when((l) => !!drawn(l), 1500)) ?? l)?.box;
     }
     if (!box) throw new Replan('I cannot see the sheet of Paint.');
-    this.seen = l; const [x, y, wide, high] = box; this.easel = new Set([id]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: id, at: box };
+    this.seen = l; this.stale = false; const [x, y, wide, high] = box; this.easel = new Set([id]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: id, at: box };
   }
   private async easelWindow(l: Look): Promise<Win> { const win = (await this.b.control.desktop.windows()).windows.find((x) => String(x.hwnd) === l.windowId); if (!win || !/^mspaint\.exe$/i.test(win.app)) throw new Replan('I cannot see the sheet of Paint.'); return win; }
   private async draw(shape: Shape, colour?: string): Promise<string> {
@@ -205,7 +208,7 @@ export class Worker {
     for (let i = 0; i < all.length; ) { const r = await this.b.many(all.slice(i, i + 24), this.easel); i += r.n; if (r.err && !(r.err instanceof Replan)) throw r.err; if (i < all.length && (r.err || !r.n)) await this.b.draw(all[i++]!, this.easel); }
   }
   private async fill(colour: string): Promise<string> { const l = Worker.last, goes = !!l?.at && l.run === this.b.signal && Date.now() < l.until && String((await this.b.control.desktop.windows()).front) === l.hwnd; let [x, y]: P = l?.inside ?? [0, 0];
-    if (goes) { this.seen = l.at!; this.easel = new Set([l.hwnd]); } else { const { hwnd, at } = await this.sheet(); if (l?.hwnd !== hwnd) [x, y] = [Math.round(at[0] + at[2] / 2), Math.round(at[1] + at[3] / 2)]; } const sure = await this.colour(colour); await this.tool(/^(fill|flood fill|fill with colou?r)$/i, 'the paint pot'); await this.b.draw({ do: 'drag', from: { x, y }, to: { x: x + 1, y }, ms: 30 }, this.easel); return sure ? `Done. ${colour}.` : `I picked ${colour.toLowerCase()} and filled it. Paint does not tell me its colour, so please have a look.`; }
+    if (goes) { this.seen = l.at!; this.stale = true; this.easel = new Set([l.hwnd]); } else { const { hwnd, at } = await this.sheet(); if (l?.hwnd !== hwnd) [x, y] = [Math.round(at[0] + at[2] / 2), Math.round(at[1] + at[3] / 2)]; } const sure = await this.colour(colour); await this.tool(/^(fill|flood fill|fill with colou?r)$/i, 'the paint pot'); await this.b.draw({ do: 'drag', from: { x, y }, to: { x: x + 1, y }, ms: 30 }, this.easel); return sure ? `Done. ${colour}.` : `I picked ${colour.toLowerCase()} and filled it. Paint does not tell me its colour, so please have a look.`; }
 
   /* ---------- Word ---------- */
   private async mark(part: Part): Promise<void> { if (part === 'here') return; const ks = part === 'all' ? ['ctrl+a'] : part === 'title' ? ['ctrl+home', 'shift+end'] : ['ctrl+end', 'shift+home']; await this.b.calm({ do: 'keys', chord: ks[0]! }); for (const k of ks.slice(1)) await this.b.step({ do: 'keys', chord: k }); }

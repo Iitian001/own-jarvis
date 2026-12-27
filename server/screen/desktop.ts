@@ -255,6 +255,7 @@ export class Desktop implements Driver {
     const editable = !pw && !(f & F.readonly) && (/^(edit|combo|spinner)$/.test(role) || (role === 'document' && (!!(f & F.text) || EDITORS.test(app)) && !/^https?:/.test(value)));
     return { ...base, role: role === 'edit' ? 'textbox' : role, name, labels: [name].filter(Boolean), editable, secret: pw || (editable && /\b(cvv|cvc|security code|card.?number|otp|one.time (code|password)|pin)\b/i.test(name)), multiline: editable && EDITORS.test(app), disabled: !!(f & F.disabled),
       ...(pw ? {} : { value }), ...(aid ? { automationId: one(aid, 160) } : {}), ...(/^(checkbox|radio)$/.test(role) ? { ticked: /\b(on|selected|ticked)\b/.test(state) } : {}),
+      ...(/\b(on|selected|checked)\b/.test(state) ? { on: true } : /\boff\b/.test(state) ? { on: false } : {}),
       ...(role === 'link' && /^https?:/.test(value) ? { href: value } : {}), expands: !!(f & F.opens) && !(f & F.press), search: editable && /^(search|find)\b|\bsearch( box)?$|^(enter|type)( your| a)? search (text|terms?|words?|query)$/i.test(name.trim()),
       opaque: !editable && !pw && /^(pane|window|custom|other|group|image|document|titlebar)$/.test(role) && !(f & F.press), id: String(id), ticket: { ...base.ticket, box: [x, y, w, h] } };
   }
@@ -273,7 +274,8 @@ export class Desktop implements Driver {
     try { await this.run(steps, o.signal, {}, o.handed); } finally { o.signal.removeEventListener('abort', stop); if (t.box) setTimeout(() => void this.h.ask('box'), 500).unref(); }
   }
   /** Several steps that need no new question, in one helper call, then a look. Stops at the first failure. Never retries a step that already ran. */
-  async emitMany(list: { s: Step; f: Found }[], signal: AbortSignal): Promise<Msg> {
+  /** `blind`: nobody wants to know what changed, so the helper does not wait for that either. */
+  async emitMany(list: { s: Step; f: Found }[], signal: AbortSignal, blind = false): Promise<Msg> {
     const steps: Msg[] = [];
     for (const { s, f } of list) {
       if (f.mustAsk) throw trouble({ err: 'must_ask', why: f.mustAsk });
@@ -282,8 +284,8 @@ export class Desktop implements Driver {
       else steps.push(this.with(t.step!, t));
       if (t.box) void this.h.ask('box', { rect: t.box });
     }
-    const gen = (await this.mark()).gen ?? 0, stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });
-    try { return await this.run(steps, signal, { observe: gen, settle: 120 }); }
+    const gen = blind ? 0 : (await this.mark()).gen ?? 0, stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });
+    try { return await this.run(steps, signal, blind ? {} : { observe: gen, settle: 120 }); }
     finally { signal.removeEventListener('abort', stop); setTimeout(() => void this.h.ask('box'), 500).unref(); }
   }
 }

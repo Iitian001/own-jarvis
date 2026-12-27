@@ -121,6 +121,8 @@ test('the window for saving writes a name of its own a moment after it opened: t
   const yes = autoAnswer(r.app, true); try {
     late = ['Untitled.txt']; pad('notepad.exe', 'Untitled - Notepad'); let x = await r.say('save it as my list'); assert.ok(x.ok, `${JSON.stringify(x)} ${d.log.join()}`); assert.deepEqual(saved, [path.join(dir, 'Documents', 'my list')]);
     saved.length = 0; late = Array(9).fill('Untitled.txt'); pad('notepad.exe', 'Untitled - Notepad'); x = await r.say('save it as my list'); assert.ok(!x.ok); assert.match(JSON.stringify(x), /name/i); assert.deepEqual(saved, [], 'a wrong name is never saved');
+    // Windows may show the path with its own slashes only. That is the same place.
+    saved.length = 0; late = []; const plain = d.edit.bind(d); d.edit = (n, v) => { const c = plain(n, v); if (n === 'File name:') { let held = ''; Object.defineProperty(c, 'value', { configurable: true, enumerable: true, get: () => held.replaceAll('/', '\\'), set: (y: string) => { held = y; } }); } return c; }; pad('notepad.exe', 'Untitled - Notepad'); x = await r.say('save it as my list'); d.edit = plain; assert.ok(x.ok, `${JSON.stringify(x)} ${d.log.join()}`); assert.equal(saved.length, 1);
     saved.length = 0; late = []; pad('mspaint.exe', 'Untitled - Paint'); x = await r.say('save it as house'); assert.ok(x.ok, `${JSON.stringify(x)} ${d.log.join()}`); assert.equal(saved.length, 1, 'Paint opens this window with Ctrl+Shift+S');
   } finally { yes.off(); }
 })));

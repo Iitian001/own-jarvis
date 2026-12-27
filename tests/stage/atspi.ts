@@ -14,6 +14,8 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { closeOfficeLink, HostLink, setOfficeLink } from '../../server/office/link.ts';
+import { WindowsHost } from '../../server/tools/os/os.ts';
 import type { Ctl } from './chrome.ts';
 import type { Program } from './hands.ts';
 import { nap, type Screen, type XWin } from './screen.ts';
@@ -53,7 +55,9 @@ export class Desk {
     const run = path.join(dir, 'session'), bus = `unix:path=${path.join(run, 'bus')}`; fs.mkdirSync(run, { recursive: true, mode: 0o700 }); settings(home.real);
     const env: NodeJS.ProcessEnv = { HOME: home.real, XDG_RUNTIME_DIR: run, XDG_CONFIG_HOME: path.join(home.real, '.config'), XDG_CACHE_HOME: path.join(run, 'cache'), XDG_DATA_HOME: path.join(run, 'data'), DBUS_SESSION_BUS_ADDRESS: bus, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', GTK_MODULES: 'gail:atk-bridge', NO_AT_BRIDGE: '0', QT_ACCESSIBILITY: '1', QT_LINUX_ACCESSIBILITY_ALWAYS_ON: '1', SAL_USE_VCLPLUGIN: 'gtk3', GDK_BACKEND: 'x11' };
     const d = new Desk(x, env, home); d.run('dbus-daemon', ['--session', '--nofork', `--address=${bus}`]); for (let i = 0; !fs.existsSync(path.join(run, 'bus')); i++) { if (i > 100) throw new Error('The message bus of the desktop programs did not start.'); await nap(50); }
-    d.run('/usr/libexec/at-spi-bus-launcher', ['--launch-immediately', '--a11y=1']); await nap(400); d.run('soffice', [...OFFICE, '--nodefault', '--quickstart']); // Office is slow to start for the first time: it waits without a window, as Windows keeps it ready
+    d.run('/usr/libexec/at-spi-bus-launcher', ['--launch-immediately', '--a11y=1']); await nap(400); const pipe = `jarvis-stage-${process.pid}`; d.run('soffice', [...OFFICE, '--nodefault', '--quickstart', `--accept=pipe,name=${pipe};urp;`]); // Office is slow to start for the first time: it waits without a window, as Windows keeps it ready
+    // The direct way into Office (server/office): a stand-in that speaks the words of host.ps1 to LibreOffice. OFFICE_KEYS=1 leaves it out, to compare with the keys.
+    if (!process.env.OFFICE_KEYS) setOfficeLink(new HostLink(new WindowsHost(['unshare', [...AS, PYTHON, path.join(import.meta.dirname, 'office-uno.py'), pipe, home.real, home.win]])));
     const p = d.reader = spawn('unshare', [...AS, PYTHON, path.join(import.meta.dirname, 'atspi.py')], { env: { ...x.env, ...env }, stdio: ['pipe', 'pipe', 'ignore'] }); p.on('error', () => {}); p.stdin!.on('error', () => {}); readline.createInterface({ input: p.stdout! }).on('line', (l) => { const r = JSON.parse(l) as { n: number; ok?: Raw; ms: number }; d.took.push(r.ms); d.waits.get(r.n)?.(r.ok); d.waits.delete(r.n); }); p.on('exit', () => { for (const f of d.waits.values()) f(undefined); d.waits.clear(); });
     if (!(await d.ask({ pid: 0, title: '', rect: [0, 0, 0, 0] }, 15_000))) throw new Error('The reader of the desktop programs did not start.'); return d;
   }
@@ -131,7 +135,7 @@ export class Desk {
     const px = await new Promise<Buffer>((ok) => { execFile('ffmpeg', ['-loglevel', 'error', '-f', 'x11grab', '-draw_mouse', '0', '-video_size', `${w}x${h}`, '-i', `${this.x.name}+${x},${y}`, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { env: this.x.env, encoding: 'buffer', timeout: 4000, maxBuffer: 1 << 24 }, (_, out) => { ok(out); }); }); if (px.length < w * h * 3) return;
     for (const c of no) { const [a, b] = spot(c).split(',').map(Number) as [number, number], i = ((b - y) * w + a - x) * 3, name = COLOURS.map(([n, ...p]) => [n, Math.hypot(p[0] - px[i]!, p[1] - px[i + 1]!, p[2] - px[i + 2]!)] as const).sort((a, z) => a[1] - z[1])[0]!; if (name[1] <= 40) this.paints.set(spot(c), name[0]); }
   }
-  close(): void { this.reader?.kill(); }
+  close(): void { this.reader?.kill(); closeOfficeLink(); }
 }
 const spot = (c: Ctl): string => `${c.box[0] + (c.box[2] >> 1)},${c.box[1] + (c.box[3] >> 1)}`;
 /** As PAPERS in routes.rs. */
