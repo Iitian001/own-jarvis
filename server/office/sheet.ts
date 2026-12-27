@@ -52,6 +52,9 @@ export function sheetParts(now: SheetFacts, acts: Work[]): Part[] {
     if (a.what === 'order') {
       const t = the(a.by), c = named(t, a.by), down = !!a.down; last = c; if (f.filtered) throw new Unsure('Some rows are hidden by a filter, so I do not sort. Clear the filter first.');
       out.push({ ops: [{ op: 'sort', area: [t.from, t.left, t.to, t.right], by: c.c, down }], will: `sort the table by "${a.by}"${down ? ', largest first' : ''}`, done: () => `it is sorted by ${a.by}${down ? ', largest first' : ''}` });
+    } else if (a.what === 'sum' && a.at) { // the numbers that stand right over that cell, as Excel's own Sum button takes them
+      const m = /^([A-Z]{1,3})([1-9]\d*)$/.exec(a.at)!, c = [...m[1]!].reduce((q, ch) => q * 26 + ch.charCodeAt(0) - 64, 0), r = +m[2]!, over = f.tables.filter((x) => x.to === r - 1 && x.cols.some((y) => y.c === c && y.kind === 'number' && !y.loose)); if (over.length !== 1) throw new Unsure(`I see no numbers right over ${a.at}.`);
+      out.push({ ops: [{ op: 'sum', fn: 'sum', col: c, from: over[0]!.from, to: over[0]!.to, row: r }], will: `write the total into ${a.at}`, done: (x) => `${a.at} shows ${String(x[0]!.text)}` });
     } else if (a.what === 'sum') { const t = the(a.of), c = figures(t, a.of); last = c; out.push({ ops: [under(t, c, 'sum')], will: 'write the total under it', done: (r) => `the total is ${String(r[0]!.text)}` });
     } else if (a.what === 'stats') { const t = the(), c = figures(t); last = c; out.push({ ops: a.of.map((k) => under(t, c, STATS[k])), will: `write under it: ${a.of.join(', ')}`, done: (r) => a.of.map((k, i) => `the ${k} is ${String(r[i]!.text)}`).join(', ') });
     } else if (a.what === 'graph') {

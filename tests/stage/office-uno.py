@@ -262,7 +262,14 @@ def xl_put(x, o):
         if o.get('head') is True: cells(s, r, c, r, a[3]).CharWeight = 150.0
         if len(l) > 1: wide(s, a)
         return {'rows': len(l), 'at': f'{at(r, c)}:{at(a[2], a[3])}', 'text': cell1(s, r, c).String.strip()}
-    return change(x, 'Write', go, area_state(s, a))
+    old = formulas(t); st = area_state(s, a)
+    def back(): # LibreOffice takes back a single cell written this way only in its list, not in the sheet; Excel does it by the script itself
+        x.doc.UndoManager.undo()
+        if formulas(t) != old:
+            m = x.doc.UndoManager; m.lock()
+            try: t.setFormulaArray(old)
+            finally: m.unlock()
+    return change(x, 'Write', go, st, back=back)
 def num_of(v):
     if type(v) not in (int, float) or v != v or abs(v) == float('inf'): raise Stop('cannot', 'That is not a number.')
     return float(v)
