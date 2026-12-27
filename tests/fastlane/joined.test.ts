@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Look } from '../../shared/index.ts';
 import { fieldHolds, loaded, named } from '../../server/fastlane/pages.ts';
+import { instant } from '../../server/fastlane/grammar.ts';
 import type { ScreenControl } from '../../server/screen/control.ts';
 import { autoAnswer } from '../helpers.ts';
 import { Moved } from '../../server/screen/types.ts';
@@ -86,3 +87,8 @@ test('the title of a window proves a page only when it is the page\'s own and no
   for (const t of ['relaxing piano - YouTube - Google Chrome', 'YouTube - Google Chrome', '(3) YouTube - Microsoft​ Edge']) assert.ok(named(t, 'www.youtube.com'), t);
   for (const t of ['youtube.com/results?search_query=x - Google Chrome', 'www.youtube.com - Google Chrome', 'New Tab - Google Chrome', 'YouTube 404 - Google Chrome', 'Sign in - YouTube - Google Chrome', 'my youtubers - Blog - Google Chrome', 'Error - YouTube - Google Chrome', 'Google Chrome']) assert.ok(!named(t, 'www.youtube.com'), t);
 });
+
+test('a desktop order that finds nothing on the screen is thought over by the plan, not given up; "so it knows me" is not the name of a box', () => run(async (r) => {
+  r.d.win('settings.exe', 'Options', [r.d.btn('Close')]); const x = await r.say('tick remember me'); assert.ok(x.handled, JSON.stringify(x)); assert.equal(r.asks.length, 1, 'the plan was asked');
+  const ctx = { apps: [], open: [], people: () => [], files: [] }; assert.notEqual((instant('tick the box so it knows me next time', ctx) as { tag?: string } | null)?.tag, 'work');
+}, ['say I cannot do that', 'done']));
