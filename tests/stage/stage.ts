@@ -73,7 +73,7 @@ export class Stage {
   readonly opened: string[] = [];
   private opens(): void {
     const bin = path.join(this.work, 'bin'), list = path.join(this.work, 'opened'); fs.mkdirSync(bin); fs.writeFileSync(list, ''); fs.writeFileSync(path.join(bin, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${list}'\n`, { mode: 0o755 }); const was = [process.env.PATH, process.env.DISPLAY]; process.env.PATH = `${bin}:${was[0]}`; process.env.DISPLAY = this.screen.name;
-    const t = setInterval(() => { for (const f of fs.readFileSync(list, 'utf8').split('\n').filter(Boolean).slice(this.opened.length)) { this.opened.push(f); void this.viewer.open(pathToFileURL(f).href); } }, 60); this.ends.push(() => { clearInterval(t); process.env.PATH = was[0]; if (was[1] === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = was[1]; });
+    const t = setInterval(() => { for (const f of fs.readFileSync(list, 'utf8').split('\n').filter(Boolean).slice(this.opened.length)) { this.opened.push(f); void this.viewer.open(`--app=${pathToFileURL(f).href}`); /* a window with the picture and its name, as Photos shows it: no address bar */ } }, 60); this.ends.push(() => { clearInterval(t); process.env.PATH = was[0]; if (was[1] === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = was[1]; });
   }
   /** Something of the page on show in the browser, read past Jarvis. */
   async page<T>(js: string): Promise<T | undefined> { return this.truth.ask<T>(js); }
