@@ -117,11 +117,12 @@ export class Chrome {
     const url = page && /^https?:/.test(page.url) ? page.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') : ''; out.push({ ...base, id: this.no(`ui/${w.id}/address`), role: 'edit', name: 'Address and search bar', value: clip(url, 200), full: url, hasValue: true, press: false, box: [x + 126, y + 47, Math.max(100, width - 370), 32], ui: { keys: 'ctrl+l' } }); return out;
   }
   /** A place inside this control that nothing covers, as [x, y] on the screen. */
+  /** The parts of a date field stand inside the field itself: the page only knows that the field was hit. */
   async spot(c: Ctl, at: Box): Promise<[number, number] | undefined> {
     const d = this.dt, n = c.node; if (!d || !n) return [Math.round(c.box[0] + c.box[2] / 2), Math.round(c.box[1] + c.box[3] / 2)]; const me = (await d.ask('DOM.resolveNode', { backendNodeId: n.backend }, n.session))?.object?.objectId as string | undefined; if (!me) return undefined;
     const [l, t, r, b] = [Math.max(c.box[0], at[0]), Math.max(c.box[1], at[1]), Math.min(c.box[0] + c.box[2], at[0] + at[2]), Math.min(c.box[1] + c.box[3], at[1] + at[3])]; if (r - l < 2 || b - t < 2) return undefined;
     for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.75], [0.5, 0.25], [0.2, 0.5], [0.8, 0.5], [0.1, 0.85]] as const) {
-      const x = Math.round(l + (r - l) * fx), y = Math.round(t + (b - t) * fy), hit = await d.ask('Runtime.callFunctionOn', { objectId: me, returnByValue: true, arguments: [{ value: x - at[0] }, { value: y - at[1] }], functionDeclaration: 'function(x,y){let r=document,n=null;for(;;){const e=r.elementFromPoint(x,y);if(!e||e===n)break;n=e;if(!e.shadowRoot)break;r=e.shadowRoot}const me=this.nodeType===3?this.parentElement:this;for(let e=n;e;e=e.parentNode||e.host)if(e===me)return true;return false}' }, n.session);
+      const x = Math.round(l + (r - l) * fx), y = Math.round(t + (b - t) * fy), hit = await d.ask('Runtime.callFunctionOn', { objectId: me, returnByValue: true, arguments: [{ value: x - at[0] }, { value: y - at[1] }], functionDeclaration: 'function(x,y){let r=document,n=null;for(;;){const e=r.elementFromPoint(x,y);if(!e||e===n)break;n=e;if(!e.shadowRoot)break;r=e.shadowRoot}const me=this.nodeType===3?this.parentElement:this;for(let e=n;e;e=e.parentNode||e.host)if(e===me)return true;return!!n&&me.getRootNode().host===n}' }, n.session);
       if (hit?.result?.value === true) return [x, y];
     } return undefined;
   }

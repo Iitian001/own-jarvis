@@ -86,13 +86,17 @@ export class PageHand {
   }
   /** Where a value stands on a slider only the slider knows: pressed once or twice to learn its scale, the last bit with the arrow keys. */
   private async slide(r: Reach, c: Control, to: { to: number } | { percent: number }): Promise<void> {
-    this.last = { ref: c.ref, name: c.name }; const [x, y, w, h] = c.box!, pad = Math.min(8, w / 10), at = (f: number): { x: number; y: number } => ({ x: Math.round(x + pad + (w - 2 * pad) * Math.min(1, Math.max(0, f))), y: Math.round(y + h / 2) }), value = async (): Promise<number> => { const v = Number((await r.look()).controls.find((k) => k.ref === c.ref)?.value); if (!Number.isFinite(v)) throw new Unsure('This slider does not tell its value, so I cannot set it.'); return v; };
-    const press = async (f: number): Promise<number> => { await r.step({ do: 'press', at: at(f) }).catch((e: unknown) => { if ((e as { code?: string }).code !== 'unchanged') throw e; }); return value(); };
-    if ('percent' in to) { await press(to.percent / 100); return; }
-    let a = { f: 0.5, v: await press(0.5) }, v = a.v; if (v === to.to) return; const f = Math.min(1, Math.max(0, a.v > 0 ? (0.5 * to.to) / a.v : 0.5)); v = await press(f); // most scales begin at 0
-    if (v !== to.to && v !== a.v && f !== a.f) { const g = f + ((to.to - v) * (a.f - f)) / (a.v - v); if (g >= -0.02 && g <= 1.02) v = await press(g); }
-    for (let n = 0; n < 12 && v !== to.to; n++) { await r.step({ do: 'keys', chord: v < to.to ? 'right' : 'left' }).catch((e: unknown) => { if ((e as { code?: string }).code !== 'unchanged') throw e; }); const now = await value(); if (now === v || (now - to.to) * (v - to.to) < 0) { v = now; break; } v = now; }
-    if (v !== to.to) throw new Unsure(`Not finished: the slider stands at ${v}.`);
+    this.last = { ref: c.ref, name: c.name }; const calm = (e: unknown): void => { if ((e as { code?: string }).code !== 'unchanged') throw e; };
+    const value = async (): Promise<number> => { const v = Number((await r.look()).controls.find((k) => k.ref === c.ref)?.value); if (!Number.isFinite(v)) throw new Unsure('This slider does not tell its value, so I cannot set it.'); return v; }, key = async (chord: string): Promise<number> => { await r.step({ do: 'keys', chord }).catch(calm); return value(); };
+    await r.step({ do: 'press', at: { ref: c.ref } }).catch(calm); let v = await value(); // its middle; from here only keys: a press at a bare point of the page is never known to be safe
+    let goal: number; if ('to' in to) goal = to.to; else { if (to.percent === 50) return; if (to.percent <= 0) { await key('home'); return; } const top = await key('end'); if (to.percent >= 100) return; const low = await key('home'); v = low; goal = low + ((top - low) * to.percent) / 100; }
+    const near = async (up: string, down: string, most: number): Promise<number> => { // goes there with one pair of keys, as near as its steps allow, and tells how wide such a step is
+      let wide = 0; for (let n = 0; n < most && v !== goal; ) {
+        const from = v, chord = v < goal ? up : down, many = wide ? Math.min(most - n, Math.max(1, Math.floor(Math.abs(goal - v) / wide))) : 1; for (let k = 1; k < many; k++) await r.step({ do: 'keys', chord }).catch(calm);
+        const now = await key(chord); n += many; if (now === from) return wide; wide = Math.abs(now - from) / many; v = now; if (Math.abs(goal - v) < wide || (v - goal) * (from - goal) < 0) return wide;
+      } return wide;
+    };
+    await near('pageup', 'pagedown', 12); const step = await near('right', 'left', 40); if (v !== goal && !('percent' in to && step && Math.abs(v - goal) < step)) throw new Unsure(`Not finished: the slider stands at ${v}.`);
   }
   /** Writes, ticks, chooses and moves one after the other what was found on one look. Texts go first, in one go. */
   private async fillIn(r: Reach, items: Item[], l: Look): Promise<void> {
