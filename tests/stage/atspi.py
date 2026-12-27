@@ -11,7 +11,7 @@ Atspi.init(); Atspi.set_timeout(1500, 4000); S = Atspi.StateType
 ROLE = {'push button': 'button', 'toggle button': 'button', 'check box': 'checkbox', 'radio button': 'radio', 'combo box': 'combo', 'text': 'edit', 'entry': 'edit', 'password text': 'edit', 'spin button': 'spinner', 'label': 'text', 'menu': 'menuitem', 'menu item': 'menuitem', 'check menu item': 'menuitem', 'radio menu item': 'menuitem', 'menu bar': 'menubar', 'page tab': 'tab', 'page tab list': 'tabs', 'list': 'list', 'list box': 'list', 'list item': 'item', 'icon': 'item', 'tree item': 'treeitem', 'tree': 'tree', 'tree table': 'list', 'table': 'list', 'slider': 'slider', 'status bar': 'status', 'tool bar': 'toolbar', 'link': 'link', 'image': 'image', 'progress bar': 'progress', 'document text': 'document', 'document frame': 'document', 'table column header': 'header', 'column header': 'header'}
 # the ones Windows has as plain holders: they are looked through, not listed (`useful` in eyes.rs)
 HOLDERS = {'panel', 'filler', 'scroll pane', 'viewport', 'split pane', 'root pane', 'frame', 'window', 'dialog', 'alert', 'application', 'section', 'separator', 'scroll bar', 'layered pane', 'internal frame', 'unknown', 'ruler', 'directory pane', 'info bar', 'popup menu', 'grouping', 'embedded', 'file chooser', 'color chooser', 'option pane', 'glass pane', 'drawing area', 'canvas', 'paragraph', 'tool tip'}
-ids = {}; apps = {}; cells = {}
+ids = {}; apps = {}
 
 
 def key(a):
@@ -110,7 +110,7 @@ class Window:
             e = edge(r, c0)
             if not e: break
             lines.append((r, e))
-        # What is marked is asked once for the whole sheet, and the cells themselves stay the same objects: with three questions for each of 300 cells a reading took a quarter of a second.
+        # What is marked is asked once for the whole sheet: with three questions for each of 300 cells a reading took a quarter of a second. The cells are never kept, the program throws them away.
         on = set(); plain = None; pick = a.get_selection_iface()
         if pick:
             for i in range(min(200, pick.get_n_selected_children())):
@@ -120,7 +120,7 @@ class Window:
             for k, e in cols:
                 n, q = '', k + 1
                 while q: q, z = divmod(q - 1, 26); n = chr(65 + z) + n
-                n = f'{n}{r + 1}'; c = cells.get((a.path, n)) or t.get_accessible_at(r, k); cells[(a.path, n)] = c; mark = any(x == n or x.startswith((n + ' ', 'Cell ' + n + ' ')) or x == 'Cell ' + n for x in on); s = c.get_state_set() if mark or not plain else plain
+                n = f'{n}{r + 1}'; c = t.get_accessible_at(r, k); mark = any(x == n or x.startswith((n + ' ', 'Cell ' + n + ' ')) or x == 'Cell ' + n for x in on); s = c.get_state_set() if mark or not plain else plain
                 plain = plain or s
                 i = self.add(c, 'item', n, self.cut([e[0], d[1], e[2], d[3]], clip), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected' if mark else '', aid=n, focus=mark and s.contains(S.FOCUSED)); i['id'] = 690_000_000 + r * 1000 + k
                 if i['focus']: f = c.get_attributes().get('Formula', ''); self.cell = dict(name=n, formula='=' + f if f and f != i['full'] else i['full'])

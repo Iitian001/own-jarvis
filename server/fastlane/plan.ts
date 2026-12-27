@@ -265,7 +265,7 @@ export class Job {
     if (/^confirm save as$/i.test(after.title) || after.controls.some((c) => /already exists/i.test(c.name))) {
       // Back to the document: nothing is replaced, and no half-open window is left behind.
       await this.named({ do: 'press', at: { name: 'No', role: 'button' } }, by); await this.when(Job.saving, 2000); await this.step({ do: 'keys', chord: 'esc' }, by); throw new Unsure(`There is already a file called ${a.name} there, so I did not save. Tell me another name.`);
-    } this.saidBack = `Saved as ${a.name}${folder ? ` in ${folder}` : ''}.`;
+    } this.saidBack = `Saved as ${a.name}${folder ? ` in ${folder.split(/[\\/]/).filter(Boolean).pop()}` : ''}.`;
   }
   /** A name typed right into the list of the folder in front. */
   private async naming(a: { do: 'newFolder' | 'rename'; name: string }, by: By): Promise<void> {

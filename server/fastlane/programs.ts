@@ -64,7 +64,9 @@ export function programs(t: string, raw: string, x: Ctx, opening: (what: string,
   if (paper && R(`save(?: ${DOC})?|(?:(?:${DOC}|is file ko) )?save ${DO}`)) return act([{ do: 'save' }], 'save');
   if (paper) {
     let name = '', dir: string | undefined; if (R(`save(?: ${DOC})? (?:in|to|on|into) (?:the |my )?${FOLDER}(?: folder)? (?:as|with the name) (.+)`) || R(`(?:${IT} |file )?${FOLDER} (?:folder )?${IN} (.+?) (?:naam|name) (?:se|ke saath) save ${DO}`)) { dir = m[1]; name = m[2]!; } else if (R(`save(?: ${DOC})? (?:as|with the name) (.+?)(?: (?:in|to|on|into) (?:the |my )?${FOLDER}(?: folder)?)?`) || R(`(?:(?:${IT}|file|is file ko) )?(.+?) (?:naam|name) (?:se|ke saath) save ${DO}`)) { name = m[1]!; dir = m[2]; }
-    if (name) { name = asSaid(raw, name).replace(/^["“'](.+)["”']$/, '$1'); if (MORE.test(name) || !okName(name) || KIND.test(name)) return null; const word = /^(an?|my|the) (.+)$/i.exec(name); if (word && (KIND.test(word[2]!) || (!/^my$/i.test(word[1]!) && (!dir || SAME.test(word[2]!))))) return null; return act([{ do: 'saveAs', name, ...(dir ? { folder: full(dir) } : {}) }], 'save'); }
+    // "as house in the Goa folder": a folder was named, so it never becomes part of the name of the file. One that Jarvis does not know is not guessed.
+    const inIt = dir ? null : /^(.+?) (?:in|into|inside) (?:the |my )?(?:folder (?:called |named )?(.+)|(.+?) folder)$/.exec(name); let there: string | undefined; if (inIt) { const l = x.files.filter((f) => /[\\/]$/.test(f.path) && f.names[0]!.toLowerCase() === (inIt[2] ?? inIt[3])!); if (l.length !== 1) return null; there = l[0]!.path; name = inIt[1]!; }
+    if (name) { name = asSaid(raw, name).replace(/^["“'](.+)["”']$/, '$1'); if (MORE.test(name) || !okName(name) || KIND.test(name)) return null; const word = /^(an?|my|the) (.+)$/i.exec(name); if (word && (KIND.test(word[2]!) || (!/^my$/i.test(word[1]!) && (!dir || SAME.test(word[2]!))))) return null; return act([{ do: 'saveAs', name, ...(there ? { folder: there } : dir ? { folder: full(dir) } : {}) }], 'save'); }
   }
 
   /* ---------- folders ---------- */

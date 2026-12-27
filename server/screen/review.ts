@@ -251,6 +251,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (desk && !f.url && !BROWSERS.test(app)) { // the owner said "save", "copy" or "paste", and this is what those words mean
     const own = p.by === 'owner'; if ((k === 'ctrl+s' && (own || LOCAL.test(app)) && wants(SAVE, p.ownerText)) || (/^(ctrl\+shift\+s|f12)$/.test(k) && LOCAL.test(app) && wants(SAVE, p.ownerText))) return GO;
     if (f.editable && ((k === 'ctrl+v' && (own || LOCAL.test(app)) && wants(PASTE, p.ownerText)) || (own && /^ctrl\+[xy]$/.test(k)))) return GO;
+    if (own && k === 'alt+f1' && /^excel$/i.test(app) && wants(/\b(chart|graph)\b/i, p.ownerText)) return GO; // Excel's own key for "a chart of what is marked": it is laid on top, no cell changes
     if (inFolder(f) && (/^(ctrl\+shift\+n|f2)$/.test(k) || (k === 'enter' && f.editable && p.naming))) return GO; // a new folder, and the name just written
   }
   if ((k === 'backspace' || k === 'delete') && desk && f.editable && OFFICE.test(app) && !goes(f) && (p.marked || p.by !== 'owner') && ((f.value ?? '').trim() || f.unread)) return ask('delete', p.marked ? 'this deletes the marked text' : `this deletes something in ${f.name ? `"${one(f.name, 60)}"` : 'the document'}`);
