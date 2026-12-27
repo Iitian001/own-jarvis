@@ -99,6 +99,22 @@ The local model was stopped after 80 of the 125 sentences. The 40 sentences wher
 | Jev-like, Kev 0.8B | 0.8 | 7 | 0 | 1.6 |
 | Jev-like, Kev-4B | 0.8 | 8 | 0 | 6.0 |
 
+**The same sentences three ways**, from the sentence to done, through the real Jarvis on a pretend desk (`npm run pick:compare`; commands of the second set, buttons of the real pages; processor load 2 to 7):
+
+| | Without a helper | Word matching | Jev-like, d3-lite | Local model, qwen3.5-4b |
+|---|---|---|---|---|
+| 19 known sentences: right / asked a model | 19 / 0 | 19 / 0 | 19 / 0 | 19 / 0 |
+| 37 commands: right | 0, all go to ChatGPT | 11 | 20 | 14 |
+| 56 commands: wrong | 0 | 0 | 0 | 0 |
+| commands: seconds until done | not known here | 0.004 | 0.69 | 0.005 (11 of the 14 by words) |
+| commands: seconds lost before ChatGPT is asked | 0.001 | 0.003 | 0.89 | 1.7 |
+| 72 buttons: right | 0, all go to ChatGPT | 21 | 28 | 23 |
+| 91 buttons: wrong | 0 | 0 | 0 | 0 |
+| buttons: seconds until done | not known here | 1.6 | 1.6 | 1.6 |
+| buttons: seconds lost before ChatGPT is asked | 1.2 | 1.2 | 2.9 | 2.4 |
+
+The seconds are the middle one. In this test the model could think as long as it wanted; with the usual limit of 0.9 seconds a part of the Jev picks would come too late on that computer. There is no ChatGPT on the test computer, so its seconds are not known and none were made up. The two model columns have word matching in them. What the models add to it: d3-lite 9 commands and 7 buttons, the local model 3 commands and 2 buttons. The 1.2 seconds for buttons are there without a helper too: Jarvis first waits for a button with exactly that name.
+
 Sentences that a rule knows never reach a helper: 19 of 19 were the same with all ways, 0 calls to a model, 0 ms more.
 
 Be careful with the word matching numbers. The same person wrote its word lists and the sentences. On a second set, written after the lists were done, it found 11 of 37 commands and 1 of 15 buttons, none wrong. The list of picture names was written after the real pages were read, so 21 is too good.
@@ -106,5 +122,6 @@ Be careful with the word matching numbers. The same person wrote its word lists 
 ## What we think
 - For buttons, which count most, the small Jev-like model is weak: when it must be sure, it finds fewer than one in five. When it need not be sure, it presses wrong things.
 - For commands it finds about half. That can save a trip to ChatGPT, if your laptop is fast enough.
+- The local model is slower than the Jev-like one and finds less. There is no reason to take it for this work.
 - When it is unsure, its time is lost, because ChatGPT is asked after that.
 - Word matching costs nothing and was never wrong. So the better way is to make word matching wider first, with sentences that you really said and that no rule knew.
