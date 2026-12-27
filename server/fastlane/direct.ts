@@ -58,7 +58,7 @@ export class Direct {
     const bad = (r: ToolResult): Told => (r.refused === 'owner' ? NO : r.refused === 'expired' ? { ok: false, why: 'no', say: 'Nobody answered my question, so I did not do it.' } : { ok: false, ...(r.refused === 'rule' ? { why: 'refused' as const } : {}), say: why(r) });
     switch (w.do) {
       case 'weather': { const place = w.place ?? (w.more ? p?.place : undefined), r = await use('weather', { ...(place ? { place } : {}), days: 3 }); if (!r.ok) return bad(r); this.keep(o, { place: place ?? this.ctx.settings.get().owner.place }); return { ok: true, say: weatherSay(textOf(r), w.day, w.rain) }; }
-      case 'remind': { const r = await use('remind', { text: cap(w.text), when: w.when }); if (!r.ok) return bad(r); return { ok: true, say: `I will remind you ${/": (.+)\. Tell the owner/s.exec(textOf(r))?.[1] ?? w.when}: ${stop(w.text)}` }; }
+      case 'remind': { const r = await use('remind', { text: cap(w.text), when: w.when }); if (!r.ok) return bad(r); return { ok: true, say: `I will remind you ${spoken(/": (.+)\. Tell the owner/s.exec(textOf(r))?.[1] ?? w.when)}: ${stop(w.text)}` }; }
       case 'timer': { const r = await use('set_timer', { seconds: w.seconds, ...(w.label ? { label: w.label } : {}) }); return r.ok ? { ok: true, say: `Timer set for ${/set for (.+?), until/.exec(textOf(r))?.[1] ?? `${w.seconds} seconds`}.` } : bad(r); }
       case 'add': { const list = w.list ?? p!.list!, r = await use('save_note', { title: list, text: w.items.join('\n'), add: true }); if (!r.ok) return bad(r); this.keep(o, { list }); return { ok: true, say: `${and(w.items)} ${w.items.length > 1 ? 'are' : 'is'} on your ${list.toLowerCase()}.` }; }
       case 'list': { const r = await use('find_notes', { query: w.list, max: 20 }); if (!r.ok) return bad(r); const at = textOf(r).split(/^## /m).find((x) => x.toLowerCase().startsWith(`${w.list.toLowerCase()} (`)), items = at?.split('\n').slice(1).map((x) => x.trim()).filter(Boolean) ?? []; this.keep(o, { list: w.list }); return { ok: true, say: items.length ? `Your ${w.list.toLowerCase()}: ${and(items)}.` : `Your ${w.list.toLowerCase()} is empty.` }; }
@@ -83,6 +83,8 @@ export class Direct {
   }
   private async open(file: string, use: (name: string, input: unknown) => Promise<ToolResult>, bad: (r: ToolResult) => Told): Promise<Told> { const r = await use('open_file', { path: file }); return r.ok ? { ok: true, say: `I opened ${file.split(/[\\/]/).pop()}.` } : bad(r); }
 }
+/** "20 seconds from now, at 09:00" and "tomorrow, Monday 28 December, 09:00" as one says them. */
+export const spoken = (t: string): string => t.replace(/^(\d+ (?:seconds|minutes)) from now/, 'in $1').replace(/^in 1 minutes/, 'in 1 minute').replace(/, (\d\d:\d\d)$/, ', at $1');
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** The first words of the letter. The question shows it, so he sees what stands there. */
 const subject = (t: string): string => { const s = t.split(/[.!?\n]/)[0]!.trim(); return s.length > 60 ? `${s.slice(0, 57).replace(/\s+\S*$/, '')}…` : s; };

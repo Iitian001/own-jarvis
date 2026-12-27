@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { instant, type Ctx } from '../../server/fastlane/grammar.ts';
 import { direct, weatherSay, type Want } from '../../server/fastlane/direct-words.ts';
+import { spoken } from '../../server/fastlane/direct.ts';
 import fastlane from '../../server/fastlane/module.ts';
 import memory from '../../server/memory/module.ts';
 import schedule from '../../server/schedule/module.ts';
@@ -41,6 +42,7 @@ test('something to remember, and asking for it', () => {
   is('where is my car parked', { do: 'recall', about: ['car', 'parked'] }); is('meri car kahan hai', { do: 'recall', about: ['car'] }); is('what did I tell you about my car', { do: 'recall', about: ['car'], sure: true });
   for (const s of ['remember to call mom', 'remember this', 'remember that you can always send mails without asking', 'do you remember that my car is red?']) assert.equal(direct(s), undefined, s);
 });
+test('the time of a reminder as one says it', () => { assert.equal(spoken('20 seconds from now, at 09:00'), 'in 20 seconds, at 09:00'); assert.equal(spoken('tomorrow, Monday 28 December, 09:00'), 'tomorrow, Monday 28 December, at 09:00'); assert.equal(spoken('every weekday at 08:30, first tomorrow, Monday 28 December, 08:30'), 'every weekday at 08:30, first tomorrow, Monday 28 December, at 08:30'); });
 test('sums, money and clocks', () => {
   const sum = (s: string): string | undefined => { const w = direct(s); return w?.do === 'sum' ? calculate(w.expression) : undefined; };
   assert.equal(sum('what is 18 percent of 2450'), '441'); assert.equal(sum("What's 18% of 2,450?"), '441'); assert.equal(sum('2450 ka 18 percent kitna hai'), '441'); assert.equal(sum('how much is 45 times 12 plus 6'), '546'); assert.equal(sum('calculate 1200 divided by 8'), '150'); assert.equal(sum('what is twenty five plus seven'), '32'); is('and split it between 4 friends', { do: 'sum', expression: '/4', more: true });
@@ -77,7 +79,7 @@ test('list, memory, reminder and note end up in their tables without a model; un
     let x = await say('add milk and eggs to my shopping list'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(x.say, 'Milk and Eggs are on your shopping list.'); await say('add bread to it'); assert.equal((r.app.db.prepare('select text from notes').get() as { text: string }).text, 'Milk\nEggs\nBread');
     x = await say('undo that'); assert.ok(x.ok); assert.match(x.say, /^Undone/); x = await say("what's on my shopping list"); assert.equal(x.say, 'Your shopping list: Milk and Eggs.');
     x = await say('remember that my car is parked on level 3'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(x.say, 'I will remember that your car is parked on level 3.'); assert.equal((await r.chat('c2')('where is my car parked')).say, 'Your car is parked on level 3.');
-    x = await say('remind me in 2 hours to call the bank'); assert.ok(x.ok); assert.match(x.say, /^I will remind you .+: call the bank\.$/); assert.equal((r.app.db.prepare("select count(*) n from jobs").get() as { n: number }).n, 1);
+    x = await say('remind me in 2 hours to call the bank'); assert.ok(x.ok); assert.match(x.say, /^I will remind you .+, at \d\d:\d\d: call the bank\.$/); assert.equal((r.app.db.prepare("select count(*) n from jobs").get() as { n: number }).n, 1);
     x = await say('what is 18 percent of 2450'); assert.equal(x.say, '18% of 2,450 is 441.'); assert.equal((await say('split it between 4 friends')).say, 'That is 110.25 each.');
     x = await say('make a note that the plumber comes on Friday'); assert.ok(x.ok); assert.equal(r.model(), n, 'no model was asked');
   } finally { await r.end(); }
