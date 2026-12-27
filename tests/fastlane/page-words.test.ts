@@ -72,6 +72,11 @@ test('download: this picture is the large one, a number is counted, and a file i
 test('"the form, name Sam" often comes from the ear as "the form named Sam"', () => {
   for (const s of ['fill the form named "Sam example", email sam@example.com, message this is a test from Jarvis.', 'Fill the form names Sam example, email sam at example dot com, message this is a test from Jarvis']) { const a = pageWords(s); assert.ok(a?.act === 'form', s); assert.deepEqual(a.parts.map((x) => [x.into.name, x.text]), [['name', 'Sam example'], ['email', a.parts[1]!.text], ['message', 'this is a test from Jarvis']], s); }
 });
+test('a picture with a link of the same name over it: the link is pressed, which says where it goes, never the bare picture', () => {
+  const l = look(c('image', 'Niagara Falls in a sunny day.', 95, 784, 452, 256), c('text', 'Niagara Falls in a sunny day', 117, 801, 174, 16), c('link', 'Niagara Falls in a sunny day', 95, 784, 452, 254), c('image', 'Waterfall with greenery.', 567, 784, 452, 256));
+  for (const name of ['niagara falls', 'niagara falls in a sunny day']) assert.equal(at(resolve(l, { name }, 'click')), 'link Niagara Falls in a sunny day @95,784', name);
+  assert.equal(at(resolve(l, { name: 'waterfall with greenery' }, 'click')), 'image Waterfall with greenery. @567,784');
+});
 test('the search of the page itself', () => {
   for (const s of ['search for forest on this site', 'find forest here', 'search this site for forest', 'is site pe forest search karo', 'yahan forest dhundo']) assert.deepEqual(pageWords(s), { do: 'page', act: 'find', text: 'forest', sure: true }, s); for (const s of ['search for forest', 'search for forest on youtube', 'look at this page', 'find my file']) assert.notEqual(pageWords(s)?.act, 'find', s);
 });

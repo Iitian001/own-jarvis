@@ -5,7 +5,7 @@
 import type { Control, Look } from '../../shared/index.ts';
 import { BROWSERS, sleep, type Step } from '../screen/types.ts';
 import { answerWords, mailText, pageWords, type PageAct, type Part, type Spot } from './page-words.ts';
-import { labelOf, pictures, reading, resolve, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
+import { labelOf, pictures, reading, resolve, rollTo, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
 import { pick } from './text.ts';
 import { page, Unsure } from './web.ts';
 
@@ -38,12 +38,17 @@ export class PageHand {
     for (const end = Date.now() + wait; ; ) { f = resolve(l, s, want, this.last); if (!('none' in f) || Date.now() > end) break; await sleep(60, r.signal); l = await r.look(); }
     r.mark(l); if ('hit' in f) return { c: f.hit, l }; if ('many' in f) throw new Many(said(s), f.many.map((m) => m.near)); throw new Unsure(`I do not see ${said(s)} on this page.`);
   }
+  /** The thing to press, with its middle on the page. After a scroll it is looked for again by the same words, so nothing old is pressed. */
+  private async near(r: Reach, s: Spot): Promise<{ c: Control; l: Look }> {
+    let f = await this.find(r, s, 'click'); for (let n = 0; n < 3; n++) { const by = rollTo(f.c, f.l), y = f.c.box?.[1]; if (!by) return f; await r.step({ do: 'scroll', dy: by }); for (const end = Date.now() + 400; ; await sleep(40, r.signal)) { f = await this.find(r, s, 'click'); if (f.c.box?.[1] !== y || Date.now() > end) break; } }
+    if (rollTo(f.c, f.l)) throw new Unsure(`I see ${said(s)} only at the edge of the page and cannot scroll to it.`); return f;
+  }
   async run(a: PageAct, r: Reach, conversation: string): Promise<string | undefined> {
     try { return await this.go(a, r); } catch (e) { const slot = NEEDS[a.act]; if (e instanceof Many && slot) this.open = { act: a, slot, conversation, until: Date.now() + 90_000 }; throw e; }
   }
   private async go(a: PageAct, r: Reach): Promise<string | undefined> {
     switch (a.act) {
-      case 'click': { const { c } = await this.find(r, a.what, 'click'); this.last = { ref: c.ref, name: c.name }; await r.step({ do: 'press', at: { ref: c.ref }, ...(a.how === 'double' ? { count: 2 } : a.how === 'right' ? { button: 'right' } : {}) }); return undefined; }
+      case 'click': { const { c } = await this.near(r, a.what); this.last = { ref: c.ref, name: c.name }; await r.step({ do: 'press', at: { ref: c.ref }, ...(a.how === 'double' ? { count: 2 } : a.how === 'right' ? { button: 'right' } : {}) }); return undefined; }
       case 'fill': { const { c, l } = await this.find(r, a.into, 'fill'); if (/^combo/.test(c.role) && !/edit/.test(c.role) && a.text && await this.fromList(r, c, { name: a.text })) return undefined; await this.put(r, c, l, a.text); return undefined; }
       case 'form': return this.form(r, a.parts);
       case 'tick': {

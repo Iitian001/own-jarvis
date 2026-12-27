@@ -60,6 +60,9 @@ export function resolve(l: Look, s: Spot, want: Want, last?: { ref: string; name
   let can = all.filter((c) => kind.test(roleOf(c)) && FOR[want].test(roleOf(c)) || (want === 'tick' && /\b(on|off|mixed)\b/.test(stateOf(c)) && !s.kind));
   if (field) can = can.filter((c) => roleOf(c) !== 'document' || /editable|text/.test(c.role)); if (s.kind === 'button' && !s.name && can.some((c) => roleOf(c) === 'button')) can = can.filter((c) => roleOf(c) === 'button'); if (want === 'choose' && s.kind === 'option' && !s.name) can = can.filter((c) => c.name.trim());
   if (s.name) { const c = called(s.name, can); can = c.length || !away.length ? c : called(s.name, away); }
+  // Only its edge shows at the end of the window: a person sees it and scrolls a little. The hand does that before it presses.
+  if (want === 'click' && s.name && !can.length) can = called(s.name, l.controls.filter((c) => c.box && !here.includes(c) && seen(c, at as Box) && roleOf(c) !== 'document' && cx(c) >= at[0]! && cx(c) <= at[0]! + at[2]! && kind.test(roleOf(c)) && FOR.click.test(roleOf(c))));
+  if (want === 'click' && can.some((c) => roleOf(c) === 'image')) can = [...new Set(can.map((c) => (roleOf(c) === 'image' ? linkOf(c, l.controls) : c)))]; // the link over a picture says where it goes; the bare picture has to be asked about
   if (s.by) {
     const q = plain(s.by), anchors = here.filter((c) => c.name.trim() && c.name.length < 200 && !(s.name && can.includes(c))), exact = anchors.filter((c) => plain(c.name) === q), a = exact.length ? exact : anchors.filter((c) => ` ${plain(c.name)} `.includes(` ${q} `)); if (!a.length) return none;
     const far = (c: Control): number => Math.min(...a.filter((x) => x !== c).map((x) => { const line = Math.abs(cy(x) - cy(c)) < Math.max(12, (box(c)[3] + box(x)[3]) / 4); return (line ? 0 : 300) + Math.abs(cy(x) - cy(c)) + Math.abs(cx(x) - cx(c)) / 4; })); return one([...can].filter((c) => Number.isFinite(far(c))).sort((x, y) => far(x) - far(y))[0]);
@@ -68,3 +71,5 @@ export function resolve(l: Look, s: Spot, want: Want, last?: { ref: string; name
   if (s.nth !== undefined) { const list = s.name || s.kind || !['click', 'copy', 'drag'].includes(want) ? reading(once(reading(can))) : mainList(all); return one(list.at(s.nth > 0 ? s.nth - 1 : s.nth)); }
   if (!s.name && s.kind === 'combo' && can.some((c) => roleOf(c) === 'combo')) can = can.filter((c) => roleOf(c) === 'combo'); return ask(can);
 }
+/** How far the page has to go so that the middle of this stands well on it: 0 when it does already. Without the page under its middle nobody can tell on which page it is, and a plain link would have to ask. */
+export function rollTo(c: Control, l: Look): number { const { at } = page(l), top = at[1]!, end = top + at[3]!, y = cy(c); return y >= top && y <= end ? 0 : Math.round((y - top - at[3]! / 2) / 100) * 100 || (y > end ? 100 : -100); }
