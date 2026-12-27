@@ -103,5 +103,10 @@ test('a show begins at the first slide, whatever the deck itself says, and that 
   const three = [{ op: 'page', title: 'Costs' }, { op: 'page', title: 'Budget' }], r = await paper({ deck: true }, [three, { range: 3 }, [{ op: 'show', how: 'start' }], [{ op: 'show', how: 'next' }], [{ op: 'show', how: 'end' }]]) as Paper & { range: number; saved: number; master: string };
   assert.deepEqual(r.said.slice(1).map((a) => (a.did[0] as { at: number }).at), [1, 2, 0]); assert.equal(r.range, 2); assert.equal(r.saved, -1);
   const plain = await paper({ deck: true }, []) as typeof r, blue = await paper({ deck: true }, [[{ op: 'theme', look: 'blue' }], [{ op: 'theme', look: 'green' }]]) as typeof r, back = await paper({ deck: true }, [[{ op: 'theme', look: 'blue' }], { last: 0 }]) as typeof r;
-  assert.equal(blue.master, '2 0:14,14 -1:', 'one bar, not two'); assert.equal(back.master, plain.master); assert.equal(back.theme, plain.theme);
+  assert.equal(blue.master, '3 0:14,14 -1:', 'one bar and one line, not two'); assert.equal(back.master, plain.master); assert.equal(back.theme, plain.theme);
+});
+test('a picture of the owner by its place as Windows writes it; one that is gone is told apart from one of another form', { skip }, async () => {
+  const dir = tempDir(); fs.mkdirSync(path.join(dir, 'Users', 'Sam', 'My Pictures'), { recursive: true }); fs.writeFileSync(path.join(dir, 'Users', 'Sam', 'My Pictures', 'beach (1).PNG'), 'x');
+  const put = async (file: string): Promise<string> => { const r = await paper({ deck: true, drive: dir } as never, [[{ op: 'picture', path: file }]]), s = r.said[0]!; return s.stop?.say ?? r.slides[0]!.join(); };
+  assert.match(await put('C:\\Users\\Sam\\My Pictures\\beach (1).PNG'), /Picture=/); assert.match(await put('C:\\Users\\Sam\\My Pictures\\gone.png'), /do not find that picture/); assert.match(await put('C:\\Users\\Sam/My Pictures/beach (1).PNG'), /not a picture I can put in/); fs.rmSync(dir, { recursive: true });
 });
