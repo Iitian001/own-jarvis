@@ -10,7 +10,7 @@ import { clean, command } from './text.ts';
 import { webTasks } from './web-tasks.ts';
 
 const JOIN = /\s*[,;]\s*(?:(?:and then|after that|and|then|aur phir|aur|phir|uske baad)[\s,]+)?|\.\s+(?:(?:and then|after that|and|then|aur phir|aur|phir|uske baad)[\s,]+)?|\s+(?:and then|after that|and|then|aur phir|aur|phir|uske baad)\s+/gi;
-const FREE = /^(?:(?:please|now) )?(?:type|write|likho|note)\b|\b(?:me|mein) (?:likho|likh do|type karo)\b/i, SIDED = /^(?:on|in|at) (?:the |my )?(?:(?:top|upper|bottom|lower) )?(?:left|right)\b/i, ENDS = /\b(?:on|in|at) (?:the |my )?(?:(?:top|upper|bottom|lower) )?(?:left|right)(?: (?:one|side|window|corner))?[.!]?$/i;
+const FREE = /^(?:(?:please|now) )?(?:type|write|right|likho|note)\b|\b(?:me|mein) (?:likho|likh do|type karo)\b/i, SIDED = /^(?:on|in|at) (?:the |my )?(?:(?:top|upper|bottom|lower) )?(?:left|right)\b/i, ENDS = /\b(?:on|in|at) (?:the |my )?(?:(?:top|upper|bottom|lower) )?(?:left|right)(?: (?:one|side|window|corner))?[.!]?$/i;
 /** Written into a field that is named at the end: there the text is over. */
 const BOX = /\b(?:in|into) (?:the |my )?\S+(?: \S+){0,2} (?:box|field)$/i;
 const FORM = /\b(?:fill|complete)(?: in| out| up)? (?:this |the |that |my )?(?:\w+ )?form\b.*$|\bform (?:bharo|bhar do)\b.*$/is;
@@ -32,7 +32,7 @@ export function orders(raw: string, x: Ctx): string[] | undefined {
   const said = raw.trim().replace(/^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+/i, ''), key = command(said); if (said.length > 700 || said.includes('\n') || /\?\s*$/.test(said) || (notPlan(key) && !FORM.test(said))) return undefined;
   const form = FORM.exec(said); if (form) { if (!form.index) return undefined; const before = said.slice(0, form.index).replace(new RegExp(`(?:${JOIN.source})$`, 'i'), '').replace(/[\s,;.]+$/, ''), first = orders(before, x) ?? [order(before, x, false)?.text]; return first.some((f) => !f) ? undefined : [...(first as string[]), said.slice(form.index)]; } // what belongs to the form is cut on the page itself
   const joins = [...said.matchAll(JOIN)].map((m) => ({ at: m.index, end: m.index + m[0].length })).filter((j) => j.at > 0 && j.end < said.length); if (!joins.length || joins.length > 14) return undefined;
-  if (instant(said, x) || webTasks(said)?.length || pageWords(said)) return undefined; if (splits(said, x)) return undefined; const whole = split(said, x); if (whole?.do === 'start' && whole.parts.some((p) => { const t = task(p.words, x); return !!t && t.kind !== 'this'; })) return undefined; if (whole && whole.do !== 'start') { if (whole.do !== 'on' || FREE.test(whole.words)) return undefined; }
+  if (instant(said, x) || webTasks(said)?.length || pageWords(said)) return undefined; if (splits(said, x)) return undefined; const whole = split(said, x); if (whole && whole.do !== 'start') { if (whole.do !== 'on' || FREE.test(whole.words)) return undefined; }
   const go = (from: number, n: number, site: boolean): string[] | undefined => {
     if (n > MOST) return undefined; for (const j of joins) {
       if (j.at <= from) continue; const piece = said.slice(from, j.at), rest = said.slice(j.end); if (FREE.test(piece.replace(SIDED, '').trim()) && !SIDED.test(rest) && !ENDS.test(piece) && !BOX.test(piece)) continue; // what is written goes on until another side is named

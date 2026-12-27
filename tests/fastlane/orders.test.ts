@@ -10,6 +10,8 @@ const x = { apps: ['Notepad', 'Calculator', 'Google Chrome'], open: [{ hwnd: '1'
 test('one breath is cut into the orders it holds, and only when every piece is one', () => {
   assert.deepEqual(orders('Open iso republic dot com, search for waterfall, open the third picture and download it as blue lake.', x), ['Open iso republic dot com', 'search for waterfall on this site', 'open the third picture', 'download it as blue lake']);
   assert.deepEqual(orders('On the bottom right write call Sam at six, on the bottom left scroll down, and pause the one on the top right.', x), ['On the bottom right write call Sam at six', 'on the bottom left scroll down', 'pause the one on the top right']);
+  assert.deepEqual(orders('On the bottom right right dinner at seven. On the bottom left scroll down and on the top right search for waterfall.', x), ['On the bottom right right dinner at seven', 'On the bottom left scroll down', 'on the top right search for waterfall'], 'as the ear writes it');
+  assert.equal(orders('open the map of Tokyo on the top left, open bbc.com on the top right and Notepad on the bottom right', x), undefined, 'new windows for several sides are one job (sides.ts)');
   assert.deepEqual(orders('isorepublic.com kholo, waterfall search karo aur teesri photo kholo', x), ['isorepublic.com kholo', 'is site pe waterfall search karo', 'teesri photo kholo']);
   assert.deepEqual(orders('Rename it to old lake, move it to Pictures and open it', x), ['Rename it to old lake', 'move it to Pictures', 'open it']);
 });

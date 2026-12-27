@@ -109,7 +109,7 @@ export function split(raw: string, x: Ctx): Split | undefined {
   // One side.
   const l = marks(raw.toLowerCase()), s = l[0];
   if (l.length === 1 && s) {
-    const before = tidy(raw.slice(0, s.from)), after = tidy(raw.slice(s.to)), put = /^(?:put|have|keep|move|snap|shift|send|dock|place|drag)\s+/i.exec(before); if (!before && after) return { do: 'on', place: s.place, words: after, sure: true };
+    const before = tidy(raw.slice(0, s.from)), after = tidy(raw.slice(s.to)), put = /^(?:put|have|keep|move|snap|shift|send|dock|place|drag)\s+/i.exec(before); if (!before && after) return { do: 'on', place: s.place, words: after.replace(/^(?:right|rite|wright)\s+(?!click\b|one\b|side\b)(?=\S)/i, 'write ') /* the same sound */, sure: true };
     if (before && !after && !/^to\b/i.test(raw.slice(s.from)) && !put && !/\b(?:to|the|a|an|of|turn|go|look)$/i.test(before)) return { do: 'on', place: s.place, words: before.replace(/^(?:show me|show)\s+/i, 'open '), sure: false };
     if (before && !put && KHOLO.exec(after)?.[0].length === after.length) return { do: 'on', place: s.place, words: `${before} ${after}`, sure: false }; // "calculator right me kholo"
     if (put && !after && (siteNamed(asked(before.slice(put[0].length)).name, true) || (!instant(raw, x) && known(before.slice(put[0].length), x)))) return { do: 'on', place: s.place, words: `open ${before.slice(put[0].length)}`, sure: false }; // a program or a window by its name is moved by the older rule (programs.ts)

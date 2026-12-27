@@ -7,7 +7,7 @@ const is = (ok: boolean, or: string): true | string => ok || or;
 /** The window that is really to be seen on this part: nothing in front of it covers its middle. */
 export function at(s: Seen, spot: Spot): Pane | undefined {
   const [W, H] = s.area, w = spot === 'whole' ? W : W / 2, h = /top|bottom/.test(spot) ? H / 2 : H, x = /right/.test(spot) ? W / 2 : 0, y = /bottom/.test(spot) ? H / 2 : 0, cx = x + w / 2, cy = y + h / 2;
-  const p = s.panes.find(({ rect: r }) => cx >= r[0]! && cx < r[0]! + r[2]! && cy >= r[1]! && cy < r[1]! + r[3]!); return p && [[p.rect[0]!, x], [p.rect[1]!, y], [p.rect[2]!, w], [p.rect[3]!, h]].every(([a, b]) => Math.abs(a! - b!) <= 24) ? p : undefined;
+  const p = s.panes.find(({ rect: r }) => cx >= r[0]! && cx < r[0]! + r[2]! && cy >= r[1]! && cy < r[1]! + r[3]!); return p && [[p.rect[0]!, x], [p.rect[2]!, w], [p.rect[1]! + p.rect[3]!, y + h]].every(([a, b]) => Math.abs(a! - b!) <= 24) && p.rect[1]! >= y - 24 && p.rect[1]! <= y + 40 /* a program is measured without the bar of its window */ ? p : undefined;
 }
 type Want = [Spot, /** the address, or the program */ RegExp, /** more about it */ ((p: Pane, was: Seen) => true | string)?];
 const tells = (s: Seen): string => s.panes.map((p) => `${p.app} ${p.rect.join(',')} ${p.url}`).join(' ; ');

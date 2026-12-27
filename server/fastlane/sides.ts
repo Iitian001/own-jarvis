@@ -12,7 +12,8 @@ import type { Ctx } from './grammar.ts';
 import { hostOf } from './names.ts';
 import { loaded, NO_PAGE, stood } from './pages.ts';
 import type { Job } from './plan.ts';
-import { onSite, searchUrl, SITES, titled } from './sites.ts';
+import { resolve } from './page-spots.ts';
+import { onSite, searchUrl, siteById, SITES, titled } from './sites.ts';
 import { OTHER, placeName, split, task, type Place, type Task } from './split.ts';
 import { asSaid, command } from './text.ts';
 import { page, Unsure } from './web.ts';
@@ -173,6 +174,8 @@ export class Sides {
       await this.raise(d, w.hwnd); const now = await c.desktop.strip(signal).catch(() => undefined), url = now?.url, s = SITES.find((x) => x.search && onSite(x, url)), q = asSaid(words, seek);
       if (s) { this.claim(w, p); const { ours } = this.was.get(w.hwnd)!; this.was.get(w.hwnd)!.ours = true; try { return await this.go(d, [{ place: p, words, stay: true, task: { kind: 'web', name: `"${q}" on ${s.name}`, url: searchUrl(s, q)!, site: s, named: true, q, then: [] }, ...(now ? { title: now.title, was: url ?? 'about:blank' } : {}) }]); } finally { const m = this.was.get(w.hwnd); if (m) m.ours = ours; } }
     }
+    // Another site: its own search field, when it shows one. Without one the words are looked up on the web, as ever.
+    if (seek && !veil && !(t?.kind === 'web' && t.named)) { const l = await c.look('desktop', { signal }).catch(() => undefined); if (l?.url && /^https:/.test(l.url) && !onSite(siteById('google')!, l.url) && [resolve(l, { name: 'search', kind: 'field' }, 'fill'), resolve(l, { name: 'search' }, 'click')].some((f) => !('none' in f))) { this.claim(w, p); return { ok: true, go: { words: `search for ${asSaid(words, seek)} on this site`, web: false } }; } }
     if (t && t.kind !== 'this') { await this.room(d, p); return this.go(d, [{ place: p, words, task: t }], veil); }
     this.claim(w, p); await this.raise(d, w.hwnd); const stop = /^(?:pause|stop|roko|ruko|rok do|pause karo|pause kar do|paused)(?: (?:it|the video|the music|video))?$/.test(k), run = /^(?:play|resume|continue|unpause|play karo|chalao|chala do)(?: (?:it|the video|the music|video))?$/.test(k);
     if (web && (stop || run)) { const say = await this.video(d, stop); if (say) return { ok: true, say }; }
