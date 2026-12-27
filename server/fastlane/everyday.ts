@@ -33,6 +33,7 @@ export function newTab(x: Ctx): Hit | undefined {
   return act(front === 'notepad' ? [{ do: 'blank' }] : [{ do: 'keys', chord: 'ctrl+t' }], 'tab');
 }
 
+const MASK = '(?:in ?cognito|ingonito|encognito|in ?private)';
 export function everyday(t: string, x: Ctx): Hit | undefined {
   const p = playerWords(t); if (p) return act([p], 'player');
   let m: RegExpExecArray | null = null; const R = (re: string): boolean => !!(m = new RegExp(`^(?:${re})$`).exec(t)), key = (chord: string, tag: string): Hit => act([{ do: 'keys', chord }], tag);
@@ -45,6 +46,9 @@ export function everyday(t: string, x: Ctx): Hit | undefined {
   if (R(`pause (?:this|that)|paused(?: (?:the )?(?:music|song|video)| it| this| that)?|pause ${KARO}|(?:${VIDEO}|video ko|isko|ise) (?:pause ${KARO}|roko|rok do)|stop(?:ped)? (?:the |this |that )?(?:video|music|song|movie)`)) return act([{ do: 'media', what: 'pause' }], 'media');
   if (R(`(?:continue|resume|keep) playing|(?:continue|resume) (?:${VIDEO}|the music|the song)|play ${KARO}|(?:video|music|song) (?:ko )?(?:chalu ${KARO}|chalao|chala do|play ${KARO}|resume ${KARO})|(?:wapas|phir se) (?:chalao|chala do|play ${KARO})`)) return act([{ do: 'media', what: 'play' }], 'media');
   if (R(`(?:play )?(?:the )?(next|previous) (?:one|wala)|(agla|agli|pichla|pichli|pichhla) (?:wala|video|gaana|gana|song|track)(?: (?:chalao|chala do|lagao|laga do|bajao|play ${KARO}))?`)) return act([{ do: 'media', what: m![1] === 'next' || /^agl/.test(m![2] ?? '') ? 'next' : 'prev' }], 'media');
+
+  // A private window needs no browser in front: it is fetched, or started. The ear and the owner write the word in many ways.
+  if (R(`(?:open |start |use |go )?(?:up )?(?:to |in |into )?(?:a |an |the )?(?:new )?(?:${MASK}(?: (?:mode|window|tab|browser|page))?|private (?:mode|window|tab|browsing|browser))|(?:${MASK}|private window)(?: (?:mode|window|tab|browser|me|mein))? (?:kholo|khol do|chalu ${KARO}|open ${KARO}|jao)|open (?:google chrome|chrome|edge|microsoft edge|firefox|brave|(?:the |my )?browser) in ${MASK}(?: mode| window)?`)) return act([{ do: 'mask' }], 'tab');
 
   /* ---------- tabs and the page: where these keys mean that ---------- */
   if (web || pad || dir) {

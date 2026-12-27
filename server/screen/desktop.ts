@@ -38,7 +38,9 @@ export const isOwnPage = (w: { title: string; app: string; class?: string }): bo
 /** One tab of one browser window. The number stays the same for as long as the tab lives. */
 export type Tab = { hwnd: number; id: number };
 /** The browser window in front: its own tabs, and the address of the page it shows. */
-export type Strip = { hwnd: number; app: string; title: string; tabs: { id: number; name: string; on: boolean }[]; url?: string; /** the browser's own start page is on show */ empty?: true; /** the window has an address field of its own that shows the site of its page: it is a browser, whatever its program is called */ bar?: boolean };
+export type Strip = { hwnd: number; app: string; title: string; tabs: { id: number; name: string; on: boolean }[]; url?: string; /** the browser's own start page is on show */ empty?: true; /** the window has an address field of its own that shows the site of its page: it is a browser, whatever its program is called */ bar?: boolean; /** a private window: Incognito, InPrivate, Private Browsing */ hidden?: true };
+/** Edge and Firefox say it in the title of the window, Chrome only on a button beside the address field. */
+const HIDDEN = /\bInPrivate\b|\(Incognito\)|^New Incognito tab\b|Private Browsing\)?$/, MASK = /^(incognito|inprivate)\b/i;
 const area = (i: Item): number => i[8] * i[9];
 /** The page itself. Frames inside it are documents too, but never larger. */
 const pageOf = (items: Item[]): Item | undefined => items.filter((i) => i[1] === 'document').sort((a, b) => area(b) - area(a))[0];
@@ -135,7 +137,7 @@ export class Desktop implements Driver {
   async tab(signal: AbortSignal): Promise<Tab | undefined> { const r = await this.strip(signal), t = r.tabs.find((i) => i.on); return t && { hwnd: r.hwnd, id: t.id }; }
   async strip(signal: AbortSignal): Promise<Strip> {
     const r = await this.items(signal, MANY), url = addressOf(r.items);
-    return { hwnd: r.hwnd as number, app: r.app as string, title: r.title as string, tabs: ownTabs(r.items).map((i) => ({ id: i[0], name: i[2], on: /selected|chosen/.test(i[4]) })), ...(url ? { url } : EMPTY.test(pageOf(r.items)?.[3] ?? '') ? { empty: true as const } : {}), ...(url && hasBar(r.items) ? { bar: true } : {}) };
+    return { hwnd: r.hwnd as number, app: r.app as string, title: r.title as string, tabs: ownTabs(r.items).map((i) => ({ id: i[0], name: i[2], on: /selected|chosen/.test(i[4]) })), ...(url ? { url } : EMPTY.test(pageOf(r.items)?.[3] ?? '') ? { empty: true as const } : {}), ...(url && hasBar(r.items) ? { bar: true } : {}), ...(HIDDEN.test(r.title as string) || r.items.some((i) => i[1] === 'button' && MASK.test(i[2]) && !holds(pageOf(r.items) ?? i, i)) ? { hidden: true as const } : {}) };
   }
   /** One step of the browser's own, outside what the owner is asked about: only `over` and showTab use it. */
   private async own(step: Msg, signal: AbortSignal): Promise<void> { const k = await this.h.ask('fact', { step }); if (k.err) throw trouble(k); if (k.mustAsk) throw new Replan('That needs a question.'); await this.run([this.with(step, { pass: k.ticket })], signal); }
@@ -158,6 +160,8 @@ export class Desktop implements Driver {
     } catch (e) { if (e instanceof Replan || (e instanceof Refused && e.level === 'now' && !signal.aborted)) return false; throw e; }
     finally { if (mine && !signal.aborted) try { if (await bar()) for (let n = 0; n < 2; n++) await this.own({ do: 'key', keys: 'esc' }, signal); } catch (e) { if (!(e instanceof Replan)) throw e; } } // the address field as it was
   }
+  /** One more tab in the browser window in front, when it is not on an empty one already. */
+  async tabs(signal: AbortSignal): Promise<void> { const a = await this.strip(signal); if (a.empty) return; await this.own({ do: 'key', keys: 'ctrl+t' }, signal); for (const end = Date.now() + 2500; Date.now() < end; await sleep(40, signal)) { const s = await this.strip(signal).catch(() => undefined); if (s && s.hwnd === a.hwnd && s.empty) return; } }
   async raise(hwnd: number, signal: AbortSignal): Promise<void> { if ((await this.windows()).front !== hwnd) await this.run([{ do: 'front', hwnd }], signal); }
   /** Goes to a tab and waits until its page tells its address. While the page changes, the old address can still be there, so one that does not fit has to stay for a moment before it counts. */
   async showTab(id: number, fits: (url: string) => boolean, signal: AbortSignal, ms = 3000): Promise<string | undefined> {
