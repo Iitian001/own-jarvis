@@ -11,12 +11,13 @@ import { findControl } from '../screen/find.ts';
 import { cell, cellAddr, fontSize, nameBox, officeApp, ribbon } from '../screen/office.ts';
 import { Replan, sleep, type By, type Step, type Who } from '../screen/types.ts';
 import { figure, type Act, type Ctx, type Hit } from './grammar.ts';
+import { Sheets, tables, type SheetAct } from './sheets.ts';
 import { asSaid, clean, pick } from './text.ts';
 import { Unsure } from './web.ts';
 
 export const SHAPES = ['house', 'line', 'square', 'rectangle', 'circle', 'triangle', 'star', 'sun', 'tree'] as const;
 type Shape = (typeof SHAPES)[number]; type Part = 'title' | 'last' | 'all' | 'here';
-export type WorkAct =
+export type WorkAct = SheetAct
   | { do: 'work'; what: 'menu'; path: string[] } | { do: 'work'; what: 'right'; on: string; pick?: string } | { do: 'work'; what: 'tick'; name: string; on: boolean }
   | { do: 'work'; what: 'choose'; item: string; list: string } | { do: 'work'; what: 'slide'; name: string; to: number } | { do: 'work'; what: 'carry'; from: string; onto: string }
   | { do: 'work'; what: 'draw'; shape: Shape; colour?: string } | { do: 'work'; what: 'fill'; colour: string } | { do: 'work'; what: 'look'; part: Part; bold?: true; italic?: true; underline?: true; size?: number | 'more' | 'less' }
@@ -79,6 +80,8 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
       const exe = m[2] === 'notepad' ? 'notepad' : 'winword', to = x.open.find((o) => !o.mine && o.app.toLowerCase().replace(/\.exe$/, '') === exe)?.hwnd; return to ? hit([{ do: 'office', app: 'excel', act: 'goto', cell: up(m[1]!) }, { do: 'keys', chord: 'ctrl+c' }, { do: 'focus', windowId: to }, { do: 'keys', chord: 'ctrl+end' }, { do: 'keys', chord: 'ctrl+v' }], 'paste') : undefined; }
   }
 
+  const whole = tables(t, raw, x); if (whole) return whole;
+
   /* ---------- a small window in the way ---------- */
   if (R(`(?:close|dismiss|get rid of|hide|cancel) (?:the |this |that )?(?:small |little )?(?:window|box|message|dialog(?: box)?|pop ?up)(?: that is)? in (?:the|my) way|(?:close|dismiss|get rid of|cancel) (?:the |this |that )?(?:small window|little window|small box|message|dialog(?: box)?|pop ?up)|(?:ye |yeh )?(?:chhoti window|chhota window|dialog|popup|message) (?:band ${DO}|hatao|hata do)`)) return hit([{ do: 'keys', chord: 'esc' }], 'key');
   if (R(`(?:(?:yes|haan|han|ha),? )?(?:replace|overwrite) (?:it|the old one|the file|the old file)|(?:(?:haan|han|ha|yes),? )?(?:purani file ko |purani |purani wali )?replace ${DO}`)) return hit({ do: 'work', what: 'over' }, 'save');
@@ -91,7 +94,7 @@ export function inFront(t: string, raw: string, x: Ctx): Hit | undefined {
 }
 
 /** What the worker needs of the job it belongs to. */
-export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
+export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step, /** opens the menu again when the click on "Allow" closed it */ again?: () => Promise<string>): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
 type P = [number, number];
 const on = (c?: Control): boolean => /\b(on|selected|ticked|checked)\b/.test(c?.role ?? ''), kind = (re: RegExp) => (c: Control): boolean => re.test(c.role), one = (s: string): string => s.replace(/\s+/g, ' ').trim(), still = (e: unknown): void => { if ((e as { code?: string }).code !== 'unchanged') throw e; };
 export class Worker {
@@ -100,6 +103,7 @@ export class Worker {
 
   async run(a: WorkAct): Promise<string | undefined> {
     switch (a.what) {
+      case 'order': case 'sum': case 'graph': case 'lift': case 'drop': return new Sheets(this.b, (a, all) => this.at(a, all)).run(a);
       case 'menu': return this.menu(a.path); case 'right': return this.right(a.on, a.pick); case 'tick': return this.tick(a.name, a.on); case 'choose': return this.choose(a.item, a.list); case 'slide': return this.slide(a.name, a.to);
       case 'carry': return this.carry(a.from, a.onto); case 'draw': return this.draw(a.shape, a.colour); case 'fill': return this.fill(a.colour); case 'mark': await this.mark(a.part); return 'Done.'; case 'look': return this.dress(a);
       case 'paragraph': await this.b.calm({ do: 'keys', chord: 'enter' }); return 'Done.'; case 'range': await this.range(a.from, a.to); return `Done. ${a.from} to ${a.to} is selected.`; case 'total': return this.total(a.from, a.to, a.into); case 'sort': return this.sort(a.from, a.to, !!a.down); case 'chart': return this.chart(a.from, a.to); case 'over': return this.over(); case 'inside': return this.inside(a.name); case 'pick': await this.press(await this.get(a.name, kind(/^(item|row|treeitem)\b/), 'the file')); return 'Done.';
@@ -109,16 +113,22 @@ export class Worker {
   private async get(name: string, is: (c: Control) => boolean, what: string, ms = 1500): Promise<Control> {
     for (const end = Date.now() + ms; ; await sleep(50, this.b.signal)) { const l = await this.b.look(), can = l.controls.filter(is), { hit, many } = findControl({ ...l, controls: can }, name); if (hit) return hit; const bare = many ? [] : can.filter((c) => c.name.replace(/\.\w{2,5}$/, '').toLowerCase() === name.toLowerCase()); if (bare.length === 1) return bare[0]!; /* "old plan" for old plan.txt */ if (Date.now() > end) throw many ? new Unsure(`I see more than one "${name}" here. Which one do you mean: ${many.slice(0, 4).join(', ')}?`) : new Replan(`I cannot find ${what} "${name}" on the screen.`); await this.b.control.clear(this.b.signal); }
   }
-  private press(c: Control, more: { button?: 'right'; count?: 2 } = {}): Promise<unknown> { return this.b.step({ do: 'press', at: { ref: c.ref }, ...more }); }
+  private press(c: Control, more: { button?: 'right'; count?: 2 } = {}, again?: () => Promise<Control>): Promise<unknown> { return this.b.step({ do: 'press', at: { ref: c.ref }, ...more }, again && (async () => (await again()).ref)); }
 
-  private async menu(path: string[]): Promise<string> { for (const [i, n] of path.entries()) await this.press(await this.get(n, kind(i ? /^(menuitem|item|radio|checkbox)\b/ : /^(menuitem|button|splitbutton|tab)\b/), i ? 'the menu entry' : 'the menu', i ? 2500 : 1500)); return 'Done.'; }
-  private async right(name: string, pick?: string): Promise<string> { await this.press(await this.get(name, (c) => !/^(window|pane|menubar|toolbar|status)\b/.test(c.role), 'anything called'), { button: 'right' }); if (pick) await this.press(await this.get(pick, kind(/^menuitem\b/), 'the menu entry', 2500)); return 'Done.'; }
+  private async menu(path: string[]): Promise<string> {
+    const find = (i: number): Promise<Control> => this.get(path[i]!, kind(i ? /^(menuitem|item|radio|checkbox)\b/ : /^(menuitem|button|splitbutton|tab)\b/), i ? 'the menu entry' : 'the menu', i ? 2500 : 1500);
+    const go = async (to: number): Promise<Control> => { for (let i = 0; i < to; i++) { const c = await find(i); await this.press(c, {}, i ? () => go(i) : undefined); } return find(to); }, last = path.length - 1; await this.press(await go(last), {}, last ? () => go(last) : undefined); return 'Done.';
+  }
+  private async right(name: string, pick?: string): Promise<string> {
+    const open = async (): Promise<void> => { await this.press(await this.get(name, (c) => !/^(window|pane|menubar|toolbar|status)\b/.test(c.role), 'anything called'), { button: 'right' }); }, entry = (): Promise<Control> => this.get(pick!, kind(/^menuitem\b/), 'the menu entry', 2500);
+    await open(); if (pick) await this.press(await entry(), {}, async () => { await open(); return entry(); }); return 'Done.';
+  }
   private async tick(name: string, want: boolean): Promise<string> {
     const box = kind(/^(checkbox|menuitem|radio)\b/), c = await this.get(name, box, 'a tick box called'); if (on(c) === want) return `${c.name} is ${want ? 'ticked' : 'not ticked'} already.`; await this.press(c);
     const l = await this.b.when((l) => { const n = findControl({ ...l, controls: l.controls.filter(box) }, name).hit; return !n || on(n) === want; }, 1500); if (!l) throw new Unsure(`Not finished: ${c.name} did not change.`); return 'Done.';
   }
   private async choose(item: string, list: string): Promise<string> {
-    const c = await this.get(list, kind(/^combo\b/), 'a list called'); if (one(c.value ?? '').toLowerCase() === item.toLowerCase()) return `${c.name} shows ${c.value} already.`; await this.press(c); await this.press(await this.get(item, kind(/^(item|row|menuitem|listitem)\b/), 'the entry', 2500));
+    const c = await this.get(list, kind(/^combo\b/), 'a list called'); if (one(c.value ?? '').toLowerCase() === item.toLowerCase()) return `${c.name} shows ${c.value} already.`; const entry = (): Promise<Control> => this.get(item, kind(/^(item|row|menuitem|listitem)\b/), 'the entry', 2500); await this.press(c); await this.press(await entry(), {}, async () => { await this.press(await this.get(list, kind(/^combo\b/), 'a list called')); return entry(); });
     const now = await this.b.when((l) => one(l.controls.find((x) => kind(/^combo\b/)(x) && x.name === c.name)?.value ?? item).toLowerCase().includes(item.toLowerCase()), 1500); if (!now) throw new Unsure(`Not finished: ${c.name} shows something else.`); return 'Done.';
   }
   /** With the arrow keys, which every slider knows. How far one press goes is measured, never assumed. */
@@ -135,7 +145,7 @@ export class Worker {
   }
   /** By its place on the disk, so that nothing is double-clicked: papers and folders open, anything that could start a program asks (review.ts, 'path'). */
   private async inside(name: string): Promise<string> {
-    const w = await this.b.control.desktop.windows(), title = (w.windows.find((x) => x.hwnd === w.front)?.title ?? '').replace(/ [-–—] (File Explorer|Datei-Explorer|Explorer)$/i, '').replace(/ and \d+ more tabs?$/i, ''), dir = this.b.dir(title); if (!dir) throw new Replan(`I do not know where the folder "${title.slice(0, 60)}" lies.`);
+    const title = (await this.b.look()).title.replace(/ [-–—] (File Explorer|Datei-Explorer|Explorer)$/i, '').replace(/ and \d+ more tabs?$/i, ''), dir = this.b.dir(title); if (!dir) throw new Replan(`I do not know where the folder "${title.slice(0, 60)}" lies.`);
     const all = (await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => !/^[.$~]/.test(e.name)), m = pick(clean(name), all.map((e) => ({ names: [e.name, ...(e.isFile() ? [e.name.replace(/\.\w{2,5}$/, '')] : [])], e }))); if (m.kind === 'many') throw new Unsure(`Which one do you mean: ${m.items.slice(0, 4).map((i) => i.e.name).join(', ')}?`); if (m.kind === 'none') throw new Replan(`There is no "${name}" in this folder.`);
     await this.b.step({ do: 'path', path: dir + m.item.e.name + (m.item.e.isDirectory() ? dir.at(-1) : '') }); return `Opened ${m.item.e.name}.`;
   }
@@ -149,7 +159,7 @@ export class Worker {
   private colour(name: string): Promise<void> { return this.tool(({ Blue: /^(blue|indigo)$/i, Pink: /^(pink|rose)$/i } as Record<string, RegExp>)[name] ?? new RegExp(`^${name}$`, 'i'), `the colour ${name.toLowerCase()}`); }
   /** The part of the sheet that can be seen. Paint names it itself ("Using Rectangle tool on canvas"). A press on the grey beside it ends a shape: until then the next pull would move that shape instead of drawing. */
   private async sheet(): Promise<{ hwnd: string; at: [number, number, number, number] }> {
-    const w = await this.b.control.desktop.windows(), win = w.windows.find((x) => x.hwnd === w.front), l = await this.b.look(), c = l.controls.filter((c) => /canvas$/i.test(one(c.name)) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]; if (!win || !/^mspaint\.exe$/i.test(win.app) || !c?.box) throw new Replan('I cannot see the sheet of Paint.');
+    const l = await this.b.look() /* first: it puts Jarvis's own page aside when the sentence was typed there */, win = (await this.b.control.desktop.windows()).windows.find((x) => String(x.hwnd) === l.windowId), c = l.controls.filter((c) => /canvas$/i.test(one(c.name)) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]; if (!win || !/^mspaint\.exe$/i.test(win.app) || !c?.box) throw new Replan('I cannot see the sheet of Paint.');
     const [x, y, wide, high] = c.box, r = win.rect; this.easel = new Set([String(win.hwnd)]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: String(win.hwnd), at: c.box };
   }
   private async draw(shape: Shape, colour?: string): Promise<string> {

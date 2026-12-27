@@ -189,7 +189,7 @@ export class Job {
         try { this.saidBack = await this.desk.chat(a, by); } catch (e) { if (!(e instanceof Unreadable) || a.service === 'teams' || this.d.prefer?.(a.service) === 'app' || new RegExp(`\\b${a.service}(?: desktop)? (?:app|application|program)\\b|\\b${a.service} desktop\\b`, 'i').test(this.ownerText)) throw e; this.saidBack = `The ${e.program} program shows me nothing I can read, so I am using ${e.program} in your browser. ${await web()}`; }
         return; }
       case 'office': { const no = officeRefuse(this.ownerText); if (no) throw new Refused('block', no); this.filled = []; this.saidBack = await this.office.run(a as OfficeAct, by); return; }
-      case 'work': { this.filled = []; this.sure({ do: 'keys', chord: 'esc' }); this.page = undefined; this.saidBack = await new Worker({ dir: (n) => this.d.dir?.(n), control: this.d.control, signal: this.signal, who: (b) => this.who(b), look: () => this.see1(), step: (s) => this.step(s, by), draw: (s, windows) => this.d.control.act(s, this.lane, { ...this.who(by), easel: { windows, save: '', open: '' } }), named: (s) => this.named(s, by), when: (ok, ms) => this.when(ok, ms), calm: (s) => this.calm(s, by) }).run(a); return; }
+      case 'work': { this.filled = []; this.sure({ do: 'keys', chord: 'esc' }); this.page = undefined; this.saidBack = await new Worker({ dir: (n) => this.d.dir?.(n), control: this.d.control, signal: this.signal, who: (b) => this.who(b), look: () => this.see1(), step: (s, again) => (again ? this.d.control.act(s, this.lane, { ...this.who(by), again }) : this.step(s, by)), draw: (s, windows) => this.d.control.act(s, this.lane, { ...this.who(by), easel: { windows, save: '', open: '' } }), named: (s) => this.named(s, by), when: (ok, ms) => this.when(ok, ms), calm: (s) => this.calm(s, by) }).run(a); return; }
       case 'officeBan': throw new Refused('block', a.why);
       case 'prefer': if (by !== 'owner' || !this.d.choose) throw new Refused('block', 'Only you can change this.'); this.saidBack = await this.d.choose(a.id, a.how, this.run); return;
       case 'page': {
@@ -265,7 +265,7 @@ export class Job {
     if (/^confirm save as$/i.test(after.title) || after.controls.some((c) => /already exists/i.test(c.name))) {
       // Back to the document: nothing is replaced, and no half-open window is left behind.
       await this.named({ do: 'press', at: { name: 'No', role: 'button' } }, by); await this.when(Job.saving, 2000); await this.step({ do: 'keys', chord: 'esc' }, by); throw new Unsure(`There is already a file called ${a.name} there, so I did not save. Tell me another name.`);
-    } this.saidBack = `Saved as ${a.name}${folder ? ` in ${folder}` : ''}.`;
+    } this.saidBack = `Saved as ${a.name}${folder ? ` in ${folder.split(/[\\/]/).filter(Boolean).pop()}` : ''}.`;
   }
   /** A name typed right into the list of the folder in front. */
   private async naming(a: { do: 'newFolder' | 'rename'; name: string }, by: By): Promise<void> {

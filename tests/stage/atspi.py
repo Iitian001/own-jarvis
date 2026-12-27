@@ -49,7 +49,7 @@ def label(a):
 
 
 class Window:
-    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None
+    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None; self.looks = None; self.area = None
 
     def add(self, a, role, name, b, st, **k):
         c = dict(id=key(a), role=role, name=clean(name), value='', full='', state='', aid=clean(a.get_accessible_id() or ''), box=b, off=False, enabled=st.contains(S.ENABLED) or st.contains(S.SENSITIVE), focus=st.contains(S.FOCUSED), password=False, readonly=False, hasValue=False, press=False, expand=False, toggle=False, select=False, native=True)
@@ -110,11 +110,19 @@ class Window:
             e = edge(r, c0)
             if not e: break
             lines.append((r, e))
+        # What is marked is asked once for the whole sheet: with three questions for each of 300 cells a reading took a quarter of a second. The cells are never kept, the program throws them away.
+        on = set(); plain = None; pick = a.get_selection_iface()
+        if pick:
+            for i in range(min(200, pick.get_n_selected_children())):
+                c = pick.get_selected_child(i)
+                if c: on.add(clean(c.get_name()))
         for r, d in lines:
             for k, e in cols:
-                c = t.get_accessible_at(r, k); s = c.get_state_set(); n, q = '', k + 1
+                n, q = '', k + 1
                 while q: q, z = divmod(q - 1, 26); n = chr(65 + z) + n
-                n = f'{n}{r + 1}'; i = self.add(c, 'item', n, self.cut([e[0], d[1], e[2], d[3]], clip), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected' if s.contains(S.SELECTED) else '', aid=n); i['id'] = 690_000_000 + r * 1000 + k
+                n = f'{n}{r + 1}'; c = t.get_accessible_at(r, k); mark = any(x == n or x.startswith((n + ' ', 'Cell ' + n + ' ')) or x == 'Cell ' + n for x in on); s = c.get_state_set() if mark or not plain else plain
+                plain = plain or s
+                i = self.add(c, 'item', n, self.cut([e[0], d[1], e[2], d[3]], clip), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected' if mark else '', aid=n, focus=mark and s.contains(S.FOCUSED)); i['id'] = 690_000_000 + r * 1000 + k
                 if i['focus']: f = c.get_attributes().get('Formula', ''); self.cell = dict(name=n, formula='=' + f if f and f != i['full'] else i['full'])
 
     def walk(self, a, clip, depth=0, inside='', over=None):
@@ -129,7 +137,6 @@ class Window:
             if over and over[1] > b[1]: self.dy = over[1] - b[1]
         seen = b and self.cut(b, clip) if b and b[0] > -10000 else None; off = not seen or seen[2] <= 0 or seen[3] <= 0
         if r in ('scroll pane', 'viewport', 'filler', 'document text', 'document frame', 'document spreadsheet') and seen and not off: clip = seen # what is scrolled away is not on the screen
-        act = a.get_action_iface(); acts = [Atspi.Action.get_action_name(act, i) for i in range(min(8, act.get_n_actions()))] if act and role in ('button', 'checkbox', 'text', 'item', 'image') else []
         if r in ('table', 'tree table') and b and inside != 'document spreadsheet':
             if off: return
             return self.rows(a, b, clip)
@@ -142,6 +149,8 @@ class Window:
                 t.append(whole(p) if p.get_role_name() not in ('table',) else clean(p.get_name())); on = p.get_state_set().contains(S.FOCUSED); f = f or on
                 if on and p.get_text_iface(): # how the letters at the cursor look: the boxes for it in the tool bar do not tell
                     c = p.get_text_iface(); self.letters = dict(Atspi.Text.get_attribute_run(c, max(0, Atspi.Text.get_caret_offset(c) - 1), True)[0])
+            if self.looks is not None:
+                for p in [p for p in ps if p and p.get_text_iface()][:12]: d = Atspi.Text.get_attribute_run(p.get_text_iface(), 0, True)[0]; self.looks.append([float(d.get('size', 0) or 0), int(d.get('weight', 400) or 400) > 500])
             self.add(a, 'document', 'Page 1 content', seen or b, st, full='\r'.join(t) + '\r', hasValue=False, focus=f, enabled=True, aid='Body'); return
         if r == 'panel' and self.office and a.get_action_iface() and n: # a list box of LibreOffice in its tool bar. It tells its name, and nothing of what stands in it
             bar = a.get_parent().get_name() == 'Formula Tool Bar' if not label(a) else False; self.bars += bar
@@ -176,9 +185,11 @@ class Window:
             else: self.add(a, role, name, seen, st, **k)
             if role in ('button', 'edit', 'text', 'checkbox', 'radio', 'spinner', 'document', 'link', 'slider') or r == 'icon': return
             if role == 'combo': n = 0 if not st.contains(S.EXPANDED) else n
+            if role == 'menuitem' and k.get('state') == 'closed': return # nothing of it is on show, and asking every line of it takes time
         elif role and off and r not in ('page tab', 'menu', 'menu item', 'page tab list', 'tool bar'): return
-        elif r in ('filler', 'canvas', 'drawing area', 'panel') and not n and seen and not off and b[2] * b[3] > 40000 and st.contains(S.FOCUSABLE): self.add(a, 'custom', 'Canvas', seen, st) # the sheet of a drawing program, which has no name of its own
+        elif r in ('filler', 'canvas', 'drawing area', 'panel') and not n and seen and not off and b[2] * b[3] > 40000 and st.contains(S.FOCUSABLE): self.add(a, 'pane', '', self.area or list(clip), st)['id'] += 100_000_000; self.add(a, 'custom', 'Canvas', seen, st) # the sheet of a drawing program, which has no name of its own
         if r == 'menu': clip = [0, 0, 10000, 10000] # what a menu shows lies outside its bar, and often outside the window
+        if r in ('filler', 'panel') and n and seen and not off and st.contains(S.FOCUSABLE): self.area = seen # where a sheet is scrolled about
         self.deep(a, n, clip, depth, inside if r in ('panel', 'filler') else r, b); self.dy = was
 
     def deep(self, a, n, clip, depth, r, b=None):
@@ -205,6 +216,7 @@ def app(pid):
 def read(m):
     a = app(m['pid']); x, y, w, h = m['rect']; q = Window(m['pid'], m['rect'])
     if not a: return dict(ctls=[], found=False)
+    if m.get('deep'): q.looks = []
     q.office = 'office' in (a.get_name() or '').lower()
     tops = [t for t in (a.get_child_at_index(i) for i in range(min(60, a.get_child_count()))) if t]; frame = None; pops = []
     for t in tops:
@@ -218,7 +230,7 @@ def read(m):
     if frame: q.walk(frame[1], q.cut([x, y, w, h], screen) if h > 0 else screen)
     n = len(q.out)
     for t, b in pops: q.walk(t, b, 1)
-    return dict(ctls=q.out, found=bool(frame), pops=len(q.out) - n, **({'letters': q.letters} if q.letters else {}), **({'cell': q.cell} if q.cell else {}))
+    return dict(ctls=q.out, found=bool(frame), pops=len(q.out) - n, **({'letters': q.letters} if q.letters else {}), **({'looks': q.looks} if q.looks else {}), **({'cell': q.cell} if q.cell else {}))
 
 
 for line in sys.stdin:

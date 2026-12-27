@@ -50,7 +50,7 @@ test('the cells of a block', () => { assert.deepEqual(cells('A1', 'B2'), ['A1', 
 
 /* ---------- on the pretend desk: the real fast lane, the real gate ---------- */
 type Desk = { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> };
-async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: Desk) => Promise<void>): Promise<void> {
+async function on(yes: Parameters<typeof autoAnswer>[1], set: (d: FakeDesk) => void, f: (r: Desk) => Promise<void>): Promise<void> {
   const d = new FakeDesk(); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
@@ -62,6 +62,15 @@ const menus = (d: FakeDesk): void => {
   const w = d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'hello')]), shut = (): void => { w.ctl = w.ctl.filter((c) => !kids.includes(c)); }, tick = d.btn('Line Numbers', () => { tick.state = tick.state === 'on' ? 'off' : 'on'; d.effects.push(`lines ${tick.state}`); shut(); }, 'checkbox'), kids: Ctl[] = [d.btn('Clear History', () => { d.effects.push('cleared'); shut(); }, 'menuitem'), tick];
   tick.state = 'off'; w.ctl.push(d.btn('View', () => { w.ctl.push(...kids); }, 'menuitem', 8));
 };
+test('the click on "Allow" closes the menu, as every click elsewhere does: it is opened again, and only the very same entry is pressed', async () => {
+  for (const back of ['same', 'other name', 'same name, but new'] as const) {
+    let shut = (): void => {}; const set = (d: FakeDesk): void => {
+      const w = d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'hello')]), make = (name: string): Ctl => d.btn(name, () => { d.effects.push('cleared'); shut(); }, 'menuitem'), first = make('Clear History'); let n = 0, open: Ctl | undefined;
+      shut = () => { w.ctl = w.ctl.filter((c) => c !== open); d.gen++; }; w.ctl.push(d.btn('View', () => { open = !n++ || back === 'same' ? first : make(back === 'other name' ? 'Clear Everything' : 'Clear History'); w.ctl.push(open); }, 'menuitem', 8));
+    };
+    await on(() => { shut(); return true; }, set, async (r) => { const a = await r.say('open the View menu and choose Clear History'); assert.equal(a.ok, back === 'same', `${back}: ${a.say}`); assert.deepEqual(r.d.effects, back === 'same' ? ['cleared'] : []); assert.deepEqual(r.asked, ['Press "Clear History"']); });
+  }
+});
 test('a menu opens at once, and what stands in it asks first; a no presses nothing', async () => {
   await on(true, menus, async (r) => { const a = await r.say('open the View menu and choose Clear History'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['cleared']); assert.deepEqual(r.asked, ['Press "Clear History"']); });
   await on(false, menus, async (r) => { const a = await r.say('open the View menu and choose Clear History'); assert.ok(!a.ok); assert.deepEqual(r.d.effects, []); });
@@ -110,6 +119,9 @@ test('Word tells its text only when it is asked for: words typed there count as 
   const page = (keep = true) => (d: FakeDesk): void => { const c: Ctl = { ...d.edit('Page 1 content', ''), role: 'document', mute: true }; if (!keep) Object.defineProperty(c, 'value', { get: () => '', set: () => {} }); const w = d.win('winword.exe', 'Document1 - Word', [c]); w.focus = c.id; };
   await on(false, page(), async (r) => { const t = Date.now(), a = await r.say('type Garden party'); assert.ok(a.ok, a.say); assert.ok(Date.now() - t < 1200); assert.equal(r.d.front!.ctl[0]!.value, 'Garden party'); assert.equal(r.asked.length, 0); }); await on(false, page(false), async (r) => { const a = await r.say('type Garden party'); assert.ok(!a.ok); });
 });
+test('a program that was only just opened and shows the words late is waited for, as long as its page is still empty or shows only the beginning', async () => { for (const early of ['', 'Garden p']) await on(false, (d) => {
+  const c: Ctl = { ...d.edit('Page 1 content', ''), role: 'document', mute: true }; let v = '', at = 0; Object.defineProperty(c, 'value', { get: () => (at && !at ? '' : Date.now() - at > 2200 ? v : early), set: (x: string) => { v = x; at ||= Date.now(); } }); d.win('winword.exe', 'Document1 - Word', [c]).focus = c.id;
+}, async (r) => { const a = await r.say('type Garden party'); assert.ok(a.ok, a.say); }); });
 test('the name in a window for saving is no text of a letter: writing another name there takes nothing away', () => {
   const f = (more: object = {}) => ({ ...nothing('desktop', 'winword.exe', 'Save as'), class: '#32770', role: 'edit', name: 'File name:', labels: ['File name:'], editable: true, opaque: false, value: 'Doc1', ...more }), level = (x: ReturnType<typeof f>, ownerText = 'save it as garden party'): string => review({ do: 'type', into: { ref: 'd1' }, text: 'garden party', replace: true }, x, { ownerText, by: 'owner', ownPort: 1 }).level;
   assert.equal(level(f()), 'go'); assert.equal(level(f(), 'write garden party there'), 'ask'); assert.equal(level(f({ class: 'OpusApp', title: 'Doc1 - Word' })), 'ask'); assert.equal(level(f({ name: 'Author' })), 'ask');
@@ -118,11 +130,12 @@ test("a new line in the text of a Word letter sends nothing, so the owner's own 
   const f = (more: object = {}) => ({ ...nothing('desktop', 'winword.exe', 'a - Word'), role: 'document', name: 'Page 1 content', labels: ['Page 1 content'], editable: true, opaque: false, value: 'Dear Asha', ...more }), level = (x = f(), by: By = 'owner', marked = false): string => review({ do: 'keys', chord: 'enter' }, x, { ownerText: 'new paragraph', by, ownPort: 1, marked }).level;
   assert.equal(level(), 'go'); assert.equal(level(f(), 'owner', true), 'ask', 'over marked text Enter takes that text away'); assert.equal(level(f(), 'model'), 'ask'); assert.equal(level(f({ app: 'outlook.exe', title: 'Hi - Message' })), 'ask'); assert.equal(level(f({ role: 'edit', name: 'Reply' })), 'ask'); assert.equal(level(f({ app: 'chrome.exe', url: 'https://web.example.com' })), 'ask');
 });
+test("typed on Jarvis's own page: the house still goes into the Paint behind it", () => on(false, (d) => { paint(d); d.win('jarvis.exe', 'Jarvis', [d.edit('Ask Jarvis anything')]); }, async (r) => { const a = await r.say('draw a house'); assert.ok(a.ok, a.say); assert.equal(r.asked.length, 0); }));
 test('something in a folder below Documents opens by its place on the disk; a program there asks first', async () => {
   const dir = path.join(os.homedir(), 'Documents', 'Letters'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'old plan.txt'), 'x'); fs.writeFileSync(path.join(dir, 'helper.exe'), 'x');
   const win = (d: FakeDesk): unknown => d.win('explorer.exe', 'Letters - File Explorer', [d.btn('old plan.txt', undefined, 'item')]);
   try {
-    await on(true, win, async (r) => {
+    await on(true, (d) => { win(d); d.win('jarvis.exe', 'Jarvis', [d.edit('Ask Jarvis anything')]); }, async (r) => {
       let a = await r.say('open old plan'); for (let i = 0; !a.ok && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 50)); a = await r.say('open old plan'); } assert.ok(a.ok, a.say); assert.deepEqual(r.d.opened, [path.join(dir, 'old plan.txt')]); /* a place of Linux always asks; one of Windows ("C:\\") does not, see the tests of review.ts */
     });
     await on(false, win, async (r) => { for (let i = 0; !r.asked.length && i < 20; i++) { await r.say('open helper'); await new Promise((ok) => setTimeout(ok, 50)); } assert.equal(r.asked.length, 1); assert.deepEqual(r.d.opened, []); });
