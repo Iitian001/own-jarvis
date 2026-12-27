@@ -41,6 +41,11 @@ export class X11 {
     const list = await Promise.all(order.map(async (id): Promise<XInfo | undefined> => { const [rect, pid, name, cls, state] = await Promise.all([this.rect(id), this.nums(id, '_NET_WM_PID'), this.prop(id, '_NET_WM_NAME'), this.prop(id, 'WM_CLASS'), this.nums(id, '_NET_WM_STATE')]); return rect && { id, pid: pid[0] ?? 0, title: name.toString('utf8'), class: cls.toString('latin1').split('\0').filter(Boolean).at(-1) ?? '', min: state.includes(hidden), full: state.includes(whole), rect }; }));
     return { front, list: list.filter((x) => !!x).reverse().sort((a, b) => Number(b.id === front) - Number(a.id === front)) };
   }
+  /** Open menus: they stand on the screen without the window manager knowing them. The last one is on top. */
+  async menus(): Promise<Rect[]> {
+    const q = Buffer.alloc(8); q[0] = 15; q.writeUInt32LE(this.root, 4); const t = await this.send(q); if (!t) return []; const ids = Array.from({ length: t.readUInt16LE(16) }, (_, i) => t.readUInt32LE(32 + i * 4));
+    const l = await Promise.all(ids.map(async (id) => { const b = Buffer.alloc(8); b[0] = 3; b.writeUInt32LE(id, 4); const a = await this.send(b); if (!a || a[26] !== 2 || !a[27]) return undefined; const r = await this.rect(id); return r && r[2] > 80 && r[3] > 60 ? r : undefined; })); return l.filter((x) => !!x);
+  }
   /** kind: 2 and 3 a key goes down and up, 4 and 5 a mouse button, 6 the mouse moves. */
   private fake(kind: number, detail: number, x = 0, y = 0): void { const b = Buffer.alloc(36); b[0] = this.test; b[1] = 2; b[4] = kind; b[5] = detail; if (kind === 6) b.writeUInt32LE(this.root, 12); b.writeInt16LE(x, 24); b.writeInt16LE(y, 26); void this.send(b, false); }
   /** The mouse goes there in a short, visible sweep: slower at the end, as a hand does it. */

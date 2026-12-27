@@ -247,7 +247,7 @@ export class Desktop implements Driver {
     const editable = !pw && !(f & F.readonly) && (/^(edit|combo|spinner)$/.test(role) || (role === 'document' && (!!(f & F.text) || EDITORS.test(app)) && !/^https?:/.test(value)));
     return { ...base, role: role === 'edit' ? 'textbox' : role, name, labels: [name].filter(Boolean), editable, secret: pw || (editable && /\b(cvv|cvc|security code|card.?number|otp|one.time (code|password)|pin)\b/i.test(name)), multiline: editable && EDITORS.test(app), disabled: !!(f & F.disabled),
       ...(pw ? {} : { value }), ...(aid ? { automationId: one(aid, 160) } : {}),
-      ...(role === 'link' && /^https?:/.test(value) ? { href: value } : {}), expands: !!(f & F.opens) && !(f & F.press), search: editable && /^(search|find)\b|\bsearch( box)?$/i.test(name.trim()),
+      ...(role === 'link' && /^https?:/.test(value) ? { href: value } : {}), expands: !!(f & F.opens) && !(f & F.press), search: editable && /^(search|find)\b|\bsearch( box)?$|^(enter|type)( your| a)? search (text|terms?|words?|query)$/i.test(name.trim()),
       opaque: !editable && !pw && /^(pane|window|custom|other|group|image|document|titlebar)$/.test(role) && !(f & F.press), id: String(id), ticket: { ...base.ticket, box: [x, y, w, h] } };
   }
   async emit(s: Step, f: Found, o: { approved: boolean; signal: AbortSignal; handed?: () => void }): Promise<void> {
