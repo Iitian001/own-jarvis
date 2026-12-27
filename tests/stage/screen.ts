@@ -15,7 +15,7 @@ export function missing(): string[] { return ['Xvfb', 'openbox', 'xdotool', 'wmc
 
 /** X11's names for the keys the helper takes by a short name. */
 const KEY: Record<string, string> = { enter: 'Return', return: 'Return', esc: 'Escape', escape: 'Escape', tab: 'Tab', space: 'space', backspace: 'BackSpace', delete: 'Delete', del: 'Delete', insert: 'Insert', home: 'Home', end: 'End', pageup: 'Prior', pagedown: 'Next', left: 'Left', right: 'Right', up: 'Up', down: 'Down', plus: 'plus', minus: 'minus', comma: 'comma', period: 'period', ctrl: 'ctrl', control: 'ctrl', shift: 'shift', alt: 'alt', win: 'super', meta: 'super' };
-export const xkey = (k: string): string | undefined => { const n = k.trim().toLowerCase(); return KEY[n] ?? (/^f([1-9]|1\d|2[0-4])$/.test(n) ? n.toUpperCase() : /^[a-z0-9]$/.test(n) ? n : { '+': 'plus', '-': 'minus', '=': 'equal', ',': 'comma', '.': 'period', '/': 'slash' }[n]); };
+export const xkey = (k: string): string | undefined => { const n = k.trim().toLowerCase(); return KEY[n] ?? (/^f([1-9]|1\d|2[0-4])$/.test(n) ? n.toUpperCase() : /^[a-z0-9]$/.test(n) ? n : { '+': 'plus', '-': 'minus', '=': 'equal', ',': 'comma', '.': 'period', '/': 'slash', '(': 'parenleft', ')': 'parenright', '&': 'ampersand', _: 'underscore', '*': 'asterisk' }[n]); };
 
 export class Screen {
   readonly name: string; readonly env: NodeJS.ProcessEnv; readonly size: readonly [number, number]; /** kept free at the right for Jarvis's own window; a maximised window stops there */ readonly side: number;
