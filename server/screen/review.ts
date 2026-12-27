@@ -124,6 +124,13 @@ const shows = (f: Seen): boolean => {
 const plays = (f: Seen, words: string): boolean => { const all = f.labels.map(norm).filter(Boolean); return wants(/\b(play|put on|start|chala\w*|baja\w*|laga\w*)\b/i, words) && all.length > 0 && !red(all.join(' | ')) && /^(shuffle play|play\b|▶)/i.test(all[0]!) && !all.some((l) => l.length > 140 || NEVER.test(l) || /[₹$€£¥]|\b(rs|inr|usd|coins?|credits?|tokens?|bet|win|cash)\b/i.test(l)); };
 /** The player's own button of the video in front, for the owner's own sentence about exactly that. "Pause" and "Play" alone are known to do no harm (SAFE); YouTube writes its key behind them. Needed where two videos are to be seen: the media keys of Windows go to whichever played last. */
 const pauses = (f: Seen, p: Policy): boolean => { const all = f.labels.map(norm).filter(Boolean), k = /^(pause|play)(?: \(k\)| keyboard shortcut k)?$/i, w = k.exec(all[0] ?? '')?.[1]?.toLowerCase(); return p.by === 'owner' && f.lane === 'desktop' && f.role === 'button' && VIDEO.test(f.url ?? '') && !!w && all.every((l) => k.test(l)) && wants(w === 'pause' ? /\b(paused?|stop|roko|ruko|rok do)\b/i : /\b(play|resume|continue|unpause|chalao|chala do)\b/i, p.ownerText); };
+/** The names the buttons of a video player have, on whatever site. The whole name, never a part of it: "Play now for $5" is none. */
+export type PlayerWord = 'play' | 'pause' | 'mute' | 'unmute' | 'full' | 'window';
+const PLAYER_NAMES: [PlayerWord, RegExp][] = [['play', /^(play|play video|resume)$/i], ['pause', /^pause( video)?$/i], ['mute', /^mute$/i], ['unmute', /^unmute$/i], ['full', /^((enter|go) )?full ?-?screen$/i], ['window', /^((exit|leave) full ?-?screen|non-full ?-?screen)$/i]];
+export const playerName = (name: string): PlayerWord | undefined => { const n = norm(name).replace(/ ?\([a-z]\)$/i, ''); return PLAYER_NAMES.find(([, re]) => re.test(n))?.[0]; };
+const SAYS: Record<PlayerWord, RegExp> = { play: /\b(play|resume|continue|start|watch|unpause|run|chal\w*|baja\w*)\b/i, pause: /\b(paused?|stop|hold|roko|ruko|rok do)\b/i, mute: PLAYER.m!, unmute: PLAYER.m!, full: PLAYER.f!, window: PLAYER.f! };
+/** The same buttons on another site than YouTube, for the owner's own sentence about exactly that: no field, nothing that sends a form, every name of it a known one. */
+const plainPlayer = (f: Seen, p: Policy): boolean => { const w = f.labels.map(norm).filter(Boolean).map((l) => (/\)$/.test(l) ? undefined : playerName(l))); return p.by === 'owner' && f.lane === 'desktop' && f.role === 'button' && /^https:/.test(f.url ?? '') && !!w[0] && w.every((x) => x === w[0]) && wants(SAYS[w[0]], p.ownerText); };
 /** What pressing this control would do. Same answer whether it is reached by name, by pixel, by Enter or by Space. */
 export function pressing(f: Seen): Verdict {
   const desk = f.lane === 'desktop', app = f.app.replace(/\.exe$/i, ''), web = !desk || !!f.url;
@@ -234,7 +241,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (desk && !a.button && a.count !== 2 && f.class === '#32770' && /^confirm save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'No') return GO; // keeps the old file
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
     if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
-    if (p.by === 'owner' && a.is && f.url && a.count !== 2 && f.role === 'button' && !f.submits && (plays(f, p.ownerText) || pauses(f, p))) return GO;
+    if (p.by === 'owner' && a.is && f.url && a.count !== 2 && f.role === 'button' && !f.submits && (plays(f, p.ownerText) || pauses(f, p) || plainPlayer(f, p))) return GO;
     return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);
   }
   const k = chord(a.chord);

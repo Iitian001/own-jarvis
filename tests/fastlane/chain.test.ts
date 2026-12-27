@@ -38,7 +38,7 @@ test('Hinglish: the first one, the second one', () => run(async (r) => {
 }));
 test('a sentence with a web job and another job works as before the web queue', async () => {
   await run(async (r) => { tube(r); const x = await r.say('play doomsday trailer on youtube and open notepad'); assert.ok(x.ok, JSON.stringify(x)); assert.deepEqual(watched(r), ['watch realreal001']); assert.equal(r.d.front!.app, 'notepad.exe'); assert.equal(r.asks.length, 0); });
-  await run(async (r) => { tube(r); const x = await r.say('open youtube and play lofi and turn the volume up'); assert.ok(x.handled && !x.ok); assert.match(x.say!, /one at a time/); assert.equal(r.b.opened.length, 0, 'the rest never ends up in the search'); assert.equal(r.asks.length, 1, 'the planner was asked first'); });
+  await run(async (r) => { tube(r); const x = await r.say('open youtube and play lofi and turn the volume up'); assert.ok(x.ok, JSON.stringify(x)); assert.ok(r.b.opened.length && !r.b.opened.some((u) => /volume/i.test(u)), 'the rest never ends up in the search'); assert.equal(r.asks.length, 0); }); // several orders in one breath are done one after the other (orders.ts)
 });
 test('words that belong to the next order do not end up in a search', () => {
   for (const s of ['open youtube play lofi and mute', 'open youtube play lofi and lower the volume', 'open youtube play lofi and remind me at 5']) assert.deepEqual(webTasks(s), [], s);

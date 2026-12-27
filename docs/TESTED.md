@@ -84,6 +84,7 @@
 | Download a picture from a site by voice, name it, open it | 🟡 | Linux, 27 Dec, isorepublic.com: 7 of 7, a whole picture on the disk. "Save image as" from the menu of the right mouse button does not work yet: the question closes the menu |
 | Desktop programs (folders, Word, Notepad): rename, move, open | 🟡 | Linux, pretend desk, and the programs of Linux behind Windows names. No real Word, Excel or File Explorer |
 | Word matching (on), a model like Jev and a local model (off) | 🟡 | Linux, 27 Dec, pretend desk. First count, 37 commands no rule knew, right: off 0, words 11, like Jev 20, local 14; none wrong; 0.7 s for each command with the model. After making the words better, 90 fresh sentences: 39 of 62 right, none wrong. The real Jev was never tried: it runs only at its maker |
+| Videos on other sites than YouTube: play the first one, pause, play, full screen and back, mute and unmute, by the buttons of the page | 🟡 | Linux, 27 Dec, by voice in a real Chromium on the real Blender Video: 10 of 10, pause 0.4 s, full screen 0.2 s. Skipping ahead works on YouTube only. Never on Windows, where the media keys come first |
 | Speed: YouTube search 2.5 s, first video 1.1 s, scroll 0.3 s, picture saved 0.8 s | 🟡 | Best runs on the quiet Linux stage, hearing included. The laptop will be different; not measured there |
 
 ## Try these on the laptop, in this order
@@ -110,5 +111,6 @@
 20. **Split screen:** "open Wikipedia on the left and GitHub on the right", "on the left search for robots", "swap the sides", "make the left one full screen", "show both again". Then with two maximised windows: "open calculator on the right".
 21. **A form:** open a page with a contact form. "Write Sam in the name", "fill the form, name Sam, email sam at example dot com, message hello", "click send it": it must ask. Press **No**.
 22. **With and without the picker:** Settings, Screen control, "When no rule knows a sentence". Say "i need a fresh tab", "let me see the rest of the page", "zara awaaz kam kar do" once with "Off", once with "Word matching", once with a model (how to start one: `docs/research/pick.md`). Write down which were right and how long each took.
+23. **A video on another site:** "open blender video", "search for big buck bunny", "play the first video", "pause the video", "play the video", "make it full screen", "exit full screen", "mute the video". Then once the same on a site you use.
 
 If something fails, copy the text of the message (no passwords, codes or keys) and send it to Claude.

@@ -1,4 +1,5 @@
 /** One owner message from start to finish, plus the other ways parts use a model (complete, agent, stream, search). */
+import { settled } from '../fastlane/orders.ts';
 import { randomUUID } from 'node:crypto';
 import type { ActionKind, Block, BrainError, BrainEvent, BrainMode, BrainService, CompleteOptions, CompleteResult, Effort, Labels, RunHandle, StoredMessage, Tier, Tool, ToolDef, Usage } from '../../shared/index.ts';
 import { kv } from '../core/db.ts';
@@ -13,7 +14,9 @@ import { context, instructions } from './persona.ts';
 import { Conversations, join } from './store.ts';
 
 type SendOptions = Parameters<BrainService['send']>[0] & { pasted?: string[]; clientId?: string; incognito?: boolean };
-type Live = { turnId: string; ctl: AbortController; over: Promise<void> };
+/** before: an order that is still at work and goes on beside this one. */
+type Live = { turnId: string; ctl: AbortController; over: Promise<void>; before?: Live; done?: true };
+const end = (l: Live | undefined, why: string): void => { for (let x = l; x; x = x.before) x.ctl.abort(new Error(why)); };
 const COMPACT_AT = 110_000, ALL_TOOLS = 26;
 const say = (t: string): Msg => ({ role: 'user', parts: [{ type: 'text', text: t }] });
 const readJson = (s: string): unknown => { const t = s.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''); try { return JSON.parse(t); } catch { const a = t.search(/[[{]/), b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); if (a < 0 || b <= a) return undefined; try { return JSON.parse(t.slice(a, b + 1)); } catch { return undefined; } } };
@@ -33,24 +36,25 @@ export class Chat implements BrainService {
     this.c.safety.check(); if (o.source === 'schedule') this.mayWorkAlone();
     const { conversationId } = o, text = o.text.trim(), images = o.images ?? [], pasted = (o.pasted ?? []).filter((x) => x.trim()); if (!text && !images.length && !pasted.length) throw new Error('There is nothing to answer.');
     const before = this.live.get(conversationId), turnId = randomUUID(), ctl = new AbortController(); let over!: () => void; const mine: Live = { turnId, ctl, over: new Promise((r) => { over = r; }) }; this.live.set(conversationId, mine);
-    before?.ctl.abort(new Error('a newer message')); await before?.over; // speaking again interrupts the answer
-    const free = () => { if (this.live.get(conversationId) === mine) this.live.delete(conversationId); over(); };
+    // Speaking again interrupts the answer. Another order for the screen does not take back the one that is still being done: it comes after it, or beside it when it needs no window. While a question is open nothing waits behind it.
+    const joins = before && !images.length && !pasted.length && o.source !== 'schedule' && this.c.gate.pending === 0 ? this.c.services.tryGet('fastlane')?.goesOn?.(text, conversationId) : undefined; if (joins) mine.before = before!; else { end(before, 'a newer message'); await before?.over; }
+    const free = () => { mine.done = true; let l = mine.before; while (l?.done) l = l.before; if (this.live.get(conversationId) === mine) { if (l) this.live.set(conversationId, l); else this.live.delete(conversationId); } over(); };
     let asked: StoredMessage[];
     try {
       this.talks.open(conversationId, (text || 'Picture').replace(/\s+/g, ' ').slice(0, 70), o.incognito); const base = { conversationId, role: 'user' as const, source: o.source };
       asked = [...pasted.map((t) => this.talks.add({ ...base, origin: 'untrusted', text: t })), this.talks.add({ ...base, origin: o.source === 'schedule' ? 'system' : 'owner', text }, images)];
       for (const m of asked) this.c.bus.emit({ type: 'chat.message', message: m, ...(m === asked.at(-1) && o.clientId ? { clientId: o.clientId } : {}) });
     } catch (e) { free(); throw e; }
-    void this.answer(o, text, images, pasted, asked, turnId, ctl).catch((e: unknown) => { this.c.log.error('turn', e); this.c.bus.emit({ type: 'turn.end', turnId, conversationId, reason: 'error', error: { kind: 'unknown', message: e instanceof Error ? e.message : String(e), providerId: '' } }); }).finally(free);
+    void (joins === 'after' ? before!.over : Promise.resolve()).then(() => this.answer(o, text, images, pasted, asked, turnId, ctl)).catch((e: unknown) => { this.c.log.error('turn', e); this.c.bus.emit({ type: 'turn.end', turnId, conversationId, reason: 'error', error: { kind: 'unknown', message: e instanceof Error ? e.message : String(e), providerId: '' } }); }).finally(free);
     return { turnId };
   }
-  stop(conversationId: string): void { this.live.get(conversationId)?.ctl.abort(new Error('stopped')); }
-  stopAll(): void { for (const l of this.live.values()) l.ctl.abort(new Error('stopped')); }
+  stop(conversationId: string): void { end(this.live.get(conversationId), 'stopped'); }
+  stopAll(): void { for (const l of this.live.values()) end(l, 'stopped'); }
 
   private async answer(o: SendOptions, text: string, images: { mediaType: string; data: string }[], pasted: string[], asked: StoredMessage[], turnId: string, ctl: AbortController): Promise<void> {
     const { bus, services, settings } = this.c, { conversationId } = o, t0 = performance.now(), spoken = o.source === 'voice';
     if (o.source !== 'schedule' && text && !images.length && !pasted.length) {
-      const ask = { text, conversationId, source: o.source, signal: ctl.signal }, many = await services.tryGet('protocols')?.tryHandle(ask).catch((e: unknown) => { this.c.log.warn('protocols', e); return undefined; });
+      if (ctl.signal.aborted) return void bus.emit({ type: 'turn.end', turnId, conversationId, reason: 'aborted' }); const ask = { text: settled(text), conversationId, source: o.source, signal: ctl.signal }, many = await services.tryGet('protocols')?.tryHandle(ask).catch((e: unknown) => { this.c.log.warn('protocols', e); return undefined; });
       const r = many?.handled ? many : await services.tryGet('fastlane')?.tryHandle(ask).catch((e: unknown) => { this.c.log.warn('fast lane', e); return undefined; });
       if (r?.handled) { bus.emit({ type: 'lane', conversationId, text, result: r }); if (r.say) { const runId = r.labels && randomUUID(); bus.emit({ type: 'chat.message', message: this.talks.add({ conversationId, role: 'assistant', origin: 'assistant', text: r.say, source: o.source, ...(runId ? { runId } : {}) }) }); if (runId) { this.talks.link(asked.map((m) => m.id), conversationId, runId); this.talks.saveTurn(conversationId, runId, '', [{ role: 'user', parts: [{ type: 'text', text }] }, { role: 'assistant', parts: [{ type: 'text', text: r.say }] }], r.labels!); } } return; }
     }

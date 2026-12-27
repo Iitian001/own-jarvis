@@ -18,7 +18,7 @@ import type { Own } from './names.ts';
 import { fieldsMatch, loaded, playHere, type Filled } from './pages.ts';
 import { repositoryPath, type WebTask } from './web-tasks.ts';
 import { page, signedOut, Unsure, Web } from './web.ts';
-import { player } from './player.ts';
+import { player, playButton } from './player.ts';
 import { DeskChat, Unreadable, useDesktopChat } from './desk.ts';
 import { Office, officeRefuse, type OfficeAct } from './office.ts';
 import type { ChatApp } from './maps.ts';
@@ -169,7 +169,7 @@ export class Job {
     this.signal.throwIfAborted();
     switch (a.do) {
       case 'volume': { const { do: _, ...rest } = a; const r = await this.d.tool('volume', rest); if (!r.ok) throw new Refused('now', r.text); return; }
-      case 'media': { const r = await this.d.tool('media', { do: a.what }); if (!r.ok) throw new Refused('now', 'Nothing is playing that I can control.'); return; } // the tool's own answer can hold a title, so it comes wrapped as words from outside: never repeated here
+      case 'media': { const r = await this.d.tool('media', { do: a.what }); if (!r.ok && !((a.what === 'play' || a.what === 'pause') && await playButton({ control: this.d.control, signal: this.signal, step: (s) => this.step(s, by), tool: this.d.tool }, a.what))) throw new Refused('now', 'Nothing is playing that I can control.'); return; } // the tool's own answer can hold a title, so it comes wrapped as words from outside: never repeated here
       case 'use': await this.use(a.recipe, a.args, by); return this.shown();
       case 'finish': this.filled = []; return this.finish(by);
       case 'sum': return this.sum(a, by);

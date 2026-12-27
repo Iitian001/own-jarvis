@@ -13,6 +13,8 @@ import { MODELS, ModelStore, sizeOf, type ModelId } from './models.ts';
 import { remoteStt, remoteTts, wav } from './remote.ts';
 import { VoiceSession } from './session.ts';
 
+/** He speaks again, which is no "stop" by itself. */
+const GOES_ON = /^(?:interrupted|new request)$/;
 const frame = z.number().int().nonnegative().max(0xffffffff), ms = z.number().min(0).max(36e5);
 const PageMessage = z.discriminatedUnion('do', [
   z.object({ type: z.literal('voice.page'), do: z.literal('hearing'), from: frame }), z.object({ type: z.literal('voice.page'), do: z.literal('lull'), from: frame, to: frame }),
@@ -105,12 +107,12 @@ class Voice implements VoiceService {
   private begin(conn: Conn): void {
     if (this.session?.conn === conn) { conn.send({ type: 'voice.turn', do: 'ready' }); return; }
     if (this.session) { this.session.conn.send({ type: 'voice.turn', do: 'taken' }); this.end(); }
-    const turn = (e: VoiceTurn) => { if (e.do === 'heard' && e.action === 'command' && e.text) this.ctx.services.tryGet('journal')?.spoken({ text: e.text, ms: e.sttMs, engine: this.remotes.stt?.id ?? this.host?.sttId ?? '' }); conn.send({ type: 'voice.turn', ...e }); };
+    const turn = (e: VoiceTurn) => { if (e.do === 'heard' && e.action === 'stop' && this.left) { this.ctx.services.tryGet('brain')?.stop(this.left); this.left = undefined; } if (e.do === 'heard' && e.action === 'command' && e.text) this.ctx.services.tryGet('journal')?.spoken({ text: e.text, ms: e.sttMs, engine: this.remotes.stt?.id ?? this.host?.sttId ?? '' }); conn.send({ type: 'voice.turn', ...e }); };
     const s = new VoiceSession({
       engines: () => this.engines(), brain: (t, sig) => this.ask(t, sig), send: turn, options: () => ({ wakeWord: this.cfg.wakeWord, speakReplies: this.cfg.speakReplies }),
       transcript: (transcript) => { conn.send({ type: 'voice.transcript', transcript }); this.ctx.ws.toAsides({ type: 'voice.transcript', transcript }); }, // the command bar shows the words as well
       speech: (item, pcm) => { conn.send({ type: 'voice.speech', item }); conn.sendBinary(Channel.speech, item.n, new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)); },
-      onPartial: (t) => this.ctx.services.tryGet('fastlane')?.preview?.(t), onAddressed: () => this.ctx.services.tryGet('brain')?.warm(),
+      another: (t) => !!this.ctx.services.tryGet('fastlane')?.goesOn?.(t, this.spokenIn ?? ''), onPartial: (t) => this.ctx.services.tryGet('fastlane')?.preview?.(t), onAddressed: () => this.ctx.services.tryGet('brain')?.warm(),
       onSpoken: (p) => { if (!this.kept()) return; this.ctx.db.prepare('insert into speech_log(id, turn_id, text, heard, ts) values(?,?,?,?,?)').run(randomUUID(), this.turnId ?? null, p.text, p.heard ? 1 : 0, Date.now()); },
     });
     this.session = { conn, s }; turn({ do: 'ready' });
@@ -144,6 +146,7 @@ class Voice implements VoiceService {
   }
   seen(id: string): void { this.conversation = id; }
   /** Send the words the same way as typed ones, and yield the answer as it is written. */
+  private left?: string;
   private async *ask(text: string, signal: AbortSignal): AsyncGenerator<string> {
     const brain = this.ctx.services.tryGet('brain'); if (!brain) { yield 'My brain is not connected yet. Please check the start page.'; return; }
     const chat = this.session?.chat, conversationId = chat?.id ?? this.where(), { bus } = this.ctx; this.spokenIn = conversationId; const q: string[] = []; let wake = () => {}, over = false, turnId: string | undefined, wrote = false;
@@ -153,7 +156,7 @@ class Voice implements VoiceService {
       bus.on('turn.start', (e) => { if (e.conversationId === conversationId && e.source === 'voice' && !turnId) this.turnId = turnId = e.turnId; }),
       bus.on('turn.text', (e) => { if (e.turnId === turnId) put(e.delta); }),
       bus.on('turn.end', (e) => { if (e.turnId === turnId) put(e.reason === 'done' || e.reason === 'aborted' || (wrote && !e.error) ? undefined : e.error?.message ? ` ${e.error.message}` : ' I could not finish that.', true); })];
-    const stop = () => { if (!over) brain.stop(conversationId); wake(); }; signal.addEventListener('abort', stop, { once: true });
+    const stop = () => { if (!over) { if (GOES_ON.test(String((signal.reason as Error | undefined)?.message)) && this.ctx.services.tryGet('fastlane')?.atWork?.(conversationId)) this.left = conversationId; /* he speaks again while the screen is at work: what he says decides (brain.send), and "stop" ends it below */ else brain.stop(conversationId); } wake(); }; signal.addEventListener('abort', stop, { once: true });
     try {
       const sent = brain.send({ conversationId, text, source: 'voice', incognito: chat?.incognito }).then((r) => { turnId ??= r.turnId; }, (e: Error) => put(e.message, true)); void sent;
       while (!signal.aborted) { const t = q.shift(); if (t !== undefined) { yield t; continue; } if (over) return; await new Promise<void>((r) => { wake = r; if (q.length || over || signal.aborted) r(); }); }

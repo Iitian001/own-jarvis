@@ -13,6 +13,7 @@ import { BROWSERS, OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../scre
 import { closeLaptop } from '../tools/os/os.ts';
 import { Places } from '../tools/places.ts';
 import { Direct } from './direct.ts';
+import { orders, takesBack } from './orders.ts';
 import { PAPER } from './programs.ts';
 import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Act, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
@@ -22,12 +23,16 @@ import { Job, planLines, Unsure } from './plan.ts';
 import { Sides } from './sides.ts';
 import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
 import { followUp, nthThen, runWebTasks, shutsTab, webTasks } from './web-tasks.ts';
-import { splits } from './split.ts';
+import { split, splits } from './split.ts';
+import { pageWords } from './page-words.ts';
 import { command } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
 const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|create|put|copy|paste|likho|calculator|calc|kholo|kholna|khol do|chalu karo|dikhao)\b/, LIST_WAIT = 4000;
 /** These need no hands. */
+type Asked = { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal; /** a piece of a longer sentence, not cut again */ one?: true };
+/** Does this order bring another page? Then the next one waits for it. */
+const moves = (s: string): boolean => /^(?:open|go to|search|find|click|press|show|play)\b|\b(?:kholo|khol do|search karo|dabao)$/i.test(s.trim());
 const needless = (acts: Act[]): boolean => acts.every((a) => ['volume', 'media', 'prefer', 'tool', 'brightness', 'name', 'unname', 'tell'].includes(a.do));
 const USUAL = ['Google Chrome', 'Microsoft Edge', 'Notepad', 'Calculator', 'WhatsApp', 'Word', 'Excel', 'PowerPoint', 'File Explorer', 'Paint', 'Settings', 'Photos', 'Spotify', 'Microsoft Teams', 'VLC media player'];
 const DOCS = /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|mp4|mp3|epub)$/i;
@@ -115,7 +120,21 @@ export default defineModule({
     /** Without the screen, is this still clearly an order for it? The list of programs may be missing then, so the usual names stand in. */
     const handsOnly = (text: string, key: string): boolean => { if (notPlan(key)) return false; const x = context(), h = instant(text, x.apps.length ? x : { ...x, apps: USUAL }); return h?.kind === 'do' ? !needless(h.acts) && !(h.tag === 'click' && /^select /.test(key)) : h?.kind === 'which' || !!macros.match(text); };
     const simple = new Direct(ctx, () => { const f = wins.find((w) => !w.mine); return !!f && PAPER.test(f.app); });
-    const handle = async (o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult> => {
+    /** Several orders in one breath, each as if he had said it alone: its own checks, its own question. The first that does not work ends it, and he hears how far it went. */
+    const inTurn = async (l: string[], o: Asked, ms: () => number): Promise<FastResult> => {
+      const said: string[] = []; let labels: Labels | undefined; for (const [i, text] of l.entries()) {
+        const was = await eyes(o.signal), r = await handle({ ...o, text, one: true }); o.signal.throwIfAborted(); if (r.handled && r.labels) labels = r.labels; if (r.handled && r.ok) { if (r.say) said.push(r.say); if (i < l.length - 1 && moves(text)) await arrived(was, l[i + 1]!, o.signal, leads(text)); continue; }
+        const why = r.handled ? r.say ?? 'That did not work.' : `I did not understand "${text}".`; return { handled: true, lane: 'instant', ok: false, ms: ms(), ...(r.handled && r.why ? { why: r.why } : {}), ...(labels ? { labels } : {}), say: i ? `I did the first ${i === 1 ? 'one' : i} of ${l.length}. ${why}` : why };
+      } return { handled: true, lane: 'instant', ok: true, ms: ms(), ...(said.length ? { say: said.at(-1)!, ...(labels ? { labels } : {}) } : {}) };
+    };
+    /** Is this the page that the order opens? undefined: the order names no page. */
+    const leads = (text: string): ((url: string) => boolean) | undefined => { const h = instant(text, context()), a = h?.kind === 'do' ? h.acts.at(-1) : undefined; if (a?.do === 'site') { const s = siteById(a.id) ?? names.site(a.id); return s && ((u) => onSite(s, u)); } const to = a?.do === 'open' && 'url' in a ? URL.parse(a.url) : null; return to ? (u) => URL.parse(u)?.hostname.replace(/^www\./, '') === to.hostname.replace(/^www\./, '') : undefined; };
+    /** After a step that brings another page: that page is there and its list no longer grows, or the next order would be about the old one. */
+    const arrived = async (was: Look | undefined, next: string, signal: AbortSignal, there?: (url: string) => boolean): Promise<void> => {
+      if (!was?.url && !BROWSERS.test(was?.app ?? '')) return; if (/^(?:on|in|at) the /i.test(next)) return; let n = -1, calm = 0, moved = false; const t0 = Date.now();
+      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
+    };
+    const handle = async (o: Asked): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
@@ -125,6 +144,9 @@ export default defineModule({
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
       if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
+      // "Open A, search for B, open the third picture and download it as C": every piece is an order a rule knows.
+      // "... and press the next button there": whether "there" was reached at all is for the planner to look at, when there is one.
+      const l = o.one || !ready() || macros.match(o.text) || (/\b(?:there|wahan|waha)\W*$/i.test(o.text) && ctx.services.tryGet('brain') && ctx.services.tryGet('providers')?.ready() !== false) ? undefined : orders(o.text, context()); if (l) { drop(); return inTurn(l, o, ms); }
       let queue = webTasks(o.text), here: { act: Extract<Act, { do: 'closeSite' | 'closeEmpty' | 'site' }>; tag: 'close' | 'search' } | undefined; // what "close the tab" or "search for ..." means on the page in front
       // A web job with something else behind it, which the queue cannot take apart. The rules for whole sentences and the planner come first, as for every other sentence.
       const mixed = queue?.length === 0; if (mixed) queue = undefined;
@@ -211,11 +233,17 @@ export default defineModule({
     };
 
     lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
+    const working = new Map<string, number>();
     ctx.services.provide('fastlane', {
-      tryHandle: handle,
+      async tryHandle(o) { working.set(o.conversationId, (working.get(o.conversationId) ?? 0) + 1); try { return await handle(o); } finally { const n = working.get(o.conversationId)! - 1; if (n) working.set(o.conversationId, n); else working.delete(o.conversationId); } },
+      atWork: (id) => working.has(id),
+      goesOn(text, id) {
+        const key = command(text); if (!working.has(id) || !key || !ready() || STOP.test(text.trim()) || STOP.test(key) || STOPPISH.test(text) || takesBack(text) || notPlan(key)) return undefined; const x = context(), h = instant(text, x);
+        if (h?.kind === 'do' && needless(h.acts)) return 'now'; return h?.kind === 'do' || split(text, x) || webTasks(text)?.length || orders(text, x) || pageWords(text)?.sure ? 'after' : undefined;
+      },
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
       preview(partial) {
-        const c = control(); if (!c) return; if ((STOP.test(partial.trim()) || STOP.test(command(partial))) && c.busy) { c.stop('You said stop.'); return; } c.warm(); if (Date.now() - winsAt > 1500) { winsAt = Date.now(); void windows(); }
+        const c = control(); if (!c) return; if ((STOP.test(partial.trim()) || STOP.test(command(partial)) || takesBack(partial)) && c.busy) { c.stop('You said stop.'); return; } c.warm(); if (Date.now() - winsAt > 1500) { winsAt = Date.now(); void windows(); }
         const key = command(partial); if (key === heard) return; heard = key; if (spec && spec.key !== key) drop(); clearTimeout(timer); if (!ready() || webTasks(partial)?.length || key.split(' ').length < 3 || !PLANISH.test(key) || notPlan(key) || mails(key)) return;
         timer = setTimeout(() => {
           const brain = ctx.services.tryGet('brain'); if (!brain || spec?.key === key || ctx.safety.state.halted || instant(partial, context()) || macros.match(partial)) return;

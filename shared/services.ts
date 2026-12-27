@@ -111,6 +111,10 @@ export interface FastLaneService {
   tryHandle(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult>;
   /** Words so far while the owner is still speaking: prepare, never act. */
   preview?(partial: string): void;
+  /** An order that comes while another one of this chat is still at work on the screen. 'now': it needs neither mouse nor window and runs beside it. 'after': it is done when the other one is through. Undefined: it takes the place of the other one, as "stop", "no" and a question do. */
+  goesOn?(text: string, conversationId: string): 'now' | 'after' | undefined;
+  /** Is an order of this chat at work on the screen now? */
+  atWork?(conversationId: string): boolean;
 }
 /** server/improve: Jarvis's own code and its versions */
 export interface ImproveService {

@@ -29,6 +29,11 @@ test('a whole form in one sentence, said or typed, with commas of the ear or wit
   for (const s of ['fill the form', 'what is a form', 'make a form for my name and email']) assert.equal(pageWords(s), undefined, s);
 });
 test('an address as the ear hears it', () => { for (const [a, b] of [['sam at example dot com', 'sam@example.com'], ['Sam at Example.com', 'sam@example.com'], ['sam@example.com', 'sam@example.com'], ['sam dot test at example dot co dot in', 'sam.test@example.co.in'], ['meet me at noon', 'meet me at noon'], ['sam at the rate example dot com', 'sam@example.com']] as const) assert.equal(mailText(a), b); });
+test('several corrections at once take no older sentence away', () => {
+  for (const [s, act] of [['A ko B pe drag karo', 'drag'], ['A ko B pe drag karo aur C ko D pe drag karo', undefined], ['breakfast ko tick karo', 'tick'], ['Hindi ko select karo', 'choose']] as const) assert.equal(w(s)?.act, act, s);
+  for (const s of ['chrome ko band karo', 'word ko baye rakho', 'music ko pause pe rakho', 'chrome ko minimize karo', 'kal shaam 6 baje mujhe Riya ko call karna remind karo', 'volume ko mute karo', 'notepad ko left side karo']) assert.notEqual(w(s)?.act, 'fix', s);
+  assert.deepEqual(w('budget ko 80 karo'), { act: 'fix', pairs: [{ name: 'budget', text: '80' }] });
+});
 test('lists, ticks, sliders, dragging, copying, windows in the way', () => {
   for (const [s, want] of [
     ['choose Option 2 from the list', { act: 'choose', option: { name: 'option 2' }, from: { kind: 'combo' } }], ['select India in the country list', { act: 'choose', option: { name: 'india' }, from: { name: 'country', kind: 'combo' } }], ['sort by price', { act: 'choose', option: { name: 'price' }, from: { name: 'sort' } }], ['choose the first suggestion', { act: 'choose', option: { nth: 1, kind: 'option' } }], ['Blue select karo', { act: 'choose', option: { name: 'blue' } }],

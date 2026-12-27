@@ -4,6 +4,7 @@
  */
 import { PARTLY } from './downloads.ts';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { type FastResult, type RunHandle, type ToolResult } from '../../shared/index.ts';
 import type { ModuleContext } from '../core/module.ts';
@@ -20,17 +21,27 @@ const textOf = (r: ToolResult): string => r.content.map((b) => (b.type === 'text
 export const toOwner = (s: string): string => s.replace(/^In the owner's words: "(.+)"$/s, 'You told me: $1').replace(/^The owner's\b/, 'Your').replace(/\b[Tt]he owner's\b/g, 'your').replace(/^The owner is\b/, 'You are').replace(/\b[Tt]he owner is\b/g, 'you are').replace(/^The owner has\b/, 'You have').replace(/\b[Tt]he owner has\b/g, 'you have');
 const stop = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`), low = (s: string): string => s.replace(/^(Your|You)\b/, (x) => x.toLowerCase());
 
+/** A file that came this short a time ago is what "it" means after a download. */
+const JUST = 180_000;
+/** The answer of list_folder, newest first: the folder with its last slash, and the files in it. */
+const listed = (t: string): { at: string; files: string[] } | undefined => { const i = t.indexOf('{"folder"'); if (i < 0) return undefined; const l = JSON.parse(t.slice(i, t.lastIndexOf('}') + 1)) as { folder: string; items: { name: string }[] }; return { at: l.folder + (l.folder.includes('\\') ? '\\' : '/'), files: l.items.map((x) => x.name).filter((n) => !n.endsWith('/')) }; };
+
 export class Direct {
   private ctx: ModuleContext; private last: Last | undefined; private paper: () => boolean;
   /** paper: a text or a document is in front, so "undo that" is meant for it */
   constructor(ctx: ModuleContext, paper: () => boolean) { this.ctx = ctx; this.paper = paper; }
   async heard(o: Ask): Promise<Told | undefined> {
-    const w = direct(o.text); if (!w || !this.can(w, o)) return undefined;
+    const w = direct(o.text); if (!w) return undefined; if ((w.do === 'moveIt' || w.do === 'renameIt') && !this.prior(o)?.files) await this.arrived(o); if (!this.can(w, o)) return undefined;
     const run = this.ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 5 });
     try {
       const r = await this.act(w, run, o), l = run.labels, over = run.signal.aborted; run.finish(over ? 'stopped' : r.ok ? 'done' : 'failed', r.say); if (over) return { ok: false, why: 'stopped', say: 'Stopped.' };
       return { ...r, ...(l.untrusted || l.private ? { labels: l } : {}) }; // what stood in a file or on a news page stays words from outside, also in the chat after this
     } catch (e) { this.ctx.log.error('[direct]', e); run.finish('failed', 'That did not work.'); return { ok: false, say: 'That did not work.' }; }
+  }
+  /** "Rename it" with nothing named before: the one file that came into Downloads just now. Two at once, or one still on its way, is no guess. The question before the change shows its name. */
+  private async arrived(o: Ask): Promise<void> {
+    if (this.ctx.tools.usable('list_folder') !== true) return; const run = this.ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: 'Look at the last download', signal: o.signal, maxToolCalls: 1 });
+    try { const r = await run.exec({ callId: `direct-${randomUUID()}`, name: 'list_folder', input: { folder: 'Downloads', max: 5 } }); if (!r.ok) return; const l = listed(textOf(r)); if (!l) return; const now = Date.now(), fresh = l.files.filter((f) => { try { return now - fs.statSync(l.at + f).mtimeMs < JUST; } catch { return false; } }); if (fresh.length === 1 && !PARTLY.test(fresh[0]!)) this.keep(o, { files: [l.at + fresh[0]!] }); } finally { run.finish('done'); }
   }
   private prior(o: Ask): Last | undefined { return this.last?.conversation === o.conversationId && this.last.until > Date.now() ? this.last : undefined; }
   private keep(o: Ask, more: Omit<Last, 'conversation' | 'until'>): void { this.last = { conversation: o.conversationId, until: Date.now() + GOES_ON, ...more }; }
@@ -78,9 +89,9 @@ export class Direct {
         return w.open ? this.open(hits[0]!, use, bad) : { ok: true, say: `${name(hits[0]!)} is in ${path.basename(path.dirname(hits[0]!.replaceAll('\\', '/')))}.` };
       }
       case 'latest': {
-        const r = await use('list_folder', { folder: 'Downloads', max: 20 }); if (!r.ok) return bad(r); const t = textOf(r), at = t.indexOf('{"folder"'), l = at < 0 ? undefined : (JSON.parse(t.slice(at, t.lastIndexOf('}') + 1)) as { folder: string; items: { name: string }[] }), files = l?.items.map((i) => i.name).filter((n) => !n.endsWith('/')) ?? [];
+        const r = await use('list_folder', { folder: 'Downloads', max: 20 }); if (!r.ok) return bad(r); const l = listed(textOf(r)), files = l?.files ?? [];
         const file = files.find((n) => !PARTLY.test(n)); if (files[0] && PARTLY.test(files[0])) return { ok: false, say: 'The last download is not finished yet.' }; if (!file) return { ok: false, say: 'There is no file in your Downloads folder.' };
-        const full = `${l!.folder}${l!.folder.includes('\\') ? '\\' : '/'}${file}`; this.keep(o, { files: [full] }); return w.open ? this.open(full, use, bad) : { ok: true, say: `The last download is ${file}.` };
+        const full = l!.at + file; this.keep(o, { files: [full] }); return w.open ? this.open(full, use, bad) : { ok: true, say: `The last download is ${file}.` };
       }
       case 'moveIt': case 'renameIt': {
         const from = p!.files![0]!, name = from.split(/[\\/]/).pop()!, dir = from.slice(0, -name.length), ext = /\.[^.]+$/.exec(name)?.[0] ?? '', sep = dir.at(-1)!;
