@@ -150,10 +150,10 @@ export class Desktop implements Driver {
     }
     return r as Msg & { items: Item[] };
   }
-  /** The one large text field of the window in front, as an editor has it, and all that stands in it. No `ref`: no such field here (a window for saving), or nobody can tell which of several. No `text`: it cannot be read, and then nobody may call it empty. */
-  async sheet(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; ref?: string; text?: string }> {
+  /** The one large text field of the window in front, as an editor has it, and all that stands in it. No `ref`: no such field here (a window for saving), or nobody can tell which of several. No `text`: it cannot be read, and then nobody may call it empty. `tabs`: the tabs this window shows (the Notepad of Windows 11 has them, an older Notepad has none), `on`: the one that is chosen. */
+  async sheet(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; tabs: number[]; on?: number; ref?: string; text?: string }> {
     await this.aside(signal); const r = await this.items(signal), all = r.items.filter((i) => !(i[5] & (F.password | F.readonly)) && (i[1] === 'document' ? !/^https?:/.test(i[3]) : i[1] === 'edit' && SHEET.test(i[2]))), on = all.filter((i) => i[5] & F.focus);
-    const base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
+    const tabs = r.items.filter((i) => i[1] === 'tab'), now = tabs.find((i) => /selected/.test(i[4])), base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string), tabs: tabs.map((i) => i[0]), ...(now ? { on: now[0] } : {}) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
     const t = await this.h.ask('text', { id: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // the helper says "" also when it could not read: then the list of controls may still know
   }
   /** Where the screen stands now, to see later whether anything happened. */

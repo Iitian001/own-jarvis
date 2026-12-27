@@ -4,7 +4,7 @@ import { appNames } from '../fastlane/grammar.ts';
 import { harmlessProgram, programId } from './programs.ts';
 import { BROWSERS, OWN_APP, type By, type Easel, type Program, type Step } from './types.ts';
 
-export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel; /** our own last key marked text in this window (Ctrl+A, Shift+End), so the next letter or Delete takes it away */ marked?: boolean; /** An editor (Notepad, WordPad) is in front. whose: the document is Jarvis's own (begun in this conversation, and nothing in it changed since its last step there), empty, or the owner's (everything else, also what cannot be read). here: this step goes into that document. fresh: empty and, by the window's title, new */ paper?: { whose: 'mine' | 'empty' | 'other'; here: boolean; fresh?: boolean } };
+export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel; /** our own last key marked text in this window (Ctrl+A, Shift+End), so the next letter or Delete takes it away */ marked?: boolean; /** An editor (Notepad, WordPad) is in front. whose: the document is Jarvis's own (begun in this conversation, and nothing in it changed since its last step there), empty, or the owner's (everything else, also what cannot be read). here: this step goes into that document. fresh: empty and, by the window's title, new. tabs: it is the Notepad whose window shows tabs of its own (Windows 11) */ paper?: { whose: 'mine' | 'empty' | 'other'; here: boolean; fresh?: boolean; tabs?: boolean } };
 /** Programs Jarvis never operates: password stores, permission prompts, security tools, other computers, shells. */
 export const BLOCKED = /^(windowsterminal|wt|conhost|openconsole|cmd|powershell|pwsh|bash|wsl|mintty|putty|kitty|alacritty|wezterm(-gui)?|ghostty|hyper|tabby|warp|powershell_ise|conemu\w*|cmder|mobaxterm\w*|securecrt|xshell|termius|git-(bash|cmd)|mstsc|msrdc|anydesk|teamviewer|1password|bitwarden|keepass(xc)?|lastpass|dashlane|nordpass|protonpass|credentialuibroker|consent|securityhealth\w*|sechealthui|regedit|mmc|taskmgr|gpedit|secpol|diskpart|lockapp|logonui)(\.exe)?$/i;
 /** Off limits, also when Windows shows the program inside its frame for Store apps. */
@@ -220,7 +220,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (p.paper.here && p.by !== 'owner' && (k === 'ctrl+a' || WRITES.test(k) || /^ctrl\+[zy]$/.test(k))) return ask('unclear', k === 'ctrl+a' ? 'this marks all the text of a document of yours that I did not write' : 'this changes a document of yours that I did not begin');
   }
   if (calm?.keys?.test(k) && (k === 'enter' || k === 'space' || k === 'delete' ? f.role === 'none' : true)) return GO;
-  if (KEYS.test(k)) return GO;
+  if (KEYS.test(k) || (k === 'ctrl+n' && desk && p.paper?.tabs)) return GO; // in the Notepad with tabs Ctrl+N is "New tab", as Ctrl+T in a browser. In an older Notepad it throws the open document away: asked there
   if (desk && !f.url && !BROWSERS.test(app)) { // the owner said "save", "copy" or "paste", and this is what those words mean
     const own = p.by === 'owner'; if ((k === 'ctrl+s' && (own || LOCAL.test(app)) && wants(SAVE, p.ownerText)) || (/^(ctrl\+shift\+s|f12)$/.test(k) && LOCAL.test(app) && wants(SAVE, p.ownerText))) return GO;
     if (f.editable && ((k === 'ctrl+v' && (own || LOCAL.test(app)) && wants(PASTE, p.ownerText)) || (own && /^ctrl\+[xy]$/.test(k)))) return GO;
@@ -250,7 +250,7 @@ const named = (words: string, f: Fact): boolean => { const app = f.app.replace(/
 /** The window shows a document of the owner in an editor. What stands in it is not repeated in a question: questions are kept, and the owner has it before their eyes. The yes is still tied to it. */
 export const theirs = (p: Policy): boolean => !!p.paper && p.paper.whose !== 'mine';
 export function gateAction(a: Step, f: Seen, v: Extract<Verdict, { level: 'go' | 'ask' }>, p: Policy): GateAction {
-  const place = [f.url ?? one(f.title), one(f.app)].filter(Boolean).join(' · '), kind: ActionKind = v.level === 'ask' ? v.kind : a.do === 'open' ? 'external' : 'local';
+  const place = [f.url ?? (theirs(p) ? '' : one(f.title)) /* a note that was never saved has its first words as the title of the window (Windows 11) */, one(f.app)].filter(Boolean).join(' · '), kind: ActionKind = v.level === 'ask' ? v.kind : a.do === 'open' ? 'external' : 'local';
   const web = host(f.url), mine = p.by === 'owner' || (a.do === 'type' && ownWords(p.ownerText, a.text) && a.text.length <= (p.ownLeft ?? Infinity));
   // A button can carry two names: one that is read out and one that is seen. The question tells both.
   const other = a.do === 'press' ? [...new Set(f.labels.slice(1).map((l) => one(l)))].filter((l) => /\p{L}/u.test(l) && !norm(f.name).toLowerCase().includes(norm(l).toLowerCase())) : [];
