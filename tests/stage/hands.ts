@@ -146,7 +146,7 @@ export class StageHands extends EventEmitter implements HandsApi {
         else if (s.x !== undefined) await this.x.click(x, y, s.button as 'left', Number(s.count ?? 1)); else { const p = await this.aim(m, c!); if (p) await this.x.click(...p, s.button as 'left', Number(s.count ?? 1)); else if (act === 'click' || !(await m.prog!.chrome?.invoke(c!))) throw new No('covered', { found: '' }); }
         this.stale(); for (const end = now() + (m.prog?.desk ? 250 : 900); ; await nap(m.prog?.desk ? 15 : 50)) { const n = await this.model(true); if (n.sum !== m.sum) return; if (now() > end) throw new No('unchanged'); }
       }
-      case 'drag': { const m = await this.model(true), c = this.under(m, s.from[0] as number, s.from[1] as number); this.gate(m, s, 'drag', c, '', `${s.from} to ${s.to}`); this.check(); await this.x.drag(s.from as [number, number], s.to as [number, number]); return; }
+      case 'drag': { const m = await this.model(true), c = this.under(m, s.from[0] as number, s.from[1] as number); this.gate(m, s, 'drag', c, '', `${s.from} to ${s.to}`); this.check(); await this.x.drag(s.from as [number, number], s.to as [number, number], Number(s.ms ?? 120)); return; }
       case 'nap': await nap(Math.min(5000, Number(s.ms ?? 0))); return;
       default: throw new No(`unknown_step ${act}`);
     }

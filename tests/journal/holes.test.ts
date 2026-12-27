@@ -58,8 +58,9 @@ test('the bare answer to "what should I write" or "what is the code" is not kept
 });
 test('several tasks at once: one line, and none from a private chat', async () => {
   const r = await rig(); try {
-    await r.say('open calculator, open paint and set the volume to 20', { incognito: true, id: 'hush' }); assert.ok(r.s.events.some((e) => e.type === 'protocol.run'), 'it ran as several tasks'); assert.equal((await r.rows()).length, 0, r.all());
-    await r.say('open calculator, open paint and set the volume to 20'); const l = await r.rows(); assert.equal(l.length, 1, JSON.stringify(l)); assert.equal(l[0]!.way, 'protocol'); assert.ok(l[0]!.steps.length >= 3);
+    await r.say('open calculator, open paint and set the volume to 20', { incognito: true, id: 'hush' }); assert.equal((await r.rows()).length, 0, 'several orders in one breath, private: ' + r.all());
+    await r.say('open notepad, calculator, paint and the storage settings', { incognito: true, id: 'hush' }); assert.ok(r.s.events.some((e) => e.type === 'protocol.run'), 'it ran as several tasks'); assert.equal((await r.rows()).length, 0, r.all());
+    await r.say('open notepad, calculator, paint and the storage settings'); const l = await r.rows(); assert.equal(l.length, 1, JSON.stringify(l)); assert.equal(l[0]!.way, 'protocol'); assert.ok(l[0]!.steps.length >= 3);
   } finally { await r.end(); }
 });
 test('deleted is gone: from the line before, the notes, the ideas and the reports; the rest stays', async () => {

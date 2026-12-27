@@ -22,6 +22,7 @@ const acts = (x: Ctx, s: string): string => { const h = instant(s, x); return h?
 
 test('orders for a whole table, several in one sentence', () => {
   for (const s of ['Sort it by price, add up the total and make a chart.', 'sort the table by price and add the total and then make a chart of it', 'price ke hisaab se sort karo aur total nikalo aur chart banao']) assert.equal(acts(at(XL), s), 'order,by:price | sum | graph', s);
+  for (const w of ['sought', 'short', 'sword']) { assert.equal(acts(at(XL), `${w} it by price, add up the total and make a chart.`), 'order,by:price | sum | graph', w); assert.equal(acts(at(PAD), `${w} it by price`), 'model'); } assert.equal(acts(at(XL), 'I thought it by myself'), 'model');
   assert.equal(acts(at(XL), 'sort it by price, largest first'), 'order,by:price,down:true'); assert.equal(acts(at(XL), 'add up the prices'), 'sum,of:prices'); assert.equal(acts(at(XL), 'sort it by price and send it to Ravi'), 'model'); assert.equal(acts(at(PAD), 'sort it by price'), 'model');
 });
 test('a figure into the letter, both files into one new folder, and a drawing in one breath', () => {
@@ -95,4 +96,15 @@ test('a file opens also when nothing but Jarvis\'s own page is on the desktop', 
 });
 test('a chart that does not come is not said to be there', async () => {
   await on(true, (d) => { book(d, FOOD, false, true); }, async (r) => { const a = await r.say('make a chart'); assert.ok(!a.ok); assert.match(a.say, /see no chart/); });
+});
+test('the button for bold takes the cursor a moment later and keeps it: Esc gives it back to the letter, and the figure stands there in bold', async () => {
+  const late = (d: FakeDesk, ms: number): Ctl[] => {
+    const l = letter(d), [page, bold] = l as [Ctl, Ctl], w = d.front!; let at = page.id; Object.defineProperty(w, 'focus', { get: () => { if (d.log.at(-1) === 'key esc') at = page.id; return at; }, set: (n: number) => { at = n; } });
+    bold.on = () => { setTimeout(() => { at = bold.id; d.gen++; }, ms); bold.state = bold.state === 'on' ? 'off' : 'on'; d.effects.push(`bold ${bold.state}`); }; return l;
+  };
+  let l: Ctl[] = []; for (const ms of [5, 40, 90]) await on(false, (d) => { book(d, [...FOOD, ['Total', '185']]); l = late(d, ms); }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(a.ok, `${ms}: ${a.say}`); assert.match(r.d.log.join(), /press Bold,key esc,type/, "nothing is typed before the letter has the cursor again"); assert.match(l[0]!.value!, /costs are 185$/); assert.deepEqual(r.d.effects.filter((x) => /^bold/.test(x)), ['bold on', 'bold off']); });
+});
+test('the ear leaves the commas out: "open paint draw a house and color it red" and "sort it by price add up the total and make a chart"', () => {
+  assert.equal(acts(at(PAD), 'open paint draw a house and color it red'), acts(at(PAD), 'open paint, draw a house and color it red')); assert.equal(acts(at(XL), 'sort it by price add up the total and make a chart'), 'order,by:price | sum | graph');
+  assert.equal(acts(at(PAD), 'open the letter about how to draw a house'), 'model'); assert.ok(!/draw/.test(acts(at(PAD), 'search how to draw a house')));
 });

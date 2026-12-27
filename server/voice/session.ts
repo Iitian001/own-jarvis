@@ -42,7 +42,8 @@ export class VoiceSession {
   private get active(): Reply | undefined { return this.reply && !this.reply.done ? this.reply : undefined; }
   get speaking(): boolean { return !!this.active?.parts.length; }
   get busy(): boolean { return !!this.active; }
-  private get awake(): boolean { return this.d.now() < this.awakeUntil; }
+  /** Still listening, or it was when this sentence began: a long wish must not be lost because it ended too late. */
+  private get awake(): boolean { return this.d.now() < this.awakeUntil || (this.inTime !== undefined && this.d.now() - this.inTime < 20_000); } private inTime?: number;
   private listen(ms = this.d.followUpMs): void { this.awakeUntil = this.d.now() + ms; this.d.send({ do: 'listen', ms }); }
 
   /* ---------- from the page ---------- */
@@ -55,7 +56,7 @@ export class VoiceSession {
   message(m: VoicePageMessage): Promise<void> | void {
     if (this.closed) return;
     switch (m.do) {
-      case 'hearing': this.begin(m.from); this.open = m.from; this.partialAt = m.from + 6; this.lull = undefined; break;
+      case 'hearing': this.begin(m.from, true); this.open = m.from; this.partialAt = m.from + 6; this.lull = undefined; break;
       case 'lull': this.begin(m.from); if (this.open === undefined) this.open = m.from; this.lull = { from: m.from, to: m.to, text: this.hear([...this.segs, this.audio(m.from, m.to)]) }; this.lull.text.catch(() => {}); break;
       case 'wake': this.addressed(); break;
       case 'segment': this.onSegment(m); break;
@@ -69,7 +70,7 @@ export class VoiceSession {
     }
   }
   /** The owner starts to talk: what they say can only answer a question they have heard by now. */
-  private begin(from: number): void { if (this.open !== from && !this.segs.length) this.answers = this.asks.findLast((a) => a.heardAt !== undefined && this.d.now() - a.heardAt < 60_000); }
+  private begin(from: number, news = false): void { if ((news || this.open === undefined) && !this.segs.length) { const at = this.d.now() - Math.max(0, this.lastFrame - from) * FRAME_MS; this.inTime = at < this.awakeUntil ? at : undefined; } if (this.open !== from && !this.segs.length) this.answers = this.asks.findLast((a) => a.heardAt !== undefined && this.d.now() - a.heardAt < 60_000); }
   private asked(p: Part): void { const a = this.asks.find((x) => x.text === p.text); if (a) a.heardAt ??= this.d.now(); }
   private addressed(): void { if (!this.warmed) { this.warmed = true; this.d.onAddressed?.(); } }
   private audio(from: number, to: number): Float32Array {
@@ -153,7 +154,7 @@ export class VoiceSession {
     }
   }
   private ended = -1;
-  private reset(): void { this.segs = []; this.acoustic = false; this.over = false; this.judged = false; this.cut = false; this.warmed = false; this.uid++; }
+  private reset(): void { this.inTime = undefined; this.segs = []; this.acoustic = false; this.over = false; this.judged = false; this.cut = false; this.warmed = false; this.uid++; }
 
   /* ---------- speaking ---------- */
   /** Say something nobody asked for right now (reminders, finished work). Waits for a pause. */
@@ -180,7 +181,7 @@ export class VoiceSession {
       if (p.said) { left -= p.ms; continue; } const heard = left >= p.ms; if (heard) this.asked(p); const w = p.text.split(' '), text = heard ? p.text : w.slice(0, Math.max(0, Math.floor((left / p.ms) * w.length))).join(' ');
       if (text) this.d.onSpoken?.({ id: r.id, text, heard }); left -= p.ms;
     }
-    if (r.parts.length) this.recentAt = this.d.now(); this.paused = 0; this.listen();
+    if (r.parts.length) this.recentAt = this.d.now(); this.paused = 0; this.listen(r.user && !this.d.options().speakReplies ? this.d.followUpMs * 1.5 : undefined); // a silent answer has to be read first; a spoken one gives that time by itself
   }
   private async respond(user: string, brain: SessionDeps['brain'], first = ''): Promise<void> {
     const r: Reply = (this.reply = { id: `s${++VoiceSession.n}`, user, ctl: new AbortController(), parts: [], done: false, sent: false, endedAt: this.d.now() }), { signal } = r.ctl;

@@ -57,6 +57,17 @@ export const SPLITS: Record<string, Step[]> = {
     { say: 'show both again', right: sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), settle: 5000 },
   ],
   /** Without a video, so no site can ask for a sign-in in the middle. */
+  /** For showing: only pages whose pictures may be shown (Blender's films are under Creative Commons). */
+  reel: [
+    { say: 'open the map of Tokyo on the left and blender video on the right', right: sides(['left', MAP, one], ['right', /^https:\/\/video\.blender\.org\//, one]), settle: 12000 },
+    { say: 'on the right search for big buck bunny', right: sides(['left', MAP], ['right', /blender\.org\/search\?.*bunny/i, one]), settle: 9000 },
+    { say: 'on the right play the first video', right: sides(['left', MAP], ['right', /blender\.org\/(w|videos\/watch)\//, (p) => is(p.media.some((m) => !m.paused && m.at > 0), 'it does not play')]), settle: 9000 },
+    { say: 'add Notepad bottom left', right: sides(['topleft', MAP], ['right', /blender\.org\/(w|videos\/watch)\//], ['bottomleft', NOTE]), settle: 6000 },
+    { say: 'on the bottom left type meet me in Tokyo at five', right: and(sides(['topleft', MAP], ['bottomleft', NOTE]), typed(/meet me in tokyo at (five|5)/i)) },
+    { say: 'swap the sides', right: sides(['left', /blender\.org\/(w|videos\/watch)\//]), settle: 5000 },
+    { say: 'make the left one full screen', right: sides(['whole', /blender\.org\/(w|videos\/watch)\//]), settle: 4000 },
+    { say: 'show all again', right: sides(['left', /blender\.org\/(w|videos\/watch)\//]), settle: 5000 },
+  ],
   work: [
     { say: 'open the map of Paris on the left and Wikipedia on the right', right: sides(['left', MAP, one], ['right', WIKI, one]), settle: 12000 },
     { say: 'on the right search for robots', right: sides(['left', MAP], ['right', FOUND, one]), settle: 9000 },
