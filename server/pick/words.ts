@@ -42,7 +42,7 @@ const PICTURES: [said: RegExp, name: RegExp][] = [
 ];
 /** The one button whose picture was named, or nothing. The rest of the sentence must be small words, so "the picture of my car" is not the car button. */
 function byPicture(t: string, names: string[]): number | undefined {
-  for (const [said, name] of PICTURES) { const rest = t.replace(said, ' '); if (rest === t || rest.split(' ').filter((x) => x && !AROUND.has(x) && !/^(icon|picture|sign|symbol|map|mode|look|at|top|bottom|left|right|upar|neeche)$/.test(x)).length) continue; const fit = names.flatMap((n, i) => (name.test(clean(n)) ? [i] : [])); if (fit.length === 1) return fit[0]; } return undefined;
+  if (/\b(my|mera|meri|mere|photo|(?:picture|video|page|link) (?:of|about))\b/.test(t)) return undefined; for (const [said, name] of PICTURES) { const rest = t.replace(said, ' '); if (rest === t || rest.split(' ').filter((x) => x && !AROUND.has(x) && !/^(icon|picture|sign|symbol|map|mode|look|at|top|bottom|left|right|upar|neeche)$/.test(x)).length) continue; const fit = names.flatMap((n, i) => (name.test(clean(n)) ? [i] : [])); if (fit.length === 1) return fit[0]; } return undefined;
 }
 /** The one control whose name holds every word that says something, each heard nearly right. Two such controls, or no word that says something: nothing. Where in the list; `many` when more than one fits. */
 export function buttonByWords(said: string, names: string[]): number | 'many' | undefined {
