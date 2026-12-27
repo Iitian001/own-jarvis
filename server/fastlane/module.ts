@@ -31,6 +31,14 @@ import { command } from './text.ts';
 const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|create|put|copy|paste|likho|calculator|calc|kholo|kholna|khol do|chalu karo|dikhao)\b/, LIST_WAIT = 4000;
 /** These need no hands. */
 type Asked = { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal; /** a piece of a longer sentence, not cut again */ one?: true };
+/** An order that may begin at the first short quiet, before it is sure that the owner is through: it only brings something to the front, so doing it for nothing or twice changes no letter, no table and no file. Everything that writes, marks, sorts, saves, closes, moves or sends waits: "make it bold" may go on with "and red", "sort it" with "by price", "put 40 in B2" with "0". And nothing whose name could go on: "trip prices" while there is a "trip prices last year", "Paint" while there is a "Paint 3D". */
+const closed = (a: Act, x: Ctx): boolean => { const only = (names: string[], all: string[][]): boolean => names.length > 0 && names.map((n) => n.toLowerCase()).every((n) => !all.some((l) => l.some((y) => y.toLowerCase().startsWith(`${n} `)) && !l.some((y) => y.toLowerCase() === n))); switch (a.do) {
+  case 'app': return only(appNames(a.name), x.apps.map(appNames)); case 'front': return only([a.name], [...x.open.map((w) => w.names), ...x.apps.map(appNames)]); case 'folder': return true;
+  case 'focus': { const w = x.open.find((w) => w.hwnd === a.windowId); return !!w && only(w.names, [...x.open.map((y) => y.names), ...x.apps.map(appNames)]); }
+  case 'path': { const bare = (y: string): string => y.replace(/\.\w{1,5}$/, ''), f = x.files.find((f) => f.path === a.path); return !!f && only(f.names.map(bare), x.files.filter((y) => y !== f).map((y) => y.names.map(bare))) && x.files.filter((y) => y.names.some((n) => f.names.some((m) => bare(n).toLowerCase() === bare(m).toLowerCase()))).length === 1; }
+  case 'office': return a.act === 'goto';
+  default: return false;
+} };
 /** Does this order bring another page? Then the next one waits for it. */
 const moves = (s: string): boolean => /^(?:open|go to|search|find|click|press|show|play)\b|\b(?:kholo|khol do|search karo|dabao)$/i.test(s.trim());
 const needless = (acts: Act[]): boolean => acts.every((a) => ['volume', 'media', 'prefer', 'tool', 'brightness', 'name', 'unname', 'tell'].includes(a.do));
@@ -240,6 +248,9 @@ export default defineModule({
       goesOn(text, id) {
         const key = command(text); if (!working.has(id) || !key || !ready() || STOP.test(text.trim()) || STOP.test(key) || STOPPISH.test(text) || takesBack(text) || notPlan(key)) return undefined; const x = context(), h = instant(text, x);
         if (h?.kind === 'do' && needless(h.acts)) return 'now'; return h?.kind === 'do' || split(text, x) || webTasks(text)?.length || orders(text, x) || pageWords(text)?.sure ? 'after' : undefined;
+      },
+      whole(text) {
+        const key = command(text); if (!key || !ready() || takesBack(text) || notPlan(key)) return false; const x = context(), h = instant(text, x); return h?.kind === 'do' && h.acts.length > 0 && h.acts.every((a) => closed(a, x));
       },
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
       preview(partial) {

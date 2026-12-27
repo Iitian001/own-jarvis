@@ -12,6 +12,7 @@ ROLE = {'push button': 'button', 'toggle button': 'button', 'check box': 'checkb
 # the ones Windows has as plain holders: they are looked through, not listed (`useful` in eyes.rs)
 HOLDERS = {'panel', 'filler', 'scroll pane', 'viewport', 'split pane', 'root pane', 'frame', 'window', 'dialog', 'alert', 'application', 'section', 'separator', 'scroll bar', 'layered pane', 'internal frame', 'unknown', 'ruler', 'directory pane', 'info bar', 'popup menu', 'grouping', 'embedded', 'file chooser', 'color chooser', 'option pane', 'glass pane', 'drawing area', 'canvas', 'paragraph', 'tool tip'}
 ids = {}; apps = {}; here = {}
+grid = {} # the sheet that was read last: its table, and the rows and columns on show
 came = {} # how every control of the last reading was come to, to ask for one of them again
 
 
@@ -113,6 +114,7 @@ class Window:
             e = edge(r, c0)
             if not e: break
             lines.append((r, e))
+        grid.update(t=t, path=a.path, rows=[r for r, _ in lines], cols=[k for k, _ in cols], area=clip, edges=(dict(lines), dict(cols)))
         # What is marked is asked once for the whole sheet: with three questions for each of 300 cells a reading took a quarter of a second. The cells are never kept, the program throws them away.
         on = set(); plain = None; pick = a.get_selection_iface()
         if pick:
@@ -264,8 +266,21 @@ def again(m):
     c = next((c for c in q.out if c['id'] == m['one']), None); return c if c and c['role'] == role and c['name'] == name else None
 
 
+def cursor(m):
+    """The cell of the last sheet that has the cursor now. The real helper asks Windows for the one thing with the cursor (`focused` in eyes.rs) and lists no window for it; here it is looked for from its last place outwards."""
+    if not grid: return None
+    t, was = grid['t'], here.get(grid['path'], (0, 0)); lines, cols = grid['edges']
+    for r, k in sorted(((r, k) for r in grid['rows'] for k in grid['cols']), key=lambda p: abs(p[0] - was[0]) + abs(p[1] - was[1])):
+        c = t.get_accessible_at(r, k); s = c and c.get_state_set()
+        if s and s.contains(S.FOCUSED):
+            here[grid['path']] = (r, k); q = Window(m['pid'], [0, 0, 0, 0]); n, z = '', k + 1
+            while z: z, x = divmod(z - 1, 26); n = chr(65 + x) + n
+            n = f'{n}{r + 1}'; i = q.add(c, 'item', n, q.cut([cols[k][0], lines[r][1], cols[k][2], lines[r][3]], grid['area']), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected', aid=n, focus=True); i['id'] = 690_000_000 + r * 1000 + k; came[i['id']] = ((None, t, r, k), 'item', n); return i
+    return None
+
+
 def read(m):
-    came.clear()
+    came.clear(); grid.clear()
     a = app(m['pid']); x, y, w, h = m['rect']; q = Window(m['pid'], m['rect'])
     if not a: return dict(ctls=[], found=False)
     if m.get('deep'): q.looks = []
@@ -291,6 +306,6 @@ for line in sys.stdin:
     except ValueError: continue
     t = time.time(); r = {}
     for _ in range(2):
-        try: r = dict(ok=again(m) if 'one' in m else read(m)); break
+        try: r = dict(ok=again(m) if 'one' in m else cursor(m) if 'cursor' in m else read(m)); break
         except Exception as e: r = dict(err=type(e).__name__); time.sleep(0.02)  # a control went away while it was read: once more
     r['n'] = m.get('n'); r['ms'] = round((time.time() - t) * 1000); sys.stdout.write(json.dumps(r) + '\n'); sys.stdout.flush()

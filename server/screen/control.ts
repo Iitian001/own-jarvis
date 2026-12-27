@@ -317,8 +317,9 @@ export class ScreenControl {
   /** Right after a window came up, its text field may still be on its way. Waits for the cursor, and puts it into the only big text field when the program did not. */
   private async cursor(who: Who): Promise<void> {
     if (Date.now() - this.came > 6000) return; const t0 = Date.now(); let tried = false;
-    for (;; await sleep(50, who.signal)) {
-      const l = await this.desktop.look({ signal: who.signal }).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), at = l?.controls.find((c) => c.focused); if (at && (at.secret || /^(edit|document|combo|spinner)\b/.test(at.role))) return; if (Date.now() - t0 > 4000) return;
+    for (;; await sleep(25, who.signal)) {
+      const c = (await this.desktop.cursor(who.signal))?.control; if (c && (c.secret || /^(edit|document|combo|spinner)\b/.test(c.role))) return; // one question instead of the whole window: a program that has just started is slow to tell everything
+      if (Date.now() - t0 < 200) continue; const l = await this.desktop.look({ signal: who.signal }).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), at = l?.controls.find((c) => c.focused); if (at && (at.secret || /^(edit|document|combo|spinner)\b/.test(at.role))) return; if (Date.now() - t0 > 4000) return;
       const big = l?.controls.filter((c) => /^document\b/.test(c.role)) ?? []; if (!tried && Date.now() - t0 > 700 && big.length === 1) { tried = true; await this.act({ do: 'press', at: { ref: big[0]!.ref } }, 'desktop', who); }
     }
   }
@@ -371,7 +372,7 @@ export class ScreenControl {
   private async known(s: Step, lane: Lane, signal: AbortSignal, fresh = false): Promise<Found> {
     const d = this.driver(lane), f = await d.fact(s, signal, fresh).catch((e: unknown) => this.limits(lane, e)); if ((s.do !== 'type' && !(s.do === 'keys' && /^(backspace|delete)$/.test(chord(s.chord)))) || !office(f) || !f.editable || f.secret || goes(f) || (f.value ?? '').trim()) return f;
     const read = (x: Found): Found => { const l = fields(x.content).filter(([n]) => n === norm(f.name) || n === 'field'), t = l.find(([, v]) => v.trim())?.[1]; return !l.length || t === '(cannot read)' ? { ...x, unread: true } : t ? { ...x, value: t, deep: true } : x; };
-    if (f.role === 'document') { if (fresh) return read(f); const all = read(await d.fact(s, signal, true)), now = await d.fact(s, signal); /* last, so the ticket is the newest */ return (now.value ?? '').trim() ? now : { ...now, ...(all.unread ? { unread: true } : {}), ...(all.deep ? { value: all.value, deep: true } : {}) }; }
+    if (f.role === 'document') { if (fresh) return read(f); const own = await this.desktop.words(f.id); if (own !== undefined) return own.trim() ? { ...f, value: own, deep: true } : f; /* the letter itself told it: nobody has to go through the whole window */ const all = read(await d.fact(s, signal, true)), now = await d.fact(s, signal); /* last, so the ticket is the newest */ return (now.value ?? '').trim() ? now : { ...now, ...(all.unread ? { unread: true } : {}), ...(all.deep ? { value: all.value, deep: true } : {}) }; }
     const wait = this.acted + LATE - Date.now(); if (wait <= 0) return f; await sleep(wait, signal); return d.fact(s, signal, fresh);
   }
   /* ---------- whose document ---------- */

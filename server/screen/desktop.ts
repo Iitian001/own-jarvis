@@ -41,6 +41,7 @@ export type Tab = { hwnd: number; id: number };
 export type Strip = { hwnd: number; app: string; title: string; tabs: { id: number; name: string; on: boolean }[]; url?: string; /** the browser's own start page is on show */ empty?: true; /** the window has an address field of its own that shows the site of its page: it is a browser, whatever its program is called */ bar?: boolean; /** a private window: Incognito, InPrivate, Private Browsing */ hidden?: true };
 /** Edge and Firefox say it in the title of the window, Chrome only on a button beside the address field. */
 const HIDDEN = /\bInPrivate\b|\(Incognito\)|^New Incognito tab\b|Private Browsing\)?$/, MASK = /^(incognito|inprivate)\b/i;
+const control = ([id, role, name, value, state, f, x, y, w, h, aid]: Item): Control => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(aid ? { automationId: one(aid, 160), aid: one(aid, 160) } : {}), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] });
 const area = (i: Item): number => i[8] * i[9];
 /** The page itself. Frames inside it are documents too, but never larger. */
 const pageOf = (items: Item[]): Item | undefined => items.filter((i) => i[1] === 'document').sort((a, b) => area(b) - area(a))[0];
@@ -190,13 +191,20 @@ export class Desktop implements Driver {
     const tabs = r.items.filter((i) => i[1] === 'tab'), now = tabs.find((i) => /selected/.test(i[4])), base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string), tabs: tabs.map((i) => i[0]), ...(now ? { on: now[0] } : {}) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
     const t = await this.h.ask('text', { id: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // the helper says "" also when it could not read: then the list of controls may still know
   }
+  /** The one control that has the cursor, and its window: a single question to the program, where a look reads everything in it. The question is what a harmless key would hit, so it needs no ticket and touches nothing. undefined: it cannot be told now. */
+  async cursor(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; control?: Control } | undefined> {
+    signal.throwIfAborted(); const r = await this.h.ask('fact', { step: { do: 'key', keys: 'home' } }); if (r.err === 'helper_gone' || r.err === 'timeout') throw trouble(r); if (r.err || r.off_limits || isOwnPage({ title: String(r.title), app: String(r.app), class: r.class as string })) return undefined;
+    return { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string), ...(r.item ? { control: control(r.item as Item) } : {}) };
+  }
+  /** All the words in one field, asked of that field alone. undefined: it cannot be read. The helper says "" for that and for an empty field too; an empty letter in Word is not "", it holds one line end. */
+  async words(ref: string): Promise<string | undefined> { const t = await this.h.ask('text', { id: Number(ref.replace(/^d/, '')), max: 200_000 }); return typeof t.text === 'string' && t.text !== '' && t.text !== '(hidden)' ? t.text : undefined; }
   /** Where the screen stands now, to see later whether anything happened. */
   async mark(): Promise<{ front: number; gen?: number }> { const [w, l] = await Promise.all([this.windows(), this.h.ask('list', { items: true, max: 0 })]); return { front: w.front, gen: l.gen as number | undefined }; }
   /** Has another window come to the front, or has anything in this one changed since then? undefined: cannot be told. */
   async changed(m: { front: number; gen?: number }): Promise<boolean | undefined> { if ((await this.windows()).front !== m.front) return true; if (m.gen === undefined) return undefined; const l = await this.h.ask('list', { since: m.gen, max: 1 }); return !!l.lines?.length || !!l.gone?.length || l.stale === true; }
   async look(o: { picture?: boolean; picturesOk?: boolean; /** every cell of a sheet, for code that reads a table; a model gets the short list */ cells?: boolean; signal: AbortSignal }): Promise<Look> {
     await this.aside(o.signal); let r = await this.items(o.signal); if (o.cells && /^excel(\.exe)?$/i.test(String(r.app)) && r.items.length >= 400) r = await this.items(o.signal, MANY); /* a big Excel window shows some 600 cells: cut off, the end of a table is not seen */ const all = await this.windows();
-    const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h, aid]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(aid ? { automationId: one(aid, 160), aid: one(aid, 160) } : {}), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));
+    const controls: Control[] = r.items.map(control);
     const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) && !EMPTY.test(page) ? page : undefined; // Edge's own new tab comes from a web address
     const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls,
       windows: all.windows.filter((w) => w.hwnd !== r.hwnd && !isOwnPage(w) && w.class !== 'Progman').slice(0, 15).map((w) => ({ id: String(w.hwnd), title: one(w.title, 80), app: w.app, min: w.min })) };

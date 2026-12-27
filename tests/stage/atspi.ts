@@ -85,6 +85,8 @@ export class Desk {
     const n = (await this.ask({ pid: w.pid, one: c.id }, 1500)) as unknown as (Ctl & { cell?: boolean }) | undefined; if (!n || n.id !== c.id || n.off) return undefined; const own = n.aid === 'letters', full = own ? (this.wrote?.id === c.id ? this.wrote.text : c.full) : n.full.includes(this.home.real) ? this.windows(n.full) : n.full;
     return { ...c, full, value: own || full !== n.full || n.cell ? full.replace(/\s+/g, ' ').slice(0, 200) : n.value, ...(own ? {} : { state: n.state }), focus: this.wrote ? this.wrote.id === c.id : n.focus, ...(n.cell ? {} : { enabled: n.enabled, box: n.box }) };
   }
+  /** The cell of the sheet that has the cursor now. undefined: none, or something else is written in. */
+  async cell(w: XWin): Promise<Ctl | undefined> { return this.wrote || w.of ? undefined : ((await this.ask({ pid: w.pid, cursor: true }, 1500)) as unknown as Ctl | undefined); }
   /** The box that is being written in, when LibreOffice does not tell it. */
   get writing(): number | undefined { return this.wrote?.id; }
   private async once(w: XWin, deep: boolean): Promise<{ ctls: Ctl[]; title?: string; class?: string; looks?: [number, boolean][] }> {
