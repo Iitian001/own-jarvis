@@ -7,7 +7,7 @@ import { calendar, closer, dayText, readTable, wordsOf } from '../../server/fast
 import { pageWords } from '../../server/fastlane/page-words.ts';
 import type { Step } from '../../server/screen/types.ts';
 import { autoAnswer } from '../helpers.ts';
-import { run } from '../screen/web-rig.ts';
+import { run, type Rig } from '../screen/web-rig.ts';
 
 let n = 0; const c = (role: string, name: string, x: number, y: number, w = 100, h = 24, value?: string): Control => ({ ref: `d${++n}`, role, name, box: [x, y, w, h], ...(value ? { value } : {}) });
 const look = (...l: Control[]): Look => ({ epoch: 1, at: 0, lane: 'desktop', app: 'chrome.exe', title: 'Red Lamp - Shop', url: 'https://shop.example/lamp', controls: [{ ref: 'doc', role: 'document', name: 'Shop', box: [0, 90, 1600, 760] }, ...l] });
@@ -29,6 +29,7 @@ test('what is copied: a price, a value beside its name, a result by its number, 
   const l = look(c('text', 'Red Lamp', 100, 120, 300, 44), c('text', '₹1,299', 100, 180, 80, 30), c('text', '₹1,999', 200, 185, 60, 18), c('text', 'Weight', 100, 240, 80), c('text', '2 kg', 300, 240, 80), c('text', 'Support: help@shop.example', 100, 280, 300), c('link', 'A lamp for the desk', 100, 400, 200, 24, 'https://shop.example/a'), c('link', 'A lamp for the bed', 100, 440, 200, 24, 'https://shop.example/b'));
   const t = (s: Parameters<typeof wordsOf>[1]): unknown => { const x = wordsOf(l, s); return x && ('text' in x ? x.text : x.many); };
   assert.equal(t({ name: 'price' }), '₹1,299'); assert.equal(t({ name: 'weight' }), '2 kg'); assert.equal(t({ name: 'email address' }), 'help@shop.example'); assert.equal(t({ nth: 2 }), 'A lamp for the bed'); assert.equal(t({ name: 'title' }), 'Red Lamp'); assert.equal(t({ name: 'page address' }), 'https://shop.example/lamp'); assert.equal(t({ name: 'colour' }), undefined);
+  const book = { ...look(c('text', 'Books to Scrape', 100, 100, 300, 40), c('text', 'Sharp Objects', 400, 200, 200, 30)), title: 'Sharp Objects | Books to Scrape - Sandbox', url: 'https://books.toscrape.com/x' }; assert.deepEqual(wordsOf(book, { name: 'title' }), { text: 'Sharp Objects' }, 'not the name of the site');
   const two = wordsOf(look(c('text', 'mail a@x.example', 100, 100, 200), c('text', 'mail b@x.example', 100, 140, 200)), { name: 'email' }); assert.deepEqual(two, { many: ['a@x.example', 'b@x.example'] });
 });
 test('a table: all of it, one line, the line about something, also when it goes on far below the window', () => {
@@ -44,6 +45,11 @@ test('copied on one site and pasted on another: the question names the words and
   const x = await r.say('copy the price'); assert.equal(x.ok, true, x.say); assert.match(x.say!, /₹1,299/); const q0 = autoAnswer(r.app, false); assert.equal((await r.say('paste it in the offer field')).ok, true); q0.off(); assert.equal(q0.length, 0); assert.equal(box.a!.value, '₹1,299');
   r.b.add(B, 'Notes', (put) => { box.b = put('q', 'edit', 'Search notes', [40, 80, 300, 30]); }); const no = autoAnswer(r.app, false), a = await r.say('paste it in the search notes field'); no.off(); assert.equal(a.ok, false); assert.equal(no.length, 1); assert.match(no[0]!.preview, /₹1,299/); assert.ok(!box.b!.value);
   const yes = autoAnswer(r.app, true); assert.equal((await r.say('paste it in the search notes field')).ok, true); yes.off(); assert.equal(box.b!.value, '₹1,299');
+}));
+test('from a page to a small program: "open Notepad and paste it" does not wait for a page there', { timeout: 30_000 }, () => run(async (r) => {
+  r.b.add(A, 'Shop', (put) => { put('t', 'text', '₹1,299', [40, 80, 100, 40]); }); assert.equal((await r.say('copy the price')).ok, true); let pad: ReturnType<Rig['d']['edit']> | undefined; r.d.apps.push({ name: 'Notepad', target: 'app:Notepad' }); const orig = r.d.do.bind(r.d);
+  r.d.do = async (steps, m) => { if (steps[0]!.do !== 'open' || pad) return orig(steps, m); pad = r.d.edit('Text editor'); const w = r.d.win('notepad.exe', 'Untitled - Notepad', [pad]); w.focus = pad.id; return { ok: true, done: steps.length }; };
+  const yes = autoAnswer(r.app, true), t0 = Date.now(), x = await r.say('open Notepad and paste it'), ms = Date.now() - t0; yes.off(); assert.equal(x.ok, true, x.say); assert.equal(pad?.value, '₹1,299'); assert.ok(ms < 3500, `${ms} ms`);
 }));
 test('copied by the keys later: what was copied from the page before is not pasted any more', () => run(async (r) => {
   r.b.add(A, 'Shop', (put) => { put('t', 'text', '₹1,299', [40, 80, 100, 40]); put('q', 'edit', 'Your offer', [40, 200, 300, 30]); }); assert.equal((await r.say('copy the price')).ok, true); assert.equal((await r.say('copy it')).ok, true); const q = autoAnswer(r.app, false), a = await r.say('paste it in the offer field'); q.off(); assert.ok(!a.ok);
