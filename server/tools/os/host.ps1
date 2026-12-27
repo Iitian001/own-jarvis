@@ -39,7 +39,7 @@ namespace JarvisOs {
   }
 }
 '@
-Add-Type -AssemblyName System.Windows.Forms, System.Runtime.WindowsRuntime
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, System.Runtime.WindowsRuntime
 $asTask = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
 function Await($op, $type) { AwaitFor $op $type 4000 }
 function AwaitFor($op, $type, $ms) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); if (-not $t.Wait($ms)) { throw 'Windows did not answer in time.' }; $t.Result }
@@ -111,6 +111,13 @@ $todo = @{
     if ([System.Windows.Forms.Clipboard]::ContainsImage()) { return @{ kind = 'picture' } }
     @{ kind = 'empty' } }
   'clip.set'     = { param($a) if ($a.text) { [System.Windows.Forms.Clipboard]::SetText($a.text) } else { [System.Windows.Forms.Clipboard]::Clear() }; @{} }
+  'clip.rich'    = { param($a)
+    $d = New-Object System.Windows.Forms.DataObject
+    if ($a.picture) { $f = [System.Drawing.Image]::FromFile($a.picture); try { $d.SetImage((New-Object System.Drawing.Bitmap $f)) } finally { $f.Dispose() } }
+    if ($a.rtf) { $d.SetData([System.Windows.Forms.DataFormats]::Rtf, $a.rtf) }
+    if ($a.html) { $d.SetData([System.Windows.Forms.DataFormats]::Html, $a.html) }
+    if ($a.text) { $d.SetText($a.text) }
+    [System.Windows.Forms.Clipboard]::SetDataObject($d, $true); @{} }
   'toast'        = { param($a)
     [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
     $x = New-Object Windows.Data.Xml.Dom.XmlDocument

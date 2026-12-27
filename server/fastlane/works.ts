@@ -105,7 +105,7 @@ export class Worker {
   async run(a: WorkAct): Promise<string | undefined> {
     switch (a.what) {
       case 'grid': case 'stats': case 'order': case 'sum': case 'graph': case 'lift': case 'drop': return new Sheets(this.b, (a, all, l) => this.at(a, all, l)).run(a);
-      case 'words': case 'leaf': case 'turn': case 'show': case 'twin': return new Slides(this.b).run(a);
+      case 'words': case 'leaf': case 'turn': case 'show': case 'twin': case 'picture': case 'plate': return new Slides(this.b).run(a);
       case 'menu': return this.menu(a.path); case 'right': return this.right(a.on, a.pick); case 'tick': return this.tick(a.name, a.on); case 'choose': return this.choose(a.item, a.list); case 'slide': return this.slide(a.name, a.to);
       case 'carry': return this.carry(a.from, a.onto); case 'draw': return this.draw(a.shape, a.colour); case 'fill': return this.fill(a.colour); case 'mark': await this.mark(a.part); return 'Done.'; case 'look': return this.dress(a);
       case 'paragraph': await this.b.calm({ do: 'keys', chord: 'enter' }); return 'Done.'; case 'range': await this.range(a.from, a.to); return `Done. ${a.from} to ${a.to} is selected.`; case 'total': return this.total(a.from, a.to, a.into); case 'sort': return this.sort(a.from, a.to, !!a.down); case 'chart': return this.chart(a.from, a.to); case 'over': return this.over(); case 'inside': return this.inside(a.name); case 'pick': await this.press(await this.get(a.name, kind(/^(item|row|treeitem)\b/), 'the file')); return 'Done.';
@@ -199,7 +199,7 @@ export class Worker {
   private async at(a: string, all = a, l?: Look): Promise<Look> {
     if (!all.split(':').every((x) => cellAddr(x))) throw new Unsure('Say the cells as A1 to B4.'); l ??= await this.b.look(); locked(l); const n = nameBox(l), field = (l: Look): Control | undefined => (/^(go to|gehe zu|ir a|atteindre)$/i.test(l.title) ? l.controls.find((c) => /^edit\b/.test(c.role)) : undefined);
     if (n) await this.b.step({ do: 'type', into: { ref: n.ref }, text: all, replace: true }); else { await this.b.step({ do: 'keys', chord: 'f5' }); const g = field((await this.b.when((l) => !!field(l), 2000)) ?? l); if (!g) throw new Replan('I cannot find the Excel Name Box.'); await this.b.step({ do: 'type', into: { ref: g.ref }, text: all, replace: true }); } await this.b.step({ do: 'keys', chord: 'enter' });
-    const there = await this.b.when((l) => { const c = cell(l, a); return on(c) || !!c?.focused || nameBox(l)?.value?.toUpperCase() === a; }, 3000); if (!there) throw new Unsure(`Excel did not go to ${a}.`); return there;
+    const there = await this.b.when((l) => { const c = cell(l, a); return on(c) || !!c?.focused || nameBox(l)?.value?.toUpperCase() === a; }, 1500); if (!there) throw new Unsure(`Excel did not go to ${a}.`); return there;
   }
   private async total(from: string, to: string, into: string): Promise<string> {
     const n = (l: Look, a: string): number => parseFloat((cell(l, a)?.value ?? '').replace(/[,\s\u00a0₹$€£]/g, '')), l = await this.b.look(), list = cells(from, to), sum = list.reduce((s, a) => s + (Number.isNaN(n(l, a)) ? 0 : n(l, a)), 0);

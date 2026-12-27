@@ -90,6 +90,15 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
     },
   }));
 
+  reg.register(defineTool({
+    name: 'copy_to_paste', title: 'Copy a picture or a table', risk: 1, kind: 'local', reversible: true, flow: { persists: true, readsPrivate: true }, available: () => { const l = laptop(); return l.writeRich ? l.can('clipboard') : 'this computer cannot do it'; },
+    description: 'Put a picture file, or rows of text as a real table, on the clipboard, so it can be pasted into PowerPoint, Word or a mail.', input: z.object({ picture: p.optional(), rows: z.array(z.array(z.string().max(500)).min(1).max(12)).min(1).max(100).optional() }), preview: (a) => (a.picture ? `Copy the picture ${a.picture}` : `Copy a table of ${a.rows?.length ?? 0} rows`),
+    run: async (a) => {
+      if (a.rows) { await laptop().writeRich!({ rows: a.rows }); return 'Copied.'; } if (!a.picture) throw new Error('Which picture?');
+      const f = places.allow(a.picture), s = await fs.promises.stat(f).catch(() => { throw new Error(`There is no file "${f}".`); }); if (!s.isFile() || !/\.(jpe?g|png|gif|bmp)$/i.test(f)) throw new Error('That is not a picture I can copy.'); if (s.size > 40e6) throw new Error(`That picture is too large (${size(s.size)}).`); await laptop().writeRich!({ picture: f }); return 'Copied.';
+    },
+  }));
+
   const writeRisk = (file: string): Risk => { try { const f = places.allow(file); return canRunCode(f) ? 3 : places.isOwn(f) && !fs.existsSync(f) ? 1 : 2; } catch { return 2; } };
   const runs = (file: string): boolean => { try { return canRunCode(places.allow(file)); } catch { return true; } };
   const writeKind = (file: string) => (runs(file) ? 'unclear' as const : 'write' as const);
