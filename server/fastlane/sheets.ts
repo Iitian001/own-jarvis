@@ -105,8 +105,8 @@ export class Sheets {
   /** The window whose formula bar took no words: there the cell itself is opened. */
   private static deaf?: string;
   private async write(text: string, then: 'enter' | 'tab', l: Look): Promise<void> {
-    let into = Sheets.deaf === l.windowId ? undefined : formulaBar(l);
-    if (!into) { await this.b.step({ do: 'keys', chord: 'f2' }); const open = await this.b.when((l) => !!cellEdit(l), 1500); into = open && cellEdit(open); if (!into) { await this.b.step({ do: 'keys', chord: 'esc' }); throw new Replan('I cannot write into the cells here. In Excel, switch on the formula bar under View.'); } }
+    const bar = formulaBar(l); let into = Sheets.deaf === l.windowId ? undefined : bar;
+    if (!into) { await this.b.step({ do: 'keys', chord: 'f2' }); const open = await this.b.when((l) => !!cellEdit(l), 1500); into = open && cellEdit(open); if (!into) { await this.b.step({ do: 'keys', chord: 'esc' }); Sheets.deaf = undefined; /* Windows gives the number of a closed window to another one */ into = bar; } if (!into) { throw new Replan('I cannot write into the cells here. In Excel, switch on the formula bar under View.'); } }
     await this.b.step({ do: 'type', into: { ref: into.ref }, text, replace: true }); await this.b.step({ do: 'keys', chord: then });
   }
   private async sum(of?: string): Promise<string> {

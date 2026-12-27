@@ -33,6 +33,7 @@ test('another tab of the same window that holds the same words is not Jarvis\'s 
   assert.deepEqual(tabs(r), [['notes.txt', 'milk'], ['Untitled', 'milk']], 'nothing of the owner was replaced'); assert.ok(!pad(r).all, 'and nothing of it is marked'); assert.equal(q.length, 1); assert.match(q[0]!.preview, /document of yours/); q.off();
 }));
 test('the same when the owner changes the tab by hand, and back in its own tab Jarvis goes on without a question', () => run(async (r) => {
+  r.app.core.settings.ownerPatch({ asks: { few: false } }); 
   r.d.on1['app:Notepad'] = (d) => { d.notepad([['notes.txt', 'milk']]); }; const q = autoAnswer(r.app, false);
   await tool(r, 'write milk in notepad', [{ do: 'app', name: 'Notepad' }, { do: 'type', text: 'milk' }]); const w = pad(r); r.d.tab(w, 0);
   let out = await tool(r, 'add bread', [{ do: 'type', name: 'Text editor', text: 'bread' }]); assert.match(out, /The owner said no/); assert.equal(q.length, 1); assert.deepEqual(tabs(r), [['notes.txt', 'milk'], ['Untitled', 'milk']]);

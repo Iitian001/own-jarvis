@@ -116,6 +116,11 @@ export const OFFICE = /^(winword|excel|powerpnt)$/i;
 export const goes = (f: { automationId?: string; name: string }): boolean => /^(NameBox|Box)$/i.test(f.automationId ?? '') || /^(name box|namenfeld)$/i.test(f.name);
 /** Excel works out what begins like this, and a formula can fetch from the internet. A plain number with a sign is none. */
 const formula = (s: string): boolean => s.split(/[\r\n]+/).some((l) => /^\s*[=+\-@]/.test(l) && !/^\s*[+-]?\s*[\d.,\s]*\d[\d.,\s]*%?\s*$/.test(l));
+/** The text of a slide, known by its name. In the comments beside it the same keys post something that other people see: there, and wherever the name says nothing, they go on asking. */
+const onSlide = (f: Seen, p: Policy, desk: boolean, app: string): boolean => {
+  if (!desk || p.by !== 'owner' || p.marked || !/^powerpnt$/i.test(app) || f.url || f.search || f.secret || !f.editable) return false;
+  const all = [f.name, ...f.labels, f.automationId ?? '', f.class ?? ''].join(' | '); return /\b(title|subtitle|placeholder|text ?box|slide|outline)\b/i.test(f.name) && !/comment|reply|repl(y|ies)|mention|conversation|chat|message|search|note/i.test(all);
+};
 const MACRO = /\b(macros?|visual basic|vba|run macro|record macro)\b/i;
 const OFFICE_ENTER = /^(NameBox|Box|FormulaBar|FontSize)$/;
 /** A line that only shows something, whatever words a stranger put into its name: a video in YouTube's results, a chat in the list of WhatsApp Web or Telegram Web. Page and link are judged by their real addresses. */
@@ -274,9 +279,11 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (desk && OFFICE.test(app) && k === 'enter' && (OFFICE_ENTER.test(f.automationId ?? '') || /^(name box|formula bar|font size|schriftgrad)$/i.test(f.name))) return GO;
     if (desk && k === 'enter' && p.by === 'owner' && /^winword$/i.test(app) && f.role === 'document' && f.editable && !goes(f) && !p.marked) return GO; // the text of a letter: a new line, and nothing leaves. Over text that was just marked it would take that away
     if (desk && k === 'enter' && p.by === 'owner' && /^excel$/i.test(app) && f.editable && f.automationId === 'CellEdit' && !p.marked) return ask('unclear', 'Enter writes this into the cell', { free: true }); // writing over something that stands there was asked about when it was typed
+    if (k === 'enter' && onSlide(f, p, desk, app)) return ask('unclear', 'Enter starts the next point on the slide', { free: true });
     if (k === 'space' && f.editable) return GO; if (!f.editable) return pressing(f.role === 'none' ? { ...f, opaque: true } : f); if (f.search) return GO;
     return ask('send', `Enter in "${f.name || 'this field'}" may send it`);
   }
+  if (k === 'ctrl+enter' && onSlide(f, p, desk, app)) return ask('unclear', 'Ctrl+Enter goes to the next text field of the slide', { free: true });
   if (/^ctrl\+enter$/.test(k)) return ask('send', 'Ctrl+Enter usually sends');
   if (k === 'f2' && desk && p.by === 'owner' && /^excel$/i.test(app)) return ask('unclear', 'F2 opens the cell', { free: true });
   return ask('unclear', `shortcut ${k}`, { free: KEY_FREE.test(k) });

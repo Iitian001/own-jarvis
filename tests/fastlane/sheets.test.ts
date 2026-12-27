@@ -47,22 +47,23 @@ function book(d: FakeDesk, data = FOOD, broken = false, blind = false): Book {
   return b;
 }
 /** `careful`: the owner switched off "fewer questions". */
-async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> }) => Promise<void>, careful = false): Promise<void> {
+async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk; /** the owner's setting for fewer questions */ few(on: boolean): void; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> }) => Promise<void>, careful = false): Promise<void> {
   const d = new FakeDesk(); let ctx!: ModuleContext; const app = await (careful ? carefulApp : testApp)([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
-    await f({ d, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
+    await f({ d, few: (on) => { app.core.settings.ownerPatch({ asks: { few: on } }); }, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
   } finally { asks.off(); await app.close(); }
 }
 test('sorted by the named column with every row whole, a total under it, a chart without the total', async () => {
-  let b!: Book; await on(true, (d) => { b = book(d); }, async (r) => {
+  let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { const a = await r.say('Sort it by price, add up the total and make a chart.'); assert.ok(a.ok, a.say); assert.deepEqual(r.asked, [], 'the owner chose fewer questions'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); });
+  await on(true, (d) => { b = book(d); }, async (r) => { r.few(false);
     const a = await r.say('Sort it by price, add up the total and make a chart.'); assert.ok(a.ok, a.say); assert.deepEqual(['A2', 'B2', 'A3', 'B3', 'A4', 'B4'].map((x) => b.v.get(x)), ['Bread', '25', 'Tea', '40', 'Rice', '120']); assert.equal(b.v.get('A5'), 'Total'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); assert.deepEqual(b.charts, ['A1:B4']); assert.deepEqual(r.asked, ['Press "Sort Ascending"'], 'the total and the chart ask nothing');
     const again = await r.say('sort it by price'); assert.ok(!again.ok); assert.match(again.say, /total under this table/); const twice = await r.say('add up the total'); assert.ok(!twice.ok); assert.equal(b.v.get('B5'), '=SUM(B2:B4)');
   }, true);
 });
 test('no yes, no sorting and nothing after it; a sort that tears the rows apart is told', async () => {
-  let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { const a = await r.say('sort it by price, add up the total and make a chart'); assert.ok(!a.ok); assert.equal(b.v.get('A2'), 'Tea'); assert.equal(b.v.get('A5'), undefined); assert.deepEqual(b.charts, []); });
-  await on(true, (d) => { b = book(d, FOOD, true); }, async (r) => { const a = await r.say('sort it by price and add up the total'); assert.ok(!a.ok); assert.match(a.say, /right order/); assert.equal(b.v.get('A5'), undefined); }, true);
+  let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { r.few(false); const a = await r.say('sort it by price, add up the total and make a chart'); assert.ok(!a.ok); assert.equal(b.v.get('A2'), 'Tea'); assert.equal(b.v.get('A5'), undefined); assert.deepEqual(b.charts, []); });
+  await on(true, (d) => { b = book(d, FOOD, true); }, async (r) => { const a = await r.say('sort it by price and add up the total'); assert.ok(!a.ok); assert.match(a.say, /right order/); assert.equal(b.v.get('A5'), undefined); });
 });
 test('nothing is guessed: two columns of numbers, a column that is not there, a table without names', async () => {
   let b!: Book; await on(true, (d) => { b = book(d, [['Item', 'Price', 'Number'], ['Tea', '40', '2'], ['Rice', '30', '1']]); }, async (r) => { assert.match((await r.say('add up the total')).say, /Tell me which one/); assert.match((await r.say('sort it by weight')).say, /no column called "weight"/); assert.ok((await r.say('add up the price')).ok); assert.equal(b.v.get('B4'), '=SUM(B2:B3)'); });
@@ -164,7 +165,4 @@ const inCell = (d: FakeDesk, b: Book): Ctl => {
 };
 test('a formula bar that is not on show, or that takes no words from outside: the cell itself is written', async () => {
   for (const careful of [false, true]) for (const how of ['gone', 'deaf'] as const) { let b!: Book; await on(true, (d) => { b = book(d); const bar = inCell(d, b), w = d.front!; if (how === 'gone') w.ctl.splice(w.ctl.indexOf(bar), 1); else Object.defineProperty(bar, 'value', { get: () => '', set: () => {} }); }, async (r) => { const a = await r.say('add up the total'); assert.ok(a.ok, `${how}: ${a.say} [${r.asked.join()}]`); assert.equal(b.v.get('A5'), 'Total'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); assert.equal(r.asked.length > 0, careful, r.asked.join()); assert.ok(r.asked.every((x) => /^Press (f2|enter|tab)$/.test(x)), r.asked.join()); const one = await r.say('put 55 in cell C7'); assert.ok(one.ok, `${how}: ${one.say}`); assert.equal(b.v.get('C7'), '55'); }, careful); }
-});
-test('with fewer questions the owner\'s own order for the whole table asks nothing, and a sort that goes wrong is still put back', async () => {
-  let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { const a = await r.say(ALL3); assert.ok(a.ok, a.say); assert.deepEqual(r.asked, []); assert.equal(b.v.get('A2'), 'Bread'); assert.deepEqual(b.charts, ['A1:B4']); });
 });

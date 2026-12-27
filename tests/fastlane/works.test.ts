@@ -49,12 +49,12 @@ test('"open old plan" means something in the folder in front, but only when noth
 test('the cells of a block', () => { assert.deepEqual(cells('A1', 'B2'), ['A1', 'B1', 'A2', 'B2']); assert.deepEqual(cells('Z1', 'AA1'), ['Z1', 'AA1']); assert.equal(cells('A1', 'A99999').length, 1000); });
 
 /* ---------- on the pretend desk: the real fast lane, the real gate ---------- */
-type Desk = { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> };
+type Desk = { d: FakeDesk; /** the owner's setting for fewer questions */ few(on: boolean): void; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> };
 async function on(yes: Parameters<typeof autoAnswer>[1], set: (d: FakeDesk) => void, f: (r: Desk) => Promise<void>): Promise<void> {
   const d = new FakeDesk(); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
-    await f({ d, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
+    await f({ d, few: (on) => { app.core.settings.ownerPatch({ asks: { few: on } }); }, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
   } finally { asks.off(); await app.close(); }
 }
 /** A window with a menu bar: a press on "View" shows its entries, a press on an entry closes them. */
@@ -78,7 +78,7 @@ test('a menu opens at once, and what stands in it asks first; a no presses nothi
 test('a tick box is pressed only when it stands the other way, and is read back', async () => {
   const box = (state: string, stuck = false) => (d: FakeDesk): void => { const b = d.btn('Word Wrap', () => { if (!stuck) b.state = b.state === 'on' ? 'off' : 'on'; d.effects.push('pressed'); }, 'checkbox'); b.state = state; d.win('notepad.exe', 'Preferences', [b]); };
   await on(true, box('off'), async (r) => { const a = await r.say('tick Word Wrap'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['pressed']); assert.match((await r.say('tick Word Wrap')).say, /already/); assert.deepEqual(r.d.effects, ['pressed']); assert.ok((await r.say('untick Word Wrap')).ok); assert.equal(r.d.effects.length, 2); });
-  await on(true, box('off', true), async (r) => { const a = await r.say('tick Word Wrap'); assert.ok(!a.ok); assert.match(a.say, /did not change/); }); await on(false, box('off'), async (r) => { assert.ok(!(await r.say('tick Word Wrap')).ok); assert.deepEqual(r.d.effects, []); });
+  await on(true, box('off', true), async (r) => { const a = await r.say('tick Word Wrap'); assert.ok(!a.ok); assert.match(a.say, /did not change/); }); await on(false, box('off'), async (r) => { r.few(false); assert.ok(!(await r.say('tick Word Wrap')).ok); assert.deepEqual(r.d.effects, []); r.few(true); assert.ok((await r.say('tick Word Wrap')).ok, 'the owner chose fewer questions'); assert.deepEqual(r.d.effects, ['pressed']); });
 });
 test('two things with the same name are never guessed between', () => on(true, (d) => d.win('notepad.exe', 'Preferences', [d.btn('Wrap', undefined, 'checkbox'), d.btn('Wrap', undefined, 'checkbox')]), async (r) => { const a = await r.say('tick Wrap'); assert.ok(!a.ok); assert.match(a.say, /more than one/); assert.deepEqual(r.d.effects, []); }));
 test('a drag moves something, so it asks; what still stands there afterwards is not called done', async () => {
