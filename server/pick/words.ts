@@ -32,8 +32,20 @@ export function byWords(said: string): string | undefined { const w = clean(said
 const AROUND = new Set(say('click press tap select choose hit push dabao daba dabana do karo kar click on the a an that this which where who me show to of for in is it i my at one ones thing thingy button link tab icon menu option box field arrow wala wali wale pe par ko ka ki ke se wo woh jo please zara na blue red green yellow grey gray black white orange little big small up go with and khol kholo kholna dikhao dikha page here yaha yahan'));
 /** Everyday Hindi words for what stands on buttons in English. */
 const HINDI: Record<string, string> = { naya: 'new', nayi: 'new', agla: 'next', agli: 'next', agle: 'next', pichla: 'previous', pichli: 'previous', pichle: 'previous', wapas: 'back', photo: 'picture', tasveer: 'picture', madad: 'help', khojo: 'search', dhundo: 'search', awaaz: 'sound', gaana: 'song', naam: 'name', bhasha: 'language', hatao: 'remove', bhejo: 'send', bhejne: 'send', band: 'close' };
+/** What people call the usual pictures on buttons, and the words such a button carries. Only general ones, not of one site. */
+const PICTURES: [said: RegExp, name: RegExp][] = [
+  [/\b(gear|cog|cogwheel)\b/, /\b(settings|options|preferences)\b/], [/\b(mic|microphone|bolne)\b/, /\b(voice|microphone|dictate)\b/], [/\bfunnel\b/, /\bfilters?\b/], [/\b(magnifier|magnifying|lens)\b/, /^search\b/], [/\b(hamburger|three lines|teen line)\b/, /\b(menu|guide|navigation)\b/],
+  [/\b(nine|9) dots\b/, /\bapps\b/], [/\b(three|3|teen) dots\b/, /\b(more( actions| options)?|action menu|menu)\b/], [/\b(thumbs? up|angutha upar|anguthe upar)\b/, /^i?\s?like\b/], [/\b(thumbs? down|angutha neeche|anguthe neeche)\b/, /^dislike\b/], [/\bbell\b/, /\b(notifications?|alerts?)\b/],
+  [/\bheart\b/, /^(like|love|unlike|favou?rites?)$/], [/\b(pencil|pen)\b/, /\b(edit|draw|rename)\b/], [/\b(house|ghar)\b/, /^home\b/], [/\b(c c|cc|captions?|subtitles?)\b/, /\b(subtitles|captions?)\b/], [/\bfloppy\b/, /^save\b/], [/\bprinter\b/, /^print\b/], [/\b(paper ?clip|clip)\b/, /\battach\w*/],
+  [/\bplus\b/, /^(zoom in|plus|new|add|create)\b/], [/\bminus\b/, /^(zoom out|minus)\b/], [/\b(car|gaadi)\b/, /^driv(e|ing)\b/], [/\b(bike|bicycle|cycle)\b/, /^cycling\b|^bicycling\b/], [/\b(on foot|paidal|walk)\b/, /^walk(ing)?\b/], [/\b(plane|flight)\b/, /^flights?\b/], [/\b(bus|train)\b/, /^(public )?transi?t\b/],
+  [/\b(moon|dark|night)\b/, /^dark\b/], [/\b(sun|bright|day)\b/, /^light\b/],
+];
+/** The one button whose picture was named, or nothing. The rest of the sentence must be small words, so "the picture of my car" is not the car button. */
+function byPicture(t: string, names: string[]): number | undefined {
+  for (const [said, name] of PICTURES) { const rest = t.replace(said, ' '); if (rest === t || rest.split(' ').filter((x) => x && !AROUND.has(x) && !/^(icon|picture|sign|symbol|map|mode|look|at|top|bottom|left|right|upar|neeche)$/.test(x)).length) continue; const fit = names.flatMap((n, i) => (name.test(clean(n)) ? [i] : [])); if (fit.length === 1) return fit[0]; } return undefined;
+}
 /** The one control whose name holds every word that says something, each heard nearly right. Two such controls, or no word that says something: nothing. Where in the list; `many` when more than one fits. */
 export function buttonByWords(said: string, names: string[]): number | 'many' | undefined {
   const w = clean(said).split(' ').filter((x) => !AROUND.has(x)).map((x) => HINDI[x] ?? x); if (!w.length || w.length > 6 || w.join('').length < 3) return undefined;
-  const fit = names.flatMap((n, i) => { const p = clean(n).split(/[^\p{L}\p{N}]+/u).filter(Boolean); return w.every((x) => p.some((y) => x === y || (Math.min(x.length, y.length) >= 4 && (sim(x, y) >= 0.75 || (x.length >= 5 && y.startsWith(x)))))) ? [i] : []; }); return fit.length === 1 ? fit[0] : fit.length ? 'many' : undefined;
+  const fit = names.flatMap((n, i) => { const p = clean(n).split(/[^\p{L}\p{N}]+/u).filter(Boolean); return w.every((x) => p.some((y) => x === y || (Math.min(x.length, y.length) >= 4 && (sim(x, y) >= 0.75 || (x.length >= 5 && y.startsWith(x)))))) ? [i] : []; }); return fit.length === 1 ? fit[0] : fit.length ? 'many' : byPicture(clean(said), names);
 }

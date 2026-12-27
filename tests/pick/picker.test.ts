@@ -45,6 +45,7 @@ test('a model that is too slow three times is left alone for a while', async () 
 test('words alone pick without any model, and one unknown word is enough to leave it', async () => {
   assert.equal(byWords('awaaz thodi si tez kar'), 'vol.up'); assert.equal(byWords('page ko thoda upar kar'), 'scroll.up'); assert.equal(byWords('awaaz of the lawyer up'), undefined); assert.equal(byWords(''), undefined); assert.equal(byWords('please'), undefined);
   assert.equal(buttonByWords('download wala button dabao', ['Share', 'Download']), 1); assert.equal(buttonByWords('press the address button', ['Check address', 'Use this address']), 'many'); assert.equal(buttonByWords('press the button', ['Next page']), undefined);
+  assert.equal(buttonByWords('press the gear icon', ['Search', 'Settings']), 1); assert.equal(buttonByWords('press the picture of my car', ['Driving', 'Walking']), undefined); assert.equal(buttonByWords('press the plus', ['Zoom in', 'New']), undefined, 'two could be meant');
   await live('words', sure('sound louder'), async (r, asked) => { r.d.volume = 40; const x = await r.say('awaaz thodi si tez kar'); assert.ok(x.ok && r.d.volume > 40); assert.equal(asked.length, 0); assert.equal((await r.say('i can barely hear this')).handled, false); assert.equal(asked.length, 0); });
 });
 test('a button no rule finds: the pick is pressed through the same question as a step of a model', async () => {
