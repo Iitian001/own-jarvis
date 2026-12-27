@@ -1,0 +1,16 @@
+/** Pages on a slow line: Jarvis waits for the page itself, says that it waits, and never says "done" before it is. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { youtube, type Clip } from '../screen/practice.ts';
+import { run, type Rig } from '../screen/web-rig.ts';
+
+const CLIPS: Clip[] = [{ title: 'Kesariya', id: 'realreal001' }, { title: 'Kesariya cover', id: 'realreal002' }], watched = (r: Rig): string[] => r.d.log.filter((l) => /^watch/.test(l));
+/** Every new address stays an empty page with its bare address as the name for `ms`; then the page is there. */
+const slow = (r: Rig, ms: number, name = 'kesariya - YouTube', page = youtube(r.d, CLIPS, () => r.b.tab)): void => { r.c.pageWaitMs = 15_000; r.b.sites = (u) => { const at = Date.now() + ms; setTimeout(() => { const t = r.b.tabs.find((x) => x.url === u && x.name !== name); if (t) t.name = name; }, ms).unref(); return { name: u.replace(/^https:\/\//, ''), draw: (put) => { if (Date.now() >= at) page(put); } }; }; };
+const timed = async (r: Rig, text: string) => { const t = Date.now(), notes: string[] = [], off = r.ctx.bus.on('notice', (e) => { notes.push(e.text); }); try { const x = await r.say(text); return { x, ms: Date.now() - t, notes }; } finally { off(); } };
+
+test('play: the results come after 10 seconds, and then the first video starts', () => run(async (r) => { slow(r, 10_000); const { x, ms } = await timed(r, 'play kesariya on youtube'); assert.ok(x.ok, JSON.stringify(x)); assert.deepEqual(watched(r), ['watch realreal001']); assert.ok(ms < 13_000, `${ms}`); assert.ok(!r.d.log.includes('wheel'), 'an empty page is not scrolled'); }));
+test('play: the results never come: no video is claimed, and the sentence says that the page did not load', () => run(async (r) => { slow(r, 1e6); const { x, ms } = await timed(r, 'play kesariya on youtube'); assert.ok(!x.ok); assert.match(x.say ?? '', /did not load|has not loaded/); assert.match(x.say ?? '', /internet/); assert.ok(ms < 30_000, `${ms}`); assert.deepEqual(watched(r), []); }));
+test('play: the browser shows its own error page: said soon, with the reason', () => run(async (r) => { r.c.pageWaitMs = 15_000; r.b.sites = () => ({ name: 'www.youtube.com', draw: (put) => { put('h', 'heading', 'No internet', [200, 100, 300, 40]); put('t', 'text', 'ERR_INTERNET_DISCONNECTED', [200, 300, 300, 20]); } }); const { x, ms } = await timed(r, 'play kesariya on youtube'); assert.ok(!x.ok); assert.match(x.say ?? '', /this laptop has no internet right now/); assert.ok(ms < 4000, `${ms}`); }));
+test('search: the page comes after 12 seconds and is waited for', () => run(async (r) => { slow(r, 12_000, 'best biryani - Google Search', (put) => { put('a', 'link', 'Ten best places for biryani', [50, 100, 400, 30]); put('b', 'link', 'Biryani recipe', [50, 200, 400, 30]); }); const { x, ms } = await timed(r, 'google best biryani'); assert.ok(x.ok, JSON.stringify(x)); assert.doesNotMatch(x.say ?? '', /did not load|cannot see/); assert.ok(ms < 15_000, `${ms}`); }));
+test('open a site that never loads: not claimed as done', () => run(async (r) => { slow(r, 1e6); const { x, ms } = await timed(r, 'open youtube'); console.log(ms, x.say); assert.ok(ms < 30_000, `${ms}`); assert.match(x.say ?? '', /did not load|cannot see yet that the page has loaded|has not loaded/); }));

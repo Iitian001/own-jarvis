@@ -1,12 +1,13 @@
 // Jarvis as a Windows program with its own window. Plain Node, no packages.
 //   npm run app            sets it up (also after an update), makes the Start menu entry and opens it
 //   npm run app:remove     closes it and takes all of that away again; chats and settings stay
-//   npm run update         closes it, gets the newest Jarvis, installs the packages and opens it again
+//   npm run update         gets the newest Jarvis and its packages, then closes it for a moment and opens the new one. Without internet nothing changes (packages.mjs)
 // The program is copied out of the download, so "git pull" can replace the file in native/bin while Jarvis runs.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { complete, lacking, renew, tidy } from './packages.mjs';
 import { again, dataFolder, newest, sha } from './versions.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), from = path.join(root, 'native', 'bin'), to = path.join(dataFolder(), 'app'), exe = path.join(to, 'jarvis.exe'), FILES = ['jarvis.exe', 'WebView2Loader.dll'];
@@ -23,17 +24,18 @@ const show = () => { const p = spawn(exe, [], { detached: true, stdio: 'ignore',
 /** A Jarvis from "npm start -- --browser", or from before the program existed, in some terminal. It does not belong to the program and is not ended by it. */
 async function inTerminal() { try { const { port } = JSON.parse(fs.readFileSync(path.join(dataFolder(), 'run.json'), 'utf8')); return (await fetch(`http://127.0.0.1:${port}/`, { method: 'HEAD', signal: AbortSignal.timeout(2000) })).ok; } catch { return false; } }
 
+const NOT_ALL = (why) => `${why}\nSo Jarvis may not work completely. Run "npm run app" again when the internet is better: it goes on where it stopped.`;
 /** Puts the program in its place and opens it. Always with the code that is in the download now. */
-export async function install() {
-  check(); quit(); fs.mkdirSync(to, { recursive: true, mode: 0o700 }); if (!same()) for (const f of FILES) again(() => fs.copyFileSync(path.join(from, f), path.join(to, f)));
+export async function install({ get = true } = {}) {
+  check(); const lost = get ? await complete(root, { close: quit }) : lacking(root) && 'Some packages are missing.'; if (lost) console.error(NOT_ALL(lost)); quit(); fs.mkdirSync(to, { recursive: true, mode: 0o700 }); if (!same()) for (const f of FILES) again(() => fs.copyFileSync(path.join(from, f), path.join(to, f)));
   fs.writeFileSync(path.join(to, 'app.json'), note()); if (call('--setup') !== 0) console.log('The Start menu entry could not be made. Everything else works.'); const first = !fs.existsSync(path.join(to, 'settings.json')), old = await inTerminal(); await show();
   console.log(`Jarvis is open in its own window. You also find it in the Start menu, next to the clock (maybe behind the small arrow), and with Ctrl+Alt+J.${first ? '\nIt starts by itself when you sign in to Windows. Right-click its icon next to the clock to turn that off.\nWhile the laptop sleeps, nothing runs.' : ''}${old ? '\nAnother Jarvis still runs in a terminal, and the window shows that one. Press Ctrl+C there: then the program takes over by itself.' : ''}`); return 0;
 }
 /** "npm start": opens the window. Sets the program up when it is not there yet, or when the download is newer than what runs. */
-export async function open() {
+export async function open(o = {}) {
   const written = (f) => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0, ready = same() && fs.existsSync(path.join(to, 'app.json')) && fs.readFileSync(path.join(to, 'app.json'), 'utf8') === note();
   const since = written(path.join(dataFolder(), 'run.json')), old = since && Math.max(...['server', 'shared', 'scripts', 'package-lock.json'].map((d) => newest(path.join(root, d)))) > since;
-  if (!ready || old) return install(); await show(); console.log('Jarvis is open in its own window.'); return 0;
+  if (!ready || old || (o.get !== false && lacking(root))) return install(o); await show(); console.log('Jarvis is open in its own window.'); return 0;
 }
 export function remove() {
   if (!fs.existsSync(exe) && !fs.existsSync(to)) { console.log('The Jarvis program is not set up.'); return 0; }
@@ -42,11 +44,10 @@ export function remove() {
   } again(() => fs.rmSync(to, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }), 6);
   console.log(`Removed: the program, its window data, the Start menu entry and "start with Windows".\nYour chats, memory and settings are still in ${dataFolder()}. "npm run app" sets the program up again.`); return 0;
 }
-async function update() { // closed first: Windows cannot replace packages that are in use
-  /* no keyboard for the commands: OneDrive marks folders read-only, and then git asks 'Should I try again? (y/n)' and waits for ever, with Jarvis closed */ const go = (cmd) => { console.log(`> ${cmd}`); return spawnSync(cmd, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'], shell: true }).status === 0; }; quit(); if (await inTerminal()) throw new Plain('Jarvis still runs in a terminal. Press Ctrl+C there first, then run this again.');
-  // An older "npm install" can have rewritten this one file, and then git refuses to pull. It is made by the computer, never by the owner.
-  go('git checkout -- package-lock.json'); const ok = go('git pull --ff-only') && go('npm install --no-audit --no-fund'); if (!ok) console.error('The update did not work completely. The message above says why. I open Jarvis as it is now.');
-  const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { cwd: root, stdio: 'inherit' }).status ?? 1; return ok ? r : 1; // the new version of this file
+async function update() { // everything is fetched while Jarvis still runs. It is closed only for the moment in which the files change places: Windows cannot replace packages that are in use
+  const { changed, no } = await renew(root, { close: async () => { quit(); if (await inTerminal()) throw new Plain('Jarvis still runs in a terminal. Press Ctrl+C there first, then run this again: nothing has to be fetched a second time.'); } });
+  if (no) { console.error(`\n${no}\nNothing was changed: you still have the Jarvis from before, and I open it now. Run "npm run update" again later: it goes on where it stopped.`); await open({ get: false }); return 1; }
+  if (!changed) return open(); const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { cwd: root, stdio: 'inherit' }).status ?? 1; tidy(root); return r; // the new version of this file
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

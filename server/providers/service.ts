@@ -100,6 +100,16 @@ export class Providers {
   remove(id: string): boolean { if (id === PLAN) throw new Error('Sign out of ChatGPT instead, or switch it off.'); this.forget(id, true); this.c.secrets.delete(`provider:${id}`); const ok = this.c.db.prepare('delete from providers where id=?').run(id).changes === 1; if (ok) this.c.audit.add('owner', 'provider removed', { id }); this.changed(); return ok; }
   private forget(id: string, close = false): void { this.limits.get(id)?.probe?.end(); this.limits.delete(id); if (close) { this.origins.get(id)?.close(); this.origins.delete(id); } for (const k of [...this.quirks.keys(), ...this.cool.keys()]) if (k === id || k.startsWith(id + '/')) { this.quirks.delete(k); this.cool.delete(k); } }
   forgive(): void { this.forget(PLAN); }
+  /** Signed in, but the list of models never arrived: then there is nobody to ask, and that is not the same as "not signed in". */
+  private listless(): boolean { return this.rows().some((r) => r.id === PLAN && !!r.enabled && !Object.keys(JSON.parse(r.models) as object).length) && this.signedIn(); }
+  /** Who answers. Gets the list of models first when it is still missing. */
+  async chainFor(role: Role, signal: AbortSignal): Promise<Route[]> {
+    const now = this.chain(role); if (now.length || !this.listless()) return now;
+    try { await this.models(PLAN, AbortSignal.any([signal, AbortSignal.timeout(15_000)])); this.changed(); } catch (e) { this.nolist = toBrainError(e, { id: PLAN, label: 'ChatGPT plan', plan: true }, this.redact, signal.aborted); } return this.chain(role);
+  }
+  private nolist?: BrainError;
+  /** Why nobody can answer. */
+  nobody(): BrainError { return this.listless() ? { kind: 'network', message: `You are signed in with ChatGPT, but its list of models did not arrive. ${this.nolist?.message ?? 'Check the internet connection.'}`, providerId: PLAN } : { kind: 'signed-out', message: 'No model is connected yet. Sign in with ChatGPT in Settings, or add another provider there.', providerId: '' }; }
   /** After signing in: forget old trouble and read which models this account has. */
   async planReady(): Promise<void> { this.forgive(); this.changed(); if (!this.signedIn()) return; try { await this.models(PLAN); } catch (e) { this.c.log.warn('model list', toBrainError(e, { id: PLAN, label: 'ChatGPT plan', plan: true }, this.redact).message); } this.changed(); }
 
@@ -111,7 +121,7 @@ export class Providers {
       if (plan) { try { return { authorization: `Bearer ${await this.c.services.get('auth').accessToken(signal, force)}` }; } catch (e) { signal.throwIfAborted(); const x = e as { again?: boolean; message: string }; throw new BrainFailure({ kind: x.again ? 'signed-out' : 'network', message: x.message, providerId: id }); } }
       const key = this.key(r); if (r.kind === 'anthropic') return { 'anthropic-version': '2023-06-01', ...(key ? { 'x-api-key': key } : {}) }; return key ? { authorization: `Bearer ${key}` } : {};
     };
-    return { kind: WIRE[r.kind], plan, origin, headers, idleMs: this.o.idleMs ?? (x.net === 'loopback' || x.net === 'lan' ? 600_000 : 120_000) };
+    return { kind: WIRE[r.kind], plan, origin, headers, ...(plan ? { firstMs: this.o.idleMs ?? 25_000 /* a started answer is told at once, also when the model thinks long */ } : {}), idleMs: this.o.idleMs ?? (x.net === 'loopback' || x.net === 'lan' ? 600_000 : 120_000) };
   }
   async models(id: string, signal: AbortSignal = AbortSignal.timeout(15_000)): Promise<ModelInfo[]> {
     const r = this.row(id), w = this.wire(id); const get = async (p: string) => { let res = await w.origin.request(p, { headers: await w.headers(false, signal), signal }); if (res.status === 401 && w.plan) { res.body.resume(); res = await w.origin.request(p, { headers: await w.headers(true, signal), signal }); } const t = await res.text(8_000_000); if (res.status !== 200 || !/^\s*[[{]/.test(t)) throw fromBody(res.status, t, res.headers['retry-after']); return JSON.parse(t) as unknown; };
@@ -157,6 +167,8 @@ export class Providers {
   /** Lowest reasoning effort this live model accepts. Spoken turns use this. Without a model there is nothing to ask; the turn then says that none is connected. */
   spokenEffort(x: Route | undefined): Effort { return lowestEffort(x?.efforts, x && this.quirks.get(x.by)); }
   error(e: unknown, x: Route, aborted = false): BrainError { return toBrainError(e, { id: x.provider, label: x.label, plan: x.plan }, this.redact, aborted); }
+  /** It said nothing at all a few seconds ago, so for this wish it was already waited for. */
+  silent(x: Route): boolean { const c = this.cool.get(x.provider); return !!c?.error.silent && c.until - this.now() > 25_000; }
   failed(x: Route, e: BrainError): void {
     if (['aborted', 'bad-request', 'context-too-long', 'unsupported', 'unknown', 'budget'].includes(e.kind)) return;
     if (used(e.kind)) {

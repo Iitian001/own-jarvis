@@ -61,3 +61,11 @@ test('a scout that looks on the laptop never uses the second provider, and nor d
     const id = await x.run(), m = await ended(() => x.sw.get(id)); assert.equal(m.state, 'done', m.error); assert.ok(x.other.requests.length > 0, 'a web scout was there'); assert.ok(x.other.requests.every((r) => roleOf(r) === 'scout')); assert.ok(!/8,000|budget/i.test(JSON.stringify(x.other.requests.map((r) => r.body.messages))));
   } finally { await x.end(); }
 });
+
+test('the internet goes away in the middle: the mission waits instead of failing, and what is done is not done again', async () => {
+  const x = await start(); try {
+    let gone = false; x.plan.script(story((r, role) => (gone || (role === 'scout' && /gamma/.test(r.text) && r.toolOutputs.length && x.w.pages.length === 3) ? ((gone = true), { error: { status: 502, message: 'Bad gateway' } }) : undefined)));
+    const id = await x.run(), m = await ended(() => x.sw.get(id)); assert.equal(m.state, 'needs-owner', m.error); assert.match(m.error!, /could not be reached.*goes on where it stopped when you press Continue/);
+    gone = false; x.plan.script(story()); x.sw.resume(id); const f = await ended(() => x.sw.get(id)); assert.equal(f.state, 'done', f.error); assert.match(f.answer!, /3 confirmed, 0 not/);
+  } finally { await x.end(); }
+});
