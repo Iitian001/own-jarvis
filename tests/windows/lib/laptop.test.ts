@@ -161,12 +161,12 @@ test('after a pause the steps that are left are sent again, and never a step twi
 });
 
 /** A small script of its own that breaks or is stopped in the middle, as a script in tests/windows could. */
-async function broken(how: 'throw' | 'reject' | 'ctrl-c' | 'slow' | 'hang' | 'exit'): Promise<{ code: number | null; out: string }> {
+async function broken(how: 'throw' | 'reject' | 'ctrl-c' | 'slow' | 'hang' | 'exit' | 'late' | 'late-ctrl-c'): Promise<{ code: number | null; out: string }> {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-last-')), f = path.join(d, 'broken.mts'), lib = pathToFileURL(path.join(import.meta.dirname, 'laptop.ts')).href;
-  fs.writeFileSync(f, `import { lastWords, Tally } from ${JSON.stringify(lib)};\nconst t = new Tally('broken.ts'); t.add('first', 'ok'); t.left.push('Notepad is still open: close it yourself.');\nlastWords(t, async () => { await new Promise((r) => setTimeout(r, ${how === 'slow' ? 60_000 : 40})); console.log('TIDY'); throw new Error('tidying broke too'); }, ${how === 'slow' ? 300 : 8000});\nconst how = process.argv[2];\nif (how === 'throw' || how === 'slow') setTimeout(() => { throw new Error('The database connection is not open'); }, 10); else if (how === 'reject') void Promise.reject(new Error('The database connection is not open')); else console.log('READY');\nif (how === 'exit') process.exit(3); if (how === 'hang') await new Promise(() => {}); /* nothing will ever answer */\nsetInterval(() => {}, 1000);\n`);
+  fs.writeFileSync(f, `import { lastWords, Tally } from ${JSON.stringify(lib)};\nconst t = new Tally('broken.ts'); t.add('first', 'ok'); t.left.push('Notepad is still open: close it yourself.');\nlastWords(t, async () => { await new Promise((r) => setTimeout(r, ${how === 'slow' ? 60_000 : 40})); console.log('TIDY'); throw new Error('tidying broke too'); }, ${how === 'slow' ? 300 : 8000});\nconst how = process.argv[2];\nif (how.startsWith('late')) t.print(); /* the script was at its end and only had to close */\nif (how === 'throw' || how === 'slow' || how === 'late') setTimeout(() => { throw new Error('The database connection is not open'); }, 10); else if (how === 'reject') void Promise.reject(new Error('The database connection is not open')); else console.log('READY');\nif (how === 'exit') process.exit(3); if (how === 'hang') await new Promise(() => {}); /* nothing will ever answer */\nsetInterval(() => {}, 1000);\n`);
   try {
     return await new Promise((done, fail) => { const c = spawn(process.execPath, ['--import', 'tsx', f, how], { cwd: path.join(import.meta.dirname, '../../..'), stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; const t = setTimeout(() => { c.kill('SIGKILL'); fail(new Error(`the small script did not end: ${out}`)); }, 30_000);
-      c.stdout.on('data', (b: Buffer) => { out += String(b); if (how === 'ctrl-c' && /READY/.test(out) && !/SENT/.test(out)) { out += 'SENT'; c.kill('SIGINT'); } }); c.stderr.on('data', (b: Buffer) => { out += String(b); }); c.on('error', fail); c.on('exit', (code) => { clearTimeout(t); done({ code, out }); }); });
+      c.stdout.on('data', (b: Buffer) => { out += String(b); if (how.endsWith('ctrl-c') && /READY/.test(out) && !/SENT/.test(out)) { out += 'SENT'; c.kill('SIGINT'); } }); c.stderr.on('data', (b: Buffer) => { out += String(b); }); c.on('error', fail); c.on('exit', (code) => { clearTimeout(t); done({ code, out }); }); });
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 }
 test('a script that breaks in the middle still tidies up and prints its lines', async () => {
@@ -175,6 +175,10 @@ test('a script that breaks in the middle still tidies up and prints its lines', 
 test('Ctrl+C: the same tidying and the same lines, and a tidying that hangs does not hold them back', async () => {
   const c = await broken('ctrl-c'); assert.equal(c.code, 130, c.out); assert.match(c.out, /TIDY[\s\S]*1 ok, 0 failed, 0 skipped\n[\s\S]*note: stopped with Ctrl\+C before its end/, c.out);
   const s = await broken('slow'); assert.equal(s.code, 1, s.out); assert.ok(!s.out.includes('TIDY')); assert.match(s.out, /1 ok, 1 failed/);
+});
+test('a script that breaks after its lines were printed says so and prints them again; Ctrl+C then prints nothing twice', async () => {
+  const l = await broken('late'); assert.equal(l.code, 1, l.out); assert.equal(l.out.split('for docs/PLAN.md').length, 3, l.out); assert.match(l.out, /1 ok, 0 failed, 0 skipped[\s\S]*TIDY[\s\S]*1 ok, 1 failed, 0 skipped\nfailed: the script itself: it broke outside a check: The database connection is not open[\s\S]*note: the script broke after it had printed its lines, while it was closing: these lines replace the ones above/, l.out);
+  const c = await broken('late-ctrl-c'); assert.equal(c.code, 130, c.out); assert.match(c.out, /TIDY/); assert.equal(c.out.split('for docs/PLAN.md').length, 2, c.out); assert.ok(!c.out.includes('stopped with Ctrl+C'), c.out);
 });
 test('a script that ends some other way before its last line leaves its lines too', async () => {
   const h = await broken('hang'); assert.equal(h.code, 13, h.out); assert.match(h.out, /1 ok, 0 failed, 0 skipped\n[\s\S]*note: the script ended before its last line \(exit code 13\)/, h.out); assert.equal(h.out.split('for docs/PLAN.md').length, 2);
