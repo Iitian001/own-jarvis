@@ -13,7 +13,7 @@ export type Dir = 'left' | 'right' | 'up' | 'down';
 export type Part = { into: Spot; text: string };
 /** sure: these words can only mean the page. Without it the sentence counts only when the page really has such a thing. */
 export type PageAct = { do: 'page'; sure?: true } & (
-  | { act: 'click'; what: Spot; how?: 'double' | 'right' } | { act: 'fill'; into: Spot; text: string } | { act: 'form'; parts: Part[]; /** all that was said after "fill the form": what else the page asks for is looked up there */ rest?: string } | { /** "change the city to Jaipur and the guests to 2" */ act: 'fix'; pairs: { name: string; text: string }[]; ticks?: { name: string; on: boolean }[] } | { act: 'choose'; option: Spot; from?: Spot } | { act: 'tick'; what: Spot; on: boolean }
+  | { act: 'click'; what: Spot; how?: 'double' | 'right' } | { act: 'fill'; into: Spot; text: string } | { act: 'form'; parts: Part[]; /** formRest(), put in by the hand */ rest?: string } | { /** "change the city to Jaipur and the guests to 2" */ act: 'fix'; pairs: { name: string; text: string }[]; ticks?: { name: string; on: boolean }[] } | { act: 'choose'; option: Spot; from?: Spot } | { act: 'tick'; what: Spot; on: boolean }
   | { act: 'slide'; what: Spot; to?: number; percent?: number; by?: number } | { act: 'drag'; what: Spot; to?: Spot; dir?: Dir; far?: number } | { act: 'scroll'; in: Spot; dy: number }
   | { /** this video of a site that is not YouTube */ act: 'play'; what: Spot } | { act: 'copy'; what: Spot } | { act: 'paste'; into?: Spot } | { act: 'popup' } | { act: 'save'; what: Spot; as?: string } | { act: 'find'; text: string });
 
@@ -61,12 +61,14 @@ export function formParts(raw: string): Part[] {
 }
 const field = (s: string): string => s.replace(/^(?:my|your|the) /, '').replace(/^naam$/, 'name').replace(/^e-?mail(?: ?(?:address|id))?$/, 'email').replace(/ (?:number|no)$/, '');
 const VALUE = '(.+?)', KO = '(?:karo|kar do|kardo|rakho|rakh do|set karo|set kar do|badal do)';
+/** "A ko B pe drag karo", "chrome ko band karo": the word before "karo" is what is to be done, and no value for a field. */
+const DOING = /\b(?:drag|drop|tick|untick|check|uncheck|select|choose|click|tap|press|copy|cut|paste|sort|scroll|open|close|band|chalu|play|pause|mute|unmute|download|upload|save|delete|remove|clear|search|find|send|share|rename|move|print|zoom|refresh|reload|maximi[sz]e|minimi[sz]e|bada|chhota|full ?screen|install|swap|read|translate|call|message|mail|start|stop|on|off|side|upar|neeche|niche|left|right|aage|peeche|remind|karna|yaad|baye|baen|dahine|daye|pe|par|me|mein|tak)$/i;
 /** Several corrections in one sentence: "change the city to Jaipur and the guests to 2", "budget ko 80 karo aur breakfast ka tick hata do". One alone is only taken in the Hindi way; the English one has its own rule. */
 function fixes(raw: string): { act: 'fix'; pairs: { name: string; text: string }[]; ticks?: { name: string; on: boolean }[] } | undefined {
   const pairs: { name: string; text: string }[] = [], ticks: { name: string; on: boolean }[] = [], en = /^(?:(?:please|now) )?(?:change|set|correct|fix|make|put) /i.exec(raw), parts = raw.replace(/[.!?]+$/, '').split(/\s*[,;]\s*(?:(?:and|aur|then|phir)\s+)?|\s+(?:and|aur|then|phir)\s+/i); if (parts.length > 6 || raw.length > 260) return undefined;
   for (const [i, p] of parts.entries()) {
     const w = p.trim(), a = en && new RegExp(`^(?:(?:change|set|correct|fix|make|put) )?(?:the |my )?${VALUE} (?:to|into|as) (.+)$`, 'i').exec(w), h = new RegExp(`^(?:the )?${VALUE} (?:ko |= ?)(.+?) ${KO}$`, 'i').exec(w), off = /^(.+?) (?:ka|se|pe se|par se) tick (?:hatao|hata do)$/i.exec(w) ?? /^(?:untick|uncheck) (?:the )?(.+)$/i.exec(w), on = new RegExp(`^(.+?) (?:pe|par|ko) tick (?:karo|kar do|lagao|laga do)$`, 'i').exec(w) ?? /^tick (?:the )?(.+)$/i.exec(w), text = new RegExp(`^(.+?) (?:me|mein) (?:likho|likh do) (.+)$|^(.+?) (?:me|mein) (.+?) (?:likho|likh do)$`, 'i').exec(w);
-    if (off || on) ticks.push({ name: (off ?? on)![1]!, on: !off }); else if (h) pairs.push({ name: h[1]!, text: h[2]! }); else if (text) { const name = (text[1] ?? text[3])!, from = raw.indexOf(w), rest = text[2] ? raw.slice(from + w.length - text[2].length).replace(/[.!?]+$/, '') : text[4]!; pairs.push({ name, text: rest }); if (text[2]) return done(i + 1); } else if (a) pairs.push({ name: a[1]!, text: a[2]! }); else return undefined;
+    if (off || on) ticks.push({ name: (off ?? on)![1]!, on: !off }); else if (h) { if (DOING.test(h[2]!)) return undefined; pairs.push({ name: h[1]!, text: h[2]! }); } else if (text) { const name = (text[1] ?? text[3])!, from = raw.indexOf(w), rest = text[2] ? raw.slice(from + w.length - text[2].length).replace(/[.!?]+$/, '') : text[4]!; pairs.push({ name, text: rest }); if (text[2]) return done(i + 1); } else if (a) pairs.push({ name: a[1]!, text: a[2]! }); else return undefined;
   }
   return done(parts.length);
   function done(n: number): ReturnType<typeof fixes> { return n > 1 || (pairs.length === 1 && !en && !/ (?:me|mein) /i.test(raw)) ? { act: 'fix', pairs, ...(ticks.length ? { ticks } : {}) } : undefined; }
@@ -80,12 +82,14 @@ export function mailText(s: string): string {
   return /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/.test(r) ? r : s;
 }
 
+/** All that was said after "fill the form": what else the page asks for is looked up in it (page-hand.ts). */
+export const formRest = (said: string): string | undefined => (/^(?:.*?\b)?(?:fill|complete)(?: in| out| up)? (?:this |the |that |my )?(?:\w+ )?form\b(?: (?:with|as|like this))?[\s:,.-]*(.*)$/is.exec(said) ?? /^(?:.*?\b)?(?:form|फॉर्म) (?:bharo|bhar do|fill karo|fill kar do)\b[\s:,.-]*(.*)$/is.exec(said))?.[1]?.trim();
 export function pageWords(raw: string): PageAct | undefined {
   const said = raw.trim(), t = command(said); if (!t || t.length > 700 || said.includes('\n')) return undefined; let m!: RegExpExecArray; const R = (re: RegExp): boolean => { const k = re.exec(t); if (k) m = k; return !!k; };
   const own = (part: string): string => bare(asSaid(said, part, t.endsWith(part))), S = (s: string): Spot | undefined => (JOIN.test(s) ? undefined : spot(s));
-  const form = /^(?:.*?\b)?(?:fill|complete)(?: in| out| up)? (?:this |the |that |my )?(?:\w+ )?form\b(?: (?:with|as|like this))?[\s:,.-]*(.*)$/is.exec(said) ?? /^(?:.*?\b)?(?:form|फॉर्म) (?:bharo|bhar do|fill karo|fill kar do)\b[\s:,.-]*(.*)$/is.exec(said);
-  if (form) { const parts = formParts(form[1]!.replace(/^name[ds]\b/i, 'name')); // the ear joins "form, name Sam" to "form named Sam"
-    const rest = form[1]!.trim(); return parts.length || /[,;]|\b(?:and|aur)\b/.test(rest) ? act({ act: 'form', parts, rest }) : undefined; }
+  const rest = formRest(said);
+  if (rest !== undefined) { const parts = formParts(rest.replace(/^name[ds]\b/i, 'name')); // the ear joins "form, name Sam" to "form named Sam"
+    return parts.length || /[,;]|\b(?:and|aur)\b/.test(rest) ? act({ act: 'form', parts }) : undefined; }
   { const l = fixes(said); if (l) return act(l, false); }
   if (new RegExp(`\\b${PUT}$`).test(t) && /\b(?:me|mein)\b/.test(t)) { const parts = formParts(said.replace(new RegExp(`[ ,]+${PUT}(?=[ ,.;]+(?:aur |phir |and )?(?:${ASKED})\\b)`, 'gi'), ',')); if (parts.length > 1) return act({ act: 'form', parts }); }
   if (t.length > 260) return undefined;

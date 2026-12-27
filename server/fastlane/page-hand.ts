@@ -5,7 +5,7 @@
 import type { Control, Look } from '../../shared/index.ts';
 import { BROWSERS, sleep, type Step } from '../screen/types.ts';
 import { cutForm, dayOf, slot as fieldOf, type Item } from './form-words.ts';
-import { answerWords, mailText, pageWords, type PageAct, type Part, type Spot } from './page-words.ts';
+import { answerWords, formRest, mailText, pageWords, type PageAct, type Part, type Spot } from './page-words.ts';
 import { labelOf, pictures, reading, resolve, rollTo, roleOf, stateOf, type Found, type Want } from './page-spots.ts';
 import { pick } from './text.ts';
 import { barOf } from './any-player.ts';
@@ -25,7 +25,7 @@ export class PageHand {
   /** Is this sentence about the page in front? Only when the page has what it names, or when the words can mean nothing else. */
   async wish(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }, look: () => Promise<Look | undefined>, other: boolean): Promise<PageAct | undefined> {
     const q = this.open?.conversation === o.conversationId && this.open.until > Date.now() ? this.open : undefined; this.open = undefined;
-    const more = q && !other ? answerWords(o.text) : undefined; this.stood = undefined; this.ear = o.source === 'voice'; let a = more ? ({ ...q!.act, [q!.slot]: { ...(q!.act as never as Record<string, Spot>)[q!.slot], ...more } } as PageAct) : pageWords(o.text);
+    const more = q && !other ? answerWords(o.text) : undefined; this.stood = undefined; this.ear = o.source === 'voice'; let a = more ? ({ ...q!.act, [q!.slot]: { ...(q!.act as never as Record<string, Spot>)[q!.slot], ...more } } as PageAct) : pageWords(o.text); if (a?.act === 'form') a = { ...a, rest: formRest(o.text) };
     if (!a || !CAN.has(a.act) || (other && !a.sure)) return undefined; if (o.source === 'voice') a = heard(a);
     const slot = NEEDS[a.act], s = slot ? (a as never as Record<string, Spot>)[slot]! : undefined, usual = a.act === 'form' || (a.act === 'fill' && USUAL.test(s!.name ?? ''));
     for (const end = Date.now() + (usual ? 900 : 0); ; ) {
@@ -86,13 +86,17 @@ export class PageHand {
   }
   /** Where a value stands on a slider only the slider knows: pressed once or twice to learn its scale, the last bit with the arrow keys. */
   private async slide(r: Reach, c: Control, to: { to: number } | { percent: number }): Promise<void> {
-    this.last = { ref: c.ref, name: c.name }; const [x, y, w, h] = c.box!, pad = Math.min(8, w / 10), at = (f: number): { x: number; y: number } => ({ x: Math.round(x + pad + (w - 2 * pad) * Math.min(1, Math.max(0, f))), y: Math.round(y + h / 2) }), value = async (): Promise<number> => { const v = Number((await r.look()).controls.find((k) => k.ref === c.ref)?.value); if (!Number.isFinite(v)) throw new Unsure('This slider does not tell its value, so I cannot set it.'); return v; };
-    const press = async (f: number): Promise<number> => { await r.step({ do: 'press', at: at(f) }).catch((e: unknown) => { if ((e as { code?: string }).code !== 'unchanged') throw e; }); return value(); };
-    if ('percent' in to) { await press(to.percent / 100); return; }
-    let a = { f: 0.5, v: await press(0.5) }, v = a.v; if (v === to.to) return; const f = Math.min(1, Math.max(0, a.v > 0 ? (0.5 * to.to) / a.v : 0.5)); v = await press(f); // most scales begin at 0
-    if (v !== to.to && v !== a.v && f !== a.f) { const g = f + ((to.to - v) * (a.f - f)) / (a.v - v); if (g >= -0.02 && g <= 1.02) v = await press(g); }
-    for (let n = 0; n < 12 && v !== to.to; n++) { await r.step({ do: 'keys', chord: v < to.to ? 'right' : 'left' }).catch((e: unknown) => { if ((e as { code?: string }).code !== 'unchanged') throw e; }); const now = await value(); if (now === v || (now - to.to) * (v - to.to) < 0) { v = now; break; } v = now; }
-    if (v !== to.to) throw new Unsure(`Not finished: the slider stands at ${v}.`);
+    this.last = { ref: c.ref, name: c.name }; const calm = (e: unknown): void => { if ((e as { code?: string }).code !== 'unchanged') throw e; };
+    const value = async (): Promise<number> => { const v = Number((await r.look()).controls.find((k) => k.ref === c.ref)?.value); if (!Number.isFinite(v)) throw new Unsure('This slider does not tell its value, so I cannot set it.'); return v; }, key = async (chord: string): Promise<number> => { await r.step({ do: 'keys', chord }).catch(calm); return value(); };
+    await r.step({ do: 'press', at: { ref: c.ref } }).catch(calm); let v = await value(); // its middle; from here only keys: a press at a bare point of the page is never known to be safe
+    let goal: number; if ('to' in to) goal = to.to; else { if (to.percent === 50) return; if (to.percent <= 0) { await key('home'); return; } const top = await key('end'); if (to.percent >= 100) return; const low = await key('home'); v = low; goal = low + ((top - low) * to.percent) / 100; }
+    const near = async (up: string, down: string, most: number): Promise<number> => { // goes there with one pair of keys, as near as its steps allow, and tells how wide such a step is
+      let wide = 0; for (let n = 0; n < most && v !== goal; ) {
+        const from = v, chord = v < goal ? up : down, many = wide ? Math.min(most - n, Math.max(1, Math.floor(Math.abs(goal - v) / wide))) : 1; for (let k = 1; k < many; k++) await r.step({ do: 'keys', chord }).catch(calm);
+        const now = await key(chord); n += many; if (now === from) return wide; wide = Math.abs(now - from) / many; v = now; if (Math.abs(goal - v) < wide || (v - goal) * (from - goal) < 0) return wide;
+      } return wide;
+    };
+    await near('pageup', 'pagedown', 12); const step = await near('right', 'left', 40); if (v !== goal && !('percent' in to && step && Math.abs(v - goal) < step)) throw new Unsure(`Not finished: the slider stands at ${v}.`);
   }
   /** Writes, ticks, chooses and moves one after the other what was found on one look. Texts go first, in one go. */
   private async fillIn(r: Reach, items: Item[], l: Look): Promise<void> {
@@ -131,6 +135,11 @@ export class PageHand {
     this.asked = undefined; if (done.length) { const n = done.length > 1 ? await r.all?.(done) ?? 0 : 0; for (const [i, d] of done.entries()) if (i >= n) await r.write(d.ref, d.text, titles[i]!); }
     if (!done.length) throw new Unsure('I do not see such a form on this page.'); await this.holds(r, done); const no = missing.length ? ` I found no field for ${missing.join(' and ')}.` : ''; return `The form is filled in${missing.length ? ' as far as I could' : ''}.${no} I have not sent it.`;
   }
+  /** A closed list goes to the entry whose letters are typed. What it shows afterwards decides; if that is another entry, the old one is put back the same way. */
+  private async byLetters(r: Reach, c: Control, name: string): Promise<boolean> {
+    const now = async (): Promise<string> => even((await r.look()).controls.find((x) => x.ref === c.ref)?.value ?? '').toLowerCase(), want = even(name).toLowerCase(), was = c.value ?? '', fits = (v: string): boolean => v === want || v.startsWith(`${want} `);
+    await r.step({ do: 'type', text: name }); for (const end = Date.now() + 900; Date.now() < end; await sleep(50, r.signal)) if (fits(await now())) return true; if ((await now()) !== even(was).toLowerCase() && was) await r.step({ do: 'type', text: was }).catch(() => {}); return false;
+  }
   /** Entries that can be chosen and are on show now. */
   private options(l: Look, s: Spot): Control[] {
     const all = page(l).all.filter((c) => /^(item|menuitem|radio|treeitem|option)$/.test(roleOf(c)) && c.name.trim() && c.box![2]! > 1); if (s.nth !== undefined) { const c = reading(all).at(s.nth > 0 ? s.nth - 1 : s.nth); return c ? [c] : []; }
@@ -138,14 +147,17 @@ export class PageHand {
   }
   private async fromList(r: Reach, c: Control, s: Spot): Promise<boolean> {
     this.last = { ref: c.ref, name: c.name }; if (!/\bopen\b/.test(stateOf(c))) await r.step({ do: 'press', at: { ref: c.ref } });
-    for (const end = Date.now() + 1000; ; await sleep(60, r.signal)) { const l = await r.look(), o = this.options(l, s); if (o.length) { r.mark(l); if (o.length > 1) { const near = o.map((x) => x.name.trim()); if (new Set(near).size > 1) throw new Many(said(s), near.map((n) => n)); } await r.step({ do: 'press', at: { ref: o[0]!.ref } }); return true; } if (Date.now() > end) { await r.step({ do: 'keys', chord: 'esc' }); return false; } }
+    const plain = s.name && s.nth === undefined && !/edit/.test(c.role) && !!c.value; // a list of the system, which many browsers draw outside of the page
+    for (const end = Date.now() + (plain ? 450 : 1000); ; await sleep(60, r.signal)) { const l = await r.look(), o = this.options(l, s); if (o.length) { r.mark(l); if (o.length > 1) { const near = o.map((x) => x.name.trim()); if (new Set(near).size > 1) throw new Many(said(s), near.map((n) => n)); } await r.step({ do: 'press', at: { ref: o[0]!.ref } }); return true; } if (Date.now() > end) { await r.step({ do: 'keys', chord: 'esc' }); return plain ? this.byLetters(r, c, s.name!) : false; } }
   }
 }
 const isMail = (c: Control, l: Look): boolean => /e-?mail/i.test(`${c.name} ${c.automationId ?? ''} ${labelOf(c, l.controls)}`);
 const NUMBER = /^spinner$/, ticked = (c: Control): boolean => /\b(on|selected)\b/.test(stateOf(c));
+/** What the ear writes for a number that stands alone. */
+const SOUNDS: Record<string, string> = { for: 'four', fore: 'four', to: 'two', too: 'two', won: 'one', ate: 'eight', tree: 'three', ek: 'one', do: 'two', teen: 'three', char: 'four', chaar: 'four', paanch: 'five' };
 const NUMERAL = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
 /** "two guests" for a field that takes a number. */
-const figure = (s: string): string => { const n = NUMERAL.indexOf(s.trim().toLowerCase().split(' ')[0]!); return n >= 0 ? String(n) : /-?\d+(?:[.,]\d+)?/.exec(s)?.[0] ?? s; };
+const figure = (s: string): string => { const w = s.trim().toLowerCase().split(/[^a-z]/)[0]!, n = NUMERAL.indexOf(SOUNDS[w] ?? w); return n >= 0 ? String(n) : /-?\d+(?:[.,]\d+)?/.exec(s)?.[0] ?? s; };
 const CAN = new Set<PageAct['act']>(['click', 'play', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find']);
 const SEARCH: Spot = { name: 'search', kind: 'field' };
 /** The drop-down lists that are meant: the named one, or all. */

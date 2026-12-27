@@ -14,6 +14,11 @@ test('eleven answers in one breath go where they belong, in the words of the pag
   assert.deepEqual(told('name Sam Example, email sam at example dot com, phone 555 0100, city Pune, guests 4, arrival 14 March 2027, country India, suite, tick breakfast and airport pickup, no newsletter, budget 120, message we arrive late, please keep the key and leave a light on.'), ALL);
   assert.deepEqual(told('name Sam Example and email sam at example dot com phone 555 0100 city Pune and 4'), ['write Full name=Sam Example', 'write Email=sam at example dot com', 'write Phone=555 0100', 'write City=Pune and 4'], 'without commas the very names cut, and words without a field stay where they were said');
 });
+test('the ear leaves out every comma and joins words with a line: the names of the page still cut', () => {
+  const l = told('Name Sam example: email sam at example.com phone 555-0100 city-deli guests for: arrival 14 March 2027 country India double room tick breakfast and airport pickup budget 120 message we arrive late please keep the key');
+  assert.deepEqual([...l].sort(), ['date Day Arrival=14 March 2027', 'choose Country=India', 'slide Budget per night=120', 'tick Airport pickup true', 'tick Breakfast true', 'tick Double room true', 'write City=deli', 'write Email=sam at example.com', 'write Full name=Sam example', 'write Guests=for', 'write Message=we arrive late please keep the key', 'write Phone=555-0100'].sort());
+  assert.deepEqual(told('city Pune message we take the double room and tick nothing'), ['write City=Pune', 'write Message=we take the double room and tick nothing']); assert.deepEqual(told('name Anna-Maria Example, city Pune'), ['write Full name=Anna-Maria Example', 'write City=Pune']);
+});
 test('words of a message are no orders for the form, and what the page does not ask is told', () => {
   assert.deepEqual(told('city Pune, message no breakfast for us, the city is loud, add a bed'), ['write City=Pune', 'write Message=no breakfast for us, the city is loud, add a bed']);
   assert.deepEqual(cutForm('city Pune, tick breakfast and swimming pool', page).lost, ['swimming pool']); assert.deepEqual(told('double room, city Pune'), ['write City=Pune', 'tick Double room true']);

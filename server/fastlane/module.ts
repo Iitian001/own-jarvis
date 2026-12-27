@@ -123,14 +123,16 @@ export default defineModule({
     /** Several orders in one breath, each as if he had said it alone: its own checks, its own question. The first that does not work ends it, and he hears how far it went. */
     const inTurn = async (l: string[], o: Asked, ms: () => number): Promise<FastResult> => {
       const said: string[] = []; let labels: Labels | undefined; for (const [i, text] of l.entries()) {
-        const was = await eyes(o.signal), r = await handle({ ...o, text, one: true }); o.signal.throwIfAborted(); if (r.handled && r.labels) labels = r.labels; if (r.handled && r.ok) { if (r.say) said.push(r.say); if (i < l.length - 1 && moves(text)) await arrived(was, l[i + 1]!, o.signal); continue; }
+        const was = await eyes(o.signal), r = await handle({ ...o, text, one: true }); o.signal.throwIfAborted(); if (r.handled && r.labels) labels = r.labels; if (r.handled && r.ok) { if (r.say) said.push(r.say); if (i < l.length - 1 && moves(text)) await arrived(was, l[i + 1]!, o.signal, leads(text)); continue; }
         const why = r.handled ? r.say ?? 'That did not work.' : `I did not understand "${text}".`; return { handled: true, lane: 'instant', ok: false, ms: ms(), ...(r.handled && r.why ? { why: r.why } : {}), ...(labels ? { labels } : {}), say: i ? `I did the first ${i === 1 ? 'one' : i} of ${l.length}. ${why}` : why };
       } return { handled: true, lane: 'instant', ok: true, ms: ms(), ...(said.length ? { say: said.at(-1)!, ...(labels ? { labels } : {}) } : {}) };
     };
+    /** Is this the page that the order opens? undefined: the order names no page. */
+    const leads = (text: string): ((url: string) => boolean) | undefined => { const h = instant(text, context()), a = h?.kind === 'do' ? h.acts.at(-1) : undefined; if (a?.do === 'site') { const s = siteById(a.id) ?? names.site(a.id); return s && ((u) => onSite(s, u)); } const to = a?.do === 'open' && 'url' in a ? URL.parse(a.url) : null; return to ? (u) => URL.parse(u)?.hostname.replace(/^www\./, '') === to.hostname.replace(/^www\./, '') : undefined; };
     /** After a step that brings another page: that page is there and its list no longer grows, or the next order would be about the old one. */
-    const arrived = async (was: Look | undefined, next: string, signal: AbortSignal): Promise<void> => {
+    const arrived = async (was: Look | undefined, next: string, signal: AbortSignal, there?: (url: string) => boolean): Promise<void> => {
       if (!was?.url && !BROWSERS.test(was?.app ?? '')) return; if (/^(?:on|in|at) the /i.test(next)) return; let n = -1, calm = 0, moved = false; const t0 = Date.now();
-      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= l.url !== was!.url; const k = l.controls.length; calm = (moved || Date.now() - t0 > 2500) && k > 25 && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
+      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
     };
     const handle = async (o: Asked): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
@@ -143,7 +145,8 @@ export default defineModule({
       if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       // "Open A, search for B, open the third picture and download it as C": every piece is an order a rule knows.
-      const l = o.one || !ready() || macros.match(o.text) ? undefined : orders(o.text, context()); if (l) { drop(); return inTurn(l, o, ms); }
+      // "... and press the next button there": whether "there" was reached at all is for the planner to look at, when there is one.
+      const l = o.one || !ready() || macros.match(o.text) || (/\b(?:there|wahan|waha)\W*$/i.test(o.text) && ctx.services.tryGet('brain') && ctx.services.tryGet('providers')?.ready() !== false) ? undefined : orders(o.text, context()); if (l) { drop(); return inTurn(l, o, ms); }
       let queue = webTasks(o.text), here: { act: Extract<Act, { do: 'closeSite' | 'closeEmpty' | 'site' }>; tag: 'close' | 'search' } | undefined; // what "close the tab" or "search for ..." means on the page in front
       // A web job with something else behind it, which the queue cannot take apart. The rules for whole sentences and the planner come first, as for every other sentence.
       const mixed = queue?.length === 0; if (mixed) queue = undefined;

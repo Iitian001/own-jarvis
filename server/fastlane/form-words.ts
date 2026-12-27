@@ -20,12 +20,13 @@ export function dayOf(s: string, now = new Date()): { day: number; month: number
 type Slot = { c: Control; name: string; how: Item['how']; parts?: { day?: Control; month?: Control; year?: Control } };
 /** Everything on the page that a form asks, with the name a person reads at it. */
 function slots(l: Look): Slot[] {
-  const { all, at } = page(l), out: Slot[] = [], dates = new Map<string, Slot>();
+  const { all, at } = page(l), out: Slot[] = [], dates: Slot[] = [], beside = (a: Control, b: Control): boolean => Math.abs(box(a)[1] - box(b)[1]) < 12 && Math.abs(box(a)[0] - box(b)[0]) < 260;
   for (const c of l.controls) {
     const r = roleOf(c); if (c.secret || !c.box || (c.box[1] < at[1]! && box(c)[1] < at[1]!) || !(WRITE.test(r) || /^(combo|slider|checkbox|radio)$/.test(r))) continue; const name = plain(c.name.trim() || labelOf(c, all)); if (!name || box(c)[2] <= 1) continue;
-    if (r === 'spinner' && PIECE.test(c.name.trim())) { const k = PIECE.exec(c.name.trim())![1]!.toLowerCase() as 'day', of = plain(c.name.trim().replace(PIECE, '')), d = dates.get(of) ?? { c, name: of || 'date', how: 'date' as const, parts: {} }; d.parts![k] = c; if (!dates.has(of)) { dates.set(of, d); out.push(d); } continue; }
+    if (r === 'spinner' && PIECE.test(c.name.trim())) { // the parts stand side by side, in the order of the country; the label belongs to the first of them
+      const k = PIECE.exec(c.name.trim())![1]!.toLowerCase() as 'day', of = plain(c.name.trim().replace(PIECE, '')); const own = !/^(?:day|month|year)?$/.test(of); let d = dates.find((x) => !x.parts![k] && (own ? x.name === of : Object.values(x.parts!).some((y) => beside(y, c)))); if (!d) { d = { c, name: (own ? of : plain(labelOf(c, all))) || 'date', how: 'date', parts: {} }; dates.push(d); out.push(d); } d.parts![k] = c; continue; }
     out.push({ c, name, how: r === 'combo' && !/edit/.test(c.role) ? 'choose' : r === 'slider' ? 'slide' : /^(checkbox|radio)$/.test(r) ? 'tick' : 'write' });
-  } return out.filter((s) => !(s.how === 'write' && [...dates.values()].some((d) => d.name === s.name))); // the date itself, around its three parts
+  } return out.filter((s) => !(s.how === 'write' && dates.some((d) => d.name === s.name))); // the date itself, around its three parts
 }
 /** The field these words call, when only one fits. `exact`: the very name, for words with nothing before them that ends the one before. */
 function called(words: string, list: Slot[], exact = false): Slot | undefined {
@@ -36,14 +37,18 @@ const VERB = /^(?:(?:the|my|and|aur|set|put|choose|select|pick|write|enter|with|
 /** What is written where. Words that belong to no field stay with the field before them, so nothing the owner said is lost. */
 export function cutForm(raw: string, l: Look): { items: Item[]; /** what the page has no place for */ lost: string[] } {
   const list = slots(l), out: { s: Slot; from: number; text: string; on?: boolean }[] = [], lone: { s: Slot; on: boolean }[] = []; const lost: string[] = []; if (!list.length) return { items: [], lost };
-  const words = [...raw.matchAll(/[^\s,;]+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length, w: m[0] })), taken = (s: Slot): boolean => out.some((o) => o.s === s) || lone.some((o) => o.s === s); let ticks: boolean | undefined;
+  raw = raw.replace(/(?<=^|[\s,;.])(\p{L}+)-(?=\p{L})/gu, (all: string, w: string) => (list.some((s) => few(s.name) === few(plain(w))) ? `${w} ` : all)); // the ear joins "city, Delhi" to "city-Delhi"
+  const words = [...raw.matchAll(/[^\s,;]+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length, w: m[0] })), taken = (s: Slot): boolean => out.some((o) => o.s === s) || lone.some((o) => o.s === s); let ticks: boolean | undefined, after = -1; // after: the first word behind a tick, where something new begins
   for (let i = 0; i < words.length; i++) {
-    const before = raw.slice(i ? words[i - 1]!.end : 0, words[i]!.at), and = i > 0 && /^(?:and|aur|then|phir|with)$/i.test(words[i - 1]!.w), strong = !i || /[,;]/.test(before) || and || /[.!?:]$/.test(words[i - 1]!.w), last = out.at(-1), long = !!last && LONG.test(last.s.name);
+    const before = raw.slice(i ? words[i - 1]!.end : 0, words[i]!.at), and = i > 0 && /^(?:and|aur|then|phir|with)$/i.test(words[i - 1]!.w), strong = !i || (i === after && !/^(?:and|aur|then|phir|with)$/i.test(words[i]!.w)) || /[,;]/.test(before) || and || /[.!?:]$/.test(words[i - 1]!.w), last = out.at(-1), long = !!last && LONG.test(last.s.name);
     if (!strong && !last) continue; const part = raw.slice(words[i]!.at), comma = /[,;]/.test(before) || !i, stop = /[,;]|\.\s| (?:and|aur) /i.exec(part), seg = part.slice(0, stop?.index).trim();
     // "tick breakfast and airport pickup", "no newsletter", "double room"
-    if (strong && (!long || comma)) {
-      const t = TICK.exec(seg), what = seg.replace(TICK, '').replace(/^(?:the|an?|my) /i, ''), ons = list.filter((s) => s.how === 'tick' && !taken(s)), n = few(plain(what)).split(' ').length, hit = n > 5 || (long && !/^(?:please )?(?:un)?(?:tick|check)\b/i.test(seg)) ? undefined : called(what.replace(/ (?:box|tick box|checkbox)$/i, ''), ons) ?? (n < 5 ? ons.find((s) => roleOf(s.c) === 'radio' && ` ${few(plain(seg))} `.includes(` ${few(s.name)} `)) : undefined);
-      if (hit && (t || ticks !== undefined || roleOf(hit.c) === 'radio')) { const on = t ? !OFF.test(seg) : ticks ?? true; if (last && !last.text) last.text = tidy(raw.slice(last.from, words[i]!.at)); lone.push({ s: hit, on }); ticks = roleOf(hit.c) === 'radio' ? undefined : on; const to = words[i]!.at + (stop?.index ?? part.length); while (i + 1 < words.length && words[i + 1]!.end <= to) i++; continue; }
+    // Without the commas of the ear: the word "tick", and the whole name of a choice of several words, begin something new by themselves.
+    const exact = (s: string, l1: Slot[]): { s: Slot; end: number } | undefined => { const w = [...s.matchAll(/\S+/g)].slice(0, 5); for (let n = w.length; n > 0; n--) { const end = w[n - 1]!.index + w[n - 1]![0].length, p = few(plain(s.slice(0, end))), x = p ? l1.filter((q) => few(q.name) === p) : []; if (x.length === 1) return { s: x[0]!, end }; } return undefined; };
+    const loose = !strong && !long && !!last ? exact(seg, list.filter((s) => s.how === 'tick' && roleOf(s.c) === 'radio' && s.name.includes(' ') && !taken(s))) : undefined, begins = !strong && !long && /^(?:un)?(?:tick|check) /i.test(seg);
+    if ((strong && (!long || comma)) || loose || begins) {
+      const t = TICK.exec(seg), what = seg.replace(TICK, '').replace(/^(?:the|an?|my) /i, ''), ons = list.filter((s) => s.how === 'tick' && !taken(s)), first = loose ?? (t || ticks !== undefined ? exact(what, ons) : undefined), n = few(plain(what)).split(' ').length, hit = first?.s ?? (n > 5 || (long && !/^(?:please )?(?:un)?(?:tick|check)\b/i.test(seg)) ? undefined : called(what.replace(/ (?:box|tick box|checkbox)$/i, ''), ons) ?? (n < 5 ? ons.find((s) => roleOf(s.c) === 'radio' && ` ${few(plain(seg))} `.includes(` ${few(s.name)} `)) : undefined));
+      if (hit && (t || ticks !== undefined || roleOf(hit.c) === 'radio')) { const on = t ? !OFF.test(seg) : ticks ?? true; if (last && !last.text) last.text = tidy(raw.slice(last.from, words[i]!.at)); lone.push({ s: hit, on }); ticks = roleOf(hit.c) === 'radio' ? undefined : on; const to = first ? raw.indexOf(what, words[i]!.at) + first.end : words[i]!.at + (stop?.index ?? part.length); while (i + 1 < words.length && words[i + 1]!.end <= to) i++; after = i + 1; continue; }
     }
     // A field by its name, the longest name first. Inside a message only a comma and the very name of another field end it.
     const lead = strong ? VERB.exec(`${raw.slice(words[i]!.at)}`)?.[0].length ?? 0 : 0, j0 = lead ? words.findIndex((w) => w.at >= words[i]!.at + lead) : i; if (j0 < 0) continue; if (long && !comma) continue;
@@ -55,7 +60,7 @@ export function cutForm(raw: string, l: Look): { items: Item[]; /** what the pag
   }
   const z = out.at(-1); if (z && !z.text) z.text = tidy(raw.slice(z.from)); return { lost, items: [...out.filter((o) => o.text).map((o): Item => (o.s.how === 'date' ? { c: o.s.c, text: o.text, how: 'date', parts: o.s.parts! } : { c: o.s.c, text: o.text, how: o.s.how as 'write' })), ...lone.map(({ s, on }): Item => ({ c: s.c, text: s.name, how: 'tick', on }))] };
 }
-const tidy = (s: string): string => { let t = s.trim(); for (let o = ''; o !== t; ) { o = t; t = t.replace(/[\s,;]+(?:and|aur|then|phir|with|the|my|set|choose|select|put)$/i, '').replace(/[\s,;]+$/, ''); } return t.replace(/^["“'](.+)["”']$/s, '$1').replace(/[.!]+$/, '').trim(); };
+const tidy = (s: string): string => { let t = s.trim(); for (let o = ''; o !== t; ) { o = t; t = t.replace(/[\s,;]+(?:and|aur|then|phir|with|the|my|set|choose|select|put)$/i, '').replace(/[\s,;]+$/, ''); } return t.replace(/^["“'](.+)["”']$/s, '$1').replace(/[.!:]+$/, '').trim(); };
 /** One field by its name, for a change: "the guests to 2", "budget ko 80 karo". */
 export function slot(name: string, text: string, l: Look): Item | undefined {
   const s = called(name.replace(/^(?:the|my) /i, ''), slots(l)); return !s || !text ? undefined : s.how === 'date' ? { c: s.c, text, how: 'date', parts: s.parts! } : s.how === 'tick' ? undefined : { c: s.c, text, how: s.how as 'write' };

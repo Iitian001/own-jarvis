@@ -5,34 +5,34 @@
 import { direct } from './direct-words.ts';
 import { instant, notPlan, type Ctx } from './grammar.ts';
 import { pageWords } from './page-words.ts';
-import { split } from './split.ts';
+import { split, splits, task } from './split.ts';
 import { clean, command } from './text.ts';
 import { webTasks } from './web-tasks.ts';
 
 const JOIN = /\s*[,;]\s*(?:(?:and then|after that|and|then|aur phir|aur|phir|uske baad)[\s,]+)?|\.\s+(?:(?:and then|after that|and|then|aur phir|aur|phir|uske baad)[\s,]+)?|\s+(?:and then|after that|and|then|aur phir|aur|phir|uske baad)\s+/gi;
-const FREE = /^(?:(?:please|now) )?(?:type|write|likho|note)\b|\b(?:me|mein) (?:likho|likh do|type karo)\b/i, SIDED = /^(?:on|in|at) (?:the |my )?(?:(?:top|upper|bottom|lower) )?(?:left|right)\b/i, ENDS = /\b(?:on|in|at) (?:the |my )?(?:(?:top|upper|bottom|lower) )?(?:left|right)(?: (?:one|side|window|corner))?[.!]?$/i;
+const FREE = /^(?:(?:please|now) )?(?:type|write|right|likho|note)\b|\b(?:me|mein) (?:likho|likh do|type karo)\b/i, SIDED = /^(?:on|in|at) (?:the |my )?(?:(?:top|upper|bottom|lower) )?(?:left|right)\b/i, ENDS = /\b(?:on|in|at) (?:the |my )?(?:(?:top|upper|bottom|lower) )?(?:left|right)(?: (?:one|side|window|corner))?[.!]?$/i;
 /** Written into a field that is named at the end: there the text is over. */
 const BOX = /\b(?:in|into) (?:the |my )?\S+(?: \S+){0,2} (?:box|field)$/i;
+const FORM = /\b(?:fill|complete)(?: in| out| up)? (?:this |the |that |my )?(?:\w+ )?form\b.*$|\bform (?:bharo|bhar do)\b.*$/is;
 const FILE = new Set(['latest', 'moveIt', 'renameIt', 'which']), MOST = 6;
-/** "pause the one on the top right" is "pause the top right one". */
-const point = (s: string): string => s.replace(/^(\S+(?: (?!the )\S+)?) (?:the )?(?:one|video|window|page) (?:on|in|at) (?:the )?((?:(?:top|upper|bottom|lower) )?(?:left|right))(?: (?:side|corner))?$/i, '$1 the $2 one');
 
 /** One piece as an order of its own, in the words that the lane is given; undefined when no rule knows it. */
 function order(raw: string, x: Ctx, site: boolean): { text: string; site: boolean } | undefined {
-  const s = point(raw.trim().replace(/[.!]+$/, '')), key = command(s); if (!key || notPlan(key)) return undefined;
-  const p = split(s, x); if (p) return p.do === 'start' ? undefined : { text: s, site: false };
-  const seek = /^(?:search|look)(?: for)? (.+)$/.exec(key); if (seek && site && !/ (?:on|in) (?:this|the|google|youtube|amazon)\b/.test(key)) return { text: `${s} on this site`, site }; // what was opened just before is what is searched
+  const s = raw.trim().replace(/[.!]+$/, ''), key = command(s); if (!key || notPlan(key)) return undefined;
+  if (/ (?:and|then|aur|phir) (?:then )?(?:send|bhej\w*|mail|email) /.test(` ${key} `)) return undefined; const p = split(s, x); if (p?.do === 'on' && !p.sure && !task(p.words, x) && instant(p.words, x)?.kind !== 'do' && !pageWords(p.words)) return undefined; if (p) return p.do === 'start' ? undefined : { text: s, site: p.do === 'full' || p.do === 'big' };
+  const seek = /^(?:search|look)(?: for)? (.+)$/.exec(key); if (seek && /[,;]/.test(s)) return undefined; if (seek && site && !/ (?:on|in) (?:this|the|google|youtube|amazon)\b| (?:in|on) (?:it|there|that)$/.test(key)) return { text: `${s} on this site`, site }; // what was opened just before is what is searched
   const hindi = /^(.+?) (?:search karo|search kar do|dhundo|dhoondo|khojo)$/.exec(key); if (hindi && site && !/\b(?:pe|par|me|mein)\b/.test(key)) return { text: `is site pe ${s}`, site };
   const h = instant(s, x); if (h?.kind === 'do' && h.acts.length) return { text: s, site: h.acts.at(-1)!.do === 'site' || h.acts.at(-1)!.do === 'open' || (site && h.acts.every((a) => a.do === 'scroll')) }; if (h?.kind === 'which') return undefined;
-  const d = direct(s); if (d && FILE.has(d.do)) return { text: s, site }; const a = pageWords(s); if (a && (a.act !== 'click' || a.sure || /^(?:click|press|tap|hit|open|download)\b/.test(key))) return { text: s, site: site || a.act === 'click' };
+  const d = direct(s); if (d && FILE.has(d.do)) return { text: s, site }; const a = pageWords(s); if (a && (a.sure || a.act === 'save' || (a.act === 'click' ? /^(?:click|press|tap|hit|open|download)\b/.test(key) : site && a.act !== 'fill')) /* "write a letter to my boss" is work for the model, no field */) return { text: s, site: site || a.act === 'click' };
   return undefined;
 }
 
 /** The orders in this sentence, in their order. undefined: it is one thing, or a piece of it is not known. */
 export function orders(raw: string, x: Ctx): string[] | undefined {
-  const said = raw.trim().replace(/^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+/i, ''), key = command(said); if (said.length > 400 || said.includes('\n') || /\?\s*$/.test(said) || notPlan(key) || pageWords(said)?.act === 'form') return undefined;
+  const said = raw.trim().replace(/^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+/i, ''), key = command(said); if (said.length > 700 || said.includes('\n') || /\?\s*$/.test(said) || (notPlan(key) && !FORM.test(said))) return undefined;
+  const form = FORM.exec(said); if (form) { if (!form.index) return undefined; const before = said.slice(0, form.index).replace(new RegExp(`(?:${JOIN.source})$`, 'i'), '').replace(/[\s,;.]+$/, ''), first = orders(before, x) ?? [order(before, x, false)?.text]; return first.some((f) => !f) ? undefined : [...(first as string[]), said.slice(form.index)]; } // what belongs to the form is cut on the page itself
   const joins = [...said.matchAll(JOIN)].map((m) => ({ at: m.index, end: m.index + m[0].length })).filter((j) => j.at > 0 && j.end < said.length); if (!joins.length || joins.length > 14) return undefined;
-  if (instant(said, x) || webTasks(said)?.length || pageWords(said)) return undefined; const whole = split(said, x); if (whole && whole.do !== 'start') { if (whole.do !== 'on' || FREE.test(whole.words)) return undefined; }
+  if (instant(said, x) || webTasks(said)?.length || pageWords(said)) return undefined; if (splits(said, x)) return undefined; const whole = split(said, x); if (whole && whole.do !== 'start') { if (whole.do !== 'on' || FREE.test(whole.words)) return undefined; }
   const go = (from: number, n: number, site: boolean): string[] | undefined => {
     if (n > MOST) return undefined; for (const j of joins) {
       if (j.at <= from) continue; const piece = said.slice(from, j.at), rest = said.slice(j.end); if (FREE.test(piece.replace(SIDED, '').trim()) && !SIDED.test(rest) && !ENDS.test(piece) && !BOX.test(piece)) continue; // what is written goes on until another side is named
