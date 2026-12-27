@@ -87,3 +87,12 @@ test('"open notepad and type hello", and another program comes to the front inst
   const doc = { id: 9001, role: 'document', name: 'Page 1 content', value: 'Dear Asha, the rent is paid.', flags: 64 }; r.d.on1['app:Notepad'] = (d) => { const w = d.win('winword.exe', 'Letter - Word', [doc]); w.focus = doc.id; };
   r.c.openWaitMs = 700; const q = autoAnswer(r.app, false), x = await r.say('open notepad and type hello'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.equal(doc.value, 'Dear Asha, the rent is paid.'); assert.match(x.say ?? '', /^I typed nothing: Notepad did not come to the front/); assert.ok(!/Asha|rent/.test(x.say ?? '')); assert.equal(q.length, 0); q.off();
 }));
+test('Notepad starts slowly: "open notepad" gives up waiting, the window comes afterwards with the tabs of last time, and the next "type hello" still begins a new tab', () => run(async (r) => {
+  const NOTE = 'call Asha about the rent'; r.d.on1['app:Notepad'] = (d) => { setTimeout(() => d.notepad([['notes.txt', NOTE], ['.env', ENV]]), 900); }; r.c.openWaitMs = 300;
+  const q = autoAnswer(r.app, false), x = await r.say('open notepad'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say ?? '', /Notepad did not come to the front\. It may still be starting\./);
+  for (const end = Date.now() + 3000; !r.d.wins.some((w) => w.pad) && Date.now() < end;) await new Promise((ok) => setTimeout(ok, 50)); assert.equal(pad(r), r.d.front, 'now it is there, the .env in front');
+  const y = await r.say('type hello'); assert.ok(y.handled, JSON.stringify(y)); assert.deepEqual(tabs(r).filter(([n]) => n !== 'Untitled'), [['notes.txt', NOTE], ['.env', ENV]], 'the files of the owner are as they were'); assert.deepEqual(tabs(r).filter(([n]) => n === 'Untitled').map(([, t]) => t), y.ok ? ['hello'] : []); assert.ok(!SECRET.test(y.say ?? '')); assert.equal(q.length, 0); q.off();
+  // The debt is paid once. In a tab of their own the owner's plain "type" goes to the cursor again, as before.
+  r.d.tab(pad(r), 0); const z = await r.say('type , tomorrow'); assert.ok(z.handled && z.ok, JSON.stringify(z)); assert.equal(tabs(r)[0]![1], `${NOTE}, tomorrow`);
+}));
+

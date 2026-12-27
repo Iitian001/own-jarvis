@@ -18,8 +18,9 @@ const SHEET = /^(text editor|rich text window)$/i;
 export function trouble(m: Msg): Error { return Object.assign(explain(m), { code: String(m.err ?? 'failed') }); }
 /** After these answers a press may have happened all the same. */
 export const maybeDone = (e: unknown): boolean => ['unchanged', 'timeout', 'helper_gone', 'hook_lost', 'failed'].includes((e as { code?: string }).code ?? '');
-/** The helper's line for a control, without what stands in it: that text is the owner's, and this sentence goes into answers, the journal and the log. */
-const bare = (l: unknown): string => String(l ?? '').split(' ="')[0]!;
+/** The helper's line for a control, without what stands in it: that text is the owner's, and this sentence goes into answers, the journal and the log.
+ *  Its name stays, in the quotes the helper puts around it. A name can be text too (a notice that slid in, a message in a list) with quotes of its own: those become plain marks, so nothing of it stands outside the quotes, where the journal would take it for Jarvis's own words. */
+const bare = (l: unknown): string => { const s = String(l ?? '').split(' ="')[0]!, a = s.indexOf('"'), b = s.lastIndexOf('"'); return b > a ? s.slice(0, a + 1) + s.slice(a + 1, b).replace(/["“”]/g, "'") + s.slice(b) : s; };
 function explain(m: Msg): Error {
   const code = String(m.err ?? 'failed');
   if (code === 'paused' || code === 'owner_busy') return new OwnerMoved(); if (code === 'hook_lost') return new OwnerMoved(HALF); if (code === 'stopped') return new Stopped('You pressed Esc twice, so I stopped.'); if (code === 'old_task') return new Stopped('That task is over. Ask again to start a new one.');
