@@ -9,7 +9,7 @@ import { HANDLED, HttpError } from '../core/http.ts';
 import type { Conn } from '../core/ws.ts';
 import { EngineHost } from './engine-host.ts';
 import { HEARING, VOICES, noted, ttsFallback, type Stt, type SttId, type Tts, type TtsId } from './engines.ts';
-import { MODELS, ModelStore, sizeOf, type ModelId } from './models.ts';
+import { MODELS, ModelStore, sizeOf, type ModelId, type Quiet } from './models.ts';
 import { remoteStt, remoteTts, wav } from './remote.ts';
 import { VoiceSession } from './session.ts';
 
@@ -59,9 +59,9 @@ class Voice implements VoiceService {
     const { now } = this.plan(); if (this.host && this.host.sttId === now[0] && this.host.ttsId === now[1]) { await this.host.load(); this.upgrade(); return; }
     this.loading = true; this.error = undefined; this.push(); await this.fetch(['browser', ...now]); await this.use(now); this.upgrade();
   }
-  private async fetch(ids: ModelId[]): Promise<void> {
+  private async fetch(ids: ModelId[], quiet?: Quiet): Promise<void> {
     if (!this.store.missing(ids)) { await this.store.ensure(ids, undefined, this.off.signal); return; }
-    this.pct = 0; this.push(); try { await this.store.ensure(ids, (p) => { this.pct = Math.floor(p * 10) / 10; if (Date.now() - this.notedAt > 700) { this.notedAt = Date.now(); this.push(); } }, this.off.signal); } finally { this.pct = undefined; }
+    this.pct = 0; this.push(); try { await this.store.ensure(ids, (p) => { this.pct = Math.floor(p * 10) / 10; if (Date.now() - this.notedAt > 700) { this.notedAt = Date.now(); this.push(); } }, this.off.signal, quiet); } finally { this.pct = undefined; }
   }
   private async use([stt, tts]: [SttId, TtsId]): Promise<void> {
     const h = new EngineHost(stt, tts, (id) => this.store.folder(id)); try { await h.load(); } catch (e) { h.close(); throw new Error(`The voice engine did not start. ${(e as Error).message}`); }
@@ -70,7 +70,8 @@ class Voice implements VoiceService {
   private upgrade(): void {
     const { best } = this.plan(); if (this.upgrading || this.off.signal.aborted || !this.host || (this.host.sttId === best[0] && this.host.ttsId === best[1])) return;
     this.upgrading = (async () => {
-      await this.fetch([...best]); const next = new EngineHost(best[0], best[1], (id) => this.store.folder(id));
+      // 500 MB that nobody asked for: not over a slow line, where everything else would wait for it. A voice chosen by name is always fetched.
+      await this.fetch([...best], HEARING.some((x) => x.id === this.cfg.sttModel) || VOICES.some((v) => v.id === this.cfg.voiceId) ? undefined : { perSecond: 1e6, after: 20_000 }); const next = new EngineHost(best[0], best[1], (id) => this.store.folder(id));
       try {
         await next.load(); // choosing a voice by name means "use it", even on a slow laptop
         if (best[1] === 'kokoro') { const s = Math.min(await next.measure(), await next.measure('bm_george')); fs.writeFileSync(this.speedFile, JSON.stringify({ cpu: this.cpu, perSecond: Math.round(s * 100) / 100 })); if (s > 0.7 && !VOICES.some((v) => v.id === this.cfg.voiceId)) { next.close(); this.ctx.log.info(`[voice] the full voice is too slow here (${s.toFixed(2)}); keeping the light one`); return; } }
@@ -100,7 +101,7 @@ class Voice implements VoiceService {
     const { now } = this.plan(), size = Math.ceil(this.store.missing(['browser', ...now]) / 1e6), h = this.host;
     const files = (['browser', ...now] as const).map((id) => this.store.state(id)), bad = files.includes('bad'), ready = files.every((s) => s === 'ok');
     const stamp = ready ? 'Voice files are on this laptop (checksum stamp and sizes match).' : bad ? 'A voice file is damaged or incomplete.' : `The voice files are not on this laptop yet (${size} MB).`;
-    this.ctx.health.set({ part: 'voice', label: 'Voice', ...(this.error ? { status: 'broken', detail: this.error, fix: 'Press the microphone to try again.' } : this.loading ? { status: 'starting', detail: this.pct !== undefined ? 'Getting the voice files' : 'Loading' } : h ? { status: 'ok', detail: `${stamp} Hears with ${this.remotes.stt?.id ?? h.sttId}, speaks with ${this.remotes.tts?.id ?? h.ttsId}. Engines are loaded.` } : bad ? { status: 'broken', detail: stamp, fix: 'Press the microphone once to get the files again.' } : size ? { status: 'needs-setup', detail: stamp, fix: 'Press the microphone once.' } : { status: 'off', detail: `${stamp} Press the microphone to talk. Engines load then.` }) });
+    this.ctx.health.set({ part: 'voice', label: 'Voice', ...(this.error ? { status: 'broken', detail: this.error, fix: 'Press the microphone to try again.' } : this.loading ? { status: 'starting', detail: this.pct !== undefined ? `Getting the voice files: ${Math.round(this.pct)}%` : 'Loading' } : h ? { status: 'ok', detail: `${stamp} Hears with ${this.remotes.stt?.id ?? h.sttId}, speaks with ${this.remotes.tts?.id ?? h.ttsId}. Engines are loaded.` } : bad ? { status: 'broken', detail: stamp, fix: 'Press the microphone once to get the files again.' } : size ? { status: 'needs-setup', detail: stamp, fix: 'Press the microphone once.' } : { status: 'off', detail: `${stamp} Press the microphone to talk. Engines load then.` }) });
   }
 
   /* ---------- the listening page ---------- */
