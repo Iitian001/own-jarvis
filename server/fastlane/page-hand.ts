@@ -10,7 +10,7 @@ import { labelOf, pictures, reading, resolve, rollTo, roleOf, stateOf, type Foun
 import { pick } from './text.ts';
 import { barOf } from './any-player.ts';
 import { LongPage } from './long-page.ts';
-import { clipMark, copy, drag, popup, readTable, same, seek, table, wordsOf, type Held } from './page-more.ts';
+import { calendar, clipMark, copy, dayText, drag, popup, readTable, same, seek, table, turn, wordsOf, type Held } from './page-more.ts';
 import { looksSecret } from '../tools/web.ts';
 import { page, Unsure } from './web.ts';
 
@@ -37,7 +37,7 @@ export class PageHand {
     const slot = NEEDS[a.act], s = slot ? (a as never as Record<string, Spot>)[slot]! : undefined, usual = a.act === 'form' || (a.act === 'fill' && USUAL.test(s!.name ?? ''));
     for (const end = Date.now() + (usual ? 900 : 0); ; ) {
       const now = await look(); if (!now?.url || !BROWSERS.test(now.app)) return undefined; this.asked = { l: now, at: Date.now() }; if (this.far?.url !== now.url) this.far = undefined; else this.far!.see(now); const l = this.far?.whole() ?? now; this.stood ??= l.url;
-      const f = a.act === 'form' && !(a.rest && cutForm(a.rest, l).items.length) ? a.parts.map((p) => resolve(l, p.into, 'form')).find((x) => !('none' in x)) ?? { none: true } : a.act === 'fix' ? (a.pairs.some((p) => fieldOf(p.name, p.text, l)) || (a.ticks ?? []).some((t) => 'hit' in resolve(l, { name: t.name }, 'tick')) ? { hit: true } : { none: true }) : a.act === 'choose' ? (this.options(l, a.option).length || combos(l, a.from).length ? { hit: true } : { none: true }) : a.act === 'copy' ? (wordsOf(now, s!) ? { hit: true } : { none: true }) : a.act === 'read' ? (table(now) ? { hit: true } : { none: true }) : a.act === 'paste' ? ((await this.holding()) && (!s || 'hit' in resolve(l, s, 'paste', this.last)) ? { hit: true } : { none: true }) : s ? resolve(l, s, a.act, this.last) : { hit: true };
+      const f = a.act === 'form' && !(a.rest && cutForm(a.rest, l).items.length) ? a.parts.map((p) => resolve(l, p.into, 'form')).find((x) => !('none' in x)) ?? { none: true } : a.act === 'fix' ? (a.pairs.some((p) => fieldOf(p.name, p.text, l)) || (a.ticks ?? []).some((t) => 'hit' in resolve(l, { name: t.name }, 'tick')) ? { hit: true } : { none: true }) : a.act === 'choose' ? (this.options(l, a.option).length || combos(l, a.from).length ? { hit: true } : { none: true }) : a.act === 'copy' ? (wordsOf(now, s!) ? { hit: true } : { none: true }) : a.act === 'month' || a.act === 'day' ? (calendar(now) ? { hit: true } : { none: true }) : a.act === 'read' ? (table(now) ? { hit: true } : { none: true }) : a.act === 'paste' ? ((await this.holding()) && (!s || 'hit' in resolve(l, s, 'paste', this.last)) ? { hit: true } : { none: true }) : s ? resolve(l, s, a.act, this.last) : { hit: true };
       if (!('none' in f) || (a.act === 'play' && s && below(s) && !pictures(page(l).all).length)) return a; if (Date.now() >= end) return a.sure || more ? a : undefined; await sleep(80, o.signal);
     }
   }
@@ -105,7 +105,8 @@ export class PageHand {
         const h = await this.holding(); if (!h || !r.paste) throw new Unsure('I have copied nothing yet.'); const into = a.into ? await this.find(r, a.into, 'paste') : undefined; const l = into?.l ?? await r.look(); r.mark(l); if (into) this.last = { ref: into.c.ref, name: into.c.name };
         await r.paste(h, into?.c.ref, l.title); if (into) await this.holds(r, [{ ref: into.c.ref, text: h.text }]); return undefined;
       }
-      case 'drag': { const { c, l } = await this.near(r, a.what, 'drag'), to = a.to && (await this.find(r, a.to, 'drag')).c; if (to?.ref === c.ref) throw new Unsure('That is the same thing twice.'); this.last = { ref: c.ref, name: c.name }; return drag(r, { from: c, ...(to ? { to } : {}), ...(a.dir ? { dir: a.dir } : {}), ...(a.far ? { far: a.far } : {}) }, l); }
+      case 'drag': { const any = (s: Spot): Spot => (s.kind === 'field' ? { ...s, kind: undefined } : s) /* "the red box" is no field here */, { c, l } = await this.near(r, any(a.what), 'drag'), to = a.to && (await this.find(r, any(a.to), 'drag')).c; if (to?.ref === c.ref) throw new Unsure('That is the same thing twice.'); this.last = { ref: c.ref, name: c.name }; return drag(r, { from: c, ...(to ? { to } : {}), ...(a.dir ? { dir: a.dir } : {}), ...(a.far ? { far: a.far } : {}) }, l); }
+      case 'month': case 'day': return turn(r, a);
       case 'seek': return seek(r, a);
       case 'read': { const l = await r.look(); r.mark(l); return readTable(l, a); }
       default: throw new Unsure('I cannot do that on a page yet.');
@@ -131,7 +132,7 @@ export class PageHand {
   }
   /** Writes, ticks, chooses and moves one after the other what was found on one look. Texts go first, in one go. */
   private async fillIn(r: Reach, items: Item[], l: Look): Promise<void> {
-    const text = items.filter((i) => i.how === 'write').map((i) => ({ ref: i.c.ref, text: isMail(i.c, l) ? mailText(i.text) : NUMBER.test(roleOf(i.c)) ? figure(i.text) : this.ear ? spoken(i.text, i.c.name) : i.text })), n = text.length > 1 ? await r.all?.(text) ?? 0 : 0; for (const t of text.slice(n)) await r.write(t.ref, t.text, l.title); if (text.length) await this.holds(r, text);
+    const text = items.filter((i) => i.how === 'write').map((i) => ({ ref: i.c.ref, text: isMail(i.c, l) ? mailText(i.text) : NUMBER.test(roleOf(i.c)) ? figure(i.text) : this.ear ? spoken(dayText(i.text, i.c, l), i.c.name) : dayText(i.text, i.c, l) })), n = text.length > 1 ? await r.all?.(text) ?? 0 : 0; for (const t of text.slice(n)) await r.write(t.ref, t.text, l.title); if (text.length) await this.holds(r, text);
     const now = async (c: Control): Promise<Control> => { const x = await r.look(); return x.controls.find((k) => k.ref === c.ref) ?? c; };
     for (const i of items) {
       if (i.how === 'choose') { if (!(await this.fromList(r, await now(i.c), { name: i.text }))) throw new Unsure(`I do not see "${i.text}" in the list ${i.c.name}.`); }
@@ -157,7 +158,7 @@ export class PageHand {
     await (far ? this.along(r, cut.items, far) : this.fillIn(r, cut.items, l)); return `The form is filled in${no.length ? ' as far as I could' : ''}.${no.length ? ` I found no place for ${no.join(' and ')}.` : ''} I have not sent it.`;
   }
   private async put(r: Reach, c: Control, l: Look, text: string): Promise<void> {
-    this.last = { ref: c.ref, name: c.name }; const mail = isMail(c, l) ? mailText(text) : text; await r.write(c.ref, mail, l.title); await this.holds(r, [{ ref: c.ref, text: mail }]);
+    this.last = { ref: c.ref, name: c.name }; const mail = isMail(c, l) ? mailText(text) : dayText(text, c, l); await r.write(c.ref, mail, l.title); await this.holds(r, [{ ref: c.ref, text: mail }]);
   }
   /** Looks again until every field shows what was written. Never types a second time. */
   private async holds(r: Reach, want: { ref: string; text: string }[]): Promise<void> {
@@ -205,7 +206,7 @@ const NUMERAL = 'zero one two three four five six seven eight nine ten eleven tw
 const figure = (s: string): string => { const w = s.trim().toLowerCase().split(/[^a-z]/)[0]!, n = NUMERAL.indexOf(SOUNDS[w] ?? w); return n >= 0 ? String(n) : /-?\d+(?:[.,]\d+)?/.exec(s)?.[0] ?? s; };
 /** A picture by its number: where it stands is not known, only that it comes in a list. */
 const below = (s: Spot): boolean => s.kind === 'picture' && s.nth !== undefined && s.nth > 0;
-const CAN = new Set<PageAct['act']>(['click', 'play', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find', 'popup', 'copy', 'paste', 'drag', 'seek', 'read']);
+const CAN = new Set<PageAct['act']>(['click', 'play', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find', 'popup', 'copy', 'paste', 'drag', 'seek', 'read', 'month', 'day']);
 const SEARCH: Spot = { name: 'search', kind: 'field' };
 /** The drop-down lists that are meant: the named one, or all. */
 function combos(l: Look, s?: Spot): Control[] {

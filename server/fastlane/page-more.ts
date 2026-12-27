@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import type { Control, Look } from '../../shared/index.ts';
 import { sleep } from '../screen/types.ts';
 import { laptop } from '../tools/os/os.ts';
+import { dayOf } from './form-words.ts';
 import type { Reach } from './page-hand.ts';
 import { box, labelOf, mainList, reading, resolve, roleOf, stateOf } from './page-spots.ts';
 import type { PageAct, Spot } from './page-words.ts';
@@ -23,7 +24,7 @@ const YES = /\b(?:accept|agree|allow|consent|ok|okay|got it|subscribe|sign up|jo
 /** The button that sends it away, and never one that agrees to something in the owner's name. */
 export function closer(l: Look, cookies = false): Control | undefined {
   const all = shown(l), about = all.filter((c) => roleOf(c) === 'text' && c.name.length > 8 && ABOUT.test(c.name)), far = (c: Control): number => Math.min(9999, ...about.map((t) => Math.max(0, Math.abs(cy(t) - cy(c)) - (box(t)[3] + box(c)[3]) / 2) + Math.max(0, Math.abs(cx(t) - cx(c)) - (box(t)[2] + box(c)[2]) / 2)));
-  const can = all.filter((c) => press.test(roleOf(c)) && !/\bdisabled\b/.test(stateOf(c)) && (CLOSE.test(even(c.name)) || NO.test(even(c.name)))), near = can.map((c) => ({ c, n: far(c), no: NO.test(even(c.name)) })).filter((x) => !cookies || x.n < 420);
+  const can = all.filter((c) => press.test(roleOf(c)) && !/\bdisabled\b/.test(stateOf(c)) && (CLOSE.test(even(c.name)) || NO.test(even(c.name)))), near = (can.length ? can : cookies ? [] : all.filter((c) => /^(text|image)$/.test(roleOf(c)) && CLOSE.test(even(c.name)) && c.name.length < 24) /* many pages draw it as plain words */).map((c) => ({ c, n: far(c), no: NO.test(even(c.name)) })).filter((x) => !cookies || x.n < 420);
   return near.sort((a, b) => (a.n < 420 ? 0 : 1) - (b.n < 420 ? 0 : 1) || (cookies ? Number(b.no) - Number(a.no) : Number(a.no) - Number(b.no)) || a.n - b.n)[0]?.c;
 }
 export async function popup(r: Reach, cookies: boolean): Promise<string | undefined> {
@@ -67,15 +68,37 @@ export async function drag(r: Reach, a: { from: Control; to?: Control; dir?: str
 }
 
 /* ---------- words on this page, with the browser's own search ---------- */
-/** The browser's field for it stands outside of the page, so a page cannot pretend to be it. */
-const finder = (l: Look): Control | undefined => { const { all } = page(l), own = new Set(all.map((c) => c.ref)); return l.controls.find((c) => /^edit\b/.test(c.role) && !own.has(c.ref) && /^find\b/i.test(c.name)); };
-const count = (l: Look): [number, number] | undefined => { const { all } = page(l), own = new Set(all.map((c) => c.ref)); for (const c of l.controls) { if (own.has(c.ref) || !/^(text|status)\b/.test(c.role)) continue; const m = /^(?:result )?(\d+)\s*(?:\/|of)\s*(\d+)$/i.exec(c.name.trim()); if (m) return [+m[1]!, +m[2]!]; if (/^(?:no results|0\/0)$/i.test(c.name.trim())) return [0, 0]; } return undefined; };
+/** The browser draws its field over a corner of the page, so its place does not tell it. It has the cursor just after Ctrl+F, or its own buttons for next and previous on the same line. */
+const finder = (l: Look, fresh = false): Control | undefined => { const all = l.controls.filter((c) => /^(edit|searchbox)\b/.test(c.role) && /^find\b/i.test(c.name) && !c.secret), beside = (c: Control, re: RegExp): boolean => l.controls.some((b) => /^button\b/.test(b.role) && re.test(b.name) && Math.abs(cy(b) - cy(c)) < 16); return all.find((c) => c.focused) ?? (fresh ? undefined : all.find((c) => beside(c, /^(?:find )?next\b/i) && beside(c, /^(?:find )?previous\b/i))); };
+const count = (l: Look): [number, number] | undefined => { const f = finder(l); if (f) for (const c of l.controls) { if (!/^(text|status)\b/.test(c.role) || Math.abs(cy(c) - cy(f)) > 16 || box(c)[0] < box(f)[0]) continue; const m = /^(?:result )?(\d+)\s*(?:\/|of)\s*(\d+)$/i.exec(c.name.trim()); if (m) return [+m[1]!, +m[2]!]; if (/^(?:no results|0\/0)$/i.test(c.name.trim())) return [0, 0]; } return undefined; };
 export async function seek(r: Reach, a: { text?: string; go?: 1 | -1 }): Promise<string | undefined> {
   const told = async (text?: string): Promise<string | undefined> => { let n: [number, number] | undefined; for (const end = Date.now() + 500; Date.now() < end && !(n = count(await r.look())); ) await sleep(50, r.signal); if (n && !n[1] && text) throw new Unsure(`"${text}" does not stand on this page.`); return n?.[1] ? `${n[0]} of ${n[1]}.` : undefined; };
   let l = await r.look(), f = finder(l);
   if (a.go) { if (!f) throw new Unsure('I am not searching on this page. Say for example: find weather on this page.'); if (!f.focused) await r.step({ do: 'press', at: { ref: f.ref } }); await r.step({ do: 'keys', chord: a.go > 0 ? 'enter' : 'shift+enter' }); await sleep(120, r.signal); return told(); }
-  await r.step({ do: 'keys', chord: 'ctrl+f' }); for (const end = Date.now() + 1500; ; await sleep(40, r.signal)) { l = await r.look(); f = finder(l); if (f) break; if (Date.now() > end) throw new Unsure('The browser did not open its search for this page.'); }
+  await r.step({ do: 'keys', chord: 'ctrl+f' }); for (const end = Date.now() + 1500; ; await sleep(40, r.signal)) { l = await r.look(); f = finder(l, true); if (f) break; if (Date.now() > end) throw new Unsure('The browser did not open its search for this page.'); }
   await r.write(f.ref, a.text!, l.title); await sleep(150, r.signal); return told(a.text);
+}
+
+/* ---------- a calendar on the page ---------- */
+const MONTH = /^(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?(?:,? \d{4})?$/i, SIDE = { 1: /^(?:next(?: month)?|go to (?:the )?next month|move forward.*month|›|»|>|→|chevron_right|navigate_next)$/i, [-1]: /^(?:prev(?:ious)?(?: month)?|go to (?:the )?previous month|move backward.*month|‹|«|<|←|chevron_left|navigate_before)$/i } as Record<number, RegExp>;
+/** The month that is written over the days, and the days below it: at least 28 numbers in a block. */
+export function calendar(l: Look): { month: Control; day(n: number): Control | undefined; go(n: 1 | -1): Control | undefined } | undefined {
+  const all = shown(l), heads = all.filter((c) => /^(text|heading|combo|button)$/.test(roleOf(c)) && MONTH.test(even(c.name || c.value || ''))), num = all.filter((c) => /^\d{1,2}$/.test(c.name.trim()) && +c.name >= 1 && +c.name <= 31 && box(c)[2] < 120 && box(c)[3] < 120);
+  for (const month of heads) {
+    const under = num.filter((c) => cy(c) > cy(month) && cy(c) - cy(month) < 420 && Math.abs(cx(c) - cx(month)) < 340), rows = reading(under); if (new Set(under.map((c) => +c.name)).size < 28) continue;
+    return { month, day: (n) => { const one = rows.findIndex((c) => +c.name === 1), same = rows.slice(Math.max(0, one)).filter((c) => +c.name === n); return same.find((c) => press.test(roleOf(c))) ?? same.find((c) => roleOf(c) !== 'text') ?? same[0]; }, // days of the month before stand before the first one
+      go: (n) => all.filter((c) => /^(button|link|text|image)$/.test(roleOf(c)) && SIDE[n]!.test(even(c.name)) && Math.abs(cy(c) - cy(month)) < 40 && Math.abs(cx(c) - cx(month)) < 420).sort((a, b) => Number(!press.test(roleOf(a))) - Number(!press.test(roleOf(b))) || Math.abs(cx(a) - cx(month)) - Math.abs(cx(b) - cx(month)))[0] };
+  } return undefined;
+}
+export async function turn(r: Reach, a: { go: 1 | -1 } | { day: number }): Promise<string | undefined> {
+  const l = await r.look(), k = calendar(l); r.mark(l); if (!k) throw new Unsure('I do not see a calendar on this page.'); const c = 'go' in a ? k.go(a.go) : k.day(a.day); if (!c) throw new Unsure('go' in a ? `This calendar has no button for the ${a.go > 0 ? 'next' : 'previous'} month.` : `I do not see the ${a.day} in this calendar.`);
+  const was = even(k.month.name), sum = (x: Look): string => x.controls.map((q) => `${q.ref}${q.name}${q.value ?? ''}${stateOf(q)}`).join(), before = sum(l); await r.step({ do: 'press', at: { ref: c.ref } });
+  for (const end = Date.now() + 1500; Date.now() < end; await sleep(60, r.signal)) { const n = await r.look(); if ('go' in a ? even(calendar(n)?.month.name ?? was) !== was : sum(n) !== before) return undefined; } throw new Unsure('Not finished: I pressed it, but the calendar did not change.');
+}
+/** A day for a field that shows how it wants it ("mm/dd/yyyy", or a day that stands in it already). Else as the owner said it. */
+export function dayText(text: string, c: Control, l: Look, now = new Date()): string {
+  const d = dayOf(text, now); if (!d || !/^\s*(?:the )?(?:\d|[a-z])/i.test(text)) return text; const hint = [c.value ?? '', c.name, labelOf(c, page(l).all)].map((s) => /\b(dd|mm|yyyy)([/.-])(dd|mm)\2(yyyy|dd)\b/i.exec(s)?.[0].toLowerCase()).find(Boolean), m = /^(\d{1,4})([/.-])(\d{1,2})\2(\d{1,4})$/.exec(c.value ?? '');
+  const as = hint ?? (!m ? undefined : m[1]!.length === 4 ? `yyyy${m[2]}mm${m[2]}dd` : +m[1]! > 12 ? `dd${m[2]}mm${m[2]}yyyy` : +m[3]! > 12 ? `mm${m[2]}dd${m[2]}yyyy` : undefined); return as ? as.replace('yyyy', String(d.year)).replace('mm', String(d.month).padStart(2, '0')).replace('dd', String(d.day).padStart(2, '0')) : text;
 }
 
 /* ---------- a table ---------- */

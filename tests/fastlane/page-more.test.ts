@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Control, Look } from '../../shared/index.ts';
 import { PageHand, type Reach } from '../../server/fastlane/page-hand.ts';
-import { closer, readTable, wordsOf } from '../../server/fastlane/page-more.ts';
+import { calendar, closer, dayText, readTable, wordsOf } from '../../server/fastlane/page-more.ts';
 import { pageWords } from '../../server/fastlane/page-words.ts';
 import type { Step } from '../../server/screen/types.ts';
 import { autoAnswer } from '../helpers.ts';
@@ -54,11 +54,24 @@ test('the banner is closed and gone; one that stays is told; only "accept" is le
   open = true; await assert.rejects(hand(() => look(text, yes, no), () => {})('close the cookie banner'), /still there/); await assert.rejects(hand(() => look(text, yes), () => assert.fail('nothing is pressed'))('close the cookie banner'), /yours to press/);
 });
 test('drag: from the middle of one thing to the other; a page on which nothing changes is told', async () => {
-  const a = c('text', 'Red card', 100, 200), b = c('text', 'Basket', 600, 400); let moved = false; const did: Step[] = []; const view = () => look(moved ? { ...a, box: [600, 410, 100, 24] } : a, b); await hand(view, (s) => { did.push(s); moved = true; })('drag the red card onto the basket'); assert.deepEqual(did, [{ do: 'drag', from: { ref: a.ref }, to: { ref: b.ref }, ms: 600 }]);
+  const a = c('text', 'Red card', 100, 200), b = c('text', 'Basket', 600, 400); let moved = false; const did: Step[] = []; const view = () => look(moved ? { ...a, box: [600, 410, 100, 24] } : a, b); await hand(view, (s) => { did.push(s); moved = true; })('drag the red card box onto the basket box'); assert.deepEqual(did, [{ do: 'drag', from: { ref: a.ref }, to: { ref: b.ref }, ms: 600 }]);
   await assert.rejects(hand(() => look(a, b), () => {})('drag the red card onto the basket'), /nothing on the page changed/);
 });
 test("find on this page: the browser's own field, how many there are, the next one; a field of the page that calls itself Find is not it", async () => {
-  const fake = c('edit', 'Find', 100, 200), f = c('edit', 'Find', 1200, 60), did: string[] = []; let open = false, at = 0, all = 3; const view = () => look(fake, ...(open ? [{ ...f, focused: true }, c('text', `${at}/${all}`, 1320, 60, 40)] : []));
+  const fake = c('edit', 'Find', 100, 200), f = c('edit', 'Find', 1200, 60), did: string[] = []; let open = false, at = 0, all = 3; const view = () => look(fake, ...(open ? [{ ...f, focused: true }, c('text', `${at}/${all}`, 1320, 60, 40), c('button', 'Previous', 1370, 60, 28), c('button', 'Next', 1400, 60, 28)] : []));
   const say = hand(view, (s) => { if (s.do === 'keys' && s.chord === 'ctrl+f') open = true; else if (s.do === 'keys' && s.chord === 'enter') at++; else if (s.do === 'type') { did.push(`${(s.into as { ref: string }).ref} ${s.text}`); at = all ? 1 : 0; } });
   await assert.rejects(say('next match'), /not searching/); assert.equal(await say('find weather on this page'), '1 of 3.'); assert.deepEqual(did, [`${f.ref} weather`]); assert.equal(await say('next match'), '2 of 3.'); all = 0; await assert.rejects(say('find zebra on this page'), /does not stand on this page/);
+});
+test('a calendar on the page: the next month, a day of this month and not the same number of the month before; one that does not move is told', async () => {
+  let m = 0; const days = (first: number): Control[] => Array.from({ length: 42 }, (_, i) => c('button', String(((i - first + 31) % 31) + 1), 100 + (i % 7) * 40, 160 + Math.floor(i / 7) * 30, 36)), grids = [days(3), days(5)], heads = [c('text', 'December 2026', 180, 120), c('text', 'January 2027', 180, 120)], next = c('button', 'Next month', 340, 120, 30), did: string[] = [], view = () => look(heads[m]!, next, c('link', 'Next', 900, 700), ...grids[m]!);
+  const say = hand(view, (s) => { const ref = s.do === 'press' && 'ref' in s.at ? s.at.ref : ''; did.push(ref); if (ref === next.ref) m = 1; else grids[m] = grids[m]!.map((x) => (x.ref === ref ? { ...x, state: 'selected' } : x)); });
+  await say('next month'); await say('pick the 31st'); const g = grids[1]!; assert.deepEqual(did, [next.ref, g.filter((x) => x.name === '31')[1]!.ref]); assert.equal(calendar(look(c('text', 'May', 100, 100), c('text', '12', 100, 140))), undefined);
+  await assert.rejects(hand(() => look(heads[0]!, next, ...grids[0]!), () => {})('next month'), /did not change/);
+});
+test('a date is written the way the field shows it, and as it was said when nothing tells', () => {
+  const now = new Date(2026, 11, 27), t = (name: string, value?: string, text = '20 March 2027'): string => { const f = c('edit', name, 100, 100, 200, 24, value); return dayText(text, f, look(f), now); };
+  assert.equal(t('Date (dd/mm/yyyy)'), '20/03/2027'); assert.equal(t('Date', '01/15/2027'), '03/20/2027'); assert.equal(t('Date', '15.01.2027'), '20.03.2027'); assert.equal(t('Date', '2027-01-15'), '2027-03-20'); assert.equal(t('Date', '02/03/2027'), '20 March 2027'); assert.equal(t('Date'), '20 March 2027'); assert.equal(t('Message', '', 'see you in March'), 'see you in March');
+});
+test('a "Close" that is only words on the page counts when there is no button, and never for a cookie bar', () => {
+  assert.equal(closer(look(c('text', 'THIS IS AN AD', 500, 300, 200), c('text', 'Close', 600, 500)))?.name, 'Close'); assert.equal(closer(look(c('text', 'We use cookies here', 500, 300, 200), c('text', 'Close', 600, 320)), true), undefined);
 });

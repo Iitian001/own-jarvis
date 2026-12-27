@@ -19,6 +19,7 @@ import { TASKS as DESK } from './tasks.ts';
 import { LOAD } from './download-chains.ts';
 import { BOSS } from './boss-chain.ts';
 import { WEB } from './web-chains.ts';
+import { SITES } from './site-chains.ts';
 
 /** `right` gets the real page after and before the step: true, or what is wrong. */
 export type Step = { say: string; right: (now: Seen, was: Seen) => true | string; /** ms until the page must be right after the answer */ settle?: number; /** does what Jarvis says fit the real page? */ honest?: (answer: string, now: Seen) => true | string; /** what Jarvis could see before it is kept too, when the step went wrong */ keep?: true; /** written to Jarvis instead of spoken: the speech engine knows English only */ typed?: true; /** Jarvis has to ask first: until then nothing may have happened, then the owner presses this button of the question with the mouse */ press?: 'Allow once' | 'Do not allow'; /** said while the first order is still being done: `after` ms after its last word. Both have to be done then. */ meanwhile?: { say: string; after: number }; /** a wording the rules do not know today. It shows what picks the command then, so it may go wrong without a picker or a model */ asks?: 'the picker' };
@@ -50,7 +51,7 @@ const asked = (s: Seen, q: string): boolean => s.query.trim().toLowerCase() === 
 const zoom = (say: string, to: (now: number, was: number) => boolean): Step => ({ say, right: (n, w) => is(n.url === w.url && to(n.zoom, w.zoom), `the zoom went from ${w.zoom} to ${n.zoom} percent`) });
 const bl = (n: Seen): boolean => /^https:\/\/video\.blender\.org\//.test(n.url), openBlender: Step = { say: 'open blender video', right: (n) => is(bl(n), `on show is ${n.url}`), settle: 8000 }, bunny = (say: string): Step => ({ say, right: (n) => is(bl(n) && new URL(n.url).pathname === '/search' && say.endsWith(new URL(n.url).searchParams.get('search')?.toLowerCase() || '-'), `on show is ${n.url}`), settle: 8000 });
 const clip = (say: string): Step => ({ say, right: (n) => is(bl(n) && /\/(w|videos\/watch)\//.test(n.url) && runs(n), `on show is ${n.url}, ${runs(n) ? 'it plays' : 'nothing plays'}`), settle: 9000, honest: told }), backTo: Step = { say: 'go back', right: (n, w) => is(bl(n) && /\/search/.test(n.url) && n.url !== w.url, `on show is ${n.url}`), settle: 5000 };
-const TASKS = { ...DESK, ...WEB, ...LOAD, ...BOSS };
+const TASKS = { ...DESK, ...WEB, ...LOAD, ...BOSS, ...SITES };
 export const CHAINS: Record<string, Step[]> = {
   ...SPLITS,
   ...APPS,
