@@ -11,7 +11,7 @@ Atspi.init(); Atspi.set_timeout(1500, 4000); S = Atspi.StateType
 ROLE = {'push button': 'button', 'toggle button': 'button', 'check box': 'checkbox', 'radio button': 'radio', 'combo box': 'combo', 'text': 'edit', 'entry': 'edit', 'password text': 'edit', 'spin button': 'spinner', 'label': 'text', 'menu': 'menuitem', 'menu item': 'menuitem', 'check menu item': 'menuitem', 'radio menu item': 'menuitem', 'menu bar': 'menubar', 'page tab': 'tab', 'page tab list': 'tabs', 'list': 'list', 'list box': 'list', 'list item': 'item', 'icon': 'item', 'tree item': 'treeitem', 'tree': 'tree', 'tree table': 'list', 'table': 'list', 'slider': 'slider', 'status bar': 'status', 'tool bar': 'toolbar', 'link': 'link', 'image': 'image', 'progress bar': 'progress', 'document text': 'document', 'document frame': 'document', 'table column header': 'header', 'column header': 'header'}
 # the ones Windows has as plain holders: they are looked through, not listed (`useful` in eyes.rs)
 HOLDERS = {'panel', 'filler', 'scroll pane', 'viewport', 'split pane', 'root pane', 'frame', 'window', 'dialog', 'alert', 'application', 'section', 'separator', 'scroll bar', 'layered pane', 'internal frame', 'unknown', 'ruler', 'directory pane', 'info bar', 'popup menu', 'grouping', 'embedded', 'file chooser', 'color chooser', 'option pane', 'glass pane', 'drawing area', 'canvas', 'paragraph', 'tool tip'}
-ids = {}; apps = {}
+ids = {}; apps = {}; here = {}
 
 
 def key(a):
@@ -116,6 +116,11 @@ class Window:
             for i in range(min(200, pick.get_n_selected_children())):
                 c = pick.get_selected_child(i)
                 if c: on.add(clean(c.get_name()))
+        if not on: # one cell alone is no selection for this program: the cell with the cursor, looked for first where it was the last time and around there
+            was = here.get(a.path, (r0, c0)); spots = sorted(((r, k) for r, _ in lines for k, _ in cols), key=lambda p: abs(p[0] - was[0]) + abs(p[1] - was[1]))
+            for r, k in spots:
+                c = t.get_accessible_at(r, k); s = c and c.get_state_set()
+                if s and (s.contains(S.SELECTED) or s.contains(S.FOCUSED)): on.add(clean(c.get_name())); here[a.path] = (r, k); break
         for r, d in lines:
             for k, e in cols:
                 n, q = '', k + 1

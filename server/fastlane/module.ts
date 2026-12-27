@@ -36,11 +36,13 @@ class Files {
   private list: { names: string[]; path: string }[] = []; private at = 0; private busy = false; /** something changed while looking */ private stale = false;
   get(): { names: string[]; path: string }[] { if (!this.busy && Date.now() - this.at > 60_000) void this.scan(); return this.list; }
   private folder: (name: string) => string | undefined; private learn: () => Promise<void>; private learned?: Promise<void>; constructor(folder: (name: string) => string | undefined, learn: () => Promise<void>) { this.folder = folder; this.learn = learn; }
-  async fresh(): Promise<void> { if (Date.now() - this.at > 1000) await this.scan(); }
-  async scan(): Promise<void> {
-    if (this.busy) { this.stale = true; return; } this.busy = true; this.at = Date.now(); await (this.learned ??= this.learn()); const dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => this.folder(d) ?? []); const out = new Map<string, { names: string[]; path: string }>();
+  /** Waits for a reading that is on its way, or reads again when the last one is older than a second. */
+  async fresh(): Promise<void> { if (this.busy || Date.now() - this.at > 1000) await (this.busy ? this.going : this.scan()); }
+  private going?: Promise<void>; scan(): Promise<void> { if (this.busy) { this.stale = true; return Promise.resolve(); } return (this.going = this.read()); }
+  private async read(): Promise<void> {
+    this.busy = true; this.at = Date.now(); await (this.learned ??= this.learn()); const dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => this.folder(d) ?? []); const out = new Map<string, { names: string[]; path: string }>();
     for (const d of new Set(dirs)) for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) { if (e.isDirectory() && !/^[.$]/.test(e.name) && out.size < 3000) { out.set(path.join(d, e.name), { names: [e.name], path: path.join(d, e.name) + path.sep }); continue; } if (!e.isFile() || !DOCS.test(e.name) || out.size > 3000) continue; const n = path.parse(e.name).name.replace(/[_\-.]+/g, ' ').trim(); if (n.length > 2) out.set(path.join(d, e.name), { names: [n, e.name], path: path.join(d, e.name) }); }
-    this.list = [...out.values()]; this.busy = false; if (this.stale) { this.stale = false; await this.scan(); }
+    this.list = [...out.values()]; this.busy = false; if (this.stale) { this.stale = false; await this.read(); }
   }
 }
 /** Words with a capital that can stand between a name and its number without being another person. */

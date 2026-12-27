@@ -76,7 +76,9 @@ create table protocol_runs(id text primary key, protocol_id text not null, start
     const together = (text: string, x: Ctx): Protocol | undefined => {
       const key = command(text); if (!key || text.length > 600 || text.length < 8 || notPlan(key) || /[?]\s*$/.test(text)) return undefined; const g = understand(text, x), n = g.steps.length; if (g.unknown.length || n < 1 || n > 30) return undefined;
       if (n === 1) return (g.steps[0]!.do === 'closeAll' ? able() : g.steps[0]!.do === 'sort') && !instant(text, x) ? loose(g.steps) : undefined;
-      const orders = g.steps.filter((s) => s.do === 'order'); if (n === 2 && (orders.length || instant(text, x))) return undefined; if (g.steps.slice(0, -1).some((s) => (s.do === 'order' && FREE.test(s.words)) || s.do === 'say')) return undefined;
+      // "Sort it by price, add up the total and make a chart": each one builds on the one before. That is one job of the fast lane, which stops at the first fault or no.
+      const all = instant(text, x); if (all?.kind === 'do' && all.acts.some((a) => a.do === 'work')) return undefined;
+      const orders = g.steps.filter((s) => s.do === 'order'); if (n === 2 && (orders.length || all)) return undefined; if (g.steps.slice(0, -1).some((s) => (s.do === 'order' && FREE.test(s.words)) || s.do === 'say')) return undefined;
       if (orders.some((s) => { const h = instant(s.words, x); return h?.kind !== 'do' || h.acts.some((a) => LOOKS.has(a.do)); })) return undefined; if (orders.some((s) => /^(?:search|google|look|find)\b/i.test(s.words)) && g.steps.some((s) => s.do === 'open' && (BROWSERS.test(s.name) || /chrome|edge|firefox|brave|browser/i.test(s.name)))) return undefined;
       if (g.notes.length && n - g.notes.length < 3) return undefined; if (!able() && g.steps.some((s) => ON_SCREEN.has(s.do))) return undefined; return loose(g.steps);
     };

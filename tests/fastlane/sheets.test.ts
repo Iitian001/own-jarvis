@@ -12,6 +12,7 @@ import type { ModuleContext } from '../../server/core/module.ts';
 import type { Look } from '../../shared/index.ts';
 import { review } from '../../server/screen/review.ts';
 import { nothing, type By } from '../../server/screen/types.ts';
+import { rig } from '../protocols/rig.ts';
 import { autoAnswer, testApp } from '../helpers.ts';
 import { FakeDesk, type Ctl } from '../screen/fake-desk.ts';
 
@@ -81,4 +82,13 @@ test('"the file prices" and "prices in Excel" can only be a file', () => {
 test('a file that another program saved a moment ago is known at once', async () => {
   const docs = path.join(os.homedir(), 'Documents'), f = path.join(docs, 'late costs.xlsx'); fs.mkdirSync(docs, { recursive: true });
   try { await on(true, (d) => { d.on1[f] = (x) => { x.win('excel.exe', 'late costs - Excel', []); }; }, async (r) => { await r.say('open the file late costs'); await new Promise((ok) => setTimeout(ok, 1100)); fs.writeFileSync(f, 'x'); const a = await r.say('Open the file late costs.'); assert.ok(a.ok, a.say); assert.ok(r.d.log.some((l) => l.includes('late costs.xlsx')), r.d.log.join()); }); } finally { fs.rmSync(f, { force: true }); }
+});
+test('orders that build on each other are one job that stops at the first fault, not "your 3 tasks" done one by one', async () => {
+  const r = await rig(), asks = autoAnswer(r.app, false); try {
+    book(r.d); await new Promise((ok) => setTimeout(ok, 50)); const text = 'sort it by price, add up the total and make a chart', a = await r.say(text); assert.equal(a.handled, false, JSON.stringify(a)); assert.equal(r.d.log.length, 0, r.d.log.join());
+  } finally { asks.off(); await r.app.close(); }
+});
+test('a file opens also when nothing but Jarvis\'s own page is on the desktop', async () => {
+  const docs = path.join(os.homedir(), 'Documents'), f = path.join(docs, 'alone costs.xlsx'); fs.mkdirSync(docs, { recursive: true }); fs.writeFileSync(f, 'x');
+  try { await on(true, (d) => { d.wins.length = 0; d.win('chrome.exe', 'Jarvis', []); d.on1[f] = (x) => { x.win('excel.exe', 'alone costs - Excel', []); }; }, async (r) => { await new Promise((ok) => setTimeout(ok, 1100)); const a = await r.say('open the file alone costs'); assert.ok(a.ok, a.say); }); } finally { fs.rmSync(f, { force: true }); }
 });
