@@ -118,6 +118,7 @@ export class Gate {
       if (again.do === 'refuse' || (again.do === 'ask' && !approvalId)) return no('changed', again.reason);
     } else if (approvalId) { const again = this.decide(a, ctx.labels); if (again.do === 'refuse') return no('rule', again.reason); }
     if (ctx.signal.aborted || this.safety.state.halted) return no('stopped', 'Stopped.');
+    if (!this.db.open) throw new GateRefused('stopped', 'Jarvis is closing.'); // closed while this was asked or looked at again: it can no longer be written down, so it does not run
     return { digest: dig, approvalId, reason: d.reason };
   }
 
