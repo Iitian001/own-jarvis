@@ -1,5 +1,7 @@
 # What is really tested, and what is not (27 Dec 2026)
 
+**About all times of spoken orders in this file (found 27 Dec, late):** the clock of the test stage took the soft breath after the last word for speech. Until it is measured again, add about 0.5 s (0.1 to 0.7 s) to every time "after the last word" that is written here. Example: sort, total and chart is about 1.5 s after the last word, not 0.7 s; the work itself takes 0.4 s. Typed orders and the time of the work alone are right.
+
 - ✅ **Really tested**: the real thing did the real work.
 - 🟡 **Practice only**: the real code ran, but against a practice AI, practice page or practice server.
 - ❌ **Not tested.**
