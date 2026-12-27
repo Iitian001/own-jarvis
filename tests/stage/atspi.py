@@ -49,7 +49,7 @@ def label(a):
 
 
 class Window:
-    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False
+    def __init__(self, pid, rect): self.pid = pid; self.rect = rect; self.out = []; self.dy = 0; self.bars = 0; self.cell = None; self.office = False; self.letters = None
 
     def add(self, a, role, name, b, st, **k):
         c = dict(id=key(a), role=role, name=clean(name), value='', full='', state='', aid=clean(a.get_accessible_id() or ''), box=b, off=False, enabled=st.contains(S.ENABLED) or st.contains(S.SENSITIVE), focus=st.contains(S.FOCUSED), password=False, readonly=False, hasValue=False, press=False, expand=False, toggle=False, select=False, native=True)
@@ -139,7 +139,9 @@ class Window:
             ps = [a.get_child_at_index(i) for i in range(min(n, 400))]; f = False; t = []
             for p in ps:
                 if not p: continue
-                t.append(whole(p) if p.get_role_name() not in ('table',) else clean(p.get_name())); f = f or p.get_state_set().contains(S.FOCUSED)
+                t.append(whole(p) if p.get_role_name() not in ('table',) else clean(p.get_name())); on = p.get_state_set().contains(S.FOCUSED); f = f or on
+                if on and p.get_text_iface(): # how the letters at the cursor look: the boxes for it in the tool bar do not tell
+                    c = p.get_text_iface(); self.letters = dict(Atspi.Text.get_attribute_run(c, max(0, Atspi.Text.get_caret_offset(c) - 1), True)[0])
             self.add(a, 'document', 'Page 1 content', seen or b, st, full='\r'.join(t) + '\r', hasValue=False, focus=f, enabled=True, aid='Body'); return
         if r == 'panel' and self.office and a.get_action_iface() and n: # a list box of LibreOffice in its tool bar. It tells its name, and nothing of what stands in it
             bar = a.get_parent().get_name() == 'Formula Tool Bar' if not label(a) else False; self.bars += bar
@@ -216,22 +218,7 @@ def read(m):
     if frame: q.walk(frame[1], q.cut([x, y, w, h], screen) if h > 0 else screen)
     n = len(q.out)
     for t, b in pops: q.walk(t, b, 1)
-    letters = m.get('letters') and frame and font(frame[1])
-    return dict(ctls=q.out, found=bool(frame), pops=len(q.out) - n, **({'letters': letters} if letters else {}), **({'cell': q.cell} if q.cell else {}))
-
-
-def font(f):
-    """How the letters at the cursor look, asked of the text itself."""
-    stack = [f]; n = 0
-    while stack and n < 4000:
-        a = stack.pop(); n += 1; st = a.get_state_set()
-        if n > 1 and not st.contains(S.SHOWING): continue
-        t = a.get_text_iface() if st.contains(S.FOCUSED) and a.get_role_name() in ('paragraph', 'heading', 'text') else None
-        if t:
-            at = max(0, Atspi.Text.get_caret_offset(t) - 1); d, _, _ = Atspi.Text.get_attributes(t, at) if hasattr(Atspi.Text, 'get_attributes') else ({}, 0, 0); return dict(d)
-        if a.get_role_name() in ('menu bar', 'tool bar', 'status bar'): continue
-        stack.extend(c for c in (a.get_child_at_index(i) for i in range(min(200, a.get_child_count()))) if c)
-    return None
+    return dict(ctls=q.out, found=bool(frame), pops=len(q.out) - n, **({'letters': q.letters} if q.letters else {}), **({'cell': q.cell} if q.cell else {}))
 
 
 for line in sys.stdin:

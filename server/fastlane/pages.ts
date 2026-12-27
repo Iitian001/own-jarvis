@@ -97,7 +97,7 @@ const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (
 export function fieldHolds(l: Look, want: Filled): boolean { return meant(l, want).some((c) => looksRight(c.value ?? '', want)); }
 /** The same, but a field that the look cut off is read whole. Only when the window does not give it either, the look decides. */
 export async function reallyHolds(c: ScreenControl, l: Look, want: Filled, signal: AbortSignal, lane: Lane): Promise<boolean> {
-  for (const f of meant(l, want)) { const v = f.value ?? '', all = !shows(v, want) && cutOff(v) ? await c.whole(f, lane, signal) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want)) return true; } return false;
+  for (const f of meant(l, want)) { const v = f.value ?? '', silent = !v && lane === 'desktop' && /^document\b/.test(f.role) /* Word shows no text in the list: it is asked for */, all = !shows(v, want) && (cutOff(v) || silent) ? await c.whole(f, lane, signal, silent) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want)) return true; } return false;
 }
 
 /** After typing: look again. A mismatch is not finished, and the step is not typed again. */
