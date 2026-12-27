@@ -38,6 +38,23 @@ export const SPLITS: Record<string, Step[]> = {
     { say: 'show both again', right: sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), settle: 5000 },
     { say: 'close the top right one', right: (n) => is(!n.panes.some((p) => VIDEO.test(p.url)) && !!at(n, 'left') && !!at(n, 'bottomright'), `there are still ${tells(n)}`), settle: 4000 },
   ],
+  /** For showing: one run without a break, from one page to the whole screen full of work. */
+  show: [
+    { say: 'open YouTube', right: (n) => is(/^https:\/\/www\.youtube\.com\//.test(n.url), 'YouTube is not on show'), settle: 8000 },
+    { say: 'search for relaxing piano', right: (n, w) => is(/\/results\?.*relaxing/.test(n.url) && n.tabs.length === w.tabs.length, `on show is ${n.url} in ${n.tabs.length} tabs`), settle: 8000 },
+    { say: 'scroll down', right: (n, w) => is(n.top > w.top + 100, 'the page did not move down') },
+    { say: 'go to the top', right: (n) => is(n.top === 0, 'the page is not at the top') },
+    { say: 'play the first video', right: (n) => is(VIDEO.test(n.url) && (n.media.some((m) => !m.paused && m.at > 0) || !!n.wall), 'no video plays'), settle: 8000 },
+    { say: 'open Wikipedia on the right', right: sides(['left', VIDEO], ['right', WIKI]), settle: 9000 },
+    { say: 'on the right search for robots', right: sides(['left', VIDEO], ['right', FOUND, one]), settle: 9000 },
+    { say: 'on the right scroll down', right: sides(['left', VIDEO], ['right', FOUND, moved(FOUND)]) },
+    { say: 'swap the sides', right: sides(['left', FOUND], ['right', VIDEO, asBefore]) },
+    { say: 'open the map of Paris on the left', right: sides(['left', MAP], ['right', VIDEO]), settle: 12000 },
+    { say: 'add Notepad bottom right', right: sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), settle: 6000 },
+    { say: 'on the bottom right type book the train to Paris', right: and(sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), typed(/book the train to paris/i)) },
+    { say: 'make the left one full screen', right: sides(['whole', MAP]), settle: 4000 },
+    { say: 'show both again', right: sides(['left', MAP], ['topright', VIDEO], ['bottomright', NOTE]), settle: 5000 },
+  ],
   corners: [
     { say: 'open nasa.gov, bbc.com, openstreetmap.org and Notepad in four corners', typed: true, right: sides(['topleft', NASA, one], ['topright', BBC, one], ['bottomleft', OSM, one], ['bottomright', NOTE]), settle: 15000 },
     { say: 'on the top right open Wikipedia and search for black holes', right: sides(['topleft', NASA], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]), settle: 9000 },
