@@ -71,6 +71,14 @@ const askRed = (r: Red, why: string): Verdict => ask(r === 'system' ? 'unclear' 
 const plain = (u: string): string => { let s = u; try { s = decodeURIComponent(u.replace(/%(?![\da-f]{2})/gi, '')); } catch { /* keep */ } return s.replace(/[-_/=?&.+]+/g, ' '); };
 /** What an address would do by being opened, as far as its words show. Links and typed addresses follow the same rule. */
 const doing = (u: string): Red | undefined => (/[?&](action|do|op|cmd|token|confirm)=|\/(confirm|delete|remove|unsubscribe|logout|checkout|pay)\b/i.test(u) ? red(plain(u)) : undefined);
+/** The file behind an address when it can run on Windows, or is packed and can hold such a one. Looked for in the path and in every value behind the question mark, since many download links are "get?file=setup.exe". Not ".com": that is how sites end. */
+const PROGRAM = /([^\\/?#&=]*\.(?:exe|msi|msix|msixbundle|appx|appinstaller|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|scr|pif|cpl|lnk|url|reg|jar|chm|scf|application|gadget|inf|dll|(zip|rar|7z|tar|gz|tgz|cab|iso|img|vhdx?)))[\s./]*$/i;
+const plainly = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
+export const runnable = (u: string): { file: string; packed: boolean } | undefined => {
+  let x: URL; try { x = new URL(u); } catch { return undefined; } if (/^(www\.)?(github|gitlab)\.com$/.test(x.hostname) && /\/(blob|tree)\//.test(x.pathname)) return undefined; // the page about a file
+  for (const p of [plainly(x.pathname), ...[...x.searchParams].filter(([k]) => !/^(q|query|s|search|search_query|keywords?|term)$/i.test(k) /* words to look for: "node.js" */).flatMap(([, v]) => [v, v.split(/[?#]/)[0]!])]) { const m = PROGRAM.exec(p); if (m) return { file: m[1]!, packed: !!m[2] }; } return undefined;
+};
+const brings = (u: string, what: string): Verdict | undefined => { const f = runnable(u); return f && ask('unclear', `${what} downloads "${norm(f.file).slice(0, 80)}", ${f.packed ? 'a packed file that can hold a program' : 'a file that can run on this computer'}`); };
 /** The owner "said" a value only when it stands alone in their words: bob@x.io is not in annabob@x.io. */
 /** The same mail address as the ear writes it down: "sam at example dot com". Letter for letter the same words in the same order, or it was not said. */
 const spokenMail = (words: string, v: string): boolean => { if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(v)) return false; const e = v.toLowerCase().replace(/[+]/g, '\\+').replace(/\./g, '(?:\\s*\\.\\s*|\\s+dot\\s+)').replace('@', '(?:\\s*@\\s*|\\s+at(?:\\s+the\\s+rate(?:\\s+of)?)?\\s+)'); return new RegExp(`(?<![\\p{L}\\p{N}._+-])(?<!\\bdot\\s)${e}(?![\\p{L}\\p{N}_-])(?!\\.[\\p{L}\\p{N}])(?!\\s+dot\\s)`, 'iu').test(words.toLowerCase()); };
@@ -131,7 +139,7 @@ export function pressing(f: Seen): Verdict {
   if (f.href !== undefined && /^https?:/.test(f.href)) { // a real address: follows it
     const inUrl = doing(f.href); // long titles such as "Reply to all posts" are reading material
     if (byWord === 'buy' || byWord === 'delete' || (byWord && all.every((l) => l.split(' ').length <= 3)) || inUrl) return askRed(byWord ?? inUrl!, `link ${what}`);
-    return GO; // where it leads is checked by the gate, as an address
+    return brings(f.href, `link ${what}`) ?? GO; // where it leads is checked by the gate, as an address
   }
   if (r) return askRed(r, what);
   if (desk && harmlessProgram(f.program)) return GO;
@@ -171,6 +179,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (!/^https?:$/.test(u.protocol) || (desk && u.protocol !== 'https:') || u.username || u.password) return { level: 'block', why: 'Only normal web addresses can be opened.' };
     const r = a.built ? undefined : red(plain(u.pathname + u.search));
     const v = r === 'delete' || r === 'buy' ? askRed(r, a.url) : !a.built && doing(a.url) ? askRed(doing(a.url)!, a.url) : GO; if (v.level !== 'go') return v; // paying and deleting keep their own, stronger question
+    const file = a.built ? undefined : brings(a.url, 'this address'); if (file) return file;
     if (p.by !== 'owner' && nearby(u.hostname) && !said(p.ownerText, u.hostname) && !said(p.ownerText, u.host)) return ask('unclear', `${u.host} is on this computer or in your home network, and you did not name it`);
     return GO;
   }
