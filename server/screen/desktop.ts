@@ -18,8 +18,9 @@ const SHEET = /^(text editor|rich text window)$/i;
 export function trouble(m: Msg): Error { return Object.assign(explain(m), { code: String(m.err ?? 'failed') }); }
 /** After these answers a press may have happened all the same. */
 export const maybeDone = (e: unknown): boolean => ['unchanged', 'timeout', 'helper_gone', 'hook_lost', 'failed'].includes((e as { code?: string }).code ?? '');
-/** The helper's line for a control, without what stands in it: that text is the owner's, and this sentence goes into answers, the journal and the log. */
-const bare = (l: unknown): string => String(l ?? '').split(' ="')[0]!;
+/** The helper's line for a control, without what stands in it: that text is the owner's, and this sentence goes into answers, the journal and the log.
+ *  Its name stays, in the quotes the helper puts around it. A name can be text too (a notice that slid in, a message in a list) with quotes of its own: those become plain marks, so nothing of it stands outside the quotes, where the journal would take it for Jarvis's own words. */
+const bare = (l: unknown): string => { const s = String(l ?? '').split(' ="')[0]!, a = s.indexOf('"'), b = s.lastIndexOf('"'); return b > a ? s.slice(0, a + 1) + s.slice(a + 1, b).replace(/["“”]/g, "'") + s.slice(b) : s; };
 function explain(m: Msg): Error {
   const code = String(m.err ?? 'failed');
   if (code === 'paused' || code === 'owner_busy') return new OwnerMoved(); if (code === 'hook_lost') return new OwnerMoved(HALF); if (code === 'stopped') return new Stopped('You pressed Esc twice, so I stopped.'); if (code === 'old_task') return new Stopped('That task is over. Ask again to start a new one.');
@@ -150,11 +151,11 @@ export class Desktop implements Driver {
     let mine = false;
     try {
       let b: Item | undefined; mine = true; await this.own({ do: 'key', keys: 'ctrl+l' }, signal); if (!(await soon(async () => !!(b = await bar()), 600))) return false;
-      await this.own({ do: 'set', id: b![0], text: url }, signal).catch((e: unknown) => { if (!(e instanceof Replan) || e instanceof Moved) throw e; }); // "reads as something else": the end the browser added
+      await this.own({ do: 'set', id: b![0], text: url }, signal).catch((e: unknown) => { if (e instanceof Moved || !(e instanceof Replan || (e instanceof Refused && e.level === 'now'))) throw e; }); // "reads as something else": the end the browser added. All of it is read again below, before Enter
       const reads = async (): Promise<boolean> => { const i = await bar(); if (!i) return false; const t = await this.h.ask('text', { id: i[0] }); return bareUrl(String(t.text ?? '')) === bareUrl(url); };
       await this.own({ do: 'key', keys: 'delete' }, signal); if (!(await soon(reads, 500))) return false; // takes away only what is marked, which is that end
       await this.own({ do: 'key', keys: 'enter' }, signal); mine = !(await soon(async () => !(await bar()) || (await this.strip(signal)).url !== at.url, 1500)); return !mine;
-    } catch (e) { if (e instanceof Replan) return false; throw e; }
+    } catch (e) { if (e instanceof Replan || (e instanceof Refused && e.level === 'now' && !signal.aborted)) return false; throw e; }
     finally { if (mine && !signal.aborted) try { if (await bar()) for (let n = 0; n < 2; n++) await this.own({ do: 'key', keys: 'esc' }, signal); } catch (e) { if (!(e instanceof Replan)) throw e; } } // the address field as it was
   }
   async raise(hwnd: number, signal: AbortSignal): Promise<void> { if ((await this.windows()).front !== hwnd) await this.run([{ do: 'front', hwnd }], signal); }
@@ -181,7 +182,7 @@ export class Desktop implements Driver {
   }
   /** The one large text field of the window in front, as an editor has it, and all that stands in it. No `ref`: no such field here (a window for saving), or nobody can tell which of several. No `text`: it cannot be read, and then nobody may call it empty. `tabs`: the tabs this window shows (the Notepad of Windows 11 has them, an older Notepad has none), `on`: the one that is chosen. */
   async sheet(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; tabs: number[]; on?: number; ref?: string; text?: string }> {
-    await this.aside(signal); const r = await this.items(signal), all = r.items.filter((i) => !(i[5] & (F.password | F.readonly)) && (i[1] === 'document' ? !/^https?:/.test(i[3]) : i[1] === 'edit' && SHEET.test(i[2]))), on = all.filter((i) => i[5] & F.focus);
+    await this.aside(signal); const r = await this.items(signal), pad = /^(notepad|wordpad)(\.exe)?$/i.test(String(r.app)) /* there a text that begins with an address is still a text, not a web page */, all = r.items.filter((i) => !(i[5] & (F.password | F.readonly)) && (i[1] === 'document' ? pad || !/^https?:/.test(i[3]) : i[1] === 'edit' && SHEET.test(i[2]))), on = all.filter((i) => i[5] & F.focus);
     const tabs = r.items.filter((i) => i[1] === 'tab'), now = tabs.find((i) => /selected/.test(i[4])), base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string), tabs: tabs.map((i) => i[0]), ...(now ? { on: now[0] } : {}) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
     const t = await this.h.ask('text', { id: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // the helper says "" also when it could not read: then the list of controls may still know
   }
