@@ -101,6 +101,11 @@ test('the sum of a block of cells: the formula, checked against the cells; never
   await on(false, excel, async (r) => { const a = await r.say('put the sum of A1 to A3 in A4'); assert.ok(a.ok, a.say); assert.equal(r.d.front!.ctl[1]!.value, '=SUM(A1:A3)'); assert.match(a.say, /A4 is 100/); assert.equal(r.asked.length, 0); const b = await r.say('put the sum of A1 to A3 in A4'); assert.ok(!b.ok); assert.match(b.say, /stands in A4 already/); });
   await on(false, (d) => excel(d, '99'), async (r) => { const a = await r.say('put the sum of A1 to A3 in A4'); assert.ok(!a.ok); assert.match(a.say, /shows 99, and I make it 100/); });
 });
+test('File Explorer: a new name, a new folder and moving, as they are said', () => {
+  all(at(DIR), 'pick,name:old plan, rename new plan', 'rename old plan to new plan', 'old plan ka naam new plan karo', 'old plan ka naam badal kar new plan karo'); all(at(DIR), 'rename new plan', 'rename it to new plan');
+  all(at(DIR), 'newFolder Photos', 'naya folder banao Photos naam se'); all(at(DIR), 'carry,from:old plan,onto:Photos', 'old plan ko Photos me daalo', 'old plan ko Photos folder me rakho'); all(at(PAD), 'model', 'rename old plan to new plan', 'milk ko list me daalo');
+  all(at(XL), 'total,from:A1,to:A3,into:A4', 'A1 se A3 tak jodo aur A4 me likho'); all(at(PAD), 'over', 'haan replace karo');
+});
 test("a new line in the text of a Word letter sends nothing, so the owner's own words for it are not asked about; anywhere else Enter still is", () => {
   const f = (more: object = {}) => ({ ...nothing('desktop', 'winword.exe', 'a - Word'), role: 'document', name: 'Page 1 content', labels: ['Page 1 content'], editable: true, opaque: false, value: 'Dear Asha', ...more }), level = (x = f(), by: By = 'owner'): string => review({ do: 'keys', chord: 'enter' }, x, { ownerText: 'new paragraph', by, ownPort: 1 }).level;
   assert.equal(level(), 'go'); assert.equal(level(f(), 'model'), 'ask'); assert.equal(level(f({ app: 'outlook.exe', title: 'Hi - Message' })), 'ask'); assert.equal(level(f({ role: 'edit', name: 'Reply' })), 'ask'); assert.equal(level(f({ app: 'chrome.exe', url: 'https://web.example.com' })), 'ask');

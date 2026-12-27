@@ -26,7 +26,7 @@ export const KINDS: Kind[] = [
   { start: 'Notepad', real: 'Mousepad', app: 'notepad.exe', path: 'C:\\Program Files\\WindowsApps\\Notepad\\Notepad.exe', class: 'Notepad', x: /^mousepad$/i, cmd: ['mousepad'], title: [[/^(\*?)Untitled \d+ - Mousepad$/, '$1Untitled - Notepad'], [/ - Mousepad$/, ' - Notepad']], files: /\.(txt|md|csv)$/i },
   { start: 'File Explorer', real: 'Thunar', app: 'explorer.exe', path: 'C:\\Windows\\explorer.exe', class: 'CabinetWClass', x: /^thunar$/i, cmd: ['thunar'], title: [[/ - Thunar$/, ' - File Explorer']], keys: { 'ctrl+shift+n': 'ctrl+shift+n' } },
   { start: 'Word', real: 'LibreOffice Writer', app: 'winword.exe', path: ROOT + 'WINWORD.EXE', class: 'OpusApp', x: /^libreoffice-writer$/i, cmd: ['soffice', ...OFFICE, '--writer'], title: [[/^Untitled (\d+) — LibreOffice Writer$/, 'Document$1 - Word'], [/ — LibreOffice Writer$/, ' - Word']], files: /\.(docx?|odt|rtf)$/i, keys: { f12: 'ctrl+shift+s' } },
-  { start: 'Excel', real: 'LibreOffice Calc', app: 'excel.exe', path: ROOT + 'EXCEL.EXE', class: 'XLMAIN', x: /^libreoffice-calc$/i, cmd: ['soffice', ...OFFICE, '--calc'], title: [[/^Untitled (\d+) — LibreOffice Calc$/, 'Book$1 - Excel'], [/ — LibreOffice Calc$/, ' - Excel']], files: /\.(xlsx?|ods)$/i, keys: { f12: 'ctrl+shift+s' } },
+  { start: 'Excel', real: 'LibreOffice Calc', app: 'excel.exe', path: ROOT + 'EXCEL.EXE', class: 'XLMAIN', x: /^libreoffice-calc$/i, cmd: ['soffice', ...OFFICE, '--calc'], title: [[/^Untitled (\d+) — LibreOffice Calc$/, 'Book$1 - Excel'], [/ — LibreOffice Calc$/, ' - Excel']], files: /\.(xlsx?|ods)$/i, keys: { f12: 'ctrl+shift+s', 'alt+f1': 'alt+i c ~Chart_Type alt+f esc esc' /* Excel draws a chart at once; here a window asks for its kind first and gets "Finish" */ } },
   { start: 'Paint', real: 'KolourPaint', app: 'mspaint.exe', path: 'C:\\Program Files\\WindowsApps\\Paint\\mspaint.exe', pkg: 'Microsoft.Paint_8wekyb3d8bbwe', class: 'MSPaintApp', x: /^kolourpaint$/i, cmd: ['kolourpaint'], title: [[/^Untitled (?:\[modified\] )? ?— KolourPaint$/, 'Untitled - Paint'], [/^(.*?)(?: \[modified\])? — KolourPaint$/, '$1 - Paint']], files: /\.(png|jpe?g|gif|webp|bmp)$/i },
   { start: 'Calculator', real: 'galculator', app: 'CalculatorApp.exe', path: 'C:\\Program Files\\WindowsApps\\Microsoft.WindowsCalculator_11\\CalculatorApp.exe', pkg: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe', class: 'ApplicationFrameWindow', x: /^galculator$/i, cmd: ['galculator'], title: [[/^galculator$/, 'Calculator']] },
 ];
@@ -70,7 +70,7 @@ export class Desk {
   opens(p: string): void { if (!this.shows(this.real(p)!)) throw new Error('no program for it'); }
 
   private kind(w: XWin): Kind | undefined { const k = KINDS.find((k) => k.x.test(w.class)) ?? (w.of ? this.of.get(w.of) : undefined) ?? [...this.of].find(([id]) => id === w.id)?.[1]; if (k) this.of.set(w.id, k); return k ?? (/^soffice$|^libreoffice/i.test(w.class) ? this.last : undefined); }
-  private last?: Kind; private titles = new Map<number, string>();
+  private last?: Kind; private titles = new Map<number, string>(); private lists = new Map<number, Ctl[]>();
   private ask(m: object, ms = 6000): Promise<Raw | undefined> { return new Promise((ok) => { const n = ++this.n, t = setTimeout(() => { this.waits.delete(n); ok(undefined); }, ms); this.waits.set(n, (r) => { clearTimeout(t); ok(r); }); this.reader!.stdin!.write(JSON.stringify({ ...m, n }) + '\n'); }); }
   /** Everything in one window, in the words of Windows. */
   async read(w: XWin): Promise<{ ctls: Ctl[]; title?: string; class?: string }> {
@@ -85,7 +85,7 @@ export class Desk {
       if (aids[c.name]) c.aid = aids[c.name]!; if (c.aid === 'paint') { c.name = await this.paint(c); c.aid = ''; c.role = 'item'; } if (c.full.includes(this.home.real)) { c.full = this.windows(c.full); c.value = c.full.slice(0, 200); } if (c.name.includes(this.home.real)) c.name = this.windows(c.name);
     }
     if (k.app === 'explorer.exe' && /^(Create New Folder|Rename "|New Folder)/.test(w.title)) { // Explorer lets the name be written in the list itself; Thunar opens a small window for it
-      const m = [...this.titles].findLast(([id]) => id === w.of)?.[1].replace(/ - Thunar$/, ' - File Explorer'), e = l.find((c) => c.role === 'edit'); if (e) { e.name = 'Name'; return { ctls: [e], title: m ?? 'File Explorer', class: k.class }; }
+      const m = [...this.titles].findLast(([id]) => id === w.of)?.[1].replace(/ - Thunar$/, ' - File Explorer'), e = l.find((c) => c.role === 'edit'); if (e) { e.name = 'Name'; return { ctls: [...(this.lists.get(w.of!) ?? []).map((c) => ({ ...c, focus: false })), e], title: m ?? 'File Explorer', class: k.class }; }
     }
     if (this.wrote && l.some((c) => c.id === this.wrote!.id)) for (const c of l) c.focus = c.id === this.wrote.id; // the boxes of LibreOffice's tool bars do not tell that the cursor is in them
     // A list or number box without a name is called after the words above or before it, as Windows does with old windows.
@@ -95,7 +95,13 @@ export class Desk {
       cls = '#32770'; const field = l.find((c) => c.role === 'edit' && /^(name|file name):?$/i.test(c.name)), over = l.some((c) => c.role === 'text' && /already exists/i.test(c.name)) && l.find((c) => c.role === 'button' && /^_?(replace|overwrite|yes)!?$/i.test(c.name));
       if (over) { title = 'Confirm Save As'; over.name = 'Yes'; for (const c of l) if (c.role === 'button' && /^(cancel|no)$/i.test(c.name)) c.name = 'No'; } else if (field) { field.name = 'File name:'; if (/save/i.test(w.title)) title = 'Save as'; else if (/open/i.test(w.title)) title = 'Open'; }
     }
+    if (k.app === 'explorer.exe' && !w.of) this.lists.set(w.id, l.filter((c) => c.name));
     return { ctls: l.filter((c) => c.name || c.press || c.hasValue), ...(title ? { title } : {}), ...(cls ? { class: cls } : {}) };
+  }
+  /** One key of Windows that is several here; ~Name waits until that window is there. */
+  async chords(s: string): Promise<boolean> {
+    for (const k of s.split(' ')) { if (k[0] === '~') { const t = k.slice(1).replaceAll('_', ' '); for (const end = Date.now() + 4000; !(await this.x.windows()).some((w) => w.title === t); await nap(40)) if (Date.now() > end) return false; await nap(250); } else { if (!(await this.x.chord(k))) return false; await nap(120); } }
+    return true;
   }
   /** What was put into a box that keeps its words to itself. */
   typed(c: Ctl, text: string): void { if (c.role === 'combo' || c.name === 'Formula Bar') this.wrote = { id: c.id, text }; }

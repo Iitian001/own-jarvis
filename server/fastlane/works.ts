@@ -21,7 +21,7 @@ export type WorkAct =
   | { do: 'work'; what: 'choose'; item: string; list: string } | { do: 'work'; what: 'slide'; name: string; to: number } | { do: 'work'; what: 'carry'; from: string; onto: string }
   | { do: 'work'; what: 'draw'; shape: Shape; colour?: string } | { do: 'work'; what: 'fill'; colour: string } | { do: 'work'; what: 'look'; part: Part; bold?: true; italic?: true; underline?: true; size?: number | 'more' | 'less' }
   | { do: 'work'; what: 'mark'; part: Part } | { do: 'work'; what: 'paragraph' } | { do: 'work'; what: 'range'; from: string; to: string } | { do: 'work'; what: 'total'; from: string; to: string; into: string }
-  | { do: 'work'; what: 'sort'; from: string; to: string; down?: true } | { do: 'work'; what: 'chart'; from: string; to: string } | { do: 'work'; what: 'over' } | /** opens what lies in the folder in front */ { do: 'work'; what: 'inside'; name: string };
+  | { do: 'work'; what: 'sort'; from: string; to: string; down?: true } | { do: 'work'; what: 'chart'; from: string; to: string } | { do: 'work'; what: 'over' } | /** marks something in the folder in front, so that the next step has it */ { do: 'work'; what: 'pick'; name: string } | /** opens what lies in the folder in front */ { do: 'work'; what: 'inside'; name: string };
 
 const DO = '(?:karo|karna|kar do|kardo|kar de|kar dena)', IN = '(?:me|mein|main)', IT = '(?:it|this|that|isko|ise|ye|yeh)', THEN = '(?: and then | and | then | aur | phir )', CELL = '(?:cell )?([a-z]{1,3}[1-9]\\d{0,6})', BIN = '(?:banao|bana do|banana)';
 const COLOUR: Record<string, string> = { red: 'Red', laal: 'Red', lal: 'Red', blue: 'Blue', neela: 'Blue', nila: 'Blue', green: 'Green', hara: 'Green', yellow: 'Yellow', peela: 'Yellow', pila: 'Yellow', orange: 'Orange', black: 'Black', kaala: 'Black', kala: 'Black', brown: 'Brown', bhura: 'Brown', purple: 'Purple', pink: 'Pink', gulabi: 'Pink', white: 'White', safed: 'White' }, COLOURS = Object.keys(COLOUR).join('|');
@@ -46,7 +46,11 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
   if (R(`(?:set|move|put|drag|turn) (?:the )?(.+?) slider to (.+?)(?: percent)?`) || R(`(.+?) slider (?:ko )?(.+?)(?: percent)? (?:par |pe )?(?:${DO}|le jao|rakho)`)) { const n = figure(m[2]!), s = name(m[1]!); if (s && n !== undefined && /^-?\d+$/.test(n)) return hit({ do: 'work', what: 'slide', name: s, to: +n }); }
 
   /* ---------- the mouse holds something ---------- */
-  if (R(`(?:drag|pull)(?: and drop)? (?:the )?(?:file |folder )?(.+?) (?:to|into|onto|on to|in|on) (?:the )?(?:folder )?(.+?)(?: folder)?(?: and drop it)?`) || R(`(.+?) (?:ko )?(?:drag ${DO}|kheench ?kar|khinch ?kar|drag karke) (.+?)(?: folder)? ${IN} (?:dalo|daal do|dal do|chhodo|chhod do|drop ${DO}|drag ${DO})`) || R(`(.+?) ko (.+?)(?: folder)? ${IN} drag ${DO}`)) { const from = name(m[1]!), onto = name(m[2]!); if (from && onto && !new RegExp(`^${IT}$`, 'i').test(from)) return hit({ do: 'work', what: 'carry', from, onto }, 'folder'); }
+  if (R(`(?:drag|pull)(?: and drop)? (?:the )?(?:file |folder )?(.+?) (?:to|into|onto|on to|in|on) (?:the )?(?:folder )?(.+?)(?: folder)?(?: and drop it)?`) || R(`(.+?) (?:ko )?(?:drag ${DO}|kheench ?kar|khinch ?kar|drag karke) (.+?)(?: folder)? ${IN} (?:da?alo|daal do|dal do|chhodo|chhod do|drop ${DO}|drag ${DO})`) || R(`(.+?) ko (.+?)(?: folder)? ${IN} drag ${DO}`)) { const from = name(m[1]!), onto = name(m[2]!); if (from && onto && !new RegExp(`^${IT}$`, 'i').test(from)) return hit({ do: 'work', what: 'carry', from, onto }, 'folder'); }
+
+  if (app === 'explorer' && (R(`rename (?:the )?(?:file |folder )?(.+?) (?:to|as) (.+)`) || R(`(.+?) (?:file |folder )?ka naam (?:badal ?kar |badal ke )?(.+?) (?:${DO}|rakho|rakh do)`))) { const from = name(m[1]!), to = name(m[2]!); if (from && to && !new RegExp(`^${IT}$`, 'i').test(from)) return hit([{ do: 'work', what: 'pick', name: from }, { do: 'rename', name: to }], 'folder'); }
+  if (app === 'explorer' && R(`(.+?) ko (.+?)(?: folder)? ${IN} (?:da?alo|daal do|dal do|rakho|rakh do|le jao|move ${DO})`)) { const from = name(m[1]!), onto = name(m[2]!); if (from && onto) return hit({ do: 'work', what: 'carry', from, onto }, 'folder'); }
+  if (app === 'explorer' && R(`(?:ek )?(?:naya|nayi|new) folder ${BIN} (.+?) (?:naam se|name se|naam ka|naam)`)) { const n = name(m[1]!); if (n) return hit([{ do: 'newFolder', name: n }], 'folder'); }
 
   /* ---------- Paint ---------- */
   if (paint) {
@@ -68,7 +72,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
   if (excel) {
     const SPAN = `${CELL} (?:to|through|till|until|se) ${CELL}`;
     if (R(`(?:select|mark|highlight) ${SPAN}`) || R(`${CELL} se ${CELL} (?:tak )?select ${DO}`)) return hit({ do: 'work', what: 'range', from: up(m[1]!), to: up(m[2]!) });
-    if (R(`(?:add up|sum up|total|sum) ${SPAN} (?:in|into|and put (?:it|the (?:sum|total|result)) (?:in|into)) ${CELL}`) || R(`(?:put|write|show) the (?:sum|total) of ${SPAN} (?:in|into) ${CELL}`) || R(`${CELL} se ${CELL} (?:tak )?(?:ka|ki) (?:total|sum|jod) ${CELL} ${IN} (?:likho|likh do|dalo|daal do|${DO})`)) return hit({ do: 'work', what: 'total', from: up(m[1]!), to: up(m[2]!), into: up(m[3]!) });
+    if (R(`(?:add up|sum up|total|sum) ${SPAN} (?:in|into|and put (?:it|the (?:sum|total|result)) (?:in|into)) ${CELL}`) || R(`(?:put|write|show) the (?:sum|total) of ${SPAN} (?:in|into) ${CELL}`) || R(`${CELL} se ${CELL} (?:tak )?(?:(?:ka|ki) (?:total|sum|jod)|jodo aur|jod kar|jodkar) ${CELL} ${IN} (?:likho|likh do|da?alo|daal do|${DO})`)) return hit({ do: 'work', what: 'total', from: up(m[1]!), to: up(m[2]!), into: up(m[3]!) });
     if (R(`sort ${SPAN}(?: (?:in )?(ascending|descending|smallest first|largest first|a to z|z to a)(?: order)?)?`) || R(`${CELL} se ${CELL} (?:tak )?(?:(ulta) )?sort ${DO}`)) return hit({ do: 'work', what: 'sort', from: up(m[1]!), to: up(m[2]!), ...(/desc|largest|z to|ulta/.test(m[3] ?? '') ? { down: true as const } : {}) });
     if (R(`(?:make|create|insert|draw|show)(?: me)? (?:a |the )?(?:chart|graph) (?:from|of|with|for) ${SPAN}`) || R(`${CELL} se ${CELL} (?:tak )?(?:ka|ki) (?:chart|graph) ${BIN}`)) return hit({ do: 'work', what: 'chart', from: up(m[1]!), to: up(m[2]!) });
     if (R(`copy (?:the number (?:in|from) |the value (?:in|from|of) )?${CELL} (?:in|into|to) (?:the |my )?(word|notepad|letter)`) || R(`${CELL} (?:ko )?copy (?:karke|kar ke) (word|notepad|letter) ${IN} paste ${DO}`)) {
@@ -77,7 +81,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
 
   /* ---------- a small window in the way ---------- */
   if (R(`(?:close|dismiss|get rid of|hide|cancel) (?:the |this |that )?(?:small |little )?(?:window|box|message|dialog(?: box)?|pop ?up)(?: that is)? in (?:the|my) way|(?:close|dismiss|get rid of|cancel) (?:the |this |that )?(?:small window|little window|small box|message|dialog(?: box)?|pop ?up)|(?:ye |yeh )?(?:chhoti window|chhota window|dialog|popup|message) (?:band ${DO}|hatao|hata do)`)) return hit([{ do: 'keys', chord: 'esc' }], 'key');
-  if (R(`(?:yes,? )?(?:replace|overwrite) (?:it|the old one|the file|the old file)|(?:purani file ko |purani )?replace ${DO}`)) return hit({ do: 'work', what: 'over' }, 'save');
+  if (R(`(?:(?:yes|haan|han|ha),? )?(?:replace|overwrite) (?:it|the old one|the file|the old file)|(?:(?:haan|han|ha|yes),? )?(?:purani file ko |purani |purani wali )?replace ${DO}`)) return hit({ do: 'work', what: 'over' }, 'save');
   return undefined;
 }
 /** "open old plan" with a folder in front, when no program, page or known file has that name: something in this folder is meant. Asked last, so it takes nothing away from the others. */
@@ -98,7 +102,7 @@ export class Worker {
     switch (a.what) {
       case 'menu': return this.menu(a.path); case 'right': return this.right(a.on, a.pick); case 'tick': return this.tick(a.name, a.on); case 'choose': return this.choose(a.item, a.list); case 'slide': return this.slide(a.name, a.to);
       case 'carry': return this.carry(a.from, a.onto); case 'draw': return this.draw(a.shape, a.colour); case 'fill': return this.fill(a.colour); case 'mark': await this.mark(a.part); return 'Done.'; case 'look': return this.dress(a);
-      case 'paragraph': await this.b.calm({ do: 'keys', chord: 'enter' }); return 'Done.'; case 'range': await this.range(a.from, a.to); return `Done. ${a.from} to ${a.to} is selected.`; case 'total': return this.total(a.from, a.to, a.into); case 'sort': return this.sort(a.from, a.to, !!a.down); case 'chart': return this.chart(a.from, a.to); case 'over': return this.over(); case 'inside': return this.inside(a.name);
+      case 'paragraph': await this.b.calm({ do: 'keys', chord: 'enter' }); return 'Done.'; case 'range': await this.range(a.from, a.to); return `Done. ${a.from} to ${a.to} is selected.`; case 'total': return this.total(a.from, a.to, a.into); case 'sort': return this.sort(a.from, a.to, !!a.down); case 'chart': return this.chart(a.from, a.to); case 'over': return this.over(); case 'inside': return this.inside(a.name); case 'pick': await this.press(await this.get(a.name, kind(/^(item|row|treeitem)\b/), 'the file')); return 'Done.';
     }
   }
   /** The one control of this kind with this name. Never a guess between two. */
