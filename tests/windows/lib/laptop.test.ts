@@ -194,6 +194,31 @@ const dir = path.join(import.meta.dirname, '..'), scripts = fs.readdirSync(dir).
 test('every script says how long the hands must rest, and ends with the lines for docs/PLAN.md', () => {
   assert.ok(scripts.length >= 14); for (const f of scripts) { const s = text(f); assert.match(s, /lib\/laptop\.ts/, `${f} does not use lib/laptop.ts`); assert.match(s, /\bannounce\(/, `${f} does not say what it will do`); assert.match(s, /\.print\(\)/, `${f} prints no summary`); }
 });
+/** Decided script by script (27 Dec 2026). `hands` true: it sends mouse or key input, or fetches a window, so it waits until mouse and keyboard rest and goes on after a pause. `hands` false: it needs less, and `why` is the reason: its first words then say what the owner should still mind. A new script must be written into this list. */
+const LIST: Record<string, { hands: boolean; why: string }> = {
+  'app-live.ts': { hands: true, why: 'clicks with the real mouse in the window of its own Jarvis and sends Ctrl+Alt+J; it also writes the two real entries of Windows and takes them away' },
+  'hands-attack.ts': { hands: true, why: 'presses, types and turns the wheel in its practice windows' },
+  'hands-selftest.ts': { hands: true, why: 'presses, types, drags and moves the pointer in its practice window' },
+  'hands-watch.ts': { hands: true, why: 'turns the wheel and drags in its practice window; its checks are about timing, so only the first waits, and later one that finds the helper paused' },
+  'media-live.ts': { hands: false, why: 'the browser of the test is driven without mouse or keyboard, and nothing is typed into a window. No helper runs that could watch the hands. Windows of the test come to the front, so its first words ask to leave the laptop alone' },
+  'picture.ts': { hands: true, why: 'fetches its own windows for the pictures and types one line into its practice window' },
+  'poster-live.ts': { hands: true, why: 'Jarvis paints with the real mouse in a Paint that the test opened' },
+  'programs-live.ts': { hands: true, why: 'Jarvis opens programs, types, saves and closes in windows of the test' },
+  'screen-live.ts': { hands: true, why: 'Jarvis presses and types in the practice window, the Calculator and its own browser window' },
+  'start-smoke.mjs': { hands: false, why: 'a Jarvis of its own without a window, asked over the network: no window, no input, nothing of the owner is read' },
+  'tools-smoke.mjs': { hands: false, why: 'calls the tools directly and sends no input. What it changes (clipboard, volume) it puts back, of the owner\'s things it prints counts and hashes. No helper runs that could watch the hands; a Notepad or Paint of its own is in front for a moment, and its first words say so' },
+  'uia-wake-live.ts': { hands: true, why: 'opens a browser window of its own and fetches it: a new window takes the keyboard' },
+  'voice-smoke.mjs': { hands: false, why: 'downloads voice files and speaks into memory: no window, no sound, no microphone' },
+  'watch-gaps.ts': { hands: true, why: 'moves the pointer a few pixels and opens browser windows of its own; a real hand would be measured as load' },
+};
+test('every script is in the list with what it needs; one that sends input waits for resting hands, and all leave their lines when they break', () => {
+  assert.deepEqual(Object.keys(LIST).sort(), [...scripts].sort(), 'a script is new or gone: decide what it needs on the owner\'s laptop and write it into LIST');
+  for (const f of scripts) { const s = text(f), r = LIST[f]!;
+    assert.match(s, /\blastWords\(/, `${f} leaves no lines for the plan when it breaks in the middle or is stopped`);
+    if (r.hands) { assert.match(s, /\b(rest|untouched)\(/, `${f} sends input or fetches a window, but does not wait for resting hands`); assert.ok(!/hands: false/.test(s), `${f} tells the owner to go on working, but it needs resting hands`); }
+    else { assert.match(s, /hands: false/, `${f} is listed as needing no resting hands, but its first words do not say so`); assert.ok(!/new Hands\(|\bh\.do\(|keybd_event|SendInput|screen_do/.test(s), `${f} is listed as sending no input, but it does`); }
+  }
+});
 test('what was made for GitHub\'s machines runs only there', () => {
   const p = text('programs-live.ts'); assert.ok(!/^\s*await calm\(\);/m.test(p) && /if \(process\.env\.CI\) await calm\(\)/.test(p), 'programs-live.ts hides windows on a laptop');
   for (const f of scripts) { let open = false, ci = false; // a text over several lines (a PowerShell file) is covered by the line that starts it
