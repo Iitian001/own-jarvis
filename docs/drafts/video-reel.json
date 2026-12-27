@@ -1,0 +1,334 @@
+{
+ "name": "Rocket reel",
+ "shape": "tall",
+ "clips": [
+  {
+   "type": "scene",
+   "scene": "intro",
+   "text": "JARVIS",
+   "seconds": 2
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 61.4,
+   "to": 63.4,
+   "fit": "window",
+   "view": [
+    {
+     "at": 61.4,
+     "over": 0,
+     "x": 0.41,
+     "y": 0.45,
+     "zoom": 2.1
+    },
+    {
+     "at": 61.4,
+     "over": 0.7,
+     "x": 0.41,
+     "y": 0.45,
+     "zoom": 1.5
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 16.65,
+   "to": 18.65,
+   "fit": "window",
+   "view": [
+    {
+     "at": 16.65,
+     "over": 0,
+     "x": 0.405,
+     "y": 0.43,
+     "zoom": 1.7
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 21.4,
+   "to": 23.9,
+   "fit": "window",
+   "view": [
+    {
+     "at": 21.4,
+     "over": 0,
+     "x": 0.405,
+     "y": 0.43,
+     "zoom": 1.7
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 28.4,
+   "to": 30.4,
+   "fit": "window",
+   "view": [
+    {
+     "at": 28.4,
+     "over": 0,
+     "x": 0.405,
+     "y": 0.43,
+     "zoom": 1.7
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 31.4,
+   "to": 32.9,
+   "fit": "window",
+   "view": [
+    {
+     "at": 31.4,
+     "over": 0,
+     "x": 0.41,
+     "y": 0.37,
+     "zoom": 2.5
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 34.4,
+   "to": 36.4,
+   "fit": "window",
+   "view": [
+    {
+     "at": 34.4,
+     "over": 0,
+     "x": 0.405,
+     "y": 0.43,
+     "zoom": 1.7
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 38.9,
+   "to": 39.9,
+   "fit": "window",
+   "view": [
+    {
+     "at": 38.9,
+     "over": 0,
+     "x": 0.41,
+     "y": 0.37,
+     "zoom": 2.5
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 41.4,
+   "to": 43.4,
+   "fit": "window",
+   "view": [
+    {
+     "at": 41.4,
+     "over": 0,
+     "x": 0.405,
+     "y": 0.43,
+     "zoom": 1.7
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 45.6,
+   "to": 46.6,
+   "fit": "window",
+   "view": [
+    {
+     "at": 45.6,
+     "over": 0,
+     "x": 0.41,
+     "y": 0.37,
+     "zoom": 2.5
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 50.2,
+   "to": 51.7,
+   "fit": "window",
+   "view": [
+    {
+     "at": 50.2,
+     "over": 0,
+     "x": 0.41,
+     "y": 0.37,
+     "zoom": 2.5
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 53.4,
+   "to": 54.9,
+   "fit": "window",
+   "view": [
+    {
+     "at": 53.4,
+     "over": 0,
+     "x": 0.405,
+     "y": 0.43,
+     "zoom": 1.7
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 56.4,
+   "to": 57.35,
+   "fit": "window",
+   "view": [
+    {
+     "at": 56.4,
+     "over": 0,
+     "x": 0.41,
+     "y": 0.42,
+     "zoom": 2.5
+    }
+   ]
+  },
+  {
+   "type": "video",
+   "file": "Videos/rocket-recording.mp4",
+   "from": 61.1,
+   "to": 64.0,
+   "fit": "window",
+   "view": [
+    {
+     "at": 61.1,
+     "over": 0,
+     "x": 0.41,
+     "y": 0.45,
+     "zoom": 1.6
+    },
+    {
+     "at": 61.1,
+     "over": 2.8,
+     "x": 0.41,
+     "y": 0.45,
+     "zoom": 1.5
+    }
+   ]
+  }
+ ],
+ "titles": [
+  {
+   "text": "I said 3 words.",
+   "second": "*Jarvis built this.*",
+   "clips": [
+    2,
+    2
+   ]
+  },
+  {
+   "text": "“Build a rocket.”",
+   "clips": [
+    3,
+    13
+   ]
+  },
+  {
+   "text": "3 words. 43 seconds.",
+   "second": "*Every click by Jarvis.*",
+   "clips": [
+    14,
+    14
+   ],
+   "size": "big"
+  },
+  {
+   "text": "Real speed, shortened. Full build: 43 seconds.",
+   "place": "foot",
+   "clips": [
+    2,
+    14
+   ],
+   "appear": "fade"
+  }
+ ],
+ "steps": [
+  {
+   "name": "Body",
+   "clip": 4
+  },
+  {
+   "name": "Tip",
+   "clip": 5
+  },
+  {
+   "name": "Window",
+   "clip": 7
+  },
+  {
+   "name": "Fins",
+   "clip": 9
+  },
+  {
+   "name": "Flame",
+   "clip": 12
+  }
+ ],
+ "music": {
+  "own": "beat",
+  "onBeat": true
+ },
+ "sounds": [
+  {
+   "sound": "whoosh",
+   "clip": 2
+  },
+  {
+   "sound": "boom",
+   "clip": 2
+  },
+  {
+   "sound": "pop",
+   "clip": 4,
+   "volume": 0.7
+  },
+  {
+   "sound": "pop",
+   "clip": 5,
+   "volume": 0.7
+  },
+  {
+   "sound": "pop",
+   "clip": 7,
+   "volume": 0.7
+  },
+  {
+   "sound": "pop",
+   "clip": 9,
+   "volume": 0.7
+  },
+  {
+   "sound": "pop",
+   "clip": 12,
+   "volume": 0.7
+  },
+  {
+   "sound": "ding",
+   "clip": 14
+  }
+ ]
+}
