@@ -50,8 +50,9 @@ export async function player(d: Deps, a: PlayerAct): Promise<string> {
     await d.step({ do: 'keys', chord: 'm' }); if (!(await until((x) => muted(x) === want))) throw new Refused('now', `I pressed the key for the sound, but the video is ${want ? 'not muted' : 'still muted'}.`);
     return want ? 'Muted the video.' : 'The video has its sound again.';
   }
-  const n = a.times ?? 1, ahead = a.what === 'ahead', was = spot(l); for (let i = 0; i < n; i++) await d.step({ do: 'keys', chord: ahead ? 'l' : 'j' });
+  const n = a.times ?? 1, ahead = a.what === 'ahead', was = spot(l); if (!ahead && was !== undefined && was < 1) return 'The video is at its beginning already.'; // nothing can move, so no movement is claimed
+  for (let i = 0; i < n; i++) await d.step({ do: 'keys', chord: ahead ? 'l' : 'j' });
   const said = `${n * 10} seconds ${ahead ? 'ahead' : 'back'}`; if (was === undefined) return `I pressed the key for ${said}.`; // this page does not tell where the video is, so nothing more is claimed
-  const moved = await until((x) => { const s = spot(x); return s !== undefined && (ahead ? s >= was + n * 10 - 2 : s <= Math.max(0, was - n * 10) + 5 && (s < was || was < 1)); }, 2500);
+  const moved = await until((x) => { const s = spot(x); return s !== undefined && (ahead ? s >= was + n * 10 - 2 : s <= Math.max(0, was - n * 10) + 5 && s < was); }, 2500);
   if (!moved) throw new Refused('now', `I pressed the key for ${said}, but I cannot see that the video moved.`); return ahead ? `Skipped ${said}.` : `Went ${said}.`;
 }

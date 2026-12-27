@@ -86,7 +86,7 @@ export const secretText = (s: string): boolean => {
 const WRITES = /^(ctrl\+[vx]|(ctrl\+)?(backspace|delete)|(shift\+)?enter|tab|space)$/;
 const KEYS = /^(tab|shift\+tab|esc|f5|f11|(shift\+)?(up|down|left|right|home|end|pageup|pagedown)|ctrl\+(shift\+)?(home|end)|ctrl\+[acfz]|ctrl\+t|ctrl\+tab|ctrl\+shift\+tab|alt\+(left|right)|ctrl\+(plus|minus|0))$/;
 /** A video page of YouTube, by its real address. */
-export const VIDEO = /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,20}(&|$)/;
+export const VIDEO = /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,20}(&|#|$)/;
 /** The player's own letters there: full screen, its sound, ten seconds back and ahead. A letter is a shortcut of whatever page it lands on, so each one passes only for the owner's own sentence about exactly that, on that address, and never while a text field has the cursor: there a letter is a letter. Everybody else, and every other letter, is asked about as before. */
 const PLAYER: Record<string, RegExp> = { f: /\bfull[ -]?screen(er)?\b/i, m: /\b(un)?muted?\b|\b(awaaz|awaz|aawaz|sound|audio)\b/i, j: /\b(back|backwards?|rewind|peeche|piche|pichhe)\b/i, l: /\b(ahead|forward(ed)?|skip(ped)?|aage)\b/i };
 const playerKey = (k: string, f: Seen, p: Policy): boolean => p.by === 'owner' && f.lane === 'desktop' && !f.editable && !f.secret && VIDEO.test(f.url ?? '') && Object.hasOwn(PLAYER, k) && wants(PLAYER[k]!, p.ownerText);

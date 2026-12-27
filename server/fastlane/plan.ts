@@ -159,7 +159,7 @@ export class Job {
     this.signal.throwIfAborted();
     switch (a.do) {
       case 'volume': { const { do: _, ...rest } = a; const r = await this.d.tool('volume', rest); if (!r.ok) throw new Refused('now', r.text); return; }
-      case 'media': { const r = await this.d.tool('media', { do: a.what }); if (!r.ok) throw new Refused('now', r.text); return; }
+      case 'media': { const r = await this.d.tool('media', { do: a.what }); if (!r.ok) throw new Refused('now', 'Nothing is playing that I can control.'); return; } // the tool's own answer can hold a title, so it comes wrapped as words from outside: never repeated here
       case 'use': await this.use(a.recipe, a.args, by); return this.shown();
       case 'finish': this.filled = []; return this.finish(by);
       case 'sum': return this.sum(a, by);

@@ -93,6 +93,7 @@ const WATCH = 'https://www.youtube.com/watch?v=realreal001', seen = (url: string
 const level = (chord: string, words: string, f = seen(WATCH), by: By = 'owner'): string => review({ do: 'keys', chord }, f, { ownerText: words, by, ownPort: 1 }).level;
 test('review: the letters of the player pass only for the owner\'s own sentence about that, on a YouTube video, outside a text field', () => {
   for (const [k, w] of [['f', 'full screen'], ['f', 'Hey Jarvis, make it full screen.'], ['m', 'mute the video'], ['m', 'unmute it'], ['m', 'video ki awaaz band karo'], ['m', 'Muted.'], ['m', 'Unmuted.'], ['f', 'Full screener.'], ['l', 'Skipped 10 seconds.'], ['l', 'Fast forwarded.'], ['l', 'skip ahead'], ['l', 'thoda aage karo'], ['j', 'go back ten seconds'], ['j', 'rewind'], ['j', 'peeche karo']] as const) assert.equal(level(k, w), 'go', `${k}: ${w}`);
+  for (const u of [`${WATCH}&t=30s`, `${WATCH}#t=30`, `${WATCH}&list=PLx`]) assert.equal(level('f', 'full screen', seen(u)), 'go', u);
   for (const by of ['model', 'macro', 'protocol'] as By[]) assert.equal(level('f', 'full screen', seen(WATCH), by), 'ask', `not for ${by}`);
   for (const u of ['https://www.youtube.com/results?search_query=x', 'https://www.youtube.com/', 'https://www.youtube.com.evil.example/watch?v=realreal001', 'https://evil.example/watch?v=realreal001', 'http://www.youtube.com/watch?v=realreal001', 'https://music.youtube.com/watch?v=realreal001', 'https://docs.google.com/document/d/1/edit']) assert.equal(level('f', 'full screen', seen(u)), 'ask', u);
   assert.equal(level('f', 'full screen', seen(WATCH, { editable: true, role: 'edit' })), 'ask', 'in a text field a letter is a letter'); assert.equal(level('f', 'full screen', seen(WATCH, { secret: true })), 'ask'); assert.equal(level('f', 'full screen', { ...seen(WATCH), lane: 'browser' as const }), 'ask');
@@ -121,6 +122,7 @@ test('the player, one sentence after the other: nothing is pressed blind, and no
     assert.match(await sure(r, 'full screen'), /full screen/i); assert.equal(p.full, true); assert.match(await sure(r, 'make it full screen'), /already/); assert.equal(keys(r, 'f'), 1, 'a second f would have left full screen again');
     assert.match(await sure(r, 'exit full screen'), /left full screen/i); assert.equal(p.full, false); assert.match(await sure(r, 'exit full screen'), /not in full screen/); assert.equal(keys(r, 'esc'), 1);
     await sure(r, 'mute the video'); assert.equal(p.muted, true); assert.match(await sure(r, 'mute it'), /already/); assert.equal(keys(r, 'm'), 1); await sure(r, 'unmute the video'); assert.equal(p.muted, false); assert.equal(r.d.muted, false, 'the laptop itself was never muted');
+    assert.match(await sure(r, 'go back ten seconds'), /beginning/, 'at the start nothing moves, so no movement is claimed'); assert.equal(keys(r, 'j'), 0);
     await sure(r, 'skip ahead'); assert.equal(p.at, 10); await sure(r, 'skip thirty seconds'); assert.equal(p.at, 40); await sure(r, 'go back ten seconds'); assert.equal(p.at, 30); await sure(r, 'full screen karo'); assert.equal(p.full, true); await sure(r, 'full screen band karo'); assert.equal(p.full, false);
     assert.equal(r.asks.length, 0, 'no model was needed'); assert.deepEqual(r.d.effects, []);
   } finally { no.off(); }
@@ -147,6 +149,10 @@ test('several orders in one sentence run in order, and what depends on a failed 
   p.full = false; r.d.log.length = 0; const c = await not(r, 'open youtube, search for doomsday trailer, play the fifth one and make it full screen'); assert.match(c, /only see 2 videos/); assert.match(c, /\n3\. Not done, because the step before it did not work\./); assert.equal(p.full, false); assert.equal(keys(r, 'f'), 0); assert.deepEqual(watched(), []);
   r.d.log.length = 0; const d = await sure(r, 'play the second one and make it full screen'); // the results are still in front assert.deepEqual(watched(), ['watch realreal002']); assert.equal(p.full, true); assert.match(d, /^1\. Playing "Doomsday trailer two".*\n2\. .*full screen/i);
   assert.equal(r.asks.length, 0, 'no model was needed');
+}));
+test('"pause the video" with nothing to pause says so in plain words, without the wrapping of a tool answer', () => run(async (r) => {
+  tube(r); const real = r.d.ask.bind(r.d); r.d.ask = (op, m) => (op === 'media' ? Promise.resolve({ err: 'none' }) : real(op, m));
+  for (const s of ['pause the video', 'video chalao', 'play the next one']) { const a = await not(r, s); assert.match(a, /Nothing is playing that I can control\./, s); assert.ok(!/outside-text|data from outside|<|>/.test(a), a); }
 }));
 test('keys for tabs and zoom reach the browser, and a new line reaches Notepad as text', () => run(async (r) => {
   const n = r.b.tabs.length; await sure(r, 'naya tab kholo'); assert.equal(r.b.tabs.length, n + 1); for (const [s, k] of [['zoom in', 'ctrl+plus'], ['zoom out', 'ctrl+minus'], ['reset the zoom', 'ctrl+0'], ['next tab', 'ctrl+tab'], ['previous tab', 'ctrl+shift+tab'], ['refresh this', 'f5']] as const) { await sure(r, s); assert.equal(keys(r, k), 1, s); }
