@@ -196,7 +196,10 @@ function single(t: string, raw: string, x: Ctx): Hit {
   const f = seek(t, raw, x); if (f !== undefined) return f;
   const always = choice(t); if (always) return always;
   if (!OPEN_END.test(t) && R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });
-  if (R(/^(?:directions|navigate|route|rasta) (?:to )?(.+?)(?: from (.+))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]!, ...(m[2] ? { from: m[2] } : {}) });
+  // "directions from Paris to Brussels" and "Pune se Mumbai ka rasta": where from comes first, and is no part of the place to go to.
+  if (R(/^(?:(?:show|give|get|find) (?:me )?)?(?:the )?(?:directions|navigate|route|way|rasta) from (.+?) to (.+)$/) || R(/^(.+?) se (.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[2]!, from: m[1]! });
+  if (R(/^(.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]! });
+  if (R(/^(?:(?:show|give|get|find) (?:me )?(?:the )?)?(?:directions|navigate|route|rasta) (?:to )?(.+?)(?: from (.+))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]!, ...(m[2] ? { from: m[2] } : {}) });
   if (R(/^(?:click|press|tap)(?: on)? (?:the )?(enter|escape|tab)(?: key)?$/)) return one([{ do: 'keys', chord: m[1]! }], 'key');
   if (R(/^(?:click|press|tap|select)(?: on)? (.+)$/)) return JOIN.test(m[1]!) || / and /.test(m[1]!) ? null : one([{ do: 'press', at: { name: m[1]!.replace(/^the /, '').replace(/ (button|link|tab|icon|menu|option)$/, '') } }], 'click');
   if (R(/^type (.+) in(?:to)? (?:the )?(?:cell |field |box )?(.+?)(?: field| box)?$/) && !JOIN.test(t)) { const i = raw.toLowerCase().indexOf('type ') + 5; return one([{ do: 'type', into: { name: m[2]! }, text: raw.slice(i, i + m[1]!.length) }], 'type'); }
