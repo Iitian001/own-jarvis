@@ -27,6 +27,7 @@ export type Memory = Map<string, { at: [number, number]; r: Rect; p: Pic }>;
 /** Nobody can tell from the picture that the step worked. `did`: something was already sent. */
 export class Unseen extends Error { readonly did: boolean; constructor(why: string, did = false) { super(why); this.name = 'Unseen'; this.did = did; } }
 
+/** So long Blender may be busy before a key of ours counts as lost. While it draws the small picture of a new material it does not look at the keys; they wait their turn, and pressing them again would do the thing twice. */ export const BUSY = 12_000;
 const same = (a: Pic, b: Pic): boolean => changed(a, b, undefined, 40).n < 8;
 /** A time limit that also gives a slow computer its chance: not over before `looks` looks. */
 export const limit = (ms: number, looks = 8): (() => boolean) => { const end = Date.now() + ms; let n = 0; return () => n++ < looks || Date.now() < end; };
@@ -34,8 +35,8 @@ const twice = (r: Rect): Rect => r.map((v) => v * 2) as Rect;
 
 export class Hand {
   protected s: Seat; private note: (what: string) => void;
-  /** The pattern of the last part of the last entry, to find it again in the picture. */ private last?: Word; private under?: [number, number]; protected scale = 1; /** where Blender writes its last step */ private sign?: Rect; /** the search window as it stood last */ private pop?: { r: Rect; p?: Pic };
-  private memory: Memory; /** the colour that was given last can be seen in the view */ private shown = true;
+  /** The pattern of the last part of the last entry, to find it again in the picture. */ private last?: Word; protected under?: [number, number]; protected scale = 1; /** where Blender writes its last step */ private sign?: Rect; /** the search window as it stood last */ private pop?: { r: Rect; p?: Pic };
+  protected memory: Memory; /** the colour that was given last can be seen in the view */ private shown = true;
   constructor(s: Seat, note: (what: string) => void = () => {}, memory: Memory = new Map()) { this.s = s; this.note = note; this.memory = memory; }
   protected get w(): number { return this.s.size[0]; } protected get h(): number { return this.s.size[1]; }
   /** Where the 3D view is in every one of Blender's own layouts. */ protected get view(): [number, number] { return [Math.round(this.w * 0.4), Math.round(this.h * 0.47)]; }
@@ -54,13 +55,13 @@ export class Hand {
   async seek(path: string[], at: [number, number] = this.view, /** Shift+A: only what can be added; what is typed then searches in it */ key: 'f3' | 'shift+a' = 'f3'): Promise<Pic> {
     await this.aim(at); const y = Math.max(0, Math.min(at[1] - Math.round(this.h * 0.12), Math.round(this.h * 0.55))) /* near the lower edge it opens upwards */; let before!: Pic, was!: Pic, box: Rect | undefined, r!: Rect;
     for (let n = 0; n < 3 && !box; n++) {
-      if (n) { await this.s.tap(['esc']); await this.s.nap(250); } before = await this.s.shot(undefined, true); r = cut({ w: this.w, h: this.h }, [0, y - (y % 2), this.w, Math.round(this.h * 0.31) * 2]); was = crop(before, r.map((v) => v / 2) as Rect); await this.s.tap([key]); if (key !== 'f3') { const p = await this.s.shot(r, true); for (const on = limit(2500); on() && changed(was, p).n < 1500 && changed(was, await this.s.shot(r, true)).n < 1500; ) await this.s.nap(15); await this.s.tap(['m']); /* the first letter turns the menu into a search */ }
+      if (n) { await this.s.tap(['esc']); await this.s.nap(250); } before = await this.s.shot(undefined, true); r = cut({ w: this.w, h: this.h }, [0, y - (y % 2), this.w, Math.round(this.h * 0.31) * 2]); was = crop(before, r.map((v) => v / 2) as Rect); await this.s.tap([key]); if (key !== 'f3') { const p = await this.s.shot(r, true); for (const on = limit(BUSY); on() && changed(was, p).n < 1500 && changed(was, await this.s.shot(r, true)).n < 1500; ) await this.s.nap(15); await this.s.tap(['m']); /* the first letter turns the menu into a search */ }
       // The search window is always twice as wide as high. Anything else that changed is not it: an older one that was just closing, for example.
-      for (const on = limit(2500); !box && on(); ) { await this.s.nap(30); const b = opened(was, await this.s.shot(r, true)); if (b && b[2] / b[3] > 1.7 && b[2] / b[3] < 2.3) box = twice(b); else if (b && at[1] > this.h * 0.85 && b[2] / b[3] >= 2.3 && b[2] > this.w * 0.12) box = twice([b[0], b[1], b[2], Math.min(Math.round(b[2] / 1.98), r[3] / 2 - b[1])]); /* over the console, which is as dark as the search itself, only the upper part of it is seen as new; its height follows from its width */ }
+      for (const on = limit(BUSY); !box && on(); ) { await this.s.nap(30); const b = opened(was, await this.s.shot(r, true)); if (b && b[2] / b[3] > 1.7 && b[2] / b[3] < 2.3) box = twice(b); else if (b && at[1] > this.h * 0.85 && b[2] / b[3] >= 2.3 && b[2] > this.w * 0.12) box = twice([b[0], b[1], b[2], Math.min(Math.round(b[2] / 1.98), r[3] / 2 - b[1])]); /* over the console, which is as dark as the search itself, only the upper part of it is seen as new; its height follows from its width */ }
     }
     if (!box) { await this.s.tap(['esc']); throw new Unseen('Blender’s search did not open.'); }
     await this.s.tap([...(key === 'f3' ? [] : ['ctrl+a']), ...spell(typed(path))]); let why = '', ok = false, down = 0;
-    for (const on = limit(5000); on(); ) { await this.s.nap(20); if (key !== 'f3') { const b = opened(was, await this.s.shot(r, true)); if (b && b[2] / b[3] > 1.7 && b[2] / b[3] < 2.3) box = twice(b); } /* the menu it opened from was still closing */ const p = await this.s.shot([r[0] + box[0], r[1] + box[1], box[2], box[3]]), e = entry(p, [2, 2, p.w - 4, p.h - 4], path); why = e.why; if (e.right && (ok || (e.weak ?? 0) > 0.9)) { this.last = e.parts.at(-1); this.scale = box[2] / 518; this.pop = { r: [r[0] + box[0], r[1] + box[1], box[2], Math.round(box[3] / 2)] }; this.pop.p = await this.s.shot(this.pop.r, true); return before; } ok = e.right; if (e.down && e.down === down) { for (let i = 0; i < down; i++) await this.s.tap(['down']); down = 0; } else down = e.down ?? 0; }
+    for (const on = limit(BUSY); on(); ) { await this.s.nap(20); if (key !== 'f3') { const b = opened(was, await this.s.shot(r, true)); if (b && b[2] / b[3] > 1.7 && b[2] / b[3] < 2.3) box = twice(b); } /* the menu it opened from was still closing */ const p = await this.s.shot([r[0] + box[0], r[1] + box[1], box[2], box[3]]), e = entry(p, [2, 2, p.w - 4, p.h - 4], path); why = e.why; if (e.right && (ok || (e.weak ?? 0) > 0.9)) { this.last = e.parts.at(-1); this.scale = box[2] / 518; this.pop = { r: [r[0] + box[0], r[1] + box[1], box[2], Math.round(box[3] / 2)] }; this.pop.p = await this.s.shot(this.pop.r, true); return before; } ok = e.right; if (e.down && e.down === down) { for (let i = 0; i < down; i++) await this.s.tap(['down']); down = 0; } else down = e.down ?? 0; }
     await this.s.tap(['esc', 'esc']); throw new Unseen(`Blender’s search does not show "${path.join(' ▸ ')}" here (${why}).`);
   }
   /** Finds an entry, and presses Enter on it. */
@@ -110,7 +111,7 @@ export class Hand {
         if (m.then.length) await this.s.tap(m.then); for (const on = limit(3000); on(); ) { const n = await this.s.shot(this.strips()[0], true); if (changed(marks[0]!, n, undefined, 60).n <= 20 * this.scale) break; await this.s.nap(25); } // the hints at the bottom are the old ones again: the tool is done
         for (const on = limit(1500); on(); await this.s.nap(25)) if (changed(all, await this.s.shot(undefined, true), [0, Math.round(this.h * 0.05), this.w / 2, Math.round(this.h * 0.45)], 45).n >= 8) return; throw new Unseen(`I tried to ${m.say}, but nothing in Blender’s picture changed.`, true);
       }
-      case 'keys': { const a = await this.s.shot(undefined, true); for (let i = 0; i < m.keys.length; i += 40) await this.s.tap(m.keys.slice(i, i + 40)); if (m.see === 'nothing') return; let now = await this.s.shot(undefined, true); for (const end = Date.now() + 2000; changed(a, now, undefined, 45).n < 8; now = await this.s.shot(undefined, true)) { if (Date.now() > end) throw new Unseen(m.none ?? 'I pressed the keys, but nothing in Blender’s picture changed.', true); await this.s.nap(60); } return; }
+      case 'keys': { const a = await this.s.shot(undefined, true); for (let i = 0; i < m.keys.length; i += 40) await this.s.tap(m.keys.slice(i, i + 40)); if (m.see === 'nothing') return; let now = await this.s.shot(undefined, true); for (const end = Date.now() + BUSY; changed(a, now, undefined, 45).n < 8; now = await this.s.shot(undefined, true)) { if (Date.now() > end) throw new Unseen(m.none ?? 'I pressed the keys, but nothing in Blender’s picture changed.', true); await this.s.nap(60); } return; }
       case 'line': return m.line.t === 'picture' ? this.picture(m.line) : this.line(m.line, m.hand);
       case 'play': return this.play(m.on);
       case 'render': return this.render();

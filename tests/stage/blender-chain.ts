@@ -50,7 +50,10 @@ export const BLEND: Record<string, Task> = {
     saves('save it as rocket', 'rocket'), picture('render a quick picture')),
   /** By hand, as a person builds: every part comes with Shift+A, its numbers and its colour. */
   blenderhand: task('A rocket by hand', open, { say: 'delete the cube', settle: 5000, press: 'Allow once', right: (n) => is(!!scene(n) && !objs(n).some((o) => o.n === 'Cube'), 'the cube is still there') },
-    facts('build a rocket', (n, w) => [count(n, w, 7), ['orange fire', has(act(n), 'F06010')], ['a white body', objs(n).some((o) => /^Cylinder/.test(o.n) && has(o, 'F0F0F0'))], ['three red fins', objs(n).filter((o) => /^Cube/.test(o.n) && has(o, 'E01010')).length === 3], ['a light blue window', objs(n).some((o) => /^Sphere/.test(o.n) && has(o, '50B0F0'))]], { settle: 120_000 })),
+    facts('build a rocket', (n, w) => [count(n, w, 7), ['orange fire', has(act(n), 'F06010')], ['a white body', objs(n).some((o) => /^Cylinder/.test(o.n) && has(o, 'F0F0F0'))], ['three red fins', objs(n).filter((o) => /^Cube/.test(o.n) && has(o, 'E01010')).length === 3], ['a light blue window', objs(n).some((o) => /^Sphere/.test(o.n) && has(o, '50B0F0'))]], { settle: 200_000 })),
+  /** The same with "quickly": lines in Blender's console. */
+  blenderquick: task('A rocket, quickly', open, { say: 'delete the cube', settle: 5000, press: 'Allow once', right: (n) => is(!!scene(n) && !objs(n).some((o) => o.n === 'Cube'), 'the cube is still there') },
+    facts('build a rocket quickly', (n, w) => [count(n, w, 7), ['orange fire', has(act(n), 'F06010')]], { settle: 30_000 }), adds('add a red ball quickly', /^Sphere/, { hex: 'E01010' }), moves('quickly move it up 3', [0, 0, 3]), sizes('quickly make it twice as big', 2), paints('quickly colour it blue', '1040E0')),
   /** Harder and harder: each level has more in one sentence. */
   blenderhard: task('Blender, harder and harder', open,
     facts('add a red ball and move it up 3', (n, w) => [count(n, w, 1), ['a red ball', has(act(n), 'E01010')], ['3 up', near(act(n)?.at[2] ?? 0, 3)]]),
