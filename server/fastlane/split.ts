@@ -153,7 +153,7 @@ function fromHit(h: Hit, words: string, x: Ctx): Task | undefined {
  * Searching without a service named means the web here; the page in front is meant only by "on the left search for ..." (sides.ts). `look`: words nobody knows are looked up.
  */
 export function task(words: string, x: Ctx, look = false): Task | undefined {
-  words = tidy(words).replace(/\bwhether(?= (?:in|at|for|of|today|tomorrow|here)\b)/i, 'weather'); const c = command(words); // the same sound if (!c) return undefined; if (THIS.test(c)) return { kind: 'this', name: 'this window' }; if (nthThen(c)) return undefined; // a video of the page that is there
+  words = tidy(words).replace(/\bwhether(?= (?:in|at|for|of|today|tomorrow|here)\b)/i, 'weather'); /* the same sound */ const c = command(words);if (!c) return undefined; if (THIS.test(c)) return { kind: 'this', name: 'this window' }; if (nthThen(c)) return undefined; // a video of the page that is there
   const q = webTasks(words); if (q?.length) {
     const [a, ...rest] = q as [WebTask, ...WebTask[]], then = rest.flatMap((r) => (r.kind === 'player' ? [r.act as Act] : [])); if (then.length !== rest.length) return undefined;
     if (a.kind === 'youtube') { const said = asSaid(words, a.query); return { ...watch(said), named: true, then: [...(a.play ? [{ do: 'play', q: said } as Act] : []), ...then] }; }
