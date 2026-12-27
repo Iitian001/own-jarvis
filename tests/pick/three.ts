@@ -29,7 +29,7 @@ const real = globalThis.fetch; globalThis.fetch = ((...a: Parameters<typeof fetc
 
 async function one(way: Way): Promise<Out[]> {
   const r = await rig(['pass'], APPS), q = autoAnswer(r.app, true), out: Out[] = [];
-  r.c.pageWaitMs = 50; r.app.core.settings.ownerPatch({ pick: { way, ...(way === 'jev' ? { jevPort: port.jev! } : way === 'local' ? { localPort: port.local! } : {}) } }); const get = r.ctx.settings.get.bind(r.ctx.settings); r.ctx.settings.get = () => { const s = get(); return { ...s, pick: { ...s.pick, limitMs } }; }; // slower than the product allows, so that the time can be seen at all on this machine
+  r.c.pageWaitMs = 50; r.app.core.settings.ownerPatch({ pick: { way, buttons: way !== 'off', ...(way === 'jev' ? { jevPort: port.jev! } : way === 'local' ? { localPort: port.local! } : {}) } }); const get = r.ctx.settings.get.bind(r.ctx.settings); r.ctx.settings.get = () => { const s = get(); return { ...s, pick: { ...s.pick, limitMs } }; }; // slower than the product allows, so that the time can be seen at all on this machine
   const about = new Map([...FIXED.map((f) => [f.about, f.id] as const), ...APPS.map((a) => [`open ${a}`, `open:${a}`] as const)]);
   for (const t of tasks) {
     r.d.wins = []; r.d.win('explorer.exe', 'Documents - File Explorer', [r.d.btn('Back')]); r.d.win('notepad.exe', 'Untitled - Notepad', [r.d.edit('Text editor')]); r.d.win('chrome.exe', 'News - Google Chrome', [r.d.btn('Top stories', () => {}, 'link')], { url: 'https://news.example/' }); r.d.effects = []; r.d.volume = 40; r.d.muted = false;
