@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { findControl } from '../screen/find.ts';
+import type { Win } from '../screen/desktop.ts';
 import { cell, cellAddr, fontSize, nameBox, officeApp, ribbon } from '../screen/office.ts';
 import { Replan, sleep, type By, type Step, type Who } from '../screen/types.ts';
 import { figure, type Act, type Ctx, type Hit } from './grammar.ts';
@@ -154,20 +155,28 @@ export class Worker {
 
   /* ---------- Paint ---------- */
   private easel: ReadonlySet<string> = new Set(); private rest?: P;
-  /** False: it was pressed, but this Paint does not tell which one is chosen. The helper waits only a moment after a press, so "nothing changed" is looked at again: a picker that says something else is chosen stops the work. */
+  /** False: it was pressed, but this Paint does not tell which one is chosen. The helper waits only a moment after a press, so "nothing changed" is looked at again: a picker that says something else is chosen stops the work.
+   * Pressed with the mouse, at its place: the tools of the new Paint answer "done" to UI Automation and do nothing. The first click after a window came forward can be lost, so one that did not take is given once more. A click at a place is free only on the tools (review.ts, painting); a colour is therefore pressed by its name first, and the click after that asks. */
   private async tool(re: RegExp, what: string): Promise<boolean> {
-    const pick = (l: Look): Control | undefined => l.controls.find((c) => /^(button|splitbutton|item|radio)\b/.test(c.role) && re.test(one(c.name))), c = pick(await this.b.look()); if (!c) throw new Replan(`I cannot find ${what} in Paint.`); if (on(c)) return true;
-    try { await this.b.draw({ do: 'press', at: { ref: c.ref } }, this.easel); return true; } catch (e) { still(e); }
-    const tells = (l: Look): boolean => { const n = pick(l); return on(n) || /\boff\b/.test(n?.role ?? '') || (!!n?.box && l.controls.some((k) => k.ref !== n.ref && on(k) && !!k.box && k.role.split(' ')[0] === n.role.split(' ')[0] && Math.abs(k.box[1] - n.box![1]) < 60)); }, l = await this.b.look(); if (on(pick(l))) return true; if (!tells(l)) return false;
-    if (!(await this.b.when((l) => on(pick(l)), 1000))) throw new Unsure(`Not finished: ${what} was not chosen in Paint.`); return true;
+    const pick = (l: Look): Control | undefined => l.controls.find((c) => /^(button|splitbutton|item|radio)\b/.test(c.role) && re.test(one(c.name))), tells = (l: Look): boolean => { const n = pick(l); return on(n) || /\boff\b/.test(n?.role ?? '') || (!!n?.box && l.controls.some((k) => k.ref !== n.ref && on(k) && !!k.box && k.role.split(' ')[0] === n.role.split(' ')[0] && Math.abs(k.box[1] - n.box![1]) < 60)); };
+    for (let n = 0; ; n++) {
+      const c = pick(await this.b.look()); if (!c) throw new Replan(`I cannot find ${what} in Paint.`); if (on(c)) return true;
+      const b = c.box, moved = await this.b.draw({ do: 'press', at: b && (n || /^(line|rectangle|oval|fill)$/i.test(one(c.name))) ? { x: Math.round(b[0] + b[2] / 2), y: Math.round(b[1] + b[3] / 2) } : { ref: c.ref } }, this.easel).then(() => true, (e: unknown) => { still(e); return false; });
+      const l = await this.b.look(); if (on(pick(l))) return true; if (!tells(l)) return moved; if (await this.b.when((l) => on(pick(l)), 1000)) return true; if (n) throw new Unsure(`Not finished: ${what} was not chosen in Paint.`);
+    }
   }
   /** The new Paint has other names for two of them. */
   private colour(name: string): Promise<boolean> { return this.tool(({ Blue: /^(blue|indigo)$/i, Pink: /^(pink|rose)$/i } as Record<string, RegExp>)[name] ?? new RegExp(`^${name}$`, 'i'), `the colour ${name.toLowerCase()}`); }
-  /** The part of the sheet that can be seen. Paint names it itself ("Using Rectangle tool on canvas"). A press on the grey beside it ends a shape: until then the next pull would move that shape instead of drawing. */
+  /** The part of the sheet that can be seen. In the new Paint it has the id "image" in every language and is called "Using Rectangle tool on Canvas" in English; the list of the helper leaves it out, so it is asked for what lies at a few places in the window. A press on the grey beside it ends a shape: until then the next pull would move that shape instead of drawing. */
   private async sheet(): Promise<{ hwnd: string; at: [number, number, number, number] }> {
-    const l = await this.b.look() /* first: it puts Jarvis's own page aside when the sentence was typed there */, win = (await this.b.control.desktop.windows()).windows.find((x) => String(x.hwnd) === l.windowId), c = l.controls.filter((c) => /canvas$/i.test(one(c.name)) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]; if (!win || !/^mspaint\.exe$/i.test(win.app) || !c?.box) throw new Replan('I cannot see the sheet of Paint.');
-    const [x, y, wide, high] = c.box, r = win.rect; this.easel = new Set([String(win.hwnd)]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: String(win.hwnd), at: c.box };
+    let l = await this.b.look() /* first: it puts Jarvis's own page aside when the sentence was typed there */, win = await this.easelWindow(l); const id = String(win.hwnd), tools = (l: Look): boolean => l.controls.some((c) => /^(line|rectangle|fill|fill with colou?r)$/i.test(one(c.name)));
+    if (!tools(l)) { await this.b.step({ do: 'window', what: 'max', windowId: id }).catch(still); l = (await this.b.when(tools, 2500)) ?? l; win = await this.easelWindow(l); } // a small Paint folds its tools away
+    const is = (c: { name: string; automationId?: string }): boolean => c.automationId === 'image' || /canvas$/i.test(one(c.name)), r = win.rect; let box = l.controls.filter((c) => is(c) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]?.box;
+    if (!box && r) for (const [a, b] of [[0.5, 0.6], [0.5, 0.45], [0.35, 0.5], [0.65, 0.5], [0.5, 0.75], [0.2, 0.35]] as const) { const x = Math.round(r[0]! + r[2]! * a), y = Math.round(r[1]! + r[3]! * b), f = await this.b.control.desktop.fact({ do: 'drag', from: { x, y }, to: { x: x + 1, y } }, this.b.signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); if (f && is(f) && f.ticket.windowId === id && f.ticket.box) { box = f.ticket.box; break; } }
+    if (!box) throw new Replan('I cannot see the sheet of Paint.');
+    const [x, y, wide, high] = box; this.easel = new Set([id]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: id, at: box };
   }
+  private async easelWindow(l: Look): Promise<Win> { const win = (await this.b.control.desktop.windows()).windows.find((x) => String(x.hwnd) === l.windowId); if (!win || !/^mspaint\.exe$/i.test(win.app)) throw new Replan('I cannot see the sheet of Paint.'); return win; }
   private async draw(shape: Shape, colour?: string): Promise<string> {
     const { hwnd, at: [x, y, w, h] } = await this.sheet(), s = Math.min(w, h) * 0.8, cx = x + w / 2, cy = y + h / 2, p = (a: number, b: number): P => [Math.round(cx + a * s), Math.round(cy + b * s)]; if (s < 60) throw new Replan('The sheet of Paint is too small on the screen.'); if (colour) await this.colour(colour);
     const line = async (...ps: P[]): Promise<void> => { await this.tool(/^line$/i, 'the line'); for (const [i, q] of ps.slice(1).entries()) await this.pull(ps[i]!, q); }, box = async (a: P, b: P): Promise<void> => { await this.tool(/^rectangle$/i, 'the rectangle'); await this.pull(a, b); }, round = async (a: P, b: P): Promise<void> => { await this.tool(/^(oval|ellipse)$/i, 'the oval'); await this.pull(a, b); }; let inside = p(0, 0);

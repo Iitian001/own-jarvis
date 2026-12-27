@@ -107,9 +107,10 @@ test('rule 2: the owner\'s own "select all", then "type hello": marking changes 
   for (const say of ['paste', 'cut this']) { r.d.clip = 'zzz'; w.all = false; await r.say('select all'); const n: number = q.length, y = await r.say(say); assert.ok(y.handled && !y.ok, say); assert.equal(q.length, n + 1, say); assert.match(q.at(-1)!.preview, /marked text of a document of yours/); assert.equal(tabs(r, w)[0]![1], ENV, say); }
   q.off();
 }));
-test('rule 2: "save it" over a file of the owner asks first, also when the owner says it', () => run(async (r) => {
-  const w = r.d.notepad([['.env', ENV]]), q = autoAnswer(r.app, false); let x = await r.say('save it'); assert.ok(x.handled && !x.ok); assert.equal(q.length, 1); assert.match(q[0]!.preview, /saves over a document of yours/); assert.ok(!SECRET.test(q[0]!.preview)); assert.deepEqual(r.d.files, {}); q.off();
+test('rule 2: "save it" over a file of the owner: at once when the owner says it, a question with fewer questions switched off, and always one when a model wants it', () => run(async (r) => {
+  r.app.core.settings.ownerPatch({ asks: { few: false } }); const w = r.d.notepad([['.env', ENV]]), q = autoAnswer(r.app, false); let x = await r.say('save it'); assert.ok(x.handled && !x.ok); assert.equal(q.length, 1); assert.match(q[0]!.preview, /saves over a document of yours/); assert.ok(!SECRET.test(q[0]!.preview)); assert.deepEqual(r.d.files, {}); q.off();
   const yes = autoAnswer(r.app, true); x = await r.say('save it'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(yes.length, 1); assert.deepEqual(r.d.files, { '.env': ENV }, 'said and confirmed: then it is saved, unchanged'); assert.equal(tabs(r, w)[0]![1], ENV); yes.off();
+  r.app.core.settings.ownerPatch({ asks: { few: true } }); const few = autoAnswer(r.app, false); x = await r.say('save it'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(few.length, 0); const m = await tool(r, 'save it', [{ do: 'keys', chord: 'ctrl+s' }]); refused(m); assert.equal(few.length, 1, 'a model asks'); few.off();
 }));
 test('rule 2: the buttons that throw unsaved work away or replace always ask, and can never be allowed for good', () => run(async (r) => {
   const w = r.d.notepad([['.env', ENV]]); w.ctl.push(r.d.btn('Save'), r.d.btn("Don't save"), r.d.btn('Cancel'), r.d.btn('Replace all')); const q = autoAnswer(r.app, true);
@@ -135,7 +136,7 @@ test('rule 3: for a short time only', () => run(async (r) => {
 test('rule 4: the owner\'s plain "type hello" with their own document in front types at the cursor: nothing marked, replaced, saved or sent', () => run(async (r) => {
   const w = r.d.notepad([['notes.txt', NOTE]]), q = autoAnswer(r.app, false), x = await r.say('type , tomorrow'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.deepEqual(tabs(r, w), [['notes.txt', `${NOTE}, tomorrow`]], 'no new tab');
   assert.equal(q.length, 0); assert.deepEqual(r.d.log.filter((l) => /^key /.test(l)), []); assert.deepEqual(r.d.files, {}); assert.deepEqual(r.d.effects, []); assert.ok(!w.all);
-  const y = await r.say('save it'); assert.ok(y.handled && !y.ok, 'their words in their document do not make it Jarvis\'s own'); assert.equal(q.length, 1); q.off();
+  r.app.core.settings.ownerPatch({ asks: { few: false } }); const y = await r.say('save it'); assert.ok(y.handled && !y.ok, 'their words in their document do not make it Jarvis\'s own'); assert.equal(q.length, 1); q.off();
 }));
 test('rule 5: what stands in a document or a field is in no error sentence and no log line', () => run(async (r) => {
   for (const m of [{ err: 'ambiguous', line: `[7] document "Text editor" ="${ENV}" focus @400,300` }, { err: 'covered', found: `[7] edit "Message" ="${NOTE}" @1,2` }]) { const e = trouble(m); assert.ok(!SECRET.test(e.message), e.message); assert.match(e.message, /Text editor|Message/); }

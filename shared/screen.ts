@@ -31,7 +31,7 @@ export type Fact = {
 export type Verdict =
   | { level: 'go' }
   /** group: may be part of one question for several steps. trust: the owner may choose "always allow this button in this program". */
-  | { level: 'ask'; kind: ActionKind; why: string; group?: boolean; trust?: boolean }
+  | { level: 'ask'; kind: ActionKind; why: string; group?: boolean; trust?: boolean; /** nothing is lost, sent or paid as far as its words show: with `asks.few` the owner's own order needs no question */ free?: boolean }
   | { level: 'handoff'; why: string }
   | { level: 'block'; why: string };
 

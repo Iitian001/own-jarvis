@@ -7,7 +7,7 @@ import { controlOf, type ScreenControl } from '../../server/screen/control.ts';
 import { lookText, screenModule } from '../../server/screen/module.ts';
 import { sleep, type Step } from '../../server/screen/types.ts';
 import type { Approval, RunHandle } from '../../shared/index.ts';
-import { autoAnswer, testApp } from '../helpers.ts';
+import { autoAnswer, carefulApp as testApp } from '../helpers.ts';
 import { FakeDesk } from '../screen/fake-desk.ts';
 
 type Rig = { port: number; d: FakeDesk; app: Awaited<ReturnType<typeof testApp>>; c: ScreenControl; run: RunHandle; q: Approval[] & { off(): void }; act(s: Step, o?: { by?: 'owner' | 'model'; run?: RunHandle }): Promise<unknown>; id(n: string): { ref: string } };

@@ -73,6 +73,8 @@ export interface Tool<S extends z.ZodType = z.ZodType> {
   kind: ActionKind | ((args: z.output<S>) => ActionKind);
   /** Can the owner undo it? True needs either `undo` below or an obvious way back (volume). */
   reversible: boolean | ((args: z.output<S>) => boolean);
+  /** Risk 3 only because it touches much at once, but Undo puts all of it back and nothing is replaced: with `asks.few` the owner's own order needs no question. */
+  free?: true;
   flow?: Flow;
   target?(args: z.output<S>): Target;
   /** Full plain-English text of what will happen: complete recipient, path, command, body. Built by code. */

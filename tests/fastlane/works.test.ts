@@ -49,12 +49,12 @@ test('"open old plan" means something in the folder in front, but only when noth
 test('the cells of a block', () => { assert.deepEqual(cells('A1', 'B2'), ['A1', 'B1', 'A2', 'B2']); assert.deepEqual(cells('Z1', 'AA1'), ['Z1', 'AA1']); assert.equal(cells('A1', 'A99999').length, 1000); });
 
 /* ---------- on the pretend desk: the real fast lane, the real gate ---------- */
-type Desk = { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> };
+type Desk = { d: FakeDesk; /** the owner's setting for fewer questions */ few(on: boolean): void; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> };
 async function on(yes: Parameters<typeof autoAnswer>[1], set: (d: FakeDesk) => void, f: (r: Desk) => Promise<void>): Promise<void> {
   const d = new FakeDesk(); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
-    await f({ d, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
+    await f({ d, few: (on) => { app.core.settings.ownerPatch({ asks: { few: on } }); }, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
   } finally { asks.off(); await app.close(); }
 }
 /** A window with a menu bar: a press on "View" shows its entries, a press on an entry closes them. */
@@ -78,7 +78,7 @@ test('a menu opens at once, and what stands in it asks first; a no presses nothi
 test('a tick box is pressed only when it stands the other way, and is read back', async () => {
   const box = (state: string, stuck = false) => (d: FakeDesk): void => { const b = d.btn('Word Wrap', () => { if (!stuck) b.state = b.state === 'on' ? 'off' : 'on'; d.effects.push('pressed'); }, 'checkbox'); b.state = state; d.win('notepad.exe', 'Preferences', [b]); };
   await on(true, box('off'), async (r) => { const a = await r.say('tick Word Wrap'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['pressed']); assert.match((await r.say('tick Word Wrap')).say, /already/); assert.deepEqual(r.d.effects, ['pressed']); assert.ok((await r.say('untick Word Wrap')).ok); assert.equal(r.d.effects.length, 2); });
-  await on(true, box('off', true), async (r) => { const a = await r.say('tick Word Wrap'); assert.ok(!a.ok); assert.match(a.say, /did not change/); }); await on(false, box('off'), async (r) => { assert.ok(!(await r.say('tick Word Wrap')).ok); assert.deepEqual(r.d.effects, []); });
+  await on(true, box('off', true), async (r) => { const a = await r.say('tick Word Wrap'); assert.ok(!a.ok); assert.match(a.say, /did not change/); }); await on(false, box('off'), async (r) => { r.few(false); assert.ok(!(await r.say('tick Word Wrap')).ok); assert.deepEqual(r.d.effects, []); r.few(true); assert.ok((await r.say('tick Word Wrap')).ok, 'the owner chose fewer questions'); assert.deepEqual(r.d.effects, ['pressed']); });
 });
 test('two things with the same name are never guessed between', () => on(true, (d) => d.win('notepad.exe', 'Preferences', [d.btn('Wrap', undefined, 'checkbox'), d.btn('Wrap', undefined, 'checkbox')]), async (r) => { const a = await r.say('tick Wrap'); assert.ok(!a.ok); assert.match(a.say, /more than one/); assert.deepEqual(r.d.effects, []); }));
 test('a drag moves something, so it asks; what still stands there afterwards is not called done', async () => {
@@ -91,12 +91,40 @@ test('"replace it" presses Yes only in the window that asks for it, and only aft
   await on(true, box, async (r) => { const a = await r.say('replace it'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['Yes']); assert.equal(r.asked.length, 1); }); await on(false, box, async (r) => { assert.ok(!(await r.say('replace it')).ok); assert.deepEqual(r.d.effects, []); });
   await on(true, (d) => d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'x'), d.btn('Yes')]), async (r) => { await r.say('replace it').catch(() => {}); assert.deepEqual(r.d.effects, []); });
 });
+/** A folder window as Windows 11 has it: F2 opens a field on the chosen file with its whole name in it, and only the part before the ending is marked, so what is typed takes the place of that part. */
+const files = (shown: string, answer?: string) => (d: FakeDesk): void => {
+  const f = d.btn(shown, undefined, 'item'), w = d.win('explorer.exe', 'Documents - File Explorer', [f], { class: 'CabinetWClass' }), key = d.web?.key; f.state = 'selected'; let e: Ctl | undefined;
+  d.web ??= {} as NonNullable<FakeDesk['web']>; d.web.key = (k) => {
+    if (k === 'f2') { e = d.edit('', shown); const end = /\.\w{2,5}$/.exec(shown)?.[0] ?? ''; e.value = ''; let typed = ''; Object.defineProperty(e, 'value', { configurable: true, enumerable: true, get: () => (typed ? typed + end : shown), set: (v: string) => { typed = v.startsWith(shown) ? v.slice(shown.length) : v; } }); w.ctl.push(e); w.focus = e.id; return true; }
+    if (k === 'enter' && e) { const n = e.value!; w.ctl = w.ctl.filter((c) => c !== e); e = undefined; if (answer) d.win('explorer.exe', 'Rename File', [d.btn(answer, undefined, 'text', 0), d.btn('Yes'), d.btn('No')], { class: '#32770' }); else { f.name = n; d.effects.push(`renamed ${n}`); } return true; }
+    return key?.(k) ?? false;
+  };
+};
+test('a new name in a folder: the ending is not written twice, and a question of Windows is not called done', async () => {
+  await on(true, files('letter.txt'), async (r) => { const a = await r.say('rename it to draft'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['renamed draft.txt']); });
+  await on(true, files('letter.txt'), async (r) => { const a = await r.say('rename it to draft.txt'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['renamed draft.txt']); });
+  await on(true, files('letter.txt', 'There is already a file with the same name in this location.'), async (r) => { const a = await r.say('rename it to draft'); assert.ok(!a.ok, a.say); assert.match(a.say, /Windows asks/); assert.deepEqual(r.d.effects, []); });
+});
 /** Paint with a sheet; every press and drag is written down, and a tool or colour that was pressed is the chosen one. */
 const paint = (d: FakeDesk): void => { const kids = ['Rectangle', 'Line', 'Oval', 'Fill', 'Red', 'Yellow'].map((n, i) => { const c: Ctl = d.btn(n, () => { for (const k of kids) if (k.box![1] === c.box![1]) delete k.state; c.state = 'on'; }, i < 4 ? 'button' : 'item'); c.box = [i * 40, i < 4 ? 10 : 50, 30, 30]; return c; }); d.win('mspaint.exe', 'Untitled - Paint', [{ ...d.btn('', () => {}, 'pane', 0), box: [0, 100, 1200, 700] }, { ...d.btn('Canvas', undefined, 'custom', 0), box: [100, 100, 800, 500] }, ...kids], { path: 'C:\\Program Files\\WindowsApps\\Paint\\mspaint.exe', pkg: 'Microsoft.Paint_8wekyb3d8bbwe', rect: [0, 0, 1200, 800] }); };
 test('a house in Paint: walls, roof, door and window with the right tools, then the paint pot inside it, and no question', () => on(false, paint, async (r) => {
   const a = await r.say('draw a house'); assert.ok(a.ok, a.say + r.asked.join()); const l = r.d.log, drags = l.filter((x) => /^drag Canvas > Canvas/.test(x)); assert.equal(drags.length, 6); assert.deepEqual(l.filter((x) => /^press \w/.test(x)), ['press Rectangle', 'press Line'], 'a tool that is chosen already is not pressed again');
-  l.length = 0; const b = await r.say('colour it red'); assert.ok(b.ok, b.say); assert.deepEqual(l.filter((x) => /^(press \w|drag)/.test(x)), ['press Red', 'press Fill', 'drag Canvas > Canvas']); assert.equal(r.asked.length, 0);
+  l.length = 0; const b = await r.say('colour it red'); assert.ok(b.ok, b.say + r.asked.join()); assert.deepEqual(l.filter((x) => /^(press \w|drag)/.test(x)), ['press Red', 'press Fill', 'drag Canvas > Canvas']); assert.equal(r.asked.length, 0);
 }));
+/** The Paint of Windows 11 as two drivers of the real one describe it (docs/research/windows-apps.md): its sheet is a group with the id "image", which the list of the helper leaves out; its tools obey only the mouse. `tongue`: the name of the sheet in another language. */
+const realPaint = (tongue = 'Using Brush tool on Canvas') => (d: FakeDesk): void => { paint(d); const w = d.front!, c = w.ctl.find((x) => x.name === 'Canvas')!; Object.assign(c, { name: tongue, role: 'group', aid: 'image', unlisted: true }); w.ctl[0]!.unlisted = true; for (const k of w.ctl.slice(2, 6)) k.mouse = true; };
+test('the real Paint of Windows 11: the sheet is found though the list does not have it, and tools are clicked with the mouse', async () => {
+  for (const tongue of ['Using Brush tool on Canvas', 'Usando la herramienta Brocha en el lienzo', '']) await on(false, realPaint(tongue), async (r) => {
+    const a = await r.say('draw a house'); assert.ok(a.ok, `${tongue}: ${a.say}`); assert.equal(r.d.log.filter((x) => /^drag/.test(x)).length, 6); assert.deepEqual(r.d.log.filter((x) => /^press (Rect|Line)/.test(x)), ['press Rectangle', 'press Line']);
+    r.d.log.length = 0; const b = await r.say('colour it red'); assert.ok(b.ok, b.say); assert.deepEqual(r.d.log.filter((x) => /^(press (Red|Fill)|drag)/.test(x)).map((x) => x.slice(0, 10)), ['press Red', 'press Fill', 'drag ' + (tongue.slice(0, 5) || ' > ')].map((x) => x.slice(0, 10))); assert.equal(r.asked.length, 0);
+  });
+});
+test('a colour that does not answer by name: one click at its place, after a yes; without the yes nothing is filled', async () => {
+  const set = (d: FakeDesk): void => { realPaint()(d); for (const n of ['Red', 'Yellow']) { const c = d.front!.ctl.find((x) => x.name === n)!; c.mouse = true; c.state = n === 'Red' ? 'off' : 'on'; } };
+  await on(true, set, async (r) => { const a = await r.say('colour it red'); assert.ok(a.ok, a.say); assert.deepEqual(r.asked, ['Press "Red"']); assert.equal(r.d.log.filter((x) => /^drag/.test(x)).length, 1); }); await on(false, set, async (r) => { assert.ok(!(await r.say('colour it red')).ok); assert.ok(!r.d.log.some((x) => /^drag/.test(x))); });
+});
+test('a small Paint folds its tools away: it is made large first', () => on(false, (d) => { realPaint()(d); d.screen = [1200, 800]; const w = d.front!, kids = w.ctl.splice(2, 6); w.rect = [0, 0, 600, 800]; const t = setInterval(() => { if (w.rect![2] === 1200 && kids.length) { w.ctl.push(...kids.splice(0)); d.gen++; } }, 5); t.unref(); }, async (r) => { const a = await r.say('draw a square'); assert.ok(a.ok, a.say); assert.ok(r.d.log.includes('win max')); assert.equal(r.asked.length, 0); }));
+test('the first click after Paint came forward is often lost: the tool is clicked once more before the work is given up', () => on(false, (d) => { realPaint()(d); const c = d.front!.ctl.find((x) => x.name === 'Rectangle')!, go = c.on!; let n = 0; c.state = 'off'; c.still = true; c.on = (x) => { if (n++) { go(x); x.gen++; } }; }, async (r) => { const a = await r.say('draw a square'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.log.filter((x) => /^press Rect/.test(x)), ['press Rectangle', 'press Rectangle']); assert.equal(r.d.log.filter((x) => /^drag/.test(x)).length, 1); }));
 const word = (d: FakeDesk): void => { const size: Ctl = { ...d.edit('Font Size', '12'), aid: 'FontSize' }, bold = d.btn('Bold', () => { bold.state = 'on'; }, 'button', 16, 'Bold'), w = d.win('winword.exe', 'Document1 - Word', [{ ...d.edit('Page 1', 'Garden party'), role: 'document' }, size, bold]); bold.state = 'off'; w.focus = w.ctl[0]!.id; };
 test('the title of a letter: marked with keys, bold and bigger, read back, and the cursor is at the end again', () => on(false, word, async (r) => {
   const a = await r.say('make the title bold and bigger'); assert.ok(a.ok, a.say + r.asked.join()); assert.deepEqual(r.d.log, ['key ctrl+home', 'key shift+end', 'press Bold', 'set Font Size', 'key enter', 'key ctrl+end']); assert.equal(r.d.front!.ctl[1]!.value, '19'); assert.equal(r.asked.length, 0);

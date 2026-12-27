@@ -8,7 +8,7 @@ import { MemoryStore } from '../../server/memory/store.ts';
 import { providersModule } from '../../server/providers/module.ts';
 import { defineTool, type Block } from '../../shared/index.ts';
 import { FakeModel } from '../fake-model/server.ts';
-import { autoAnswer, pairedPage, tempDir, testApp } from '../helpers.ts';
+import { autoAnswer, pairedPage, tempDir, carefulApp as testApp } from '../helpers.ts';
 
 const did: string[] = [], sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const toys = (ctx: ModuleContext) => {

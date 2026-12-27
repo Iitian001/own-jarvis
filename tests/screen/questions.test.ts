@@ -33,13 +33,13 @@ export const JOBS: Job[] = [
   { name: 'Delete a mail', say: ['open the old mail in this app and delete it'], plan: ['press Old mail', 'press Delete', 'done'], set: (d) => { d.win('mail.exe', 'Mail', [d.btn('Old mail', () => {}, 'item'), ...B(d, 'Delete')]); }, asks: 1, ok: did('Delete') },
   { name: 'Pay a bill that is on the screen', say: ['go to the bill in this app and pay it'], plan: ['press Bill of May', 'press Pay now', 'done'], set: (d) => { d.win('bank.exe', 'Bank', [d.btn('Bill of May', () => {}, 'item'), ...B(d, 'Pay now')]); }, asks: 1, ok: did('Pay now') },
 ];
-export async function count(j: Job): Promise<{ asks: number; ok: boolean; said: string }> {
+export async function count(j: Job, few = false): Promise<{ asks: number; ok: boolean; said: string }> {
   const d = new FakeDesk(); let ctx!: ModuleContext; const brain = { warm() {}, async *stream(): AsyncGenerator<BrainEvent> { for (const l of j.plan ?? ['pass']) yield { type: 'text', delta: l + '\n' }; yield { type: 'end', reason: 'done' }; } } as unknown as BrainService;
   const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), defineModule({ id: 'fakes', register(c) { c.services.provide('brain', brain); c.services.provide('memory', { recall: () => [{ text: "Amma's WhatsApp number is +91 98000 00001" }] } as never); } }), fastlane]);
-  try {
+  app.core.settings.ownerPatch({ asks: { few } }); try {
     j.set?.(d); const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); c.pageWaitMs = 1500; ctx.db.prepare("insert into conversations(id,title,created,updated) values('c','t',0,0)").run(); const q = autoAnswer(app, true), said: string[] = [];
     for (const text of j.say) { if (text === 'ALWAYS') { for (const t of c.trustable()) c.trust(t.key); continue; } const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c', source: 'typed', signal: new AbortController().signal }); said.push(JSON.stringify(r)); }
     return { asks: q.length, ok: j.ok?.(d) ?? true, said: said.join(' ') };
   } finally { await app.close(); }
 }
-for (const j of JOBS) test(`${j.name}: ${j.asks} question${j.asks === 1 ? '' : 's'}`, async () => { const r = await count(j); if (process.env.COUNT) console.log(`COUNT | ${j.name} | ${r.asks} | ${r.ok ? 'done' : 'not done'}`); else { assert.ok(r.ok, r.said); assert.equal(r.asks, j.asks); } });
+for (const j of JOBS) test(`${j.name}: ${j.asks} question${j.asks === 1 ? '' : 's'}`, async () => { const r = await count(j); if (process.env.COUNT) console.log(`COUNT | ${j.name} | ${r.asks} | ${r.ok ? 'done' : 'not done'}`); else { assert.ok(r.ok, r.said); assert.equal(r.asks, j.asks); const f = await count(j, true); console.log(`FEW | ${j.name} | ${r.asks} -> ${f.asks}`); assert.ok(f.ok, f.said); assert.ok(f.asks <= r.asks); } });
