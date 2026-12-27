@@ -151,11 +151,11 @@ export class Desktop implements Driver {
     let mine = false;
     try {
       let b: Item | undefined; mine = true; await this.own({ do: 'key', keys: 'ctrl+l' }, signal); if (!(await soon(async () => !!(b = await bar()), 600))) return false;
-      await this.own({ do: 'set', id: b![0], text: url }, signal).catch((e: unknown) => { if (!(e instanceof Replan) || e instanceof Moved) throw e; }); // "reads as something else": the end the browser added
+      await this.own({ do: 'set', id: b![0], text: url }, signal).catch((e: unknown) => { if (e instanceof Moved || !(e instanceof Replan || (e instanceof Refused && e.level === 'now'))) throw e; }); // "reads as something else": the end the browser added. All of it is read again below, before Enter
       const reads = async (): Promise<boolean> => { const i = await bar(); if (!i) return false; const t = await this.h.ask('text', { id: i[0] }); return bareUrl(String(t.text ?? '')) === bareUrl(url); };
       await this.own({ do: 'key', keys: 'delete' }, signal); if (!(await soon(reads, 500))) return false; // takes away only what is marked, which is that end
       await this.own({ do: 'key', keys: 'enter' }, signal); mine = !(await soon(async () => !(await bar()) || (await this.strip(signal)).url !== at.url, 1500)); return !mine;
-    } catch (e) { if (e instanceof Replan) return false; throw e; }
+    } catch (e) { if (e instanceof Replan || (e instanceof Refused && e.level === 'now' && !signal.aborted)) return false; throw e; }
     finally { if (mine && !signal.aborted) try { if (await bar()) for (let n = 0; n < 2; n++) await this.own({ do: 'key', keys: 'esc' }, signal); } catch (e) { if (!(e instanceof Replan)) throw e; } } // the address field as it was
   }
   async raise(hwnd: number, signal: AbortSignal): Promise<void> { if ((await this.windows()).front !== hwnd) await this.run([{ do: 'front', hwnd }], signal); }
