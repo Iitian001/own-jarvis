@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Untitled - Notepad</title>
-<style>*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;font:14px 'Segoe UI',system-ui,sans-serif;background:#f3f3f3;color:#222}header{padding:6px 12px;border-bottom:1px solid #ddd;color:#555}textarea{flex:1;border:0;padding:14px;font:16px ui-monospace,monospace;resize:none;outline:0;background:#fff}
+<style>*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;font:14px 'Segoe UI',system-ui,sans-serif;background:#f3f3f3;color:#222}textarea{flex:1;border:0;padding:14px;font:16px ui-monospace,monospace;resize:none;outline:0;background:#fff}
 form{position:fixed;inset:auto 0 0 0;padding:14px;background:#e9eef3;border-top:1px solid #bbb;display:flex;gap:8px;align-items:center}form[hidden]{display:none}input{flex:1;padding:6px}</style></head>
-<body><header>Test editor of the stage. It stands in for Windows Notepad.</header><textarea id="text" aria-label="Text editor" spellcheck="false" autofocus></textarea>
+<body><!-- Test editor of the stage. It stands in for Windows Notepad. --><textarea id="text" aria-label="Text editor" spellcheck="false" autofocus></textarea>
 <form id="save" hidden><label for="name">File name:</label><input id="name" autocomplete="off"><button id="ok">Save</button><button id="no" type="button">Cancel</button><span id="there"></span></form>
 <script>
 const $ = (i) => document.getElementById(i), t = $('text'), f = $('save'); let name = '', kept = '';

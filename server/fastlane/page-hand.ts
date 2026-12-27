@@ -31,7 +31,7 @@ export class PageHand {
     for (const end = Date.now() + (usual ? 900 : 0); ; ) {
       const l = await look(); if (!l?.url || !BROWSERS.test(l.app)) return undefined; this.asked = { l, at: Date.now() }; this.stood ??= l.url;
       const f = a.act === 'form' && !(a.rest && cutForm(a.rest, l).items.length) ? a.parts.map((p) => resolve(l, p.into, 'form')).find((x) => !('none' in x)) ?? { none: true } : a.act === 'fix' ? (a.pairs.some((p) => fieldOf(p.name, p.text, l)) || (a.ticks ?? []).some((t) => 'hit' in resolve(l, { name: t.name }, 'tick')) ? { hit: true } : { none: true }) : a.act === 'choose' ? (this.options(l, a.option).length || combos(l, a.from).length ? { hit: true } : { none: true }) : s ? resolve(l, s, a.act, this.last) : { hit: true };
-      if (!('none' in f)) return a; if (Date.now() >= end) return a.sure || more ? a : undefined; await sleep(80, o.signal);
+      if (!('none' in f) || (a.act === 'play' && s && below(s) && !pictures(page(l).all).length)) return a; if (Date.now() >= end) return a.sure || more ? a : undefined; await sleep(80, o.signal);
     }
   }
   /** Waits for it as a person does: a page that is still loading gets a moment. */
@@ -40,9 +40,16 @@ export class PageHand {
     for (const end = Date.now() + wait; ; ) { f = resolve(l, s, want, this.last); if (!('none' in f) || Date.now() > end) break; await sleep(60, r.signal); l = await r.look(); }
     r.mark(l); if ('hit' in f) return { c: f.hit, l }; if ('many' in f) throw new Many(said(s), f.many.map((m) => m.near)); throw new Unsure(`I do not see ${said(s)} on this page.`);
   }
+  /** "Play the first video" on a page that shows none yet: they begin further down, so it is scrolled until the first ones come, and counted from there. */
+  private async lower(r: Reach, s: Spot): Promise<{ c: Control; l: Look }> {
+    for (let n = 0; n < 5; n++) {
+      const was = await r.look(), { all, at } = page(was); if (!at || pictures(all).length) break; r.mark(was); await r.step({ do: 'scroll', dy: Math.round(at[3]! * 0.6) });
+      for (const end = Date.now() + 900; Date.now() < end; await sleep(60, r.signal)) { const l = await r.look(); if (pictures(page(l).all).length) return this.find(r, s, 'click'); }
+    } throw new Unsure(`I do not see ${said(s)} on this page.`);
+  }
   /** The thing to press, with its middle on the page. After a scroll it is looked for again by the same words, so nothing old is pressed. */
   private async near(r: Reach, s: Spot): Promise<{ c: Control; l: Look }> {
-    let f = await this.find(r, s, 'click'); for (let n = 0; n < 3; n++) { const by = rollTo(f.c, f.l), y = f.c.box?.[1]; if (!by) return f; await r.step({ do: 'scroll', dy: by }); for (let was = y, end = Date.now() + 1200, idle = Date.now() + 400; ; await sleep(40, r.signal)) { f = await this.find(r, s, 'click'); const now = f.c.box?.[1]; if (Date.now() > end || (now === was && (now !== y || Date.now() > idle))) break; was = now; } } // browsers glide: only a place that is the same twice is the place
+    let f = await this.find(r, s, 'click', WAIT / 2).catch((e: unknown) => { if (!(e instanceof Unsure) || e instanceof Many || !below(s)) throw e; return this.lower(r, s); }); for (let n = 0; n < 3; n++) { const by = rollTo(f.c, f.l), y = f.c.box?.[1]; if (!by) return f; await r.step({ do: 'scroll', dy: by }); for (let was = y, end = Date.now() + 1200, idle = Date.now() + 400; ; await sleep(40, r.signal)) { f = await this.find(r, s, 'click'); const now = f.c.box?.[1]; if (Date.now() > end || (now === was && (now !== y || Date.now() > idle))) break; was = now; } } // browsers glide: only a place that is the same twice is the place
     if (rollTo(f.c, f.l)) throw new Unsure(`I see ${said(s)} only at the edge of the page and cannot scroll to it.`); return f;
   }
   async run(a: PageAct, r: Reach, conversation: string): Promise<string | undefined> {
@@ -160,6 +167,8 @@ const SOUNDS: Record<string, string> = { for: 'four', fore: 'four', to: 'two', t
 const NUMERAL = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
 /** "two guests" for a field that takes a number. */
 const figure = (s: string): string => { const w = s.trim().toLowerCase().split(/[^a-z]/)[0]!, n = NUMERAL.indexOf(SOUNDS[w] ?? w); return n >= 0 ? String(n) : /-?\d+(?:[.,]\d+)?/.exec(s)?.[0] ?? s; };
+/** A picture by its number: where it stands is not known, only that it comes in a list. */
+const below = (s: Spot): boolean => s.kind === 'picture' && s.nth !== undefined && s.nth > 0;
 const CAN = new Set<PageAct['act']>(['click', 'play', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find']);
 const SEARCH: Spot = { name: 'search', kind: 'field' };
 /** The drop-down lists that are meant: the named one, or all. */
