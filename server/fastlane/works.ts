@@ -4,13 +4,14 @@
  * The same two rules as the rest of the lane: every word of the sentence is explained, or it goes on to the model; and every step passes the screen gate, so what is not shown to be safe asks first.
  * Names are the ones on the screen. Nothing is guessed between two, and what a step was for is read back from the window before it counts as done.
  */
+import fs from 'node:fs';
 import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { findControl } from '../screen/find.ts';
 import { cell, cellAddr, fontSize, nameBox, officeApp, ribbon } from '../screen/office.ts';
 import { Replan, sleep, type By, type Step, type Who } from '../screen/types.ts';
 import { figure, type Act, type Ctx, type Hit } from './grammar.ts';
-import { asSaid } from './text.ts';
+import { asSaid, clean, pick } from './text.ts';
 import { Unsure } from './web.ts';
 
 export const SHAPES = ['house', 'line', 'square', 'rectangle', 'circle', 'triangle', 'star', 'sun', 'tree'] as const;
@@ -20,7 +21,7 @@ export type WorkAct =
   | { do: 'work'; what: 'choose'; item: string; list: string } | { do: 'work'; what: 'slide'; name: string; to: number } | { do: 'work'; what: 'carry'; from: string; onto: string }
   | { do: 'work'; what: 'draw'; shape: Shape; colour?: string } | { do: 'work'; what: 'fill'; colour: string } | { do: 'work'; what: 'look'; part: Part; bold?: true; italic?: true; underline?: true; size?: number | 'more' | 'less' }
   | { do: 'work'; what: 'mark'; part: Part } | { do: 'work'; what: 'paragraph' } | { do: 'work'; what: 'range'; from: string; to: string } | { do: 'work'; what: 'total'; from: string; to: string; into: string }
-  | { do: 'work'; what: 'sort'; from: string; to: string; down?: true } | { do: 'work'; what: 'chart'; from: string; to: string } | { do: 'work'; what: 'over' };
+  | { do: 'work'; what: 'sort'; from: string; to: string; down?: true } | { do: 'work'; what: 'chart'; from: string; to: string } | { do: 'work'; what: 'over' } | /** opens what lies in the folder in front */ { do: 'work'; what: 'inside'; name: string };
 
 const DO = '(?:karo|karna|kar do|kardo|kar de|kar dena)', IN = '(?:me|mein|main)', IT = '(?:it|this|that|isko|ise|ye|yeh)', THEN = '(?: and then | and | then | aur | phir )', CELL = '(?:cell )?([a-z]{1,3}[1-9]\\d{0,6})', BIN = '(?:banao|bana do|banana)';
 const COLOUR: Record<string, string> = { red: 'Red', laal: 'Red', lal: 'Red', blue: 'Blue', neela: 'Blue', nila: 'Blue', green: 'Green', hara: 'Green', yellow: 'Yellow', peela: 'Yellow', pila: 'Yellow', orange: 'Orange', black: 'Black', kaala: 'Black', kala: 'Black', brown: 'Brown', bhura: 'Brown', purple: 'Purple', pink: 'Pink', gulabi: 'Pink', white: 'White', safed: 'White' }, COLOURS = Object.keys(COLOUR).join('|');
@@ -45,7 +46,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
   if (R(`(?:set|move|put|drag|turn) (?:the )?(.+?) slider to (.+?)(?: percent)?`) || R(`(.+?) slider (?:ko )?(.+?)(?: percent)? (?:par |pe )?(?:${DO}|le jao|rakho)`)) { const n = figure(m[2]!), s = name(m[1]!); if (s && n !== undefined && /^-?\d+$/.test(n)) return hit({ do: 'work', what: 'slide', name: s, to: +n }); }
 
   /* ---------- the mouse holds something ---------- */
-  if (R(`(?:drag|pull)(?: and drop)? (?:the )?(?:file |folder )?(.+?) (?:to|into|onto|on to|in|on) (?:the )?(?:folder )?(.+?)(?: folder)?(?: and drop it)?`) || R(`(.+?) (?:ko )?(?:drag ${DO}|kheench ?kar|khinch ?kar|drag karke) (.+?)(?: folder)? ${IN} (?:dalo|daal do|dal do|chhodo|chhod do|drop ${DO}|drag ${DO})`) || R(`(.+?) ko (.+?)(?: folder)? ${IN} drag ${DO}`)) { const from = name(m[1]!), onto = name(m[2]!); if (from && onto && !new RegExp(`^${IT}$`, 'i').test(from)) return hit({ do: 'work', what: 'carry', from, onto }); }
+  if (R(`(?:drag|pull)(?: and drop)? (?:the )?(?:file |folder )?(.+?) (?:to|into|onto|on to|in|on) (?:the )?(?:folder )?(.+?)(?: folder)?(?: and drop it)?`) || R(`(.+?) (?:ko )?(?:drag ${DO}|kheench ?kar|khinch ?kar|drag karke) (.+?)(?: folder)? ${IN} (?:dalo|daal do|dal do|chhodo|chhod do|drop ${DO}|drag ${DO})`) || R(`(.+?) ko (.+?)(?: folder)? ${IN} drag ${DO}`)) { const from = name(m[1]!), onto = name(m[2]!); if (from && onto && !new RegExp(`^${IT}$`, 'i').test(from)) return hit({ do: 'work', what: 'carry', from, onto }, 'folder'); }
 
   /* ---------- Paint ---------- */
   if (paint) {
@@ -76,12 +77,17 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
 
   /* ---------- a small window in the way ---------- */
   if (R(`(?:close|dismiss|get rid of|hide|cancel) (?:the |this |that )?(?:small |little )?(?:window|box|message|dialog(?: box)?|pop ?up)(?: that is)? in (?:the|my) way|(?:close|dismiss|get rid of|cancel) (?:the |this |that )?(?:small window|little window|small box|message|dialog(?: box)?|pop ?up)|(?:ye |yeh )?(?:chhoti window|chhota window|dialog|popup|message) (?:band ${DO}|hatao|hata do)`)) return hit([{ do: 'keys', chord: 'esc' }], 'key');
-  if (R(`(?:yes,? )?(?:replace|overwrite) (?:it|the old one|the file|the old file)|(?:purani file ko |purani )?replace ${DO}`)) return hit({ do: 'work', what: 'over' });
+  if (R(`(?:yes,? )?(?:replace|overwrite) (?:it|the old one|the file|the old file)|(?:purani file ko |purani )?replace ${DO}`)) return hit({ do: 'work', what: 'over' }, 'save');
   return undefined;
+}
+/** "open old plan" with a folder in front, when no program, page or known file has that name: something in this folder is meant. Asked last, so it takes nothing away from the others. */
+export function inFront(t: string, raw: string, x: Ctx): Hit | undefined {
+  if (!/^explorer(\.exe)?$/i.test(x.open.find((w) => !w.mine)?.app ?? '')) return undefined;
+  const m = /^(?:open|show) (?:the |my )?(?:file |folder )?(.+?)(?: file| folder)?$/.exec(t) ?? /^(.+?)(?: file| folder)? (?:kholo|khol do|open karo|dikhao)$/.exec(t), n = m && asSaid(raw, m[1]!); return n && n.length > 2 && n.length < 80 && !/ (?:and|then|aur|phir|in|on|from|with) /i.test(n) ? hit({ do: 'work', what: 'inside', name: n }) : undefined;
 }
 
 /** What the worker needs of the job it belongs to. */
-export type Bench = { control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
+export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
 type P = [number, number];
 const on = (c?: Control): boolean => /\b(on|selected|ticked|checked)\b/.test(c?.role ?? ''), kind = (re: RegExp) => (c: Control): boolean => re.test(c.role), one = (s: string): string => s.replace(/\s+/g, ' ').trim(), still = (e: unknown): void => { if ((e as { code?: string }).code !== 'unchanged') throw e; };
 export class Worker {
@@ -92,7 +98,7 @@ export class Worker {
     switch (a.what) {
       case 'menu': return this.menu(a.path); case 'right': return this.right(a.on, a.pick); case 'tick': return this.tick(a.name, a.on); case 'choose': return this.choose(a.item, a.list); case 'slide': return this.slide(a.name, a.to);
       case 'carry': return this.carry(a.from, a.onto); case 'draw': return this.draw(a.shape, a.colour); case 'fill': return this.fill(a.colour); case 'mark': await this.mark(a.part); return 'Done.'; case 'look': return this.dress(a);
-      case 'paragraph': await this.b.calm({ do: 'keys', chord: 'enter' }); return 'Done.'; case 'range': await this.range(a.from, a.to); return `Done. ${a.from} to ${a.to} is selected.`; case 'total': return this.total(a.from, a.to, a.into); case 'sort': return this.sort(a.from, a.to, !!a.down); case 'chart': return this.chart(a.from, a.to); case 'over': return this.over();
+      case 'paragraph': await this.b.calm({ do: 'keys', chord: 'enter' }); return 'Done.'; case 'range': await this.range(a.from, a.to); return `Done. ${a.from} to ${a.to} is selected.`; case 'total': return this.total(a.from, a.to, a.into); case 'sort': return this.sort(a.from, a.to, !!a.down); case 'chart': return this.chart(a.from, a.to); case 'over': return this.over(); case 'inside': return this.inside(a.name);
     }
   }
   /** The one control of this kind with this name. Never a guess between two. */
@@ -122,6 +128,12 @@ export class Worker {
   private async carry(from: string, onto: string): Promise<string> {
     const is = kind(/^(item|row|treeitem|listitem|image|link|button)\b/), a = await this.get(from, is, 'anything called'), b = await this.get(onto, is, 'anything called'); if (a.ref === b.ref) throw new Unsure('That is the same thing twice.');
     await this.b.step({ do: 'drag', from: { ref: a.ref }, to: { ref: b.ref }, ms: 400 }); const gone = await this.b.when((l) => !l.controls.some((c) => is(c) && c.name === a.name), 2500); if (!gone) throw new Unsure(`I dragged ${a.name} onto ${b.name}, but it still stands where it was.`); return `Done. I dragged ${a.name} onto ${b.name}.`;
+  }
+  /** By its place on the disk, so that nothing is double-clicked: papers and folders open, anything that could start a program asks (review.ts, 'path'). */
+  private async inside(name: string): Promise<string> {
+    const w = await this.b.control.desktop.windows(), title = (w.windows.find((x) => x.hwnd === w.front)?.title ?? '').replace(/ [-–—] (File Explorer|Datei-Explorer|Explorer)$/i, '').replace(/ and \d+ more tabs?$/i, ''), dir = this.b.dir(title); if (!dir) throw new Replan(`I do not know where the folder "${title.slice(0, 60)}" lies.`);
+    const all = (await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])).filter((e) => !/^[.$~]/.test(e.name)), m = pick(clean(name), all.map((e) => ({ names: [e.name, ...(e.isFile() ? [e.name.replace(/\.\w{2,5}$/, '')] : [])], e }))); if (m.kind === 'many') throw new Unsure(`Which one do you mean: ${m.items.slice(0, 4).map((i) => i.e.name).join(', ')}?`); if (m.kind === 'none') throw new Replan(`There is no "${name}" in this folder.`);
+    await this.b.step({ do: 'path', path: dir + m.item.e.name + (m.item.e.isDirectory() ? dir.at(-1) : '') }); return `Opened ${m.item.e.name}.`;
   }
   /** After the window said that a file is there already. The yes for that is asked by the gate. */
   private async over(): Promise<string> { const l = await this.b.look(); if (!/^confirm save as$/i.test(l.title) && !l.controls.some((c) => /already exists/i.test(c.name))) throw new Replan('No window asks whether to replace a file.'); await this.b.named({ do: 'press', at: { name: 'Yes', role: 'button' } }); return 'Done. The old file is replaced.'; }

@@ -1,5 +1,8 @@
 /** Work inside a program with the mouse: what a sentence means, and what then really happens on the pretend desk. */
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { instant, windowNames, type Ctx } from '../../server/fastlane/grammar.ts';
 import { cells } from '../../server/fastlane/works.ts';
@@ -42,6 +45,7 @@ test('Excel: a block of cells, its sum, its order, its chart, and one cell into 
   all(at(XL), 'chart,from:A1,to:B4', 'make a chart from A1 to B4', 'A1 se B4 tak ka chart banao'); all(at(XL, WORD), 'office excel goto B5, ctrl+c, focus 2, ctrl+end, ctrl+v', 'copy B5 to word', 'copy the number in B5 into the letter', 'B5 copy karke word me paste karo'); all(at(XL), 'model', 'copy B5 to word'); all(at(WORD), 'model', 'sort A2 to B4');
 });
 test('a small window in the way goes with Escape; "replace it" is a sentence of its own', () => { all(at(PAD), 'esc', 'close the small window', 'dismiss the message', 'close the window in my way', 'chhoti window hatao'); all(at(PAD), 'over', 'replace it', 'yes, replace it', 'overwrite the old file', 'replace karo'); });
+test('"open old plan" means something in the folder in front, but only when nothing else has that name', () => { all(at(DIR), 'inside,name:old plan', 'open old plan', 'open the file old plan', 'old plan kholo'); all(at(PAD, DIR), 'model', 'open old plan'); all(at(DIR, PAD), 'front notepad.exe notepad', 'open notepad'); all(at(DIR), 'model', 'open old plan and send it to Ravi'); });
 test('the cells of a block', () => { assert.deepEqual(cells('A1', 'B2'), ['A1', 'B1', 'A2', 'B2']); assert.deepEqual(cells('Z1', 'AA1'), ['Z1', 'AA1']); assert.equal(cells('A1', 'A99999').length, 1000); });
 
 /* ---------- on the pretend desk: the real fast lane, the real gate ---------- */
@@ -96,4 +100,14 @@ const excel = (d: FakeDesk, sum = '100'): void => { const at = (n: string, v: st
 test('the sum of a block of cells: the formula, checked against the cells; never over something that stands there', async () => {
   await on(false, excel, async (r) => { const a = await r.say('put the sum of A1 to A3 in A4'); assert.ok(a.ok, a.say); assert.equal(r.d.front!.ctl[1]!.value, '=SUM(A1:A3)'); assert.match(a.say, /A4 is 100/); assert.equal(r.asked.length, 0); const b = await r.say('put the sum of A1 to A3 in A4'); assert.ok(!b.ok); assert.match(b.say, /stands in A4 already/); });
   await on(false, (d) => excel(d, '99'), async (r) => { const a = await r.say('put the sum of A1 to A3 in A4'); assert.ok(!a.ok); assert.match(a.say, /shows 99, and I make it 100/); });
+});
+test('something in a folder below Documents opens by its place on the disk; a program there asks first', async () => {
+  const dir = path.join(os.homedir(), 'Documents', 'Letters'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'old plan.txt'), 'x'); fs.writeFileSync(path.join(dir, 'helper.exe'), 'x');
+  const win = (d: FakeDesk): unknown => d.win('explorer.exe', 'Letters - File Explorer', [d.btn('old plan.txt', undefined, 'item')]);
+  try {
+    await on(true, win, async (r) => {
+      let a = await r.say('open old plan'); for (let i = 0; !a.ok && i < 20; i++) { await new Promise((ok) => setTimeout(ok, 50)); a = await r.say('open old plan'); } assert.ok(a.ok, a.say); assert.deepEqual(r.d.opened, [path.join(dir, 'old plan.txt')]); /* a place of Linux always asks; one of Windows ("C:\\") does not, see the tests of review.ts */
+    });
+    await on(false, win, async (r) => { for (let i = 0; !r.asked.length && i < 20; i++) { await r.say('open helper'); await new Promise((ok) => setTimeout(ok, 50)); } assert.equal(r.asked.length, 1); assert.deepEqual(r.d.opened, []); });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

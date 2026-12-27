@@ -13,7 +13,7 @@ import { programs } from './programs.ts';
 import { everyday, newTab } from './everyday.ts';
 import { officeRefuse } from './office.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
-import { works, type WorkAct } from './works.ts';
+import { inFront, works, type WorkAct } from './works.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
 export type Act = Step | PageAct | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
@@ -250,7 +250,7 @@ export function instant(raw: string, x: Ctx): Hit {
   // The exact words first ("click buy now"), then without polite endings ("open chrome please").
   const h = single(t, raw.trim(), x) ?? (full !== t ? single(full, raw.trim(), x) : null); if (h) return h;
   // "open notepad and mute": only when every part is a complete instant command by itself.
-  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && (bare ?? raw).includes(',') ? command((bare ?? raw).replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, /** a spoken "and" is often heard as "an" */ parts = chain.replace(/ an (?=(?:open|launch|start|play|pause|mute|unmute|scroll|search|go) )/g, ' and ').split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi|zoom (?:in|out)\b|(?:exit |leave )?full[ -]?screen|make (?:it|this|the video) |(?:next|previous) tab|refresh|reload|skip |rewind|fast[ -]?forward)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 12) return null;
+  const verb = /^(open|launch|start) /.exec(t)?.[0], chain = verb && (bare ?? raw).includes(',') ? command((bare ?? raw).replace(/\s*,\s*(?:and\s+)?/gi, ' and ')) : t, /** a spoken "and" is often heard as "an" */ parts = chain.replace(/ an (?=(?:open|launch|start|play|pause|mute|unmute|scroll|search|go) )/g, ' and ').split(/ (?:and then|then|and|aur) /).map((p, i) => (verb && i && !/^(open|launch|start|close|type|click|press|scroll|mute|unmute|play|pause|volume|switch|go|minimi|maximi|zoom (?:in|out)\b|(?:exit |leave )?full[ -]?screen|make (?:it|this|the video) |(?:next|previous) tab|refresh|reload|skip |rewind|fast[ -]?forward)/.test(p) ? verb + p : p)); if (parts.length < 2 || parts.length > 12) return inFront(t, raw.trim(), x) ?? null;
   let now = x; const hs = parts.map((p) => { const h = /^(click|press|tap|select|type|close)/.test(p) ? null : single(p, p, now); if (h?.kind === 'do') now = later(h.acts, now); return h; }); // parts that depend on the screen need a fresh look first
   if (hs.some((y) => y?.kind !== 'do' || y.acts.some((a) => a.do === 'finish'))) return null; return one(hs.flatMap((y) => (y as { acts: Act[] }).acts), 'chain');
 }
