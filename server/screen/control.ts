@@ -51,7 +51,7 @@ export const wrote = (was: string, now: string, put: string): boolean => {
 /** `now` is `was` with something put in at one place, or something taken out at one place: what one key does. */
 export const edited = (was: string, now: string): boolean => { const [a, b] = shared(was, now); return a + b >= Math.min(was.length, now.length); };
 /** Said when no new, empty document could be made sure of. It never repeats what stands in the one that is there. */
-const NO_PAPER = (app: string): string => `I typed nothing: ${/^wordpad/i.test(app) ? 'WordPad' : 'Notepad'} shows a document of yours, and I could not make sure of a new, empty one to write in.`;
+const NO_PAPER = (app: string, empty = false): string => `I typed nothing: ${/^wordpad/i.test(app) ? 'WordPad' : 'Notepad'} shows ${empty ? 'an empty document, but its title does not tell me that it is a new one and not a file of yours' : 'a document of yours, and I could not make sure of a new, empty one to write in'}.`;
 /** The conversation a piece of work belongs to, or that work alone. */
 const talk = (run: RunHandle): string => run.conversationId ?? run.id;
 export class ScreenControl {
@@ -195,7 +195,7 @@ export class ScreenControl {
     const { run, signal } = who, d = this.desktop;
     return this.x.gate.execute({ tool: 'screen', args: { step: { do: 'tab', name: o.name }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview: `Go to the open ${o.name} tab` }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
       await this.clear(signal); this.cover = undefined; await this.arrived(signal, this.openWaitMs); const w = await d.windows(), others = (h: number): number => w.windows.filter((x) => x.hwnd !== h && x.hwnd !== w.front && BROWSERS.test(x.app) && !x.admin && o.titled(x.title) && !isOwnPage(x)).length, hint = (x: Win): number => (x.hwnd === w.front ? 4 : 0) + (o.titled(x.title) ? 2 : 0) + (x.min ? 0 : 1);
-      for (const b of w.windows.filter((x) => BROWSERS.test(x.app) && !x.admin).sort((a, b) => hint(b) - hint(a)).slice(0, 6)) {
+      for (const b of w.windows.filter((x) => BROWSERS.test(x.app) && !x.admin && (!x.min || o.titled(x.title))).sort((a, b) => hint(b) - hint(a)).slice(0, 6)) { // fetching a minimised window puts it back on the screen for good: only when its title names the service
         try {
           await d.raise(b.hwnd, signal); const s = await d.strip(signal); if (s.hwnd !== b.hwnd) continue; if (s.url && o.fits(s.url)) return { ...s, shown: b.hwnd === w.front, others: others(b.hwnd) };
           const from = s.tabs.find((t) => t.on), may = s.tabs.filter((t) => !t.on && o.titled(t.name)).slice(0, 4); if (!s.tabs.length) continue;
@@ -336,8 +336,10 @@ export class ScreenControl {
   labels(run: RunHandle | undefined, l: Pick<Look, 'url'>): void { run?.mark({ private: true, untrusted: true, sites: [host(l.url) || 'laptop'] }); }
 
   /** What a step would touch. In Word and Excel the text that stands there now must be known, not guessed: Word's list of controls shows none, and Excel's formula bar follows a jump a moment later. */
+  /** A window with higher rights refuses every step before anything else is known of it. Task Manager is one on the owner's account, and it is also off limits: then a step says what a look says. */
+  private async limits(lane: Lane, e: unknown): Promise<never> { if (lane === 'desktop' && e instanceof Refused && /^That window runs as administrator/.test(e.message)) { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (f && offLimits({ ...f, program: f as Program })) throw new Refused('block', `${f.app} is off limits.`); } throw e; }
   private async known(s: Step, lane: Lane, signal: AbortSignal, fresh = false): Promise<Found> {
-    const d = this.driver(lane), f = await d.fact(s, signal, fresh); if ((s.do !== 'type' && !(s.do === 'keys' && /^(backspace|delete)$/.test(chord(s.chord)))) || !office(f) || !f.editable || f.secret || goes(f) || (f.value ?? '').trim()) return f;
+    const d = this.driver(lane), f = await d.fact(s, signal, fresh).catch((e: unknown) => this.limits(lane, e)); if ((s.do !== 'type' && !(s.do === 'keys' && /^(backspace|delete)$/.test(chord(s.chord)))) || !office(f) || !f.editable || f.secret || goes(f) || (f.value ?? '').trim()) return f;
     const read = (x: Found): Found => { const l = fields(x.content).filter(([n]) => n === norm(f.name) || n === 'field'), t = l.find(([, v]) => v.trim())?.[1]; return !l.length || t === '(cannot read)' ? { ...x, unread: true } : t ? { ...x, value: t, deep: true } : x; };
     if (f.role === 'document') { if (fresh) return read(f); const all = read(await d.fact(s, signal, true)), now = await d.fact(s, signal); /* last, so the ticket is the newest */ return (now.value ?? '').trim() ? now : { ...now, ...(all.unread ? { unread: true } : {}), ...(all.deep ? { value: all.value, deep: true } : {}) }; }
     const wait = this.acted + LATE - Date.now(); if (wait <= 0) return f; await sleep(wait, signal); return d.fact(s, signal, fresh);
@@ -354,7 +356,7 @@ export class ScreenControl {
   private async sheet(s: Step, f: Found, run: RunHandle, signal: AbortSignal): Promise<Policy['paper']> {
     if (f.lane !== 'desktop' || !['type', 'keys', 'press'].includes(s.do) || !PADS.test(f.app)) return undefined;
     const d = await this.desktop.sheet(signal); if (!d.ref || d.hwnd !== f.ticket.windowId) return undefined;
-    const o = this.own(d, run); if (o.whose === 'mine' && !bare(this.paper!.text)) this.fetched.delete(d.hwnd); /* what came to the front is what Jarvis wrote */ return { ...o, here: s.do !== 'press' && `d${f.id}` === d.ref };
+    const o = this.own(d, run); if (o.whose === 'mine' && !bare(this.paper!.text)) this.fetched.delete(d.hwnd); /* what came to the front is what Jarvis wrote */ return { ...o, here: s.do !== 'press' && `d${f.id}` === d.ref, ...(d.tabs.length && /^notepad/i.test(d.app) ? { tabs: true } : {}) };
   }
   /** This step would write the first letters into an editor that Jarvis fetched, and what is in front there is neither Jarvis's own nor new and empty. Text for another field of that window (the search box) owes nothing. */
   private owes(s: Step, f: Found, run: RunHandle, p: Policy['paper']): boolean {
@@ -371,10 +373,14 @@ export class ScreenControl {
     const wait = async (ms: number, ok: () => boolean): Promise<void> => { for (const end = Date.now() + ms; !ok() && Date.now() < end; ) { await sleep(60, signal); d = await this.desktop.sheet(signal); } };
     await wait(4000, () => !!d.ref || d.hwnd !== hwnd); // a window can be there before its text field
     if (!is()?.fresh && d.ref && d.hwnd === hwnd && /^notepad/i.test(d.app)) { // only there is Ctrl+T a new tab; the old Notepad does nothing with it, and WordPad would change the paragraph
-      const s: Step = { do: 'keys', chord: 'ctrl+t' }; await this.calm(s, 'desktop', () => this.act(s, 'desktop', who)); // the owner's last key press (Enter in the command bar) can arrive just now: nothing was pressed then
-      await wait(3000, () => !!is()?.fresh);
+      // Not sure on any Windows 11: Ctrl+T. Sure there: Ctrl+N, "New tab" in the File menu. But in a Notepad without tabs Ctrl+N throws the open document away or asks to save. So it is pressed only where the window shows tabs of its own, and only when Ctrl+T brought none: a tab that was not there before, whatever it is called.
+      const had = new Set(d.tabs), came = (): boolean => !!is()?.fresh || (d.hwnd === hwnd && d.on !== undefined && !had.has(d.on));
+      for (const chord of had.size ? ['ctrl+t', 'ctrl+n'] : ['ctrl+t']) {
+        const s: Step = { do: 'keys', chord }; await this.calm(s, 'desktop', () => this.act(s, 'desktop', who)); // the owner's last key press (Enter in the command bar) can arrive just now: nothing was pressed then
+        await wait(had.size && chord === 'ctrl+t' ? 1200 : 3000, came); if (came()) { await wait(1500, () => !!is()?.fresh); break; } // the tab is there: its title and its empty text field can come a moment later
+      }
     }
-    const o = is(); if (!o || !(o.fresh || o.whose === 'mine')) throw new Refused('now', NO_PAPER(d.app)); /* its own text, where no new tab can be made: it goes on there */ this.adopt(d, run); return d.ref;
+    const o = is(); if (!o || !(o.fresh || o.whose === 'mine')) throw new Refused('now', NO_PAPER(d.app, o?.whose === 'empty')); /* its own text, where no new tab can be made: it goes on there */ this.adopt(d, run); return d.ref;
   }
   /** From now on this text is Jarvis's own. An editor it fetched owes a new document until Jarvis has really written there: until then a tab of last time can still come to the front. */
   private adopt(d: { hwnd: string; text?: string }, run: RunHandle): void { if (d.text === undefined) return; this.paper = { talk: talk(run), hwnd: d.hwnd, text: even(d.text), until: Date.now() + this.paperMs }; if (!bare(d.text)) this.fetched.delete(d.hwnd); }

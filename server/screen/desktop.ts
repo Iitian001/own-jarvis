@@ -43,11 +43,13 @@ const area = (i: Item): number => i[8] * i[9];
 const pageOf = (items: Item[]): Item | undefined => items.filter((i) => i[1] === 'document').sort((a, b) => area(b) - area(a))[0];
 /** The address of the page in front. Two pages at the same place: the browser also reports one that is not in front, as it can do while a tab is shared or controlled. Then nobody knows which one is meant, so there is no address. */
 const addressOf = (items: Item[]): string | undefined => {
-  const p = pageOf(items); if (!p || !/^https?:/.test(p[3])) return undefined; const mid = (a: Item, b: Item): boolean => { const x = a[6] + a[8] / 2, y = a[7] + a[9] / 2; return x > b[6] && x < b[6] + b[8] && y > b[7] && y < b[7] + b[9]; }, within = (a: Item, b: Item): boolean => a[6] >= b[6] - 2 && a[7] >= b[7] - 2 && a[6] + a[8] <= b[6] + b[8] + 2 && a[7] + a[9] <= b[7] + b[9] + 2;
+  const p = pageOf(items); if (!p || !/^https?:/.test(p[3]) || EMPTY.test(p[3])) return undefined; const mid = (a: Item, b: Item): boolean => { const x = a[6] + a[8] / 2, y = a[7] + a[9] / 2; return x > b[6] && x < b[6] + b[8] && y > b[7] && y < b[7] + b[9]; }, within = (a: Item, b: Item): boolean => a[6] >= b[6] - 2 && a[7] >= b[7] - 2 && a[6] + a[8] <= b[6] + b[8] + 2 && a[7] + a[9] <= b[7] + b[9] + 2;
   return items.some((o) => o !== p && o[1] === 'document' && /^https?:/.test(o[3]) && !within(o, p) && (mid(o, p) || mid(p, o))) ? undefined : p[3];
 };
-/** A new tab with nothing in it. Only the browser itself can have such an address. about:blank is not one of them: a page can open that and write into it. */
-const EMPTY = /^(chrome|edge|brave|about):(\/\/)?(newtab|new-tab-page)\/?$/;
+/** A new tab with nothing in it. Only the browser itself can have such an address. about:blank is not one of them: a page can open that and write into it.
+ * Which form UI Automation reports is not proven on Windows, so each of them counts: Chrome's page calls itself new-tab-page (with another search engine than Google new-tab-page-third-party) and is newtab from outside, as in Brave and Edge;
+ * Edge's page itself comes from ntp.msn.com/edge/ntp; Firefox has about:newtab, about:home in a new window and about:privatebrowsing in a private one. */
+const EMPTY = /^((chrome|edge|brave|about):(\/\/)?(newtab|new-tab-page(-third-party)?)\/?|about:(home|privatebrowsing)|https:\/\/ntp\.msn\.com\/edge\/ntp([?#]\S*)?)$/;
 /** What only a browser has: an address field of its own, outside the page, with the site of the page in it. A program that merely shows a web page has none, and a page can only draw inside itself. */
 const siteIn = (v: string): string => v.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/^www\./i, '').split(/[/?#\s]/)[0]!.toLowerCase();
 const hasBar = (items: Item[]): boolean => { const p = pageOf(items), h = p && /^https?:/.test(p[3]) ? siteIn(p[3]) : ''; return !!p && !!h && items.some((i) => { if (i[1] !== 'edit' || siteIn(i[3]) !== h) return false; const x = i[6] + i[8] / 2, y = i[7] + i[9] / 2; return x < p[6] || x > p[6] + p[8] || y < p[7] || y > p[7] + p[9]; }); };
@@ -150,10 +152,10 @@ export class Desktop implements Driver {
     }
     return r as Msg & { items: Item[] };
   }
-  /** The one large text field of the window in front, as an editor has it, and all that stands in it. No `ref`: no such field here (a window for saving), or nobody can tell which of several. No `text`: it cannot be read, and then nobody may call it empty. */
-  async sheet(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; ref?: string; text?: string }> {
+  /** The one large text field of the window in front, as an editor has it, and all that stands in it. No `ref`: no such field here (a window for saving), or nobody can tell which of several. No `text`: it cannot be read, and then nobody may call it empty. `tabs`: the tabs this window shows (the Notepad of Windows 11 has them, an older Notepad has none), `on`: the one that is chosen. */
+  async sheet(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; tabs: number[]; on?: number; ref?: string; text?: string }> {
     await this.aside(signal); const r = await this.items(signal), all = r.items.filter((i) => !(i[5] & (F.password | F.readonly)) && (i[1] === 'document' ? !/^https?:/.test(i[3]) : i[1] === 'edit' && SHEET.test(i[2]))), on = all.filter((i) => i[5] & F.focus);
-    const base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
+    const tabs = r.items.filter((i) => i[1] === 'tab'), now = tabs.find((i) => /selected/.test(i[4])), base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string), tabs: tabs.map((i) => i[0]), ...(now ? { on: now[0] } : {}) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
     const t = await this.h.ask('text', { id: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // the helper says "" also when it could not read: then the list of controls may still know
   }
   /** Where the screen stands now, to see later whether anything happened. */
@@ -163,9 +165,10 @@ export class Desktop implements Driver {
   async look(o: { picture?: boolean; picturesOk?: boolean; signal: AbortSignal }): Promise<Look> {
     await this.aside(o.signal); const r = await this.items(o.signal), all = await this.windows();
     const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h, aid]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(aid ? { automationId: one(aid, 160), aid: one(aid, 160) } : {}), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));
-    const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) ? page : undefined;
+    const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) && !EMPTY.test(page) ? page : undefined; // Edge's own new tab comes from a web address
     const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls,
       windows: all.windows.filter((w) => w.hwnd !== r.hwnd && !isOwnPage(w) && w.class !== 'Progman').slice(0, 15).map((w) => ({ id: String(w.hwnd), title: one(w.title, 80), app: w.app, min: w.min })) };
+    if (all.windows.find((w) => w.hwnd === r.hwnd)?.admin) look.high = true; // as far as known Windows gives an ordinary program nothing of what is inside it either: then the picture below is all there is
     // The helper already woke Chrome, Edge and Electron before this list. A picture is only the fallback when that list is still thin.
     // Never the whole desktop, and never live video. A rich list stays text.
     if (isThin(controls) && o.picturesOk !== false) {
