@@ -1,5 +1,5 @@
 /**
- * The player of the video in front, worked with its own keys: f for full screen, m for its sound, j and l for ten seconds back and ahead.
+ * The player of the video in front, worked with its own keys: f for full screen, m for its sound, j and l for ten seconds back and ahead, 0 for its beginning.
  * These letters mean that only on a YouTube video page, so the real address is looked at first. A key that switches something is never
  * pressed blind: the names of the player's own buttons tell how it stands now, and afterwards whether the key did its work. Those names
  * are compared with fixed words and nothing else is done with them. Elsewhere: F11 for a browser, the window itself for other programs,
@@ -25,7 +25,7 @@ export async function player(d: Deps, a: PlayerAct): Promise<string> {
   const until = async (ok: (l: Look) => boolean | Promise<boolean>, ms = 3000): Promise<boolean> => { for (const end = Date.now() + ms; ; await sleep(120, d.signal)) { if (await ok(await look())) return true; if (Date.now() > end) return false; await d.control.clear(d.signal); } };
   if (!VIDEO.test(l.url ?? '')) {
     if (a.what === 'mute' || a.what === 'unmute') { const r = await d.tool('volume', { mute: a.what === 'mute' }); if (!r.ok) throw new Refused('now', r.text); return a.what === 'mute' ? 'Muted the laptop.' : 'The sound of the laptop is on again.'; }
-    if (a.what === 'ahead' || a.what === 'back') throw new Refused('now', 'I can skip only in a YouTube video, and none is in front.');
+    if (a.what === 'ahead' || a.what === 'back' || a.what === 'start') throw new Refused('now', a.what === 'start' ? 'I can go to the beginning only in a YouTube video, and none is in front.' : 'I can skip only in a YouTube video, and none is in front.');
     const want = a.what === 'full', front = async (): Promise<{ app: string; rect: number[] } | undefined> => { const w = await d.control.desktop.windows(); return w.windows.find((x) => x.hwnd === w.front); }, f = await front();
     if (!f || !BROWSERS.test(f.app)) { await d.step({ do: 'window', what: want ? 'max' : 'restore' }); return want ? 'Made the window as big as the screen.' : 'Made the window smaller again.'; }
     // The browser's own full screen has no tabs and no address line: the page begins where the window begins. F11 switches it, so how it stands is looked at first.
@@ -51,6 +51,7 @@ export async function player(d: Deps, a: PlayerAct): Promise<string> {
     return want ? 'Muted the video.' : 'The video has its sound again.';
   }
   const n = a.times ?? 1, ahead = a.what === 'ahead', was = spot(l); if (!ahead && was !== undefined && was < 1) return 'The video is at its beginning already.'; // nothing can move, so no movement is claimed
+  if (a.what === 'start') { await d.step({ do: 'keys', chord: '0' }); if (was === undefined) return 'I pressed the key for the beginning of the video.'; if (!(await until((x) => { const s = spot(x); return s !== undefined && s < Math.min(was, 5); }, 2500))) throw new Refused('now', 'I pressed the key for the beginning, but I cannot see that the video moved.'); return 'The video starts again from the beginning.'; }
   for (let i = 0; i < n; i++) await d.step({ do: 'keys', chord: ahead ? 'l' : 'j' });
   const said = `${n * 10} seconds ${ahead ? 'ahead' : 'back'}`; if (was === undefined) return `I pressed the key for ${said}.`; // this page does not tell where the video is, so nothing more is claimed
   const moved = await until((x) => { const s = spot(x); return s !== undefined && (ahead ? s >= was + n * 10 - 2 : s <= Math.max(0, was - n * 10) + 5 && s < was); }, 2500);

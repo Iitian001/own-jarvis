@@ -98,6 +98,7 @@ export const shutsTab = (key: string): boolean => /^close (?:the |this |that |cu
 const LANGUAGE = / in (?:hindi|english|tamil|telugu|punjabi|marathi|bengali|bangla|gujarati|kannada|malayalam|urdu|bhojpuri)$/;
 /** A search or a song said right after YouTube was opened. Anything that names another place or holds a second order is left alone. */
 export function followUp(key: string): WebTask | undefined {
+  if (playerWords(key)) return; // "play it from the beginning" is the player's, and no search
   const hindi = /^(.+?) (?:search karo|search kar do|dhundo|dhoondo|khojo)$/.exec(key), m = hindi ? ['', 'search for', hindi[1]!] : /^(search for|play) (.+)$/.exec(key.replace(/ instead$/, '')); if (!m) return;
   const query = m[2]!; if (/\b(?:on|in|and|then|aur|if|unless|pe|par|me|mein)\b/.test(query.replace(LANGUAGE, '')) || unsafe.test(query) || /^(?:it|this|that|these|those|them|(?:the |that |this )?(?:next|previous|last|same|other|video|song|music|one)(?: one| video| song)?|a song|music|it again|that again|again|karo|kar do|from the (?:beginning|start))$/.test(query)) return;
   return { kind: 'youtube', query, play: m[1] === 'play' };

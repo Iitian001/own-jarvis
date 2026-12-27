@@ -22,6 +22,8 @@ export function playerWords(t: string): PlayerAct | undefined {
   // "go back" and "go forward" alone are the browser's own, and "go ahead" is a yes: these need a number or "a bit".
   if (R(`(?:skip|skipped|jump) (?:ahead|forward)(?: ${N})?${BIT}|(?:go|move) (?:ahead|forward) ${N}|(?:go|move) forward(?: a (?:little )?bit| a little)|fast[ -]?forward(?:ed)?(?: (?:${IT}|${VIDEO}))?(?: ${N})?${BIT}|skip(?:ped)? ${N}(?: ahead| forward)?|forward ${N}|${N} (?:ahead|forward|aage)(?: ${KARO}| jao| badhao)?|(?:video (?:ko )?)?(?:thoda |thodi |zara )?aage (?:${KARO}|badhao|badha do)`)) return { do: 'player', what: 'ahead', ...times() };
   if (R(`(?:skip|skipped|jump) back(?:wards?)?(?: ${N})?${BIT}|(?:go|move) back(?:wards?)? ${N}|(?:go|move) back(?: a (?:little )?bit| a little)|rewind(?: (?:${IT}|${VIDEO}))?(?: ${N})?${BIT}|back ${N}|${N} (?:back|backwards?|peeche|piche|pichhe)(?: ${KARO}| jao| le jao)?|(?:video (?:ko )?)?(?:thoda |thodi |zara )?(?:peeche|piche|pichhe) (?:${KARO}|le jao|lo)`)) return { do: 'player', what: 'back', ...times() };
+  // The start of the video. "restart" alone could mean the laptop, and "start over" could mean anything: the video must be named, or "from the beginning".
+  if (R(`restart ${VIDEO}|(?:play|start|watch) (?:${IT}|${VIDEO}) (?:again )?(?:from|at) the (?:beginning|start|top)|(?:play|start) (?:again )?from the (?:beginning|start|top)|start ${VIDEO} over|(?:go|jump|skip)(?: back)? to the (?:beginning|start) of ${VIDEO}|(?:video (?:ko )?)?(?:shuru|shuruat|start) se (?:chalao|chala do|play ${KARO}|dikhao|lagao)`)) return { do: 'player', what: 'start' };
   return undefined;
 }
 
@@ -33,6 +35,7 @@ export function everyday(t: string, x: Ctx): Hit | undefined {
   /* ---------- the laptop's own sound, and whatever plays: these need no window ---------- */
   if (R(`(?:${SOUND}|volume) (?:band|bandh|mute) ${KARO}|sound off|turn off (?:the )?(?:sound|audio)|turn (?:the )?(?:sound|audio) off|mute ${KARO}`)) return act([{ do: 'volume', mute: true }], 'volume');
   if (R(`(?:${SOUND}|volume) (?:chalu|on|wapas|shuru) ${KARO}|sound (?:back )?on|turn on (?:the )?(?:sound|audio)|turn (?:the )?(?:sound|audio) (?:back )?on|unmute ${KARO}`)) return act([{ do: 'volume', mute: false }], 'volume');
+  if (R(`(?:full|max|maximum) volume|volume (?:full|max|maximum)(?: ${KARO})?|(?:${SOUND}|volume) full ${KARO}`)) return act([{ do: 'volume', level: 100 }], 'volume');
   if (R(`pause (?:this|that)|paused(?: (?:the )?(?:music|song|video)| it| this| that)?|pause ${KARO}|(?:${VIDEO}|video ko|isko|ise) (?:pause ${KARO}|roko|rok do)|stop(?:ped)? (?:the |this |that )?(?:video|music|song|movie)`)) return act([{ do: 'media', what: 'pause' }], 'media');
   if (R(`(?:continue|resume|keep) playing|(?:continue|resume) (?:${VIDEO}|the music|the song)|play ${KARO}|(?:video|music|song) (?:ko )?(?:chalu ${KARO}|chalao|chala do|play ${KARO}|resume ${KARO})|(?:wapas|phir se) (?:chalao|chala do|play ${KARO})`)) return act([{ do: 'media', what: 'play' }], 'media');
   if (R(`(?:play )?(?:the )?(next|previous) (?:one|wala)|(agla|agli|pichla|pichli|pichhla) (?:wala|video|gaana|gana|song|track)(?: (?:chalao|chala do|lagao|laga do|bajao|play ${KARO}))?`)) return act([{ do: 'media', what: m![1] === 'next' || /^agl/.test(m![2] ?? '') ? 'next' : 'prev' }], 'media');
@@ -43,6 +46,8 @@ export function everyday(t: string, x: Ctx): Hit | undefined {
     if (R(`(?:(?:go|switch|move|change)(?: back)? to |open |show )?(?:the )?(?:previous|prev) tab(?:oo)?|(?:pichla|pichhla) tab|pichle tab (?:pe|par|me|mein) (?:jao|chalo)`)) return key('ctrl+shift+tab', 'tab');
     if (R(`(?:ek )?(?:naya|nayi|nai) tab(?: (?:kholo|khol do|open ${KARO}|banao))?|new tab (?:kholo|khol do|open ${KARO})|(?:open )?(?:a |another )?new tab(?:oo|ber|er)`)) return key('ctrl+t', 'tab'); // "new tab" as the engines often write it
   }
+  // Ctrl+Shift+T brings the last closed tab back in a browser, and means other things elsewhere.
+  if (web && R(`(?:reopen|re-open|restore|bring back) (?:the |that |my )?(?:last closed |last |closed )?tab|open the tab i just closed|bring (?:the |that )tab back|undo (?:close|closing)(?: the)? tab|(?:band kiya hua |band hua )?tab (?:wapas|phir se) (?:kholo|khol do|lao|le aao)`)) return key('ctrl+shift+t', 'tab');
   if (web || dir) {
     if (R(`(?:refreshed|reloaded)(?: (?:the |this )?page)?|(?:refresh|reload) (?:${IT}|this page|the tab|this tab|the website|the site|this site)|(?:(?:page|tab|website|site|${IT}) (?:ko )?)?(?:refresh|reload) ${KARO}`)) return key('f5', 'tab');
     if (R(`(?:peeche|piche|pichhe) (?:jao|chalo)`)) return key('alt+left', 'tab');
@@ -52,7 +57,7 @@ export function everyday(t: string, x: Ctx): Hit | undefined {
   if (web || pad) {
     const MORE = '(?: (?:a )?(?:little )?(?:bit|little|more))?', WHAT = '(?:the |this )?(?:text|page|font|writing|letters|everything)';
     if (R(`zoom in${MORE}|zoom in ${KARO}|zoom ${KARO}|zoom (?:badhao|badha do)|increase (?:the )?zoom|make ${WHAT} (?:a (?:little )?bit |a little )?(?:bigger|larger)|(?:text|page|font) (?:ko )?(?:thoda )?bada ${KARO}`)) return key('ctrl+plus', 'zoom');
-    if (R(`zoom out${MORE}|zoom out ${KARO}|zoom kam ${KARO}|zoom (?:ghatao|ghata do)|decrease (?:the )?zoom|make ${WHAT} (?:a (?:little )?bit |a little )?smaller|(?:text|page|font) (?:ko )?(?:thoda )?(?:chhota|chota) ${KARO}`)) return key('ctrl+minus', 'zoom');
+    if (R(`zoom out${MORE}|zoom out ${KARO}|zoom kam ${KARO}|zoom (?:ghatao|ghata do)|decrease (?:the )?zoom|sum out|make ${WHAT} (?:a (?:little )?bit |a little )?smaller|(?:text|page|font) (?:ko )?(?:thoda )?(?:chhota|chota) ${KARO}`)) return key('ctrl+minus', 'zoom');
     if (R(`reset (?:the )?zoom|zoom reset(?: ${KARO})?|(?:normal|default|actual|original) (?:zoom|size)|zoom (?:normal|theek) ${KARO}|zoom (?:to |at )?(?:100|hundred|one hundred)(?: ?percent| ?%)?`)) return key('ctrl+0', 'zoom');
   }
   // Enter as a key may send something. A line break that is typed goes only into an editor, and review allows it only in a field with several lines.
