@@ -2,6 +2,7 @@
  * Runs acts and plan lines. A plan is short text, one step per line, streamed by the fast model: each finished line runs while the
  * rest is still being written. Every step goes through ScreenControl.act and so through the gate.
  */
+import { one } from '../screen/review.ts';
 import type { BrainService, Lane, Look, RunHandle } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { BROWSERS, Moved, OWN_APP, OwnerMoved, Refused, Replan, sleep, Stopped, type By, type Step, type Who } from '../screen/types.ts';
@@ -71,7 +72,7 @@ export class Job {
   private async calm(s: Step, by: By): Promise<void> { await this.d.control.calm(s, this.lane, () => this.step(s, by)); }
   /** After opening: a fresh look must show the page. After typing: the field must match. Never types a half-done field again. A text: the page is there, but what is on it cannot be seen. */
   async confirm(): Promise<string | undefined> {
-    const u = this.page; this.page = undefined; const note = u ? await loaded(this.d.control, u, this.signal, this.lane, this.before) : undefined;
+    const u = this.page; this.page = undefined; const note = u ? await loaded(this.d.control, u, this.signal, this.lane, this.before, false, this.stoodAt) : undefined;
     if (this.filled.length) await fieldsMatch(this.d.control, this.filled, this.signal, this.lane); return note;
   }
   private async held(a: Extract<Step, { do: 'type' }>): Promise<void> {
@@ -82,7 +83,7 @@ export class Job {
     await fieldsMatch(this.d.control, this.filled, this.signal, this.lane);
   }
   /** In the middle of a job: the browser must be at the address before anything else is done. What is on the page is looked at in the end. */
-  private async shown(): Promise<void> { if (this.page) this.doubt = await loaded(this.d.control, this.page, this.signal, this.lane, this.before, true); }
+  private async shown(): Promise<void> { if (this.page) this.doubt = await loaded(this.d.control, this.page, this.signal, this.lane, this.before, true, this.stoodAt); }
 
   /** One isolated web request. The caller keeps the screen lock across the entire queue. */
   /** `there`: its page was asked for already, in this window (sides.ts). */
@@ -237,7 +238,8 @@ export class Job {
   }
   private see1(): Promise<Look> { return this.d.control.look(this.lane, { signal: this.signal }); }
   /** The address in front before a page is opened. Only a browser has one, so no other window is looked at for it: one that cannot be read held this up for 4 s on the laptop. */
-  private async was(): Promise<string | undefined> { if (this.lane === 'desktop') { const w = await this.d.control.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (w && !(f && BROWSERS.test(f.app))) return undefined; } return (await this.see1().catch(() => undefined))?.url; }
+  /** the title of the browser in front before a page was opened */ private stoodAt?: string;
+  private async was(): Promise<string | undefined> { this.stoodAt = undefined; if (this.lane === 'desktop') { const w = await this.d.control.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (w && !(f && BROWSERS.test(f.app))) return undefined; if (f) this.stoodAt = one(f.title); } return (await this.see1().catch(() => undefined))?.url; }
   /** Waits until the look fits, or gives undefined. Only a yes or no of it is used. */
   private async when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined> { for (const end = Date.now() + ms; ; await sleep(80, this.signal)) { const l = await this.see1().catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); if (l && ok(l)) return l; if (Date.now() > end) return undefined; await this.d.control.clear(this.signal); } }
   /** Closing is asked of the program. It may want to know what to do with unsaved work, and then nothing is closed yet. */
