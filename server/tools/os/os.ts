@@ -62,6 +62,8 @@ export class WindowsHost {
     this.ready.catch(() => {}); return this.ready;
   }
   warm(): void { void this.start().catch(() => {}); }
+  /** Is it up within this time? It goes on starting either way. */
+  async within(ms: number): Promise<boolean> { let t: NodeJS.Timeout | undefined; try { return await Promise.race([this.start().then(() => true, () => false), new Promise<boolean>((ok) => { t = setTimeout(() => ok(false), ms); })]); } finally { clearTimeout(t); } }
   async ask<K extends keyof Host>(what: K, args: Host[K][0] = {}, ms = 12_000): Promise<Host[K][1]> {
     await this.start(); const id = ++this.n, p = this.p!;
     return new Promise((ok, no) => {

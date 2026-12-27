@@ -14,6 +14,6 @@ export function where(s: { n: number; asked: string; doneMs?: number; times?: st
   r.slow = parts.filter((p) => p.to - p.from >= 300).sort((a, b) => (b.to - b.from) - (a.to - a.from)).slice(0, 4).map((p) => `${p.what.replace(/^DID /, '').replace(/^list$/, 'a look')} ${p.to - p.from}`); return r;
 }
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
-  const l = JSON.parse(readFileSync(join(resolve(process.argv[2] ?? '.'), 'log.json'), 'utf8')) as { steps: Parameters<typeof where>[0][] };
-  for (const s of l.steps) { const r = where(s), k = ([n, ms]: [number, number]): string => `${n} in ${ms} ms`; console.log(`${r.n}. ${r.asked}\n   ${r.all} ms: looks ${k(r.looks)}, facts ${k(r.facts)}, hands ${k(r.hands)}, ours ${r.ours} ms${r.slow.length ? `\n   longest: ${r.slow.join(', ')}` : ''}`); }
+  const l = JSON.parse(readFileSync(join(resolve(process.argv[2] ?? '.'), 'log.json'), 'utf8')) as { steps: (Parameters<typeof where>[0] & { direct?: string[]; keys?: number })[] };
+  for (const s of l.steps) { const r = where(s), k = ([n, ms]: [number, number]): string => `${n} in ${ms} ms`; console.log(`${r.n}. ${r.asked}\n   ${r.all} ms: looks ${k(r.looks)}, facts ${k(r.facts)}, hands ${k(r.hands)}, ours ${r.ours} ms${s.direct ? `\n   way: ${s.direct.length ? `direct, ${s.direct.join('; ')}` : 'keys'}${s.direct.length && s.keys ? `, and ${s.keys} steps with mouse and keys` : ''}` : ''}${r.slow.length ? `\n   longest: ${r.slow.join(', ')}` : ''}`); }
 }

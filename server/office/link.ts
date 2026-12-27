@@ -2,12 +2,12 @@
 import { hostCommand, WindowsHost } from '../tools/os/os.ts';
 import { answer, type Answer, type OfficeApp, type Op } from './ops.ts';
 
-export interface OfficeLink { ask(app: OfficeApp, hwnd: number, ops: Op[], ms: number): Promise<Answer>; /** starts it before it is needed: that takes a second or two */ warm(): void; close(): void }
+export interface OfficeLink { ask(app: OfficeApp, hwnd: number, ops: Op[], ms: number): Promise<Answer>; /** starts it before it is needed: that takes a second or two */ warm(): void; /** up within this time? */ within(ms: number): Promise<boolean>; close(): void }
 /** The same words over any program that speaks them: PowerShell on the laptop, the stand-in on the stage. */
 export class HostLink implements OfficeLink {
   private host: WindowsHost; constructor(host: WindowsHost) { this.host = host; }
   async ask(app: OfficeApp, hwnd: number, ops: Op[], ms: number): Promise<Answer> { return answer.parse(await this.host.ask('office', { app, hwnd, ops }, ms)); }
-  warm(): void { this.host.warm(); } close(): void { this.host.close(); }
+  warm(): void { this.host.warm(); } within(ms: number): Promise<boolean> { return this.host.within(ms); } close(): void { this.host.close(); }
 }
 let one: OfficeLink | undefined;
 export const officeLink = (): OfficeLink | undefined => (one ??= process.platform === 'win32' ? new HostLink(new WindowsHost(hostCommand('-Office'))) : undefined);

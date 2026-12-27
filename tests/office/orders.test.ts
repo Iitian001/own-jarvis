@@ -1,0 +1,48 @@
+/** What can be said to Excel, Word and PowerPoint, in English and Hinglish, and what of it is an order for the direct way. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { instant, type Act, type Ctx } from '../../server/fastlane/grammar.ts';
+
+const ctx = (...apps: string[]): Ctx => ({ apps: ['Excel', 'Word', 'PowerPoint', 'Notepad'], open: apps.map((app, i) => ({ hwnd: String(i + 1), app: `${app}.exe`, names: [app] })), people: () => [], files: [] });
+const order = (said: string, ...apps: string[]): unknown => { const h = instant(said, ctx(...apps)); if (h?.kind !== 'do') return h?.kind ?? null; const l = h.acts.map((a: Act) => (a.do === 'work' && a.what === 'office' ? a.order : a)); return l.length === 1 ? l[0] : l; };
+const all = (app: string[], l: [string, unknown][]): void => { for (const [s, want] of l) assert.deepEqual(order(s, ...app), want, s); };
+
+test('Excel: columns worked out from others', () => {
+  all(['excel'], [
+    ['Add a column with 18 percent tax', { what: 'column', make: 'percent', by: 18, name: 'Tax 18%' }], ['add a column with 18% GST on the price', { what: 'column', make: 'percent', by: 18, of: 'price', name: 'GST 18%' }], ['18 percent GST ka column banao', { what: 'column', make: 'percent', by: 18, name: 'GST 18%' }],
+    ['add a column with the price including 18 percent tax', { what: 'column', make: 'with', by: 18, of: 'price', name: 'With tax' }], ['add a column with 18 percent tax added', { what: 'column', make: 'with', by: 18, name: 'With tax' }], ['18 percent tax jodkar naya column banao', { what: 'column', make: 'with', by: 18, name: 'With tax' }],
+    ['add a column with price times quantity', { what: 'column', make: 'multiply', of: 'price', with: 'quantity', name: 'Amount' }], ['Add a column with Price times 2 called Double', { what: 'column', make: 'multiply', of: 'Price', by: 2, name: 'Double' }], ['price aur quantity ka guna karke column banao', { what: 'column', make: 'multiply', of: 'price', with: 'quantity', name: 'Amount' }],
+    ['add a column with price after 10 percent discount', { what: 'column', make: 'less', by: 10, of: 'price', name: 'After 10%' }], ['add a column with the share of the total', { what: 'column', make: 'share', name: 'Share' }],
+  ]);
+});
+test('Excel: looks, filter, header, colours, sheets', () => {
+  all(['excel'], [
+    ['show the prices in rupees', { what: 'format', of: 'prices', format: 'rupees' }], ['price ko rupees mein dikhao', { what: 'format', of: 'price', format: 'rupees' }], ['show all the numbers as dollars', { what: 'format', format: 'dollars' }], ['make the columns wider', { what: 'fit' }], ['fit the column widths', { what: 'fit' }], ['columns chaude karo', { what: 'fit' }],
+    ['make the header bold', { what: 'cells', part: 'head', bold: true }], ['make the total bold and red', { what: 'cells', part: 'total', bold: true, colour: '#C00000' }], ['make the header blue', { do: 'work', what: 'crown', colour: 'blue' }],
+    ['show only prices over 100', { what: 'filter', of: 'prices', test: 'over', value: 100 }], ['filter price above 5,000', { what: 'filter', of: 'price', test: 'over', value: 5000 }], ['show only rows where city is Goa', { what: 'filter', of: 'city', test: 'is', value: 'Goa' }], ['sirf 5000 se zyada wale dikhao', { what: 'filter', test: 'over', value: 5000 }], ['sirf price 2 lakh se kam dikhao', { what: 'filter', of: 'price', test: 'under', value: 200000 }],
+    ['show all rows again', { what: 'showall' }], ['filter hatao', { what: 'showall' }], ['freeze the header', { what: 'freeze', on: true }], ['keep the top row in place', { what: 'freeze', on: true }], ['header freeze karo', { what: 'freeze', on: true }], ['unfreeze', { what: 'freeze', on: false }],
+    ['colour everything over 5000 red', { what: 'rule', test: 'over', value: 5000, colour: 'red' }], ['highlight prices under 50 in green', { what: 'rule', of: 'prices', test: 'under', value: 50, colour: 'green' }], ['5000 se zyada wale laal karo', { what: 'rule', test: 'over', value: 5000, colour: 'red' }], ['mark all the numbers above 1 lakh yellow', { what: 'rule', test: 'over', value: 100000, colour: 'yellow' }],
+    ['new sheet', { what: 'page' }], ['add a new sheet called July costs', { what: 'page', name: 'July costs' }], ['nayi sheet banao', { what: 'page' }], ['save it as pdf', { what: 'pdf' }], ['export this as a PDF called trip in Documents', { what: 'pdf', name: 'trip', folder: 'Documents' }], ['pdf banao', { what: 'pdf' }], ['undo the last three things', { what: 'back', n: 3 }],
+  ]);
+  assert.deepEqual(order('sort it by price and colour everything over 5000 red', 'excel'), [{ do: 'work', what: 'order', by: 'price' }, { what: 'rule', test: 'over', value: 5000, colour: 'red' }]);
+});
+test('Excel: a question is answered from the table; with another program in front it is no such question', () => {
+  all(['excel'], [['what is the average price', { what: 'tell', fn: 'average', of: 'price' }], ["what's the total", { what: 'tell', fn: 'sum' }], ['which is the most expensive', { what: 'tell', fn: 'max' }], ['sabse sasta kaun sa hai', { what: 'tell', fn: 'min' }], ['price ka average kya hai', { what: 'tell', fn: 'average', of: 'price' }], ['how many rows are there', { what: 'tell', fn: 'count' }]]);
+  for (const s of ['what is the average price', 'which is the most expensive', 'how many rows are there']) assert.equal(order(s, 'chrome'), null, s); assert.equal(order('what is the average price of a house in Goa and why', 'excel'), null); assert.equal(order('why is the total wrong', 'excel'), null);
+});
+test('Word', () => {
+  all(['winword'], [
+    ['make the word Ravi bold', { what: 'phrase', phrase: 'Ravi', bold: true }], ['make the words See you soon red', { what: 'phrase', phrase: 'See you soon', colour: '#C00000' }], ['Ravi ko bold karo', { what: 'phrase', phrase: 'Ravi', bold: true }], ['make the title blue', { what: 'part', part: 'title', colour: '#1F4E9E' }], ['make the title bold', { do: 'work', what: 'look', part: 'title', bold: true }],
+    ['replace Ravi with Meera', { what: 'swap', find: 'Ravi', put: 'Meera', all: false }], ['replace every Ravi with Meera', { what: 'swap', find: 'Ravi', put: 'Meera', all: true }], ['Ravi ki jagah Meera likho', { what: 'swap', find: 'Ravi', put: 'Meera', all: false }],
+    ['add a list: milk, eggs and bread', { what: 'lines', lines: ['Milk', 'Eggs', 'Bread'].map((text) => ({ text, style: 'bullet' })) }], ['write a numbered list with tea, coffee', { what: 'lines', lines: ['Tea', 'Coffee'].map((text) => ({ text, style: 'number' })) }], ['add the heading Costs', { what: 'lines', lines: [{ text: 'Costs', style: 'heading' }] }],
+    ['make a table with item and price: rent 12000, food 8000', { what: 'table', rows: [['Item', 'Price'], ['Rent', '12000'], ['Food', '8000']] }], ['save it as a pdf', { what: 'pdf' }],
+  ]);
+  assert.deepEqual(order('put the table into the letter', 'winword', 'excel'), { what: 'table2paper' }); assert.equal(order('put the table into the letter', 'winword'), null);
+});
+test('PowerPoint', () => {
+  all(['powerpnt'], [['write the notes: thank the team first', { what: 'notes', text: 'Thank the team first' }], ['notes mein team ko thank you likho', { what: 'notes', text: 'Team ko thank you' }], ['make the slides blue', { what: 'theme', look: 'blue' }], ['use a dark theme', { what: 'theme', look: 'dark' }], ['make the title red', { what: 'slidelook', where: 'title', colour: '#C00000' }], ['new presentation', { what: 'new' }]]);
+  assert.deepEqual(order('put the chart from Excel on the slide', 'powerpnt', 'excel'), { what: 'chart2slide' }); assert.equal(order('put the chart from Excel on the slide', 'powerpnt'), null);
+});
+test('Not one of these: another program in front, a second order hidden in it, words that belong to somebody else', () => {
+  for (const [s, app] of [['make the slides blue', 'chrome'], ['freeze the header', 'winword'], ['replace Ravi with Meera', 'chrome'], ['add a list: milk, eggs', 'excel']] as const) { const o = order(s, app) as { what?: string } | null; assert.ok(!['theme', 'freeze', 'swap', 'lines'].includes(o?.what ?? ''), `${s} in ${app}`); }
+});
