@@ -86,7 +86,7 @@ const point = (s: string): string => s.replace(/^(\S+(?: (?!the )\S+)?) (?:the )
 /** What the sentence asks of the sides. `x`: what is on this laptop, for lists without sides. */
 export function split(raw: string, x: Ctx): Split | undefined {
   if (VEIL.test(raw)) { const s = split(raw.replace(VEIL, ' ').replace(/\s+/g, ' ').trim(), x); return s && ((s.do === 'start' && s.parts.some((p) => task(p.words, x)?.kind === 'web')) || ((s.do === 'on' || s.do === 'add') && task(s.words, x)?.kind === 'web')) ? { ...s, veil: true } : undefined; }
-  raw = raw.replace(NAME, '').replace(POLITE, '').replace(/\b(left|right)-(?=(?:type|write|search|open|play|pause|scroll|close)\b)/gi, '$1 ') /* heard as one word */.trim(); raw = point(raw.replace(/[.!]+$/, '')); const t = command(raw); if (!t || t.length > 400 || NOT.test(t)) return undefined;
+  raw = raw.replace(NAME, '').replace(POLITE, '').replace(/\b(left|right)-(?=(?:type|write|search|open|play|pause|scroll|close)\b)/gi, '$1 ') /* heard as one word */.replace(/\b(left|right) (write|right),\s+/gi, '$1 $2 ').trim(); raw = point(raw.replace(/[.!]+$/, '')); const t = command(raw); if (!t || t.length > 400 || NOT.test(t)) return undefined;
   let m!: RegExpExecArray; const R = (re: string): boolean => { const k = new RegExp(`^(?:${re})$`).exec(t); if (k) m = k; return !!k; }, P = (): Place => { const g = m.slice(1), i = g.findIndex((v) => v && IS_LR.test(v)); return at(i ? g[i - 1] : undefined, g[i]!); };
 
   if (R(`(?:swap|switch|exchange|flip|change|interchange) (?:the )?(?:two |both )?(?:sides?|places|left and right|left right)(?: around| over)?|(?:swap|flip|exchange) (?:them|both|the two|the (?:two )?(?:windows|screens|pages))(?: around| over)?|(?:sides?|left right|left aur right|dono) (?:ko )?(?:badlo|badal do|swap ${HI}|change ${HI}|ulta ${HI})`)) return { do: 'swap' };
@@ -109,7 +109,7 @@ export function split(raw: string, x: Ctx): Split | undefined {
   // One side.
   const l = marks(raw.toLowerCase()), s = l[0];
   if (l.length === 1 && s) {
-    const before = tidy(raw.slice(0, s.from)), after = tidy(raw.slice(s.to)), put = /^(?:put|have|keep|move|snap|shift|send|dock|place|drag)\s+/i.exec(before); if (!before && after) return { do: 'on', place: s.place, words: after.replace(/^(?:right|rite|wright)\s+(?!click\b|one\b|side\b)(?=\S)/i, 'write ') /* the same sound */, sure: true };
+    const before = tidy(raw.slice(0, s.from)), after = tidy(raw.slice(s.to)), put = /^(?:put|have|keep|move|snap|shift|send|dock|place|drag)\s+/i.exec(before); if (!before && after) return { do: 'on', place: s.place, words: after.replace(/^(?:right|rite|wright),?\s+(?!click\b|one\b|side\b)(?=\S)/i, 'write ') /* the same sound */, sure: true };
     if (before && !after && !/^to\b/i.test(raw.slice(s.from)) && !put && !/\b(?:to|the|a|an|of|turn|go|look)$/i.test(before)) return { do: 'on', place: s.place, words: before.replace(/^(?:show me|show)\s+/i, 'open '), sure: false };
     if (before && !put && KHOLO.exec(after)?.[0].length === after.length) return { do: 'on', place: s.place, words: `${before} ${after}`, sure: false }; // "calculator right me kholo"
     if (put && !after && (siteNamed(asked(before.slice(put[0].length)).name, true) || (!instant(raw, x) && known(before.slice(put[0].length), x)))) return { do: 'on', place: s.place, words: `open ${before.slice(put[0].length)}`, sure: false }; // a program or a window by its name is moved by the older rule (programs.ts)

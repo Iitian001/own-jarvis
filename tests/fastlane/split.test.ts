@@ -43,6 +43,7 @@ test('a page and a program, and words typed into it', () => run(async (r) => {
   await sure(r, 'YouTube on the left and calculator on the right'); assert.match(r.url(...L)!, /youtube/); assert.match(r.at(...R)!.title, /Calculator/);
   r.d.on1['app:Notepad'] = (d) => { d.notepad(); }; assert.match(await sure(r, 'the map of Paris on the left and open notepad and type buy milk on the right'), /Right: Wrote it in Notepad/); assert.match(r.url(...L)!, /google\.com\/maps/); const pad = r.at(...R)!; assert.match(pad.app, /notepad/); assert.deepEqual(Object.values(r.d.pages(pad)), ['buy milk']);
   await sure(r, 'on the right type and bread'); assert.deepEqual(Object.values(r.d.pages(pad)), ['buy milkand bread']); assert.match(r.url(...L)!, /maps/);
+  await sure(r, 'on the right write, dinner with friends at 7'); await sure(r, 'on the right right call Sam at 6'); assert.deepEqual(Object.values(r.d.pages(pad)), ['buy milkand breaddinner with friends at 7call Sam at 6'], 'write and type are the same in an editor, and the ear cannot tell write from right'); assert.ok(!(await r.say('on the right write a letter to my boss')).ok); assert.ok(!Object.values(r.d.pages(pad)).join().includes('boss'));
 }));
 test('four corners', () => run(async (r) => {
   await sure(r, 'open youtube, wikipedia, github and calculator in four corners'); assert.match(r.url(300, 200)!, /youtube/); assert.match(r.url(1200, 200)!, /wikipedia/); assert.match(r.url(300, 700)!, /github/); assert.match(r.at(1200, 700)!.title, /Calculator/);

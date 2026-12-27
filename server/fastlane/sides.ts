@@ -179,7 +179,8 @@ export class Sides {
     if (t && t.kind !== 'this') { await this.room(d, p); return this.go(d, [{ place: p, words, task: t }], veil); }
     this.claim(w, p); await this.raise(d, w.hwnd); const stop = /^(?:pause|stop|roko|ruko|rok do|pause karo|pause kar do|paused)(?: (?:it|the video|the music|video))?$/.test(k), run = /^(?:play|resume|continue|unpause|play karo|chalao|chala do)(?: (?:it|the video|the music|video))?$/.test(k);
     if (web && (stop || run)) { const say = await this.video(d, stop); if (say) return { ok: true, say }; }
-    return { ok: true, go: { words, web } };
+    // In an editor "write" and "type" are the same; "write a letter" stays work for the model.
+    return { ok: true, go: { words: /^(notepad|wordpad|winword)(\.exe)?$/i.test(w.app) ? words.replace(/^write,? +(?!(?:a|an|the|my|some|something|me|down|about|in|to|for|code|how)\b)(?!.*\babout\b)/i, 'type ') : words, web } };
   }
   /** From now on this window is remembered at this side: the owner speaks of it there. */
   private claim(w: Win, p: Place): void { const m = this.was.get(w.hwnd); if (!m || !same(m.rect, w.rect)) this.was.set(w.hwnd, { place: p, rect: w.rect, ours: !!m?.ours }); }

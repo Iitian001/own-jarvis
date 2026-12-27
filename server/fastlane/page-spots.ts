@@ -41,10 +41,16 @@ export function pictures(all: Control[]): Control[] { const big = (c: Control): 
 /** Pressing a picture means the link it stands in. */
 const linkOf = (c: Control, all: Control[]): Control => all.filter((o) => /^(link|button)$/.test(roleOf(o)) && (within(c, o) || (within(o, c) && box(o)[2] * box(o)[3] > (box(c)[2] * box(c)[3]) / 2))).sort((a, b) => box(a)[2] * box(a)[3] - box(b)[2] * box(b)[3])[0] ?? c;
 
+/** "The third picture": a row of pictures that lead to another site is an advertisement on most pages, and does not count when the page has enough of its own. */
+const homely = (p: Control[], all: Control[], url: string | undefined, enough: number): Control[] => {
+  const host = (u: string | undefined): string | undefined => { try { return new URL(u!).hostname.replace(/^www\./, ''); } catch { return undefined; } }, here = host(url); if (!here) return p;
+  const own = p.filter((c) => { const k = linkOf(c, all), to = roleOf(k) === 'link' ? host(k.value) : undefined; return !to || to === here || to.endsWith(`.${here}`) || here.endsWith(`.${to}`); }); return own.length >= Math.max(2, enough) ? own : p;
+};
+
 export function resolve(l: Look, s: Spot, want: Want, last?: { ref: string; name: string }): Found {
   const { all: here, at } = page(l), all = here.filter((c) => seen(c, at as Box)), none: Found = { none: true }, one = (c?: Control): Found => (c ? { hit: c } : none);
   if (s.it) return one(all.find((c) => c.ref === last?.ref) ?? (last?.name ? all.find((c) => c.name === last.name) : undefined));
-  if (s.kind === 'picture') { const p = pictures(all), area = (c?: Control): number => (c ? box(c)[2] * box(c)[3] : 0), [a, b] = [...p].sort((x, y) => area(y) - area(x));
+  if (s.kind === 'picture') { const p = s.nth === undefined ? pictures(all) : homely(pictures(all), all, l.url, Math.abs(s.nth)), area = (c?: Control): number => (c ? box(c)[2] * box(c)[3] : 0), [a, b] = [...p].sort((x, y) => area(y) - area(x));
     if (s.nth === undefined && !s.side && !s.name && p.length > 1 && area(a) < 2 * area(b)) return { many: p.map((c) => ({ c, near: nearBy(c, all, p) })) }; // "this picture" is the large one, if there is one
     const c = s.nth !== undefined ? p.at(s.nth > 0 ? s.nth - 1 : s.nth) : s.side ? extreme(p, s.side, at as Box) : s.name ? p.find((x) => plain(x.name).includes(plain(s.name!))) : a; return one(c && want === 'click' ? linkOf(c, all) : c); }
   const kind = want === 'tick' && (s.kind === 'field' || !s.kind) ? TICK : s.kind ? KIND[s.kind] : FOR[want]; // "the first box" to tick is a tick box
