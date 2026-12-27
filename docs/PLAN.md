@@ -277,6 +277,15 @@ Found with it and repaired, each with a test that failed before (`tests/fastlane
 - [ ] From some made voices short words get one more syllable or a wrong end: "GitHub" as "git harbour", "switch to" as "switched to". Those two still go to the model. The voice in the film (Kokoro `bm_fable`) was chosen because the speech engine hears it well: only "and open" came once as "an open". Never tried with a real person
 - [ ] The judge of the stage counts only videos of which at least 40 pixels are on the screen. With two advertisements on top the second real video shows 34, and then "open the second one" is marked wrong although the right video opened (three times, proven with the pictures). The judge was left as it is; it should know the whole list of the page
 
+### 25. Excel, Word and PowerPoint without keys. Branch `work/w-direct`
+A closed list of named operations in `server/tools/os/host.ps1`, used by `server/office/`. The keys stay as the fallback. **Never run with a real Microsoft Office**: proven with a pretend Excel in PowerShell 7 and with LibreOffice behind a stand-in (`tests/stage/office-uno.py`).
+
+- [x] Sort, total and chart in one request, read back, taken back one after the other (`tests/office/host.test.ts`, `tests/office/libre.test.ts`)
+- [x] Words at the end of a letter, the total into the sentence that waits for it, both files saved in a new folder, "undo that"
+- [x] The other operations: table, column, looks, filter, freeze, colours by rule, new sheet, questions; Word: words that change their looks, replace, list, table; PowerPoint
+- [x] Slides seen by eye on the stage and put right: the show begins at the first slide, points with their dots, a table with a dark line of names and the numbers at the right, "make it look good", the newest picture; the judge of the stage reads the deck itself (`tests/stage/deck-look.py`)
+- [ ] On the laptop: `tests/windows/office-live.ts` with the real Office, every operation with its time
+
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.
 - [x] Agent name plates on Swarm overlapped at 1366×768. Names now pack on both axes, or hide, and never touch. Branch `work/swarm-ui`
