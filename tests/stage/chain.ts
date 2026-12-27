@@ -69,13 +69,15 @@ const arg = (k: string): string | undefined => process.argv.find((a) => a.starts
 const same = (a: string, b: string): boolean => { const f = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); return f(a) === f(b); };
 const named = (t: string): string => `Hey Jarvis, ${t}.`, plain = (t: string): string => `${t[0]!.toUpperCase()}${t.slice(1)}.`;
 /** Says one line, waits until Jarvis is done and silent, and looks at the page all the while. */
+/** The page alone is no proof: a typed sentence once landed in the site instead of in Jarvis, and its letters happened to do there what the judge looked for. */
+export const took = (handled: boolean, right: true | string): true | string => (handled ? right : 'Jarvis never took this step, so whatever the page shows is not its work');
 async function once(s: Stage, st: Step, n: number, said: string, t0: number): Promise<Line> {
   const was = await s.look(), from = s.events.length, acts = s.hands.log.length, news = (): PageEvent[] => s.events.slice(from); let first = 0, over = false, now = was; const { start, end } = await (st.typed ? s.write(said) : s.sound.say(s.owner.line(said)));
   const so = st.right(was, was) === true, proof = (x: Seen): true | string => (so ? 'it was so before the step already, so this proves nothing' : st.right(x, was));
   const eyes = (async () => { while (!over) { now = await s.look(); if (proof(now) === true) first ||= Date.now(); else first = 0; await nap(120); } })();
   const heard = (): PageEvent | undefined => news().find((e) => e.type === 'voice.turn' && e.do === 'heard' && e.action === 'command'), done = (): PageEvent | undefined => news().find((e) => e.type === 'lane' && e.result?.handled !== false) ?? news().find((e) => e.type === 'turn.end' || e.type === 'error');
   if (!st.typed) for (const to = Date.now() + 6000; !heard() && Date.now() < to; ) await nap(40); if (st.typed || heard()) for (const to = Date.now() + 60_000; !done() && Date.now() < to; ) await nap(30);
-  const e = done(); for (const to = Date.now() + (st.settle ?? 2500); !first && Date.now() < to; ) await nap(60); if (e) await s.quiet(); over = true; await eyes; const page0 = proof(now), { files: _, ...page } = now, answer = String(e?.result?.say ?? e?.result?.why ?? e?.error?.message ?? e?.message ?? ''), right = page0 === true ? (st.honest?.(answer, now) ?? true) : page0;
+  const e = done(); for (const to = Date.now() + (st.settle ?? 2500); !first && Date.now() < to; ) await nap(60); if (e) await s.quiet(); over = true; await eyes; const page0 = proof(now), { files: _, ...page } = now, answer = String(e?.result?.say ?? e?.result?.why ?? e?.error?.message ?? e?.message ?? ''), right = took(!!e, page0 === true ? (st.honest?.(answer, now) ?? true) : page0);
   return {
     n, asked: st.say, said, ...(st.typed ? { typed: true as const } : {}), heard: st.typed ? said : String(heard()?.text ?? ''), answer, spoken: news().filter((x) => x.type === 'voice.speech').map((x) => String(x.item?.text ?? '')), ok: e?.result?.ok === true,
     understood: [...(e?.type === 'lane' ? [`way: ${String(e.result.lane)}`] : e ? ['way: the chat model'] : []), ...news().filter((x) => x.type === 'screen.action').map((x) => String(x.text)), ...s.hands.log.slice(acts).map((x) => `did: ${x.what}`)],

@@ -77,6 +77,7 @@ export class Stage {
   /** The owner writes to Jarvis instead of speaking: a real click into its box, real keys, Enter. For words the speech engine cannot hear. Gives the moments of the click and of the Enter. */
   async write(text: string): Promise<{ start: number; end: number }> {
     const start = Date.now(), d = this.jarvis.tools!, t = this.jarvis.tabs[0]!.session, b = JSON.parse((await d.value<string>(t, `(()=>{const b=document.querySelector('.composer textarea').getBoundingClientRect();return JSON.stringify([screenX+(outerWidth-innerWidth)/2+b.x+b.width/2,screenY+outerHeight-innerHeight+b.y+b.height/2])})()`)) ?? '[0,0]') as [number, number];
+    const own = (await this.screen.windows()).find((x) => x.pid === this.jarvis.pid); if (own) await this.screen.raise(own.id); // as a person does who writes: Jarvis first, also when a video covers the whole screen. A click through that video would write into the site.
     await this.screen.click(Math.round(b[0]), Math.round(b[1])); await nap(150); await this.screen.type(text); await nap(250); const end = Date.now(); await this.screen.chord('enter'); return { start, end };
   }
   /** What the stand-in shows Jarvis of the front window now: to see why a step went wrong. */
