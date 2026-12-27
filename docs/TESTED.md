@@ -108,7 +108,7 @@ For each line write down: right, wrong, or slow, and what the Talk page says Jar
    Then `npm run doctor`, and move the mouse when it asks. It says what works on this laptop. If "open youtube and play ..." says again that it cannot watch your mouse and keyboard, run it once more and send its text.
 2. **One tab:** "open youtube", then "search for doomsday trailer", then "search for lofi". There must be one YouTube tab the whole time, in Chrome and in Edge. If a second one comes, tell me which browser.
 3. **Notepad with an old note open:** "open notepad and type hello", then "type world". Both must land in one new tab, without a question, and your old note must be untouched. Then by hand: does Ctrl+T open a new tab there, or only Ctrl+N? Tell me.
-4. **Your own note:** put it in front and say "select all", then "copy", then "type hello". It must ask first. The same in Word.
+4. **Your own note:** put it in front and say "select all", then "type hello". Because all of it is marked, this would replace your text, so it must ask first. The same in Word. Without anything marked, "type hello" adds the word and does not ask.
 5. **Something in front of the browser:** put a terminal in front, say "open youtube". The browser must come to the front.
 6. **Tests:** `node --import ./tests/home.mjs --import tsx --test tests/core/home.test.ts tests/core/guard-holes.test.ts` first (it must be green, or the tests would use your real folders). Then `npm run test:quick`, then `npm test`. Then the scripts in `tests/windows`, one by one, hands off the mouse.
 7. **Stop with an administrator window:** put Task Manager in front while Jarvis works and press Esc twice. It must stop.

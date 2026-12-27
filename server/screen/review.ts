@@ -56,6 +56,11 @@ const GENERIC = /^(ok(ay)?|yes|no|y|continue|next|proceed|go|go ahead|done|finis
 const generic = (l: string): boolean => GENERIC.test(l) || !/\p{L}{2}/u.test(l);
 /** Words that keep a button out of "always allow": money, sending, deleting, access, starting things. Asked about every time even when the rules above do not know the word. */
 const NEVER = /\b(run|start|launch|execute|enable|disable|turn|switch|unlock|lock|password|passcode|pin|log ?in|sign ?in|account|security|permission|admin\w*|renew|upgrade|premium|trial|plan|price|cart|basket|money|bank|card|wallet|reply|message|mail|comment|like|follow|join|connect|sync|export|import|move|replace|overwrite|clear|empty|close all|archive|restore|update|bhej\w*|kharid\w*|hata\w*|wyslij|zaplac|usun|kup|invia|paga|elimina|compra|enviar|apagar|verzenden|betalen|verwijder\w*|kopen|skicka|betala|radera)\b/i;
+/** With the setting `asks.few` the owner's own order needs no question. Not with these words on it: something may be lost, sent, paid for, opened up or started. */
+const LOSES = /\b(replace|overwrite|clear|empty|close all|quit|exit|discard|restore|revert|roll ?back|merge|run|launch|execute|unlock|password|passcode|pin|log ?in|sign ?in|account|security|permission|admin\w*|renew|upgrade|premium|trial|plan|price|money|bank|card|wallet|reply|message|mail|comment|import|bhej\w*|kharid\w*|hata\w*|mita\w*|wyslij|zaplac|usun|kup|invia|paga|elimina|compra|enviar|apagar|bestell\w*|verzenden|betalen|verwijder\w*|kopen|skicka|betala|radera)\b/i;
+const keeps = (labels: string[]): boolean => labels.length > 0 && !labels.some((l) => generic(l) || LOSES.test(l) || l.length > 140 || !/^[\x20-\x7e]+$/.test(l));
+/** Shortcuts that take something away, close, start or leave in some program. Single letters are none of ours: on a web page one of them can delete a mail. */
+const KEY_FREE = /^ctrl\+(shift\+)?([abcfghijmptuvxyz\d]|plus|minus|up|down|left|right|home|end)$|^shift\+f\d$|^f(6|7|9|10)$/;
 const NAV = /^(link|a|tab|page tab|treeitem|tree item|gridcell|option|list item|listitem|item|row|menu|menubar|combo ?box|combo|listbox|list|slider|scroll ?bar|spin ?button|spinner|heading|label|text|h[1-3]|table cell|summary|headeritem)$/i;
 /** Our own look uses the same clean-up, so hidden characters cannot make two labels look alike. */
 /** One line, whatever the program on screen put into it: a name can never look like a line of the question or of the control list. */
@@ -63,7 +68,7 @@ export const one = (s: string, max = 200): string => { const x = s.replace(/[\s\
 /** Longer text keeps its lines, but every line after the first stands further in. */
 export const block = (s: string): string => s.replace(/\r\n?|[\u0085\u2028\u2029\v\f]/g, '\n').replaceAll('\n', '\n    ');
 export const norm = (s: string): string => s.normalize('NFKC').replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff\u00ad]/g, '').replace(/\s+/g, ' ').trim();
-const ask = (kind: ActionKind, why: string, more: { group?: boolean; trust?: boolean } = {}): Verdict => ({ level: 'ask', kind, why, ...more });
+const ask = (kind: ActionKind, why: string, more: { group?: boolean; trust?: boolean; free?: boolean } = {}): Verdict => ({ level: 'ask', kind, why, ...more });
 const GO: Verdict = { level: 'go' };
 export const host = (u?: string): string => { try { return new URL(u!).hostname; } catch { return ''; } };
 const red = (s: string): Red | undefined => RED.find(([, r]) => r.test(s))?.[0];
@@ -150,10 +155,10 @@ export function pressing(f: Seen): Verdict {
   }
   if (r) return askRed(r, what);
   if (desk && harmlessProgram(f.program)) return GO;
-  const blank = all.some(generic), one = { group: !sys && all.length > 0, trust: !sys && (!desk || !!programId(f.program)) && all.length > 0 && !blank && !all.some((l) => NEVER.test(l)) && all.every((l) => /^[\x20-\x7e]+$/.test(l)) };
+  const blank = all.some(generic), one = { group: !sys && all.length > 0, free: keeps(all), trust: !sys && (!desk || !!programId(f.program)) && all.length > 0 && !blank && !all.some((l) => NEVER.test(l)) && all.every((l) => /^[\x20-\x7e]+$/.test(l)) };
   if (f.expands && !(web && blank)) return GO;
-  if (/^(check ?box|checkbox|radio( button)?|switch|toggle button)$/i.test(f.role)) return f.inForm ? GO : ask('unclear', `${what} switches something at once`, { group: one.group });
-  if (f.role === 'link') return ask('unclear', `${what}: I cannot see where this link leads`);
+  if (/^(check ?box|checkbox|radio( button)?|switch|toggle button)$/i.test(f.role)) return f.inForm ? GO : ask('unclear', `${what} switches something at once`, { group: one.group, free: keeps(all) });
+  if (f.role === 'link') return ask('unclear', `${what}: I cannot see where this link leads`, { free: keeps(all) });
   // In a web page anything can call itself a tab or a list line. Through the desktop we only hear what it is called.
   if (NAV.test(f.role) && !(web && (f.claimed || blank || (desk && f.role === 'tab')))) return GO;
   if (all.length && all.every((l) => SAFE.test(l))) return GO;
@@ -193,7 +198,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (a.do === 'app') {
     const name = f.name || a.name, named = [name, ...appNames(name)].some((n) => said(p.ownerText, n));
     if (RUNS.test(name)) return p.by === 'owner' && named ? GO : ask('shell', `${name} can run commands or change this computer`);
-    return named || said(p.ownerText, name.replace(ENDING, '')) || PLAIN_APPS.test(name) ? GO : ask('unclear', `you did not say the name ${name}`);
+    return named || said(p.ownerText, name.replace(ENDING, '')) || PLAIN_APPS.test(name) ? GO : ask('unclear', `you did not say the name ${name}`, { free: true });
   }
   if (a.do === 'focus') return GO;
   // Only a plain file on this computer: not one on another computer (\\\\host), not a relative or hidden name.
@@ -221,7 +226,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
       if (/^excel$/i.test(app) && p.by !== 'owner' && !ownWords(p.ownerText, a.text) && formula(a.replace === false || !a.into ? (f.value ?? '') + a.text : a.text)) return ask('unclear', 'this is a formula you did not say, and a formula can send or fetch things');
     }
     if (desk && OFFICE.test(app) && a.into && f.role === 'document' && p.by !== 'owner' && f.unread) return ask('unclear', 'I cannot read what stands in this document, and this adds to the end of it');
-    if (desk && OFFICE.test(app) && a.into && f.role === 'document' && !(f.deep && p.by === 'owner') && (f.value ?? '').trim()) return ask('unclear', `this adds to the end of a document that already says "${one(f.value!.trim(), 80)}"`);
+    if (desk && OFFICE.test(app) && a.into && f.role === 'document' && !(f.deep && p.by === 'owner') && (f.value ?? '').trim()) return ask('unclear', `this adds to the end of a document that already says "${one(f.value!.trim(), 80)}"`, { free: true });
     return GO;
   }
   if (a.do === 'drag') {
@@ -240,14 +245,14 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (desk && !a.button && a.count !== 2 && LOCAL.test(app) && f.class === '#32770' && /^save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'Save' && wants(SAVE, p.ownerText) && plainSave(f.saveAs)) return GO;
     if (desk && !a.button && a.count !== 2 && f.class === '#32770' && /^confirm save as$/i.test(f.title) && f.role === 'button' && norm(f.name) === 'No') return GO; // keeps the old file
     if (a.button === 'right') return f.opaque ? ask('unclear', 'I cannot tell what is at this spot') : GO;
-    if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`);
+    if (a.count === 2 && !f.editable) return ask('unclear', `opens "${f.name || 'something without a name'}"`, { free: !red(f.labels.join(' | ')) && !(desk && (SYSTEM.test(app) || CODE.test(app) || LAUNCH.test(app))) && keeps(f.labels.map(norm).filter(Boolean)) });
     if (p.by === 'owner' && a.is && f.url && a.count !== 2 && f.role === 'button' && !f.submits && (plays(f, p.ownerText) || pauses(f, p) || plainPlayer(f, p))) return GO;
     return a.shows && a.count !== 2 && shows(f) ? GO : pressing(f);
   }
   const k = chord(a.chord);
   if (desk && CODE.test(app) && !CODE_KEYS.test(k)) return k === 'space' && f.editable ? GO : ask('shell', `${k} here may run something`);
   if (p.paper?.whose === 'other') { // see typing: saving over it, taking the marked text away, and anybody else marking all of it or changing it
-    if (k === 'ctrl+s') return ask('unclear', 'this saves over a document of yours that I did not write');
+    if (k === 'ctrl+s') return ask('unclear', 'this saves over a document of yours that I did not write', { free: wants(SAVE, p.ownerText) });
     if (p.paper.here && p.marked && WRITES.test(k)) return ask(/^(ctrl\+x|(ctrl\+)?(backspace|delete))$/.test(k) ? 'delete' : 'unclear', 'this takes away the marked text of a document of yours that I did not write');
     if (p.paper.here && p.by !== 'owner' && (k === 'ctrl+a' || WRITES.test(k) || /^ctrl\+[zy]$/.test(k))) return ask('unclear', k === 'ctrl+a' ? 'this marks all the text of a document of yours that I did not write' : 'this changes a document of yours that I did not begin');
   }
@@ -268,11 +273,13 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (desk && (LAUNCH.test(app) || (/^explorer$/i.test(app) && (/^run$/i.test(f.title) || /address/i.test(f.name))))) return ask('shell', 'Enter here starts whatever is typed');
     if (desk && OFFICE.test(app) && k === 'enter' && (OFFICE_ENTER.test(f.automationId ?? '') || /^(name box|formula bar|font size|schriftgrad)$/i.test(f.name))) return GO;
     if (desk && k === 'enter' && p.by === 'owner' && /^winword$/i.test(app) && f.role === 'document' && f.editable && !goes(f) && !p.marked) return GO; // the text of a letter: a new line, and nothing leaves. Over text that was just marked it would take that away
+    if (desk && k === 'enter' && p.by === 'owner' && /^excel$/i.test(app) && f.editable && f.automationId === 'CellEdit' && !p.marked) return ask('unclear', 'Enter writes this into the cell', { free: true }); // writing over something that stands there was asked about when it was typed
     if (k === 'space' && f.editable) return GO; if (!f.editable) return pressing(f.role === 'none' ? { ...f, opaque: true } : f); if (f.search) return GO;
     return ask('send', `Enter in "${f.name || 'this field'}" may send it`);
   }
   if (/^ctrl\+enter$/.test(k)) return ask('send', 'Ctrl+Enter usually sends');
-  return ask('unclear', `shortcut ${k}`);
+  if (k === 'f2' && desk && p.by === 'owner' && /^excel$/i.test(app)) return ask('unclear', 'F2 opens the cell', { free: true });
+  return ask('unclear', `shortcut ${k}`, { free: KEY_FREE.test(k) });
 }
 
 const RISK: Partial<Record<ActionKind, 2 | 3>> = { buy: 3, delete: 3, shell: 3, secret: 3 };

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { ALWAYS_ASK, canon, visible, type ActionKind, type Approval, type ApprovalStatus, type Decision, type GateAction, type GateContext, type Labels, type SafetyState } from '../../shared/index.ts';
+import { ALWAYS_ASK, canon, visible, type ActionKind, type Approval, type RunOrigin, type ApprovalStatus, type Decision, type GateAction, type GateContext, type Labels, type SafetyState } from '../../shared/index.ts';
 import type { Audit } from './audit.ts';
 import type { Bus } from './bus.ts';
 import type { Db } from './db.ts';
@@ -28,12 +28,15 @@ const sameSite = (a: string, b: string): boolean => { const n = (x: string) => x
 const KINDS: ReadonlySet<ActionKind> = new Set(['read', 'local', 'write', 'send', 'buy', 'delete', 'secret', 'shell', 'unclear', 'external']);
 
 /** Pure: no I/O, no model, no clock. Anything unknown asks or is refused. */
-export function decide(a: GateAction, l: Labels, s: SafetyState, granted = false, said = false): Decision {
+export function decide(a: GateAction, l: Labels, s: SafetyState, granted = false, said = false, few: { /** the owner chose fewer questions */ on: boolean; /** this work was started by the owner's own message */ mine: boolean } = { on: false, mine: false }): Decision {
   const ask = (reason: string): Decision => ({ do: 'ask', reason }), refuse = (reason: string): Decision => ({ do: 'refuse', reason });
   if (s.halted) return refuse('Everything is stopped.');
   if (a.risk === 4) return refuse('Jarvis is never allowed to do this.');
   if (![0, 1, 2, 3].includes(a.risk) || !KINDS.has(a.kind)) return refuse('This action has no valid risk level.');
   if (s.mode === 'locked' && a.risk > 0) return refuse('Jarvis is locked. It may only look.');
+  // The owner chose: fewer questions for their own orders. Only what our own code marked, or what can be taken back.
+  if (few.on && few.mine && a.free && a.kind === 'unclear' && a.risk <= 2) a = { ...a, kind: 'local', risk: 1 };
+  if (few.on && few.mine && a.free && a.risk === 3 && a.kind === 'write' && a.reversible && !l.untrusted) return { do: 'run', reason: 'your own order, can be undone' };
   if (a.risk === 3) return ask('This is hard to undo.');
   if (ALWAYS_ASK.has(a.kind)) return ask({ send: 'This sends something in your name.', buy: 'This spends money.', delete: 'This deletes something.', secret: 'This involves a password or key.', shell: 'This runs a command on your computer.', unclear: 'I cannot tell for sure what this does.' }[a.kind as 'send'] );
   const url = a.target?.url ? normalUrl(a.target.url) : undefined;
@@ -57,6 +60,7 @@ export function decide(a: GateAction, l: Labels, s: SafetyState, granted = false
   if (a.risk <= 1) return { do: 'run', reason: own ? 'the owner asked for exactly this' : 'low risk' };
   if (granted) return { do: 'run', reason: 'you allowed this earlier' };
   if (s.mode === 'auto' && a.reversible) return { do: 'run', reason: 'auto mode, can be undone' };
+  if (few.on && few.mine && a.reversible) return { do: 'run', reason: 'your own order, can be undone' };
   return ask(a.reversible ? 'This changes something outside Jarvis.' : 'This cannot be undone by itself.');
 }
 
@@ -75,14 +79,16 @@ export class Gate {
   private waiting = new Map<string, Waiting>();
   /** Set by Runs: stops a run's clock while its question is open. Returns the function that starts it again. */
   hold: (runId: string) => () => void = () => () => {};
+  /** The owner's setting `asks.few`. Set once by core/app.ts. */
+  few: () => boolean = () => false;
   constructor(d: { db: Db; bus: Bus; audit: Audit; safety: Safety; redact: (s: string) => string }) {
     this.db = d.db; this.bus = d.bus; this.audit = d.audit; this.safety = d.safety; this.redact = d.redact;
     // Whoever was waiting for these is gone.
     this.db.prepare("update approvals set status='expired', decided=? where status in ('pending','approved')").run(Date.now());
   }
   /** What would happen, without asking or running. */
-  decide(a: GateAction, l: Labels, said?: string): Decision {
-    try { return decide(a, l, this.safety.state, this.granted(a), said !== undefined && said === digest(a.tool, a.args, a.binding)); } catch { return { do: 'refuse', reason: 'The safety check failed, so nothing was done.' }; }
+  decide(a: GateAction, l: Labels, said?: string, origin?: RunOrigin): Decision {
+    try { return decide(a, l, this.safety.state, this.granted(a), said !== undefined && said === digest(a.tool, a.args, a.binding), { on: this.few(), mine: origin === 'owner' || origin === 'voice' }); } catch { return { do: 'refuse', reason: 'The safety check failed, so nothing was done.' }; }
   }
   /** Approvals waiting for the owner. Screen control must not act while this is above 0. */
   get pending(): number { this.sweep(); return this.waiting.size; }
@@ -99,7 +105,7 @@ export class Gate {
     const actor = ctx.agentId ?? ctx.origin;
     const no = (code: GateRefused['code'], why: string): never => { this.audit.add(actor, 'refused', { why, code, args: ctx.quiet ? '(private chat)' : a.args, kind: a.kind, risk: a.risk }, ref); throw new GateRefused(code, why); };
     if (ctx.signal.aborted) return no('stopped', 'Stopped.');
-    const d = this.decide(a, ctx.labels, ctx.said);
+    const d = this.decide(a, ctx.labels, ctx.said, ctx.origin);
     if (d.do === 'refuse') return no('rule', d.reason);
     let approvalId: string | undefined;
     if (d.do === 'ask') {
@@ -115,9 +121,9 @@ export class Gate {
     if (o.recheck) {
       let now: GateAction; try { now = await o.recheck(); } catch (e) { return no('changed', `Could not check again before acting: ${e instanceof Error ? e.message : String(e)}`); }
       if (digest(now.tool, now.args, now.binding) !== dig || now.risk > a.risk || (now.kind !== a.kind && ALWAYS_ASK.has(now.kind))) return no('changed', 'The target changed, so nothing was done.');
-      const again = this.decide(now, ctx.labels, ctx.said);
+      const again = this.decide(now, ctx.labels, ctx.said, ctx.origin);
       if (again.do === 'refuse' || (again.do === 'ask' && !approvalId)) return no('changed', again.reason);
-    } else if (approvalId) { const again = this.decide(a, ctx.labels); if (again.do === 'refuse') return no('rule', again.reason); }
+    } else if (approvalId) { const again = this.decide(a, ctx.labels, undefined, ctx.origin); if (again.do === 'refuse') return no('rule', again.reason); }
     if (ctx.signal.aborted || this.safety.state.halted) return no('stopped', 'Stopped.');
     if (!this.db.open) throw new GateRefused('stopped', 'Jarvis is closing.'); // closed while this was asked or looked at again: it can no longer be written down, so it does not run
     return { digest: dig, approvalId, reason: d.reason };
