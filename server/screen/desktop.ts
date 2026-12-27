@@ -168,7 +168,7 @@ export class Desktop implements Driver {
     const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) && !EMPTY.test(page) ? page : undefined; // Edge's own new tab comes from a web address
     const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls,
       windows: all.windows.filter((w) => w.hwnd !== r.hwnd && !isOwnPage(w) && w.class !== 'Progman').slice(0, 15).map((w) => ({ id: String(w.hwnd), title: one(w.title, 80), app: w.app, min: w.min })) };
-    if (all.windows.find((w) => w.hwnd === r.hwnd)?.admin) look.high = true; // its controls cannot be read either, so the picture below is all there is
+    if (all.windows.find((w) => w.hwnd === r.hwnd)?.admin) look.high = true; // as far as known Windows gives an ordinary program nothing of what is inside it either: then the picture below is all there is
     // The helper already woke Chrome, Edge and Electron before this list. A picture is only the fallback when that list is still thin.
     // Never the whole desktop, and never live video. A rich list stays text.
     if (isThin(controls) && o.picturesOk !== false) {
