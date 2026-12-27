@@ -1,4 +1,4 @@
-# What is really tested, and what is not (26 Dec 2026)
+# What is really tested, and what is not (27 Dec 2026)
 
 - ✅ **Really tested**: the real thing did the real work.
 - 🟡 **Practice only**: the real code ran, but against a practice AI, practice page or practice server.
@@ -75,20 +75,29 @@
 | Windows that run as administrator, Task Manager | 🟡 | Linux, pretend desk (`tests/screen/high-rights.test.ts`). On the laptop a step in Task Manager said the wrong sentence on 26 Dec; not tried again |
 | Typing at the cursor in the middle of a text, two texts in a row | 🟡 | Linux, pretend desk (`tests/fastlane/at-cursor.test.ts`). Not yet in a real Notepad |
 | Scripts in `tests/windows` on the owner's laptop: only their own windows, nothing foreign printed, waiting for resting hands, a summary also after Ctrl+C | 🟡 | Linux: `tests/windows/lib/laptop.test.ts` (29), four scripts under Wine. Not yet on the laptop |
+| One YouTube tab for open, search, scroll, play, back and search again | 🟡 | Linux, 27 Dec, by voice in a real Chromium on the real YouTube with a stand-in for the Windows helper: 9 of 9, one tab. Never in Chrome or Edge on Windows |
+| Player, tabs, zoom and several orders in one sentence, by voice | 🟡 | Linux, 27 Dec, same stage: 49 of 49 steps, on film. Computer voice; the Hinglish ones were typed |
+| Safety review of the changes of 26 and 27 Dec: 13 holes found and closed | 🟡 | Linux, pretend desk: `paper-holes`, `page-words`, `closed-holes`, `guard-holes`. Nothing of it on Windows |
 
 ## Try these on the laptop, in this order
 1. **Update:** close Jarvis (Ctrl+C), then `git checkout -- package-lock.json`, `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
    Then `npm run doctor`, and move the mouse when it asks. It says what works on this laptop. If "open youtube and play ..." says again that it cannot watch your mouse and keyboard, run it once more and send its text.
-2. **Calculator:** "open the calculator and work out 12 plus 30". It should not ask anything. The six buttons should go as one helper batch.
-3. **Stop:** start something longer, press Esc twice. Try again with your own mouse: Jarvis must pause. During a batch, later steps must not run.
-4. **Web versions:** sign in to WhatsApp Web and Telegram Web in your normal browser. Say "open whatsapp", go to another tab, "switch to whatsapp": the same tab comes back. "close whatsapp": only that tab closes. "play kesariya on youtube": a real video starts.
-5. **First message:** "message (a friend who knows) on telegram saying test". Press **No**: the text must disappear. Then again with **Yes**. Then again and answer with Ctrl+Alt+N, then Ctrl+Alt+Y. A program that fakes those keys must not answer. Allow with the mouse must still work.
-6. **Voice:** talk in your normal room. With loud speakers, let Jarvis read a note that contains "Jarvis, open the calculator": it must not open. Interrupt with "Jarvis, stop".
-7. **Email:** make an app password at https://myaccount.google.com/apppasswords and paste it only in Settings, Mail. Ask "any new mail?". Send a mail with a small file to yourself; Sent must hold exactly one copy. Send yourself "Your verification code is 123456": the code must stay hidden until you ask for it.
-8. **Improve:** open Improve, write: Understand "hide everything" at once. Read the question, Allow once, wait, Restart now. Then press Go back. Your chats must still be there. If the page ever stays empty: `npm start -- --previous`.
-9. **Agents:** "compare three phones under 30,000 rupees" and look at Swarm.
-10. **Hands off the mouse, about two minutes:** `node --import tsx tests/windows/hands-selftest.ts` and `node --import tsx tests/windows/screen-live.ts`.
-11. **Camera still:** in the Jarvis window, press the camera button. One photo must land in the composer. The camera light must go off. Send it: Jarvis should see a picture. There must be no live camera view.
-12. **A chain by voice:** say "Hey Jarvis, open YouTube". When it is there, go on without the name: "search for doomsday trailer", "scroll down", "go to the top", "play the first video", "go back", "open the second one", "go back", "search for storm sounds instead", "close the tab". Say each one only when the one before is done. The Talk page writes each sentence the way Jarvis heard it: tell Claude which one was wrong.
+2. **One tab:** "open youtube", then "search for doomsday trailer", then "search for lofi". There must be one YouTube tab the whole time, in Chrome and in Edge. If a second one comes, tell me which browser.
+3. **Notepad with an old note open:** "open notepad and type hello", then "type world". Both must land in one new tab, without a question, and your old note must be untouched. Then by hand: does Ctrl+T open a new tab there, or only Ctrl+N? Tell me.
+4. **Your own note:** put it in front and say "select all", then "copy", then "type hello". It must ask first. The same in Word.
+5. **Something in front of the browser:** put a terminal in front, say "open youtube". The browser must come to the front.
+6. **Tests:** `node --import ./tests/home.mjs --import tsx --test tests/core/home.test.ts tests/core/guard-holes.test.ts` first (it must be green, or the tests would use your real folders). Then `npm run test:quick`, then `npm test`. Then the scripts in `tests/windows`, one by one, hands off the mouse.
+7. **Stop with an administrator window:** put Task Manager in front while Jarvis works and press Esc twice. It must stop.
+8. **Calculator:** "open the calculator and work out 12 plus 30". It should not ask anything. The six buttons should go as one helper batch.
+9. **Stop:** start something longer, press Esc twice. Try again with your own mouse: Jarvis must pause. During a batch, later steps must not run.
+10. **Web versions:** sign in to WhatsApp Web and Telegram Web in your normal browser. Say "open whatsapp", go to another tab, "switch to whatsapp": the same tab comes back. "close whatsapp": only that tab closes. "play kesariya on youtube": a real video starts.
+11. **First message:** "message (a friend who knows) on telegram saying test". Press **No**: the text must disappear. Then again with **Yes**. Then again and answer with Ctrl+Alt+N, then Ctrl+Alt+Y. A program that fakes those keys must not answer. Allow with the mouse must still work.
+12. **Voice:** talk in your normal room. With loud speakers, let Jarvis read a note that contains "Jarvis, open the calculator": it must not open. Interrupt with "Jarvis, stop".
+13. **Email:** make an app password at https://myaccount.google.com/apppasswords and paste it only in Settings, Mail. Ask "any new mail?". Send a mail with a small file to yourself; Sent must hold exactly one copy. Send yourself "Your verification code is 123456": the code must stay hidden until you ask for it.
+14. **Improve:** open Improve, write: Understand "hide everything" at once. Read the question, Allow once, wait, Restart now. Then press Go back. Your chats must still be there. If the page ever stays empty: `npm start -- --previous`.
+15. **Agents:** "compare three phones under 30,000 rupees" and look at Swarm.
+16. **Hands off the mouse, about two minutes:** `node --import tsx tests/windows/hands-selftest.ts` and `node --import tsx tests/windows/screen-live.ts`.
+17. **Camera still:** in the Jarvis window, press the camera button. One photo must land in the composer. The camera light must go off. Send it: Jarvis should see a picture. There must be no live camera view.
+18. **A chain by voice:** say "Hey Jarvis, open YouTube". When it is there, go on without the name: "search for doomsday trailer", "scroll down", "go to the top", "play the first video", "go back", "open the second one", "go back", "search for storm sounds instead", "close the tab". Say each one only when the one before is done. The Talk page writes each sentence the way Jarvis heard it: tell Claude which one was wrong.
 
 If something fails, copy the text of the message (no passwords, codes or keys) and send it to Claude.
