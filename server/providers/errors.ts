@@ -28,7 +28,7 @@ export function toBrainError(e: unknown, p: { id: string; label: string; plan: b
   const make = (kind: ErrorKind, message: string, x: Partial<BrainError> = {}): BrainError => ({ kind, message: redact(message).slice(0, 500), providerId: p.id, ...x });
   if (e instanceof BrainFailure) return e.info;
   if (aborted) return make('aborted', 'Stopped.');
-  const blocked = find(e, (x) => x instanceof BlockedAddress); if (blocked) return p.plan ? make('network', `Something in this network answers instead of ChatGPT. ${PORTAL} Then ask again.`) : make('blocked-address', `${blocked.message}${/^(?:The server wants to send|\S+ now points)/.test(blocked.message) ? ` ${PORTAL}` : ''}`);
+  const blocked = find(e, (x) => x instanceof BlockedAddress); if (blocked) return p.plan ? make('network', `Something in this network answers instead of ChatGPT. ${PORTAL} Then ask again.`, { silent: true }) : make('blocked-address', `${blocked.message}${/^(?:The server wants to send|\S+ now points)/.test(blocked.message) ? ` ${PORTAL}` : ''}`);
   if (!(e instanceof WireError)) {
     const c = find(e, (x) => !!x.code)?.code ?? '';
     if (/^E[A-Z]+|^UND_|^CERT|^ERR_TLS|^ERR_SSL|^ERR_PROXY|^HPE_|DEPTH_ZERO|SELF_SIGNED|UNABLE_TO/.test(c)) return make('network', /CERT|SELF_SIGNED|UNABLE_TO|ERR_TLS|ERR_SSL|EPROTO|ERR_PROXY/.test(c) ? `I did not send anything to ${p.label}. ${netWords(e)}` : c === 'ECONNREFUSED' ? `Nothing answers at ${p.label}. Is it running?` : /ENOTFOUND|EAI_AGAIN/.test(c) ? `I cannot reach ${p.label}. Check the internet connection.` : `The connection to ${p.label} failed (${c}). The internet may be breaking off. Try again.`);
@@ -36,7 +36,7 @@ export function toBrainError(e: unknown, p: { id: string; label: string; plan: b
   }
   const { status, code, message: m, retryAfterMs } = e, x = { status, ...(retryAfterMs ? { retryAfterMs } : {}) }; const say = `${p.label}: ${m}`;
   if (code === 'idle') return make('network', `${m} The internet may be too slow. Try again.`, { ...x, silent: true }); if (code === 'cut') return make('network', m, x);
-  if (code === 'web-page' && p.plan) return make('network', `Something in this network answers instead of ChatGPT. ${PORTAL} Then ask again.`, x);
+  if (code === 'web-page' && p.plan) return make('network', `Something in this network answers instead of ChatGPT. ${PORTAL} Then ask again.`, { ...x, silent: true });
   if (code.startsWith('subscription_sharing_usage_limit')) return make('plan-limit', `Your ChatGPT plan has reached its limit, or the limit you set for Jarvis. Helpers and background work wait; your own questions still try. See ${USAGE_PAGE}`, { status, link: { label: 'See your usage', url: USAGE_PAGE } }); // no time: OpenAI says not to guess one
   if (code === 'subscription_sharing_user_not_eligible') return make('auth', 'ChatGPT does not let this account use its plan in other apps. Plus and Pro work. You can add another provider in Settings.', x);
   if (/subscription_sharing_(usage|user)_unavailable/.test(code)) return make('overloaded', 'ChatGPT cannot check your plan right now. Try again in a minute.', x);
