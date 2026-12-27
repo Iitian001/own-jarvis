@@ -29,7 +29,7 @@ export type ChatService = Service | 'teams';
 export type Contact = Named & { phone?: string; email?: string };
 export type Ctx = {
   /** Start menu names */ apps: string[];
-  /** open windows, front first; the browser that shows Jarvis itself last */ open: { hwnd: string; app: string; names: string[]; mine?: boolean }[];
+  /** open windows, front first; the browser that shows Jarvis itself last */ open: { hwnd: string; app: string; names: string[]; mine?: boolean; /** the empty desktop or the taskbar */ shell?: boolean }[];
   /** what the owner saved about a person; asked only when a sentence needs it */ people(name: string): Contact[];
   files: (Named & { path: string })[];
   /** the owner's own names */ own?: Own[];

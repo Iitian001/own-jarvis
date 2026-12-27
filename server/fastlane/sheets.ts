@@ -88,6 +88,6 @@ export class Sheets {
   private async drop(bold: boolean): Promise<string> {
     const v = held?.value; held = undefined; if (!v || !FIGURE.test(v)) throw new Replan('I have no figure to write.'); await this.b.step({ do: 'keys', chord: 'ctrl+end' });
     const press = async (want: boolean): Promise<void> => { const is = (l: Look): Control | undefined => l.controls.find((c) => /^(button|checkbox)\b/.test(c.role) && /^bold$/i.test(c.name.trim())), on = (l: Look): boolean => /\bon\b/.test(is(l)?.role ?? ''); const l = await this.b.look(), c = is(l); if (!c) throw new Replan('I cannot find the button for bold.'); if (on(l) !== want) await this.b.step({ do: 'press', at: { ref: c.ref } }); };
-    if (bold) await press(true); await this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ if (bold) await press(false); return `Done. ${v} is in the letter.`;
+    if (bold) { await press(true); await this.b.when((l) => l.controls.some((c) => /^document\b/.test(c.role) && !!c.focused), 1500); /* the letter gets the cursor back a moment after the button */ } await this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ if (bold) await press(false); return `Done. ${v} is in the letter.`;
   }
 }
