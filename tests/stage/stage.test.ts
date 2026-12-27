@@ -5,7 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from '../helpers.ts';
-import { CHAINS } from './chain.ts';
+import { CHAINS, took } from './chain.ts';
 import { Chrome, CHROMIUM } from './chrome.ts';
 import { grave, judge, StageHands } from './hands.ts';
 import { missing, Screen, xkey } from './screen.ts';
@@ -21,6 +21,7 @@ test('labels that always need a yes', () => {
   assert.equal(grave(c('link', 'Things to buy', 'https://www.youtube.com/watch?v=abc'), 'https://www.youtube.com/results'), undefined); assert.equal(grave(c('link', 'Things to buy', 'https://shop.example/watch?v=abc'), 'https://www.youtube.com/results'), 'pays for something');
 });
 test('keys have the names of X11, and every chain has a judge', () => { assert.equal(xkey('PageDown'), 'Next'); assert.equal(xkey('f5'), 'F5'); assert.equal(xkey('nonsense'), undefined); for (const c of Object.values(CHAINS)) for (const s of c) assert.ok(s.say && s.right); });
+test('a step Jarvis never took is wrong, whatever the page shows', () => { assert.equal(took(true, true), true); assert.equal(took(true, 'the video is not muted'), 'the video is not muted'); assert.match(String(took(false, true)), /never took/); }); // a typed sentence once went to the site instead, and its keys happened to do what the judge looked for
 
 const no = missing(); if (!fs.existsSync(CHROMIUM)) no.push('Chromium');
 test('a real window: nothing is pressed or typed without a ticket, and what is done is really done', { skip: no.length ? `needs ${no.join(', ')}` : false, timeout: 60_000 }, async () => {
@@ -31,7 +32,7 @@ test('a real window: nothing is pressed or typed without a ticket, and what is d
     await h.ensure(); assert.equal((await h.do([{ do: 'open', target: url, from: 'owner' }])).err, 'old_task'); await h.ask('task', { on: true }); assert.equal((await h.do([{ do: 'open', target: url }])).fail.err, 'needs_approval'); assert.ok((await h.do([{ do: 'open', target: url, from: 'owner' }])).ok); await until(async () => (await list()).some((i) => i[2] === 'Buy now'));
     const hello = await id('Say hello'), buy = await id('Buy now'); assert.equal((await h.do([{ do: 'press', id: hello }])).fail.err, 'needs_approval'); const f = await h.ask('fact', { step: { do: 'press', id: hello } }); assert.equal(f.free, false); assert.ok((await h.do([{ do: 'press', id: hello, ticket: f.ticket }])).ok); await until(async () => /^Hello/.test(await title())); /* on a busy machine the window's title follows a moment after the click */ assert.equal((await h.do([{ do: 'press', id: hello, ticket: f.ticket }])).fail.err, 'ticket_unknown_or_spent');
     const g = await h.ask('fact', { step: { do: 'press', id: buy } }); assert.equal(g.mustAsk, 'pays for something'); assert.equal(g.ticket, undefined); const y = await h.ask('fact', { step: { do: 'press', id: buy }, fresh: true }); assert.equal(y.asked, true);
-    const box = await id('Your name'), s = { do: 'set', id: box, text: 'Sam' }, t = await h.ask('fact', { step: s }); assert.ok((await h.do([{ ...s, ticket: t.ticket }])).ok); assert.equal((await list()).find((i) => i[0] === box)![3], 'Sam'); assert.equal((await h.do([{ do: 'press', id: buy, ticket: y.ticket }])).fail.err, 'form_changed'); assert.match(await title(), /^Hello/); // the page is another one than the owner said yes to
+    const box = await id('Your name'), s = { do: 'set', id: box, text: 'Sam' }, t = await h.ask('fact', { step: s }); assert.ok((await h.do([{ ...s, ticket: t.ticket }])).ok); assert.equal((await list()).find((i) => i[0] === box)![3], 'Sam'); assert.deepEqual(await h.ask('text', { id: box }), { text: 'Sam' }, 'the whole text of a field, as the helper gives it'); assert.equal((await h.ask('text', { id: 987_654_321 })).err, 'not_found'); assert.equal((await h.do([{ do: 'press', id: buy, ticket: y.ticket }])).fail.err, 'form_changed'); assert.match(await title(), /^Hello/); // the page is another one than the owner said yes to
     const place = { do: 'set', id: box, text: path.join(dir, 'home', 'Documents', 'a list') }, pt = await h.ask('fact', { step: place }); assert.ok((await h.do([{ ...place, ticket: pt.ticket }])).ok); assert.equal((await list()).find((i) => i[0] === box)![3], 'C:\\Users\\Sam\\Documents\\a list'); // so the rules of Jarvis see a place as on Windows
     assert.ok((await h.do([{ do: 'wheel', dy: -720 }])).ok); await until(async () => !(await list()).some((i) => i[2] === 'Buy now')); assert.ok((await h.do([{ do: 'key', keys: 'ctrl+home' }, { do: 'wheel', dy: 720 }])).ok); await until(async () => (await list()).some((i) => i[2] === 'Buy now')); assert.equal((await h.do([{ do: 'key', keys: 'enter' }])).fail.err, 'needs_approval');
     await h.ask('pause'); assert.equal((await h.do([{ do: 'wheel', dy: -120 }])).err, 'paused'); await h.ask('stop'); await h.ask('resume'); assert.equal((await h.do([{ do: 'wheel', dy: -120 }])).err, 'stopped');

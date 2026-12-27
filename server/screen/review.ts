@@ -85,6 +85,12 @@ export const secretText = (s: string): boolean => {
 /** Keys that write into a text, or take something out of it. */
 const WRITES = /^(ctrl\+[vx]|(ctrl\+)?(backspace|delete)|(shift\+)?enter|tab|space)$/;
 const KEYS = /^(tab|shift\+tab|esc|f5|f11|(shift\+)?(up|down|left|right|home|end|pageup|pagedown)|ctrl\+(shift\+)?(home|end)|ctrl\+[acfz]|ctrl\+t|ctrl\+tab|ctrl\+shift\+tab|alt\+(left|right)|ctrl\+(plus|minus|0))$/;
+/** A video page of YouTube, by its real address. */
+export const VIDEO = /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{6,20}(&|#|$)/;
+/** The player's own letters there: full screen, its sound, ten seconds back and ahead. A letter is a shortcut of whatever page it lands on, so each one passes only for the owner's own sentence about exactly that, on that address, and never while a text field has the cursor: there a letter is a letter. Everybody else, and every other letter, is asked about as before. */
+const PLAYER: Record<string, RegExp> = { f: /\bfull[ -]?screen(er)?\b/i, m: /\b(un)?muted?\b|\bnewt\b|\b(awaaz|awaz|aawaz|sound|audio)\b/i, j: /\b(back|backwards?|rewind|peeche|piche|pichhe)\b/i, l: /\b(ahead|forward(ed)?|skip(ped)?|aage)\b/i, 0: /\b(restart|beginning|from the (start|top)|start of|(shuru|shuruat|start) se)\b|\bstart\b.*\bover\b/i };
+const REOPEN = /\b(reopen|re-open|restore|bring)\b.*\btab\b|\bundo clos(e|ing)\b.*\btab\b|\btab\b.*\b(just closed|wapas|phir se)\b/i;
+const playerKey = (k: string, f: Seen, p: Policy): boolean => p.by === 'owner' && f.lane === 'desktop' && !f.editable && !f.secret && VIDEO.test(f.url ?? '') && Object.hasOwn(PLAYER, k) && wants(PLAYER[k]!, p.ownerText);
 const ALIAS: Record<string, string> = { control: 'ctrl', cmd: 'win', command: 'win', meta: 'win', super: 'win', option: 'alt', return: 'enter', escape: 'esc', ' ': 'space', arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
 export const chord = (s: string): string => { const k = s.trim().toLowerCase().replace(/(^|\+)\+$/, '$1plus').split('+').map((x) => x.trim() || 'plus').map((x) => ALIAS[x] ?? x); const mods = ['ctrl', 'alt', 'shift', 'win']; return [...mods.filter((m) => k.includes(m)), ...k.filter((x) => !mods.includes(x))].join('+'); };
 
@@ -220,7 +226,8 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (p.paper.here && p.by !== 'owner' && (k === 'ctrl+a' || WRITES.test(k) || /^ctrl\+[zy]$/.test(k))) return ask('unclear', k === 'ctrl+a' ? 'this marks all the text of a document of yours that I did not write' : 'this changes a document of yours that I did not begin');
   }
   if (calm?.keys?.test(k) && (k === 'enter' || k === 'space' || k === 'delete' ? f.role === 'none' : true)) return GO;
-  if (KEYS.test(k) || (k === 'ctrl+n' && desk && p.paper?.tabs)) return GO; // in the Notepad with tabs Ctrl+N is "New tab", as Ctrl+T in a browser. In an older Notepad it throws the open document away: asked there
+  if (KEYS.test(k) || playerKey(k, f, p) || (k === 'ctrl+n' && desk && p.paper?.tabs)) return GO; // in the Notepad with tabs Ctrl+N is "New tab", as Ctrl+T in a browser. In an older Notepad it throws the open document away: asked there
+  if (k === 'ctrl+shift+t' && p.by === 'owner' && desk && BROWSERS.test(app) && wants(REOPEN, p.ownerText)) return GO; // the owner's own "reopen the closed tab", in a browser: it loads a page the owner had open, as Alt+Left does
   if (desk && !f.url && !BROWSERS.test(app)) { // the owner said "save", "copy" or "paste", and this is what those words mean
     const own = p.by === 'owner'; if ((k === 'ctrl+s' && (own || LOCAL.test(app)) && wants(SAVE, p.ownerText)) || (/^(ctrl\+shift\+s|f12)$/.test(k) && LOCAL.test(app) && wants(SAVE, p.ownerText))) return GO;
     if (f.editable && ((k === 'ctrl+v' && (own || LOCAL.test(app)) && wants(PASTE, p.ownerText)) || (own && /^ctrl\+[xy]$/.test(k)))) return GO;

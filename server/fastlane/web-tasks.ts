@@ -2,11 +2,14 @@ import { Pressed, Refused } from '../screen/types.ts';
 import { Unsure } from './web.ts';
 import { address, siteNamed } from './sites.ts';
 import { command } from './text.ts';
+import { playerWords, type PlayerAct } from './everyday.ts';
 
 export type WebTask =
   | { kind: 'youtube'; query: string; play: boolean }
   /** the first, second ... video that is on the YouTube page now */
   | { kind: 'result'; nth: number }
+  /** the player of the video the part before it started: "… and make it full screen" */
+  | { kind: 'player'; act: PlayerAct }
   | { kind: 'site'; id: string }
   | { kind: 'repository'; name: string }
   | { kind: 'inspect'; host: string };
@@ -39,23 +42,32 @@ function task(t: string): WebTask | undefined {
   if (site) return { kind: 'site', id: site.id };
 }
 
+/** Orders for the player at the end of a part: "play lofi on youtube and make it full screen". Only whole, known phrases are taken off; anything else stays where it is, so words of a search are never an order. */
+const CONJ = '(?:and then|after that|and|then|aur|phir)', TAIL = new RegExp(`^(.+?) ${CONJ} ((?:(?! ${CONJ} ).)+)$`);
+function tails(p: string): { head: string; acts: PlayerAct[] } {
+  const acts: PlayerAct[] = []; for (;;) { const m = TAIL.exec(p), a = m && playerWords(m[2]!); if (!a) return { head: p, acts }; acts.unshift(a); p = m![1]!; }
+}
+
 /** Separate explicit web jobs before either the protocol parser or a search can consume the tail.
  * undefined preserves ordinary chat, saved routines, dictation and the existing single-command rules.
  * An empty list means a compound search was recognised but not safely separable. */
 export function webTasks(raw: string): WebTask[] | undefined {
   if (raw.length > 600 || /["“”]/.test(raw)) return;
+  raw = raw.replace(/^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+/i, ''); // the name before the order is no part of it: its comma must not cut off a piece
   const t = command(raw);
   if (unsafe.test(t) || !/^(?:open|launch|go to|play|search|visit|check|read) /.test(t)) return;
   const pieces = raw.replace(/[,.;!?]+\s+(?=and |then |aur )/gi, ' ').split(boundary).map(command).filter(Boolean);
   const tasks: WebTask[] = [];
   let unknown = false;
-  for (const p of pieces) {
-    const last = tasks.at(-1);
-    const joined = last?.kind === 'site' && ((last.id === 'youtube' && /^(play|search) /.test(p)) || (last.id === 'github' && /^(read|check) .* (repo|repository)$/.test(p)));
-    const next = task(joined ? `open ${last.id} ${p}` : p);
+  for (const whole of pieces) {
+    const { head: p, acts } = tails(whole), last = tasks.at(-1), nth = nthVideo(p);
+    // "… and play the second one": a video of the results the part before it opened, never a search for these words.
+    const video = !!nth && !!last && (last.kind === 'youtube' ? !last.play : last.kind === 'site' && last.id === 'youtube');
+    const joined = !video && last?.kind === 'site' && ((last.id === 'youtube' && /^(play|search) /.test(p)) || (last.id === 'github' && /^(read|check) .* (repo|repository)$/.test(p)));
+    const next: WebTask | undefined = video ? { kind: 'result', nth: nth! } : task(joined ? `open ${last.id} ${p}` : p);
     if (!next) { unknown = true; break; }
     if (joined) tasks.pop();
-    tasks.push(next);
+    tasks.push(next, ...acts.map((act): WebTask => ({ kind: 'player', act })));
   }
   const mixed = tasks.some(x => x.kind !== 'site');
   if (tasks.length > 12) return [];
@@ -77,14 +89,18 @@ export function nthVideo(key: string): number | undefined {
   const w = (pickEnglish.exec(key) ?? pickHindi.exec(key))?.[1]; return w && Object.hasOwn(NTH, w) ? NTH[w] : undefined;
 }
 
+/** "play the second one and make it full screen": a video of the YouTube page in front, and then its player. */
+export function nthThen(key: string): WebTask[] | undefined { const { head, acts } = tails(key), n = nthVideo(head); return n ? [{ kind: 'result', nth: n }, ...acts.map((act): WebTask => ({ kind: 'player', act }))] : undefined; }
+
 /** The tab in front. "tabby" is how the speech engine often writes a clearly spoken "tab". */
 export const shutsTab = (key: string): boolean => /^close (?:the |this |that |current )*tab(?:by)?$|^(?:ye |yeh |is )?tab band (?:karo|kar do)$/.test(key);
 
 const LANGUAGE = / in (?:hindi|english|tamil|telugu|punjabi|marathi|bengali|bangla|gujarati|kannada|malayalam|urdu|bhojpuri)$/;
 /** A search or a song said right after YouTube was opened. Anything that names another place or holds a second order is left alone. */
 export function followUp(key: string): WebTask | undefined {
+  if (playerWords(key)) return; // "play it from the beginning" is the player's, and no search
   const hindi = /^(.+?) (?:search karo|search kar do|dhundo|dhoondo|khojo)$/.exec(key), m = hindi ? ['', 'search for', hindi[1]!] : /^(search for|play) (.+)$/.exec(key.replace(/ instead$/, '')); if (!m) return;
-  const query = m[2]!; if (/\b(?:on|in|and|then|aur|if|unless|pe|par|me|mein)\b/.test(query.replace(LANGUAGE, '')) || unsafe.test(query) || /^(?:it|this|that|these|those|them|(?:the |that |this )?(?:next|previous|last|same|other|video|song|music|one)(?: one| video| song)?|a song|music|it again|that again)$/.test(query)) return;
+  const query = m[2]!; if (/\b(?:on|in|and|then|aur|if|unless|pe|par|me|mein)\b/.test(query.replace(LANGUAGE, '')) || unsafe.test(query) || /^(?:it|this|that|these|those|them|(?:the |that |this )?(?:next|previous|last|same|other|video|song|music|one)(?: one| video| song)?|a song|music|it again|that again|again|karo|kar do|from the (?:beginning|start))$/.test(query)) return;
   return { kind: 'youtube', query, play: m[1] === 'play' };
 }
 
@@ -100,16 +116,18 @@ export function repositoryPath(name: string, links: string[]): string | undefine
 
 /** Resolve one independent task at a time. A page failure is local, a stop or a denied approval ends the queue. */
 export async function runWebTasks(tasks: WebTask[], signal: AbortSignal, execute: (task: WebTask) => Promise<string>, report: (line: string) => void): Promise<boolean> {
-  let complete = true;
+  let complete = true, broke = false;
   for (const [i, task] of tasks.entries()) {
     signal.throwIfAborted();
     let result: string;
+    // "… and play the second one", "… and make it full screen" belong to the page the part before them brings. Without that page they are not tried on whatever else is in front.
+    if (broke && (task.kind === 'result' || task.kind === 'player')) { report(`${i + 1}. Not done, because the step before it did not work.`); continue; }
     try {
-      result = await execute(task);
+      result = await execute(task); broke = false;
     } catch (e) {
       signal.throwIfAborted();
       if (e instanceof Pressed || !(e instanceof Unsure || (e instanceof Refused && e.level === 'now'))) throw e;
-      complete = false;
+      complete = false; broke = true;
       result = e.message;
     }
     signal.throwIfAborted();

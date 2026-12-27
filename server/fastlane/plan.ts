@@ -16,6 +16,7 @@ import type { Own } from './names.ts';
 import { fieldsMatch, loaded, playHere, type Filled } from './pages.ts';
 import { repositoryPath, type WebTask } from './web-tasks.ts';
 import { page, signedOut, Unsure, Web } from './web.ts';
+import { player } from './player.ts';
 import { DeskChat, Unreadable, useDesktopChat } from './desk.ts';
 import { Office, officeRefuse, type OfficeAct } from './office.ts';
 import type { ChatApp } from './maps.ts';
@@ -100,6 +101,7 @@ export class Job {
       this.page = undefined; this.filled = []; this.fromPage = true;
       return this.web.play('', 'owner', () => this.d.tool('media', { do: 'pause' }), task.nth);
     }
+    if (task.kind === 'player') { await this.act(task.act, 'owner'); return this.saidBack!; }
     if (task.kind === 'site') {
       await this.site(task.id, undefined, 'owner');
       const note = await this.confirm();
@@ -160,7 +162,7 @@ export class Job {
     this.signal.throwIfAborted();
     switch (a.do) {
       case 'volume': { const { do: _, ...rest } = a; const r = await this.d.tool('volume', rest); if (!r.ok) throw new Refused('now', r.text); return; }
-      case 'media': { const r = await this.d.tool('media', { do: a.what }); if (!r.ok) throw new Refused('now', r.text); return; }
+      case 'media': { const r = await this.d.tool('media', { do: a.what }); if (!r.ok) throw new Refused('now', 'Nothing is playing that I can control.'); return; } // the tool's own answer can hold a title, so it comes wrapped as words from outside: never repeated here
       case 'use': await this.use(a.recipe, a.args, by); return this.shown();
       case 'finish': this.filled = []; return this.finish(by);
       case 'sum': return this.sum(a, by);
@@ -169,6 +171,7 @@ export class Job {
       case 'name': case 'unname': if (by !== 'owner' || !this.d.own) throw new Refused('block', 'Only you can give names.'); this.saidBack = await this.d.own.change(a, this.run); return;
       case 'tell': this.saidBack = a.text; return;
       case 'playHere': this.filled = []; this.saidBack = await playHere(this.web, this.d.control, { name: a.name, host: a.host, q: a.q, ...(a.id ? { site: this.d.own?.site(a.id) ?? siteById(a.id) } : {}) }, by); this.fromPage = true; this.page = undefined; return;
+      case 'player': this.page = undefined; this.filled = []; this.saidBack = await player({ control: this.d.control, signal: this.signal, step: (s) => this.step(s, by), tool: this.d.tool }, a); return;
       case 'closeEmpty': this.page = undefined; this.saidBack = await this.web.closeEmpty(by); return;
       case 'closeSite': this.page = undefined; this.saidBack = await this.web.close(a.id, by); return;
       case 'play': this.page = undefined; this.filled = []; this.saidBack = await this.web.play(a.q, by, () => this.d.tool('media', { do: 'pause' })); this.fromPage = true; return;
