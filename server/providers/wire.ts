@@ -15,7 +15,7 @@ export type Part =
 export type Msg = { role: 'user' | 'assistant' | 'tool'; parts: Part[]; by?: string };
 
 export type WireKind = 'responses' | 'chat' | 'anthropic';
-export type Wire = { kind: WireKind; plan: boolean; origin: Origin; headers(force: boolean, signal: AbortSignal): Promise<Record<string, string>>; idleMs: number };
+export type Wire = { kind: WireKind; plan: boolean; origin: Origin; headers(force: boolean, signal: AbortSignal): Promise<Record<string, string>>; idleMs: number; /** until the first sign of an answer, when this server gives one at once */ firstMs?: number };
 export type StepRequest = {
   model: string; instructions: string; msgs: Msg[]; tools: ToolDef[]; effort?: Effort; schema?: object; maxTokens?: number; signal: AbortSignal; cacheKey?: string;
   /** OpenAI's own web search. Only for a separate call that holds nothing but the search words. */ search?: boolean;
@@ -221,12 +221,12 @@ async function* readAnthropic(events: AsyncIterable<Record<string, any>>, by: st
 /** Runs one step. Throws WireError or a network error; `sent` receives the body, for quirkIn(). */
 export async function* step(w: Wire, r: StepRequest, by: string, sent: (body: Record<string, unknown>) => void = () => {}): Out {
   const { path, body } = buildBody(w.kind, w.plan, { ...r, msgs: portable(r.msgs, by) }); sent(body);
-  const idle = new AbortController(); let timer: NodeJS.Timeout | undefined; const alive = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(), w.idleMs); };
+  const idle = new AbortController(); let timer: NodeJS.Timeout | undefined, limit = 0; const alive = (ms = w.idleMs) => { clearTimeout(timer); limit = ms; timer = setTimeout(() => idle.abort(), ms); };
   const link = new AbortController(), stop = () => link.abort(); for (const x of [r.signal, idle.signal]) { if (x.aborted) stop(); else x.addEventListener('abort', stop, { once: true }); }
   const signal = link.signal, json = JSON.stringify(body); let res: Reply | undefined, whole = false;
   try {
-    alive(); const post = async (force: boolean) => w.origin.request(path, { method: 'POST', headers: { accept: 'text/event-stream', ...(await w.headers(force, signal)) }, body: json, signal });
-    res = await post(false); if (res.status === 401 && w.plan) { res.body.resume(); res = await post(true); }
+    alive(Math.min(w.idleMs, (w.firstMs ?? w.idleMs) + json.length / 10)); /* a picture takes its time on a slow line: 10 KB a second at least */ const post = async (force: boolean) => w.origin.request(path, { method: 'POST', headers: { accept: 'text/event-stream', ...(await w.headers(force, signal)) }, body: json, signal });
+    res = await post(false); if (res.status === 401 && w.plan) { res.body.resume(); res = await post(true); } alive();
     if (res.status < 200 || res.status > 299) throw fromBody(res.status, await res.text(20_000), res.headers['retry-after']);
     const got = res; const live = async function* () { for await (const c of got.body.iterator({ destroyOnReturn: false })) { alive(); yield c as Buffer; } };
     let events: AsyncIterable<Record<string, any>>;
@@ -240,7 +240,7 @@ export async function* step(w: Wire, r: StepRequest, by: string, sent: (body: Re
     }
     for await (const e of w.kind === 'responses' ? readResponses(events, by) : w.kind === 'chat' ? readChat(events, by) : readAnthropic(events, by)) { if (e.t === 'done') whole = true; yield e; }
   } catch (e) {
-    if (idle.signal.aborted && !r.signal.aborted) throw new WireError(`The model said nothing for ${Math.round(w.idleMs / 1000)} seconds, so I stopped waiting.`, { code: 'idle' });
+    if (idle.signal.aborted && !r.signal.aborted) throw new WireError(`The model said nothing for ${Math.max(1, Math.round(limit / 1000))} seconds, so I stopped waiting.`, { code: 'idle' });
     if (!r.signal.aborted && /aborted|ECONNRESET|terminated/i.test(`${(e as { code?: string }).code ?? ''} ${(e as Error).message}`) && res && !(e instanceof WireError)) throw cut();
     throw e;
   } finally {

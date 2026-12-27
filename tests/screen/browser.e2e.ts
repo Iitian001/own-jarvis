@@ -29,7 +29,9 @@ async function act(s: Step, yes: boolean | ((a: Approval) => boolean) = false, w
   const run = app.core.runs.create({ origin: 'owner', ownerText: words }), q = autoAnswer(app, yes); let r = 'went';
   try { await c.use(run, 't', run.signal, (signal) => c.act(s, 'browser', { run, by: 'model', ownerText: words, signal })); } catch (e) { const m = e as Error & { level?: string }; r = q.length && m.name === 'GateRefused' ? 'asked:' + q[0]!.kind : `${m.level ?? m.name}:${m.message}`; } finally { q.off(); run.finish('done'); } return { r, q };
 }
-const goHome = async () => { if (page.url() !== home) await page.goto(home); }; const reset = async () => { await page.goto(home); await page.mouse.move(5, 700); };
+const goHome = async () => { if (page.url() !== home) await page.goto(home); }; 
+/** A form that was stopped leaves the browser on its way to an error page; that journey may still be going on when the test opens its page again. */
+const reset = async () => { await page.goto(home).catch(async (e: unknown) => { if (!/interrupted by another navigation/.test(String(e))) throw e; await page.goto(home); }); await page.mouse.move(5, 700); };
 const spot = async (id: string): Promise<{ x: number; y: number }> => { await goHome(); const b = (await page.locator('#' + id).boundingBox())!; return /^x?fr$/.test(id) ? { x: b.x + 30, y: b.y + 20 } : { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
 /** A click by pixel always asks, so where the test only needs the cursor in a field, the owner says yes. */
 const into = async (id: string): Promise<void> => { const x = await act(await press(id), true); assert.equal(x.r, 'went', id); assert.equal(x.q.length, 1, id); };

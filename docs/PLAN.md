@@ -408,6 +408,16 @@ Read from Microsoft, NVDA, PowerToys and drivers that were tested on real Window
 - [ ] Of several maximised windows the front one makes room for a side; from a private window new sides are private too
 - [ ] The buttons of a long question are no longer covered by the "Using your screen" panel in a narrow window (`web/src/hud.css`)
 
+**Slow, unstable, absent or filtered internet (27 Dec, all tried on Linux with a bad line, `tests/net`)**
+- [x] Update: everything arrives before anything changes, goes on where it stopped, one plain sentence; `npm run app` repairs what an older updater left half done; no package is fetched when the lock file fits
+- [x] Orders for the laptop, reminders, sums and the time of day need no internet and wait for nothing
+- [x] Voice files: on where they stopped, never replaced by a page of the network, the percentage is said; the big voice is not fetched over a slow line by itself
+- [x] Chat and sign-in: never a false "signed out", what was said stays, one more try, a long silence is said; a mission waits for Continue instead of failing
+- [x] Downloads go on where they stopped when the site proves it is the same file
+- [x] Slow pages are waited for, and that is said; an empty page is never called a result
+- [x] The proxy of Windows is used (not for mail, no proxy scripts); `npm run doctor` says what can be reached
+- [ ] On the laptop: `npm run update` over a weak line, a real sign-in page of a network, a real proxy
+
 **Needs a change in the Rust helper, so it needs a Windows machine to build on**
 - [ ] `text` answers "empty" when a document cannot be read; it must be an error
 - [ ] While a window with higher rights has the focus, the watcher probably hears no key, so Esc twice may not stop. Try it first with Task Manager in front of a longer job
