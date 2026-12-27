@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { builtPage } from '../ui/drive.ts';
 import { Film } from './film.ts';
-import { APPS } from './apps.ts';
+import { APPS, SETUP } from './apps.ts';
 import { Desk } from './atspi.ts';
 import { missing, nap } from './screen.ts';
 import { SPLITS } from './split.ts';
@@ -108,7 +108,7 @@ if (import.meta.filename === process.argv[1]) {
   const clean = process.argv.includes('--clean'); // the film shows only the desktop, 1600 wide; Jarvis's window stands outside the picture
   const page = builtPage(), s = await Stage.open({ models, page, voices: path.join(out, '..', 'voices'), ...(arg('hearing') ? { hearing: arg('hearing')! } : {}), ...(arg('voice') ? { voice: arg('voice')! } : {}), ...(clean ? { size: [2040, 900] as const } : {}), ...(real ? { programs: true } : {}) }); let film: Film | undefined, code = 1; const stop = async (): Promise<void> => { await film?.stop().catch(() => {}); await s.close(); }; process.once('SIGINT', () => void stop().then(() => process.exit(130))); process.once('SIGTERM', () => void stop().then(() => process.exit(143)));
   try {
-    await s.owner.learn(steps.filter((x) => !x.typed).flatMap((x) => [`Hey Jarvis, ${x.say}.`, `${x.say[0]!.toUpperCase()}${x.say.slice(1)}.`])); if (!process.argv.includes('--no-film')) film = await Film.start(s.screen, path.join(out, 'raw.mkv'), clean ? 25 : 15, clean); await nap(1500);
+    SETUP[name]?.(s.home); await s.owner.learn(steps.filter((x) => !x.typed).flatMap((x) => [`Hey Jarvis, ${x.say}.`, `${x.say[0]!.toUpperCase()}${x.say.slice(1)}.`])); if (!process.argv.includes('--no-film')) film = await Film.start(s.screen, path.join(out, 'raw.mkv'), clean ? 25 : 15, clean); await nap(1500);
     const log = await run(s, steps, film, console.log, async (n, before) => { fs.writeFileSync(path.join(out, `wrong-${n}.json`), JSON.stringify({ after: await s.view(), ...(before ? { before } : {}) })); }); await nap(1500); await film?.stop(); fs.writeFileSync(path.join(out, 'log.json'), JSON.stringify({ chain: name || 'own', date: new Date().toISOString(), hands: 'stand-in for the Windows helper', ...(real ? { programs: Desk.stands } : {}), steps: log }, null, 1));
     if (film) { for (const l of log) film.still(film.t0 + l.at + (l.doneMs ?? 0) + 900, path.join(out, `step-${l.n}.jpg`)); if (film.small(path.join(out, 'film.mp4'))) fs.rmSync(film.file); } console.log(`${log.filter((l) => l.right && !l.before).length} of ${log.length} steps right at once, ${log.filter((l) => l.right).length} in the end. ${out}`); code = log.every((l) => l.right) ? 0 : 1;
   } catch (e) { console.error((e as Error).stack); } finally { await stop(); if (!process.env.JARVIS_TEST_DIST) fs.rmSync(path.dirname(page), { recursive: true, force: true }); } process.exit(code);

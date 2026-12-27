@@ -7,6 +7,8 @@ import type { ModuleContext } from '../../server/core/module.ts';
 import fastlane from '../../server/fastlane/module.ts';
 import { controlOf } from '../../server/screen/control.ts';
 import { screenModule } from '../../server/screen/module.ts';
+import { review } from '../../server/screen/review.ts';
+import { nothing, type By } from '../../server/screen/types.ts';
 import { autoAnswer, testApp } from '../helpers.ts';
 import { FakeDesk, type Ctl } from '../screen/fake-desk.ts';
 
@@ -75,4 +77,23 @@ test('"replace it" presses Yes only in the window that asks for it, and only aft
   const box = (d: FakeDesk): void => { d.win('notepad.exe', 'Confirm Save As', [{ ...d.btn('list.txt already exists. Do you want to replace it?', undefined, 'text', 0) }, d.btn('Yes'), d.btn('No')], { class: '#32770' }); };
   await on(true, box, async (r) => { const a = await r.say('replace it'); assert.ok(a.ok, a.say); assert.deepEqual(r.d.effects, ['Yes']); assert.equal(r.asked.length, 1); }); await on(false, box, async (r) => { assert.ok(!(await r.say('replace it')).ok); assert.deepEqual(r.d.effects, []); });
   await on(true, (d) => d.win('notepad.exe', 'a - Notepad', [d.edit('Text editor', 'x'), d.btn('Yes')]), async (r) => { await r.say('replace it').catch(() => {}); assert.deepEqual(r.d.effects, []); });
+});
+/** Paint with a sheet; every press and drag is written down, and a tool or colour that was pressed is the chosen one. */
+const paint = (d: FakeDesk): void => { const kids = ['Rectangle', 'Line', 'Oval', 'Fill', 'Red', 'Yellow'].map((n, i) => { const c: Ctl = d.btn(n, () => { for (const k of kids) if (k.box![1] === c.box![1]) delete k.state; c.state = 'on'; }, i < 4 ? 'button' : 'item'); c.box = [i * 40, i < 4 ? 10 : 50, 30, 30]; return c; }); d.win('mspaint.exe', 'Untitled - Paint', [{ ...d.btn('', () => {}, 'pane', 0), box: [0, 100, 1200, 700] }, { ...d.btn('Canvas', undefined, 'custom', 0), box: [100, 100, 800, 500] }, ...kids], { path: 'C:\\Program Files\\WindowsApps\\Paint\\mspaint.exe', pkg: 'Microsoft.Paint_8wekyb3d8bbwe', rect: [0, 0, 1200, 800] }); };
+test('a house in Paint: walls, roof, door and window with the right tools, then the paint pot inside it, and no question', () => on(false, paint, async (r) => {
+  const a = await r.say('draw a house'); assert.ok(a.ok, a.say + r.asked.join()); const l = r.d.log, drags = l.filter((x) => /^drag Canvas > Canvas/.test(x)); assert.equal(drags.length, 6); assert.deepEqual(l.filter((x) => /^press \w/.test(x)), ['press Rectangle', 'press Line'], 'a tool that is chosen already is not pressed again');
+  l.length = 0; const b = await r.say('colour it red'); assert.ok(b.ok, b.say); assert.deepEqual(l.filter((x) => /^(press \w|drag)/.test(x)), ['press Red', 'press Fill', 'drag Canvas > Canvas']); assert.equal(r.asked.length, 0);
+}));
+const word = (d: FakeDesk): void => { const size: Ctl = { ...d.edit('Font Size', '12'), aid: 'FontSize' }, bold = d.btn('Bold', () => { bold.state = 'on'; }, 'button', 16, 'Bold'), w = d.win('winword.exe', 'Document1 - Word', [{ ...d.edit('Page 1', 'Garden party'), role: 'document' }, size, bold]); bold.state = 'off'; w.focus = w.ctl[0]!.id; };
+test('the title of a letter: marked with keys, bold and bigger, read back, and the cursor is at the end again', () => on(false, word, async (r) => {
+  const a = await r.say('make the title bold and bigger'); assert.ok(a.ok, a.say + r.asked.join()); assert.deepEqual(r.d.log, ['key ctrl+home', 'key shift+end', 'press Bold', 'set Font Size', 'key enter', 'key ctrl+end']); assert.equal(r.d.front!.ctl[1]!.value, '19'); assert.equal(r.asked.length, 0);
+}));
+test('the size of letters needs no question, but anything else in that box, another box, or a job of the model does', () => {
+  const f = (more: object = {}) => ({ ...nothing('desktop', 'winword.exe', 'a - Word'), role: 'combo', name: 'Font Size', labels: ['Font Size'], automationId: 'FontSize', editable: true, opaque: false, value: '12', ...more }), level = (text: string, x = f(), by: By = 'owner', ownerText = `font size ${text}`): string => review({ do: 'type', into: { automationId: 'FontSize' }, text, replace: true }, x, { ownerText, by, ownPort: 1 }).level;
+  assert.equal(level('19'), 'go'); assert.equal(level('19', f(), 'model'), 'ask'); assert.equal(level('big'), 'ask'); assert.equal(level('190'), 'ask'); assert.equal(level('19', f({ automationId: 'Body', role: 'document' })), 'ask'); assert.equal(level('19', f({ secret: true })), 'handoff');
+});
+const excel = (d: FakeDesk, sum = '100'): void => { const at = (n: string, v: string): Ctl => ({ ...d.btn(n, undefined, 'item'), value: v, aid: n }), cells = [at('A1', '40'), at('A2', '25'), at('A3', '35'), at('A4', '')], box: Ctl = { ...d.edit('Name Box', 'A1'), aid: 'NameBox' }, bar: Ctl = { ...d.edit('Formula Bar', ''), aid: 'FormulaBar', onSet: () => { cells[3]!.value = sum; } }; d.win('excel.exe', 'Book1 - Excel', [box, bar, ...cells]); };
+test('the sum of a block of cells: the formula, checked against the cells; never over something that stands there', async () => {
+  await on(false, excel, async (r) => { const a = await r.say('put the sum of A1 to A3 in A4'); assert.ok(a.ok, a.say); assert.equal(r.d.front!.ctl[1]!.value, '=SUM(A1:A3)'); assert.match(a.say, /A4 is 100/); assert.equal(r.asked.length, 0); const b = await r.say('put the sum of A1 to A3 in A4'); assert.ok(!b.ok); assert.match(b.say, /stands in A4 already/); });
+  await on(false, (d) => excel(d, '99'), async (r) => { const a = await r.say('put the sum of A1 to A3 in A4'); assert.ok(!a.ok); assert.match(a.say, /shows 99, and I make it 100/); });
 });

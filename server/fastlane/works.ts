@@ -81,7 +81,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
 }
 
 /** What the worker needs of the job it belongs to. */
-export type Bench = { control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
+export type Bench = { control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
 type P = [number, number];
 const on = (c?: Control): boolean => /\b(on|selected|ticked|checked)\b/.test(c?.role ?? ''), kind = (re: RegExp) => (c: Control): boolean => re.test(c.role), one = (s: string): string => s.replace(/\s+/g, ' ').trim(), still = (e: unknown): void => { if ((e as { code?: string }).code !== 'unchanged') throw e; };
 export class Worker {
@@ -97,7 +97,7 @@ export class Worker {
   }
   /** The one control of this kind with this name. Never a guess between two. */
   private async get(name: string, is: (c: Control) => boolean, what: string, ms = 1500): Promise<Control> {
-    for (const end = Date.now() + ms; ; await sleep(50, this.b.signal)) { const l = await this.b.look(), { hit, many } = findControl({ ...l, controls: l.controls.filter(is) }, name); if (hit) return hit; if (Date.now() > end) throw many ? new Unsure(`I see more than one "${name}" here. Which one do you mean: ${many.slice(0, 4).join(', ')}?`) : new Replan(`I cannot find ${what} "${name}" on the screen.`); await this.b.control.clear(this.b.signal); }
+    for (const end = Date.now() + ms; ; await sleep(50, this.b.signal)) { const l = await this.b.look(), can = l.controls.filter(is), { hit, many } = findControl({ ...l, controls: can }, name); if (hit) return hit; const bare = many ? [] : can.filter((c) => c.name.replace(/\.\w{2,5}$/, '').toLowerCase() === name.toLowerCase()); if (bare.length === 1) return bare[0]!; /* "old plan" for old plan.txt */ if (Date.now() > end) throw many ? new Unsure(`I see more than one "${name}" here. Which one do you mean: ${many.slice(0, 4).join(', ')}?`) : new Replan(`I cannot find ${what} "${name}" on the screen.`); await this.b.control.clear(this.b.signal); }
   }
   private press(c: Control, more: { button?: 'right'; count?: 2 } = {}): Promise<unknown> { return this.b.step({ do: 'press', at: { ref: c.ref }, ...more }); }
 
@@ -127,10 +127,15 @@ export class Worker {
   private async over(): Promise<string> { const l = await this.b.look(); if (!/^confirm save as$/i.test(l.title) && !l.controls.some((c) => /already exists/i.test(c.name))) throw new Replan('No window asks whether to replace a file.'); await this.b.named({ do: 'press', at: { name: 'Yes', role: 'button' } }); return 'Done. The old file is replaced.'; }
 
   /* ---------- Paint ---------- */
-  private async tool(re: RegExp, what: string): Promise<void> { const c = (await this.b.look()).controls.find((c) => /^(button|item|radio)\b/.test(c.role) && re.test(one(c.name))); if (!c) throw new Replan(`I cannot find ${what} in Paint.`); if (!on(c)) await this.press(c); }
-  private colour(name: string): Promise<void> { return this.tool(new RegExp(`^${name}$`, 'i'), `the colour ${name.toLowerCase()}`); }
-  /** The part of the sheet that can be seen. Paint names it itself. */
-  private async sheet(): Promise<{ hwnd: string; at: [number, number, number, number] }> { const l = await this.b.look(), c = l.controls.filter((c) => /canvas$/i.test(one(c.name)) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]; if (!/^mspaint(\.exe)?$/i.test(l.app) || !c?.box) throw new Replan('I cannot see the sheet of Paint.'); return { hwnd: String(l.windowId ?? ''), at: c.box }; }
+  private easel: ReadonlySet<string> = new Set(); private rest?: P;
+  private async tool(re: RegExp, what: string): Promise<void> { const c = (await this.b.look()).controls.find((c) => /^(button|splitbutton|item|radio)\b/.test(c.role) && re.test(one(c.name))); if (!c) throw new Replan(`I cannot find ${what} in Paint.`); if (!on(c)) await this.b.draw({ do: 'press', at: { ref: c.ref } }, this.easel); }
+  /** The new Paint has other names for two of them. */
+  private colour(name: string): Promise<void> { return this.tool(({ Blue: /^(blue|indigo)$/i, Pink: /^(pink|rose)$/i } as Record<string, RegExp>)[name] ?? new RegExp(`^${name}$`, 'i'), `the colour ${name.toLowerCase()}`); }
+  /** The part of the sheet that can be seen. Paint names it itself ("Using Rectangle tool on canvas"). A press on the grey beside it ends a shape: until then the next pull would move that shape instead of drawing. */
+  private async sheet(): Promise<{ hwnd: string; at: [number, number, number, number] }> {
+    const w = await this.b.control.desktop.windows(), win = w.windows.find((x) => x.hwnd === w.front), l = await this.b.look(), c = l.controls.filter((c) => /canvas$/i.test(one(c.name)) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]; if (!win || !/^mspaint\.exe$/i.test(win.app) || !c?.box) throw new Replan('I cannot see the sheet of Paint.');
+    const [x, y, wide, high] = c.box, r = win.rect; this.easel = new Set([String(win.hwnd)]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: String(win.hwnd), at: c.box };
+  }
   private async draw(shape: Shape, colour?: string): Promise<string> {
     const { hwnd, at: [x, y, w, h] } = await this.sheet(), s = Math.min(w, h) * 0.8, cx = x + w / 2, cy = y + h / 2, p = (a: number, b: number): P => [Math.round(cx + a * s), Math.round(cy + b * s)]; if (s < 60) throw new Replan('The sheet of Paint is too small on the screen.'); if (colour) await this.colour(colour);
     const line = async (...ps: P[]): Promise<void> => { await this.tool(/^line$/i, 'the line'); for (const [i, q] of ps.slice(1).entries()) await this.pull(ps[i]!, q); }, box = async (a: P, b: P): Promise<void> => { await this.tool(/^rectangle$/i, 'the rectangle'); await this.pull(a, b); }, round = async (a: P, b: P): Promise<void> => { await this.tool(/^(oval|ellipse)$/i, 'the oval'); await this.pull(a, b); }; let inside = p(0, 0);
@@ -142,8 +147,8 @@ export class Worker {
       case 'tree': await box(p(-0.05, 0.12), p(0.05, 0.44)); await round(p(-0.26, -0.42), p(0.26, 0.14)); inside = p(0, -0.15); break;
     } Worker.last = { hwnd, inside }; return `Done. I drew a ${shape}.`;
   }
-  private async pull(a: P, b: P): Promise<void> { await this.b.step({ do: 'drag', from: { x: a[0], y: a[1] }, to: { x: b[0], y: b[1] }, ms: 160 }); }
-  private async fill(colour: string): Promise<string> { const { hwnd, at } = await this.sheet(), l = Worker.last, p: P = l && l.hwnd === hwnd ? l.inside : [Math.round(at[0] + at[2] / 2), Math.round(at[1] + at[3] / 2)]; await this.colour(colour); await this.tool(/^(fill|flood fill|fill with colou?r)$/i, 'the paint pot'); await this.pull(p, [p[0] + 1, p[1]]); return `Done. ${colour}.`; }
+  private async pull(a: P, b: P): Promise<void> { await this.b.draw({ do: 'drag', from: { x: a[0], y: a[1] }, to: { x: b[0], y: b[1] }, ms: 90 }, this.easel); if (this.rest) await this.b.draw({ do: 'press', at: { x: this.rest[0], y: this.rest[1] } }, this.easel).catch(still); }
+  private async fill(colour: string): Promise<string> { const { hwnd, at } = await this.sheet(), l = Worker.last, [x, y]: P = l && l.hwnd === hwnd ? l.inside : [Math.round(at[0] + at[2] / 2), Math.round(at[1] + at[3] / 2)]; await this.colour(colour); await this.tool(/^(fill|flood fill|fill with colou?r)$/i, 'the paint pot'); await this.b.draw({ do: 'drag', from: { x, y }, to: { x: x + 1, y }, ms: 30 }, this.easel); return `Done. ${colour}.`; }
 
   /* ---------- Word ---------- */
   private async mark(part: Part): Promise<void> { if (part === 'here') return; const ks = part === 'all' ? ['ctrl+a'] : part === 'title' ? ['ctrl+home', 'shift+end'] : ['ctrl+end', 'shift+home']; await this.b.calm({ do: 'keys', chord: ks[0]! }); for (const k of ks.slice(1)) await this.b.step({ do: 'keys', chord: k }); }

@@ -104,6 +104,8 @@ export class Stage {
   left(): number { const e = this.events.findLast((e) => e.type === 'voice.turn' && e.do === 'listen'); return e ? e.at + Number(e.ms ?? 0) - Date.now() : 0; }
   /** Waits until Jarvis is silent and has nothing more to say. */
   async quiet(ms = 30_000): Promise<void> { let calm = 0; for (const end = Date.now() + ms; Date.now() < end && calm < 3; await nap(80)) calm = /^(waiting|listening)$/.test(await this.state()) ? calm + 1 : 0; }
+  /** The owner's home folder on disk, thrown away with the stage. */
+  get home(): string { return path.dirname(this.files); }
   /** The real state of the screen, never what Jarvis or its stand-in for the hands believes. */
   async look(deep = false): Promise<Seen> {
     const [p, w, e, v] = await Promise.all([this.truth.pages(), this.screen.windows(), this.note.text().catch(() => undefined), this.sound.level()]), shown = p.filter((x) => x.v === 'visible'), of = (y: (typeof w)[number]): (typeof p)[number] | undefined => { const n = shown.map((x) => away(x.bounds, y, x.t)); return shown[n.indexOf(Math.min(...n))]; }, web = w.find((x) => !x.min && x.pid === this.browser.pid), on = (web && of(web)) ?? shown[0], name = (x: XWin): string => this.progs.find((p) => (p.owns ? p.owns(x) : p.chrome!.pid === x.pid))?.start ?? 'Jarvis';
