@@ -57,6 +57,11 @@ function column(t: Table, name: string): string {
   if (l.length !== 1) throw new Unsure(l.length ? `More than one column is called "${name}". Which one do you mean?` : `I see no column called "${name}" in this table.`); return l[0]![0];
 }
 
+/** Excel's own key for a chart of what is marked, and then a look: a chart that nobody can see is not said to be there. */
+export async function charted(b: Bench): Promise<string> {
+  const all = (l: Look): number => l.controls.filter((c) => /^chart (?:\d+|area|design)$/i.test(c.name.trim())).length, was = all(await b.look()); await b.step({ do: 'keys', chord: 'alt+f1' });
+  if (!(await b.when((l) => all(l) > was, 4000))) throw new Unsure('I pressed the key for a chart, but I see no chart in the table.'); return 'Done. The chart is in the table.';
+}
 let held: { value: string; at: number } | undefined;
 export class Sheets {
   private b: Bench; private goto: (a: string, all?: string) => Promise<void>; constructor(b: Bench, goto: (a: string, all?: string) => Promise<void>) { this.b = b; this.goto = goto; }
@@ -77,12 +82,12 @@ export class Sheets {
     if (before) { await this.goto(`${before}${row}`); await this.write('Total', 'tab'); /* Tab goes on to the cell beside it: no second jump */ } else await this.goto(into);
     await this.write(`=SUM(${c}${t.first}:${c}${t.last})`, 'enter'); let got = NaN; if (!(await this.b.when((l) => { got = num(cell(l, into)?.value ?? ''); return Math.abs(got - want) < 0.005; }, 2000))) throw new Unsure(Number.isNaN(got) ? `Not finished: nothing stands in ${into}.` : `Not finished: ${into} shows ${got}, and I make it ${want}.`); return `Done. The total is ${cell(await this.b.look(), into)?.value?.trim() ?? got}.`;
   }
-  private async graph(of?: string): Promise<string> { const t = await this.see(), c = this.pick(t, of), from = t.cols.find((x) => !figures(t).includes(x)) ?? c; const [a, z] = [from, c].sort((x, y) => nr(x) - nr(y)); await this.goto(`${a}${t.head}`, `${a}${t.head}:${z}${t.last}`); await this.b.step({ do: 'keys', chord: 'alt+f1' }); return 'Done. The chart is in the table.'; }
+  private async graph(of?: string): Promise<string> { const t = await this.see(), c = this.pick(t, of), from = t.cols.find((x) => !figures(t).includes(x)) ?? c; const [a, z] = [from, c].sort((x, y) => nr(x) - nr(y)); await this.goto(`${a}${t.head}`, `${a}${t.head}:${z}${t.last}`); return charted(this.b); }
   private async lift(): Promise<string> { held = undefined; const t = await this.see(), sums = t.foot ? t.cols.filter((c) => !Number.isNaN(num(t.at(c, t.foot!)))) : []; if (sums.length !== 1) throw new Unsure(t.foot ? 'More than one total stands under this table.' : 'I see no total under this table.'); const value = t.at(sums[0]!, t.foot!); held = { value, at: Date.now() }; return 'Done.'; }
   /** The figure goes to the end of the letter. Bold is on only while it is written, so nothing else in the letter changes. */
   private async drop(bold: boolean): Promise<string> {
     const v = held?.value; held = undefined; if (!v || !FIGURE.test(v)) throw new Replan('I have no figure to write.'); await this.b.step({ do: 'keys', chord: 'ctrl+end' });
     const press = async (want: boolean): Promise<void> => { const is = (l: Look): Control | undefined => l.controls.find((c) => /^(button|checkbox)\b/.test(c.role) && /^bold$/i.test(c.name.trim())), on = (l: Look): boolean => /\bon\b/.test(is(l)?.role ?? ''); const l = await this.b.look(), c = is(l); if (!c) throw new Replan('I cannot find the button for bold.'); if (on(l) !== want) await this.b.step({ do: 'press', at: { ref: c.ref } }); };
-    if (bold) await press(true); await this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ if (bold) await press(false); return `Done. ${v} is in the letter.`;
+    if (bold) { await press(true); await this.b.when((l) => l.controls.some((c) => /^document\b/.test(c.role) && !!c.focused), 1500); /* the letter gets the cursor back a moment after the button */ } await this.b.step({ do: 'type', text: ` ${v}`, replace: false }); /* to the cursor: nothing is taken away */ if (bold) await press(false); return `Done. ${v} is in the letter.`;
   }
 }

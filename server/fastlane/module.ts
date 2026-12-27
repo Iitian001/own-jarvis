@@ -41,10 +41,13 @@ class Files {
   private list: { names: string[]; path: string }[] = []; private at = 0; private busy = false; /** something changed while looking */ private stale = false;
   get(): { names: string[]; path: string }[] { if (!this.busy && Date.now() - this.at > 60_000) void this.scan(); return this.list; }
   private folder: (name: string) => string | undefined; private learn: () => Promise<void>; private learned?: Promise<void>; constructor(folder: (name: string) => string | undefined, learn: () => Promise<void>) { this.folder = folder; this.learn = learn; }
-  async scan(): Promise<void> {
-    if (this.busy) { this.stale = true; return; } this.busy = true; this.at = Date.now(); await (this.learned ??= this.learn()); const dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => this.folder(d) ?? []); const out = new Map<string, { names: string[]; path: string }>();
+  /** Waits for a reading that is on its way, or reads again when the last one is older than a second. */
+  async fresh(): Promise<void> { if (this.busy || Date.now() - this.at > 1000) await (this.busy ? this.going : this.scan()); }
+  private going?: Promise<void>; scan(): Promise<void> { if (this.busy) { this.stale = true; return Promise.resolve(); } return (this.going = this.read()); }
+  private async read(): Promise<void> {
+    this.busy = true; this.at = Date.now(); await (this.learned ??= this.learn()); const dirs = ['Desktop', 'Documents', 'Downloads', 'Pictures'].flatMap((d) => this.folder(d) ?? []); const out = new Map<string, { names: string[]; path: string }>();
     for (const d of new Set(dirs)) for (const e of await fs.promises.readdir(d, { withFileTypes: true }).catch(() => [])) { if (e.isDirectory() && !/^[.$]/.test(e.name) && out.size < 3000) { out.set(path.join(d, e.name), { names: [e.name], path: path.join(d, e.name) + path.sep }); continue; } if (!e.isFile() || !DOCS.test(e.name) || out.size > 3000) continue; const n = path.parse(e.name).name.replace(/[_\-.]+/g, ' ').trim(); if (n.length > 2) out.set(path.join(d, e.name), { names: [n, e.name], path: path.join(d, e.name) }); }
-    this.list = [...out.values()]; this.busy = false; if (this.stale) { this.stale = false; await this.scan(); }
+    this.list = [...out.values()]; this.busy = false; if (this.stale) { this.stale = false; await this.read(); }
   }
 }
 /** Words with a capital that can stand between a name and its number without being another person. */
@@ -92,7 +95,7 @@ export default defineModule({
     /** Until when a sentence like "search for ..." belongs to the site that was opened last. Whether that site is still in front is looked at each time. */
     let web: { conversation: string; until: number } | undefined;
     let wins: Ctx['open'] = [], winsAt = 0; const sides = new Sides(), hand = new PageHand();
-    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}) })).filter((x) => x.names.length); };
+    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}), ...(/^(progman|workerw|shell_traywnd)$/i.test(x.class ?? '') ? { shell: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
@@ -167,6 +170,8 @@ export default defineModule({
       }
       if (!queue && Date.now() - winsAt > 400) await windows(); o.signal.throwIfAborted();
       const side = await sides.prepare(o.text, context(), c!); if (side) { drop(); queue = here = undefined; } // one screen, split: sides.ts
+      // A file that another program saved a moment ago is not in the list yet: when "open …" finds nothing, the folders are read again before anybody says so.
+      if (!queue && !side && !here && /^(?:open|show) |\b(?:kholo|khol do|dikhao)$/.test(o.text.trim().toLowerCase().replace(/^(?:hey )?jarvis,? |[.!?]+$/g, '')) && ((h) => !h || (h.kind === 'do' && h.acts.some((a) => a.do === 'work' && a.what === 'inside')))(instant(o.text, context()))) await files.fresh();
       const usual: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context());
       // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
       const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
