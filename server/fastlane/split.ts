@@ -12,11 +12,11 @@ import { followUp, nthThen, webTasks, type WebTask } from './web-tasks.ts';
 
 export type Place = Extract<WindowDo, 'left' | 'right' | 'top' | 'bottom' | 'topleft' | 'topright' | 'bottomleft' | 'bottomright'>;
 export type Part = { place: Place; words: string };
-export type Split =
+export type Split = { /** "in incognito": every page of the sentence opens in a private window */ veil?: boolean } & (
   | /** two to four tasks, each on its side. sure: the sentence itself says that the screen is split, so words nobody knows are looked up */ { do: 'start'; parts: Part[]; sure: boolean }
   | /** something on one side. sure: the side stands first, or is called "the left one", so it is meant even when nothing is there */ { do: 'on'; place: Place; words: string; sure: boolean }
   | { do: 'add'; place?: Place; words: string }
-  | { do: 'swap' } | { do: 'back' } | { do: 'big' | 'full' | 'small' | 'close'; place: Place };
+  | { do: 'swap' } | { do: 'back' } | { do: 'big' | 'full' | 'small' | 'close'; place: Place });
 
 const NAMES: Record<Place, string> = { left: 'left', right: 'right', top: 'top', bottom: 'bottom', topleft: 'top left', topright: 'top right', bottomleft: 'bottom left', bottomright: 'bottom right' };
 export const placeName = (p: Place): string => NAMES[p];
@@ -80,8 +80,10 @@ function list(raw: string, knows: (words: string) => boolean): string[] | undefi
 }
 
 const S = `(?:the |my )?${UP}${LR}`, HI = '(?:karo|kar do|kardo|karna|kar dena)', BIG = '(?:big|bigger|larger|wider)', FULL = '(?:full(?: ?screen)?|the whole screen|full size|maximi[sz]ed|as big as possible)', LITTLE = '(?:small|smaller|narrower)';
+const VEIL = /\s*\b(?:(?:in|on|with) (?:an? |the )?(?:(?:in ?cognito|ingonito|in ?private)(?: (?:mode|window|tab)s?)?|private (?:mode|window|tab)s?)|(?:in ?cognito|ingonito)(?: (?:mode|window))? (?:me|mein|main|pe|par))\b/i;
 /** What the sentence asks of the sides. `x`: what is on this laptop, for lists without sides. */
 export function split(raw: string, x: Ctx): Split | undefined {
+  if (VEIL.test(raw)) { const s = split(raw.replace(VEIL, ' ').replace(/\s+/g, ' ').trim(), x); return s && ((s.do === 'start' && s.parts.some((p) => task(p.words, x)?.kind === 'web')) || ((s.do === 'on' || s.do === 'add') && task(s.words, x)?.kind === 'web')) ? { ...s, veil: true } : undefined; }
   raw = raw.replace(NAME, '').replace(POLITE, '').replace(/\b(left|right)-(?=(?:type|write|search|open|play|pause|scroll|close)\b)/gi, '$1 ') /* heard as one word */.trim(); const t = command(raw); if (!t || t.length > 400 || NOT.test(t)) return undefined;
   let m!: RegExpExecArray; const R = (re: string): boolean => { const k = new RegExp(`^(?:${re})$`).exec(t); if (k) m = k; return !!k; }, P = (): Place => { const g = m.slice(1), i = g.findIndex((v) => v && IS_LR.test(v)); return at(i ? g[i - 1] : undefined, g[i]!); };
 

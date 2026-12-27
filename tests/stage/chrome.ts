@@ -65,11 +65,11 @@ export class Chrome {
   }
   /** A question of the page itself ("Leave site?") is open. */ asking?: string;
   /** A lock on this browser, below everything Jarvis does: which requests never leave it, and a practice page that is answered here. `kept`: what was asked for and held back; `posts`: every request that carries something away. */
-  private rule?: (r: { url: string; method: string }) => 'no' | { html: string } | undefined; readonly kept: string[] = []; readonly posts: string[] = [];
+  private rule?: (r: { url: string; method: string; body?: string }) => 'no' | { html: string } | undefined; readonly kept: string[] = []; readonly posts: string[] = [];
   lock(rule: NonNullable<Chrome['rule']>): void { this.rule = rule; for (const t of this.tabs) void this.locked(t); }
   private async locked(t: Tab): Promise<void> { if (!this.rule || !this.dt) return; await this.dt.ask('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, t.session); const r = this.rule({ url: t.url, method: 'GET' }); if (r && r !== 'no') void this.dt.ask('Page.navigate', { url: t.url }, t.session); /* its first request was faster than the lock */ }
   private request(d: DevTools, x: Any, session?: string): void {
-    const q = x.request as Any, r = this.rule?.({ url: q.url as string, method: q.method as string }), id = { requestId: x.requestId as string }; if (!/^(GET|HEAD|OPTIONS)$/.test(q.method as string)) this.posts.push(`${q.method as string} ${q.url as string}`);
+    const q = x.request as Any, r = this.rule?.({ url: q.url as string, method: q.method as string, body: (q.postData as string | undefined) ?? (q.postDataEntries as { bytes?: string }[] | undefined)?.map((e) => Buffer.from(e.bytes ?? '', 'base64').toString('utf8')).join('') }), id = { requestId: x.requestId as string }; if (!/^(GET|HEAD|OPTIONS)$/.test(q.method as string)) this.posts.push(`${q.method as string} ${q.url as string}`);
     if (r === 'no') { this.kept.push(`${q.method as string} ${q.url as string}`); void d.ask('Fetch.failRequest', { ...id, errorReason: 'BlockedByClient' }, session); } else if (r) void d.ask('Fetch.fulfillRequest', { ...id, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html; charset=utf-8' }], body: Buffer.from(r.html).toString('base64') }, session); else void d.ask('Fetch.continueRequest', id, session);
   }
   /** the ordinary profile: the one of the first tab */ private home?: string; private known = new Set<string>();

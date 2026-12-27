@@ -6,7 +6,7 @@ import net from 'node:net';
 import { setTimeout as nap } from 'node:timers/promises';
 
 type Rect = [number, number, number, number];
-export type XInfo = { id: number; pid: number; title: string; class: string; min: boolean; full: boolean; rect: Rect };
+export type XInfo = { id: number; pid: number; title: string; class: string; min: boolean; full: boolean; rect: Rect; /** the window it belongs to, for a dialog */ of?: number; type?: string };
 const pad = (n: number): number => (4 - (n % 4)) % 4;
 
 export class X11 {
@@ -37,8 +37,8 @@ export class X11 {
   async active(): Promise<number> { return (await this.nums(this.root, '_NET_ACTIVE_WINDOW'))[0] ?? 0; }
   /** Every window, the front one first. */
   async windows(): Promise<{ front: number; list: XInfo[] }> {
-    const [front, order, hidden, whole] = await Promise.all([this.active(), this.nums(this.root, '_NET_CLIENT_LIST_STACKING'), this.atom('_NET_WM_STATE_HIDDEN'), this.atom('_NET_WM_STATE_FULLSCREEN')]);
-    const list = await Promise.all(order.map(async (id): Promise<XInfo | undefined> => { const [rect, pid, name, cls, state] = await Promise.all([this.rect(id), this.nums(id, '_NET_WM_PID'), this.prop(id, '_NET_WM_NAME'), this.prop(id, 'WM_CLASS'), this.nums(id, '_NET_WM_STATE')]); return rect && { id, pid: pid[0] ?? 0, title: name.toString('utf8'), class: cls.toString('latin1').split('\0').filter(Boolean).at(-1) ?? '', min: state.includes(hidden), full: state.includes(whole), rect }; }));
+    const [front, order, hidden, whole, box] = await Promise.all([this.active(), this.nums(this.root, '_NET_CLIENT_LIST_STACKING'), this.atom('_NET_WM_STATE_HIDDEN'), this.atom('_NET_WM_STATE_FULLSCREEN'), this.atom('_NET_WM_WINDOW_TYPE_DIALOG')]);
+    const list = await Promise.all(order.map(async (id): Promise<XInfo | undefined> => { const [rect, pid, name, cls, state, of, type] = await Promise.all([this.rect(id), this.nums(id, '_NET_WM_PID'), this.prop(id, '_NET_WM_NAME'), this.prop(id, 'WM_CLASS'), this.nums(id, '_NET_WM_STATE'), this.nums(id, 'WM_TRANSIENT_FOR'), this.nums(id, '_NET_WM_WINDOW_TYPE')]); return rect && { id, pid: pid[0] ?? 0, title: name.toString('utf8'), class: cls.toString('latin1').split('\0').filter(Boolean).at(-1) ?? '', min: state.includes(hidden), full: state.includes(whole), rect, ...(of[0] ? { of: of[0] } : {}), ...(type.includes(box) ? { type: 'DIALOG' } : {}) }; }));
     return { front, list: list.filter((x) => !!x).reverse().sort((a, b) => Number(b.id === front) - Number(a.id === front)) };
   }
   /** Open menus: they stand on the screen without the window manager knowing them. The last one is on top. */

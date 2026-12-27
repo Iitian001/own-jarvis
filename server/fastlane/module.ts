@@ -4,6 +4,7 @@ import * as z from 'zod';
 import { defineTool, errorText, type FastResult, type GateAction, type Labels, type Look, type RunHandle, type Said } from '../../shared/index.ts';
 import { GateRefused } from '../core/gate.ts';
 import { defineModule, type ModuleContext } from '../core/module.ts';
+import { button, early, took } from '../pick/early.ts';
 import { ASKS_BUTTON, Picker } from '../pick/picker.ts';
 import { controlOf } from '../screen/control.ts';
 import { isOwnPage } from '../screen/desktop.ts';
@@ -69,7 +70,7 @@ export default defineModule({
   migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }, { id: 'fastlane-names-1', sql: 'create table own_names(key text primary key, name text not null, url text, target text, check((url is null) <> (target is null))) without rowid;' }],
   register(ctx) {
     ctx.onStop(closeLaptop); // asking Windows where the folders are starts its helper
-    const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()); let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
+    const macros = new Macros(ctx.db), places = new Places(ctx), folder = (name: string): string | undefined => { try { const p = places.expand(name); return fs.existsSync(p) ? p + path.sep : undefined; } catch { return undefined; } }, files = new Files(folder, () => places.learn()), dir = (name: string): string | undefined => { const own = /^(desktop|documents|downloads|pictures|music|videos)$/i.test(name) ? folder(name) : undefined, l = files.get().filter((f) => /[\\/]$/.test(f.path) && f.names[0]!.toLowerCase() === name.toLowerCase()); return own ?? (l.length === 1 ? l[0]!.path : undefined); }; let spec: Spec | undefined, timer: NodeJS.Timeout | undefined, heard = '';
     const control = () => controlOf(ctx.services), ready = () => { const c = control(); return c?.able ? c : undefined; };
     /** The owner's choice per service: its program or its web version. Nothing saved means automatic. */
     const chosen = new Map((ctx.db.prepare('select id, how from web_choice').all() as { id: string; how: Choice }[]).map((r) => [r.id, r.how])), prefer = (id: string): Choice | undefined => chosen.get(id);
@@ -103,8 +104,8 @@ export default defineModule({
     /** Which command or button is meant, when no rule knows. The page in front is looked at only when a button was asked for. */
     const picker = new Picker(() => ctx.settings.get().pick, (l) => ctx.log.info(l)), pick = async (text: string, key: string, signal: AbortSignal): Promise<{ hit: Extract<Hit, { kind: 'do' }>; saw?: Look } | undefined> => {
       const as = (acts: Act[], say: string) => ({ kind: 'do' as const, lane: 'instant' as const, acts, tag: 'pick', say }); if (!ASKS_BUTTON.test(key)) { const p = await picker.command(text, context(), signal); return p && { hit: as(p.acts, p.say) }; }
-      const l = await control()!.look('desktop', { signal }).catch(() => undefined), b = l && (await picker.button(text, l, signal)); return b && { hit: as([{ do: 'press', at: { ref: b.hit.ref }, is: { name: b.hit.name } }], `I took this as the button "${b.hit.name.slice(0, 80)}".`), saw: l };
-    };
+      if (!picker.buttons) return undefined; const l = await eyes(signal), b = l && (await picker.button(text, l, signal)); return b && { hit: as([button(b.hit)], took(b.hit)), saw: l };
+    }, eyes = (signal: AbortSignal): Promise<Look | undefined> => control()!.look('desktop', { signal }).catch(() => undefined), nearly = (text: string, signal: AbortSignal) => early(eyes, async (l, s) => (await picker.button(text, l, s))?.hit, signal);
 
     /** With a mail account connected, the mail tools write and send, not the web page of Gmail. */
     const mails = (key: string) => /^(?:(?:send|write|draft|compose) (?:an? |the )?)?(?:e-?mail|mail) (?!kholo|khol|band)\S/.test(key) && !!ctx.services.tryGet('mail')?.accounts().length;
@@ -163,7 +164,7 @@ export default defineModule({
       const work = async (signal: AbortSignal): Promise<void> => {
         /** An address that was heard, not typed: said back before it is opened. */
         const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
-        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = (quiet = false) => new Job({ control: c!, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
         if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {
@@ -177,7 +178,7 @@ export default defineModule({
         }
         const job = makeJob();
         const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
-        if (hit?.kind === 'do') { try { if (picked?.saw) c!.labels(run, picked.saw); const missed = picked ? await job.modelActions(hit.acts) : await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage || !!picked?.saw; if (picked && job.saidBack) say = `${hit.say} ${job.saidBack}`; if (missed) throw new Refused('now', `${missed} The rest is done.`); } catch (e) { const near = e instanceof Replan && hit.tag === 'click' && picker.on ? await pick(o.text, key, signal) : undefined; if (near) { c!.labels(run, near.saw!); await job.modelActions(near.hit.acts); say = near.hit.say; saw = true; return; } if (!(e instanceof Replan) || !brain || !['click', 'type', 'page', 'sum', 'save', 'paste', 'folder', 'play', 'pick'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again after "${hit.tag}"`); /* not why: that sentence can hold words from the screen */ await plan(); } return; }
+        if (hit?.kind === 'do') { const soon = hit.tag === 'click' && picker.buttons ? nearly(o.text, signal) : undefined; try { if (picked?.saw) c!.labels(run, picked.saw); const missed = picked ? await job.modelActions(hit.acts) : await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage || !!picked?.saw; if (picked && job.saidBack) say = `${hit.say} ${job.saidBack}`; if (missed) throw new Refused('now', `${missed} The rest is done.`); } catch (e) { const near = e instanceof Replan ? await soon?.take() : undefined; if (near) { c!.labels(run, near.look); await job.modelActions([button(near.control)]); say = took(near.control); saw = true; return; } if (!(e instanceof Replan) || !brain || !['click', 'type', 'page', 'work', 'sum', 'save', 'paste', 'folder', 'play', 'pick'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again after "${hit.tag}"`); /* not why: that sentence can hold words from the screen */ await plan(); } finally { soon?.stop(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
       };
@@ -204,7 +205,7 @@ export default defineModule({
       c!.time(side ? 'split' : queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
-    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, prefer, choose, own }, { run, text, signal }) });
+    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
     ctx.services.provide('fastlane', {
       tryHandle: handle,
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */

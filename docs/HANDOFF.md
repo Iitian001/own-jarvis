@@ -74,6 +74,12 @@ Holes found by attacking the prototypes. They were closed on 24 Dec in `server/s
 - Office automation (`com`) uses the same one-use approvals.
 Speed facts for honest wording: real-Windows helper numbers are in the "Windows app" runs; do not claim "faster than Skydive" until it is raced.
 
+## Split screen, private window, picker (27 Dec 2026)
+- `split.ts` knows the words, `sides.ts` runs and remembers the sides by window number and real rectangle. Routines give way through `splits()`. A new browser window is the browser started once more from the Start menu.
+- A private window: `ScreenControl.mask` opens it, `hidden` knows it (number of the window, title, or Chrome's "Incognito" button). Every `open` with an address while it is in front goes into its address field, never through the shell, which would use the ordinary window.
+- Picker: `server/pick/`, setting `pick.way`, ports 9931 and 9932, `npm run pick:compare`, stage `--pick=`, the limits of being sure in `SURE` (`server/pick/picker.ts`).
+- Stage: `npx tsx tests/stage/chain.ts <name> --clean` films only the desktop. Judge a run by `log.json`: the page itself is asked, not what Jarvis says.
+
 ## Weak computers
 The start lines follow the clock, the picture gets simpler by itself when frames are slow, and nothing is drawn while the page is hidden or Jarvis uses the screen. Tested on Linux without a graphics chip. GitHub's Windows machines have none either and need minutes for the moving picture, so those browser tests run there only by hand ("Run workflow").
 

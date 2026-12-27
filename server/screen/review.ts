@@ -4,7 +4,7 @@ import { appNames } from '../fastlane/grammar.ts';
 import { harmlessProgram, programId } from './programs.ts';
 import { BROWSERS, OWN_APP, type By, type Easel, type Program, type Step } from './types.ts';
 
-export type Policy = { ownerText: string; by: By; ownPort: number; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel; /** our own last key marked text in this window (Ctrl+A, Shift+End), so the next letter or Delete takes it away */ marked?: boolean; /** An editor (Notepad, WordPad) is in front. whose: the document is Jarvis's own (begun in this conversation, and nothing in it changed since its last step there), empty, or the owner's (everything else, also what cannot be read). here: this step goes into that document. fresh: empty and, by the window's title, new. tabs: it is the Notepad whose window shows tabs of its own (Windows 11) */ paper?: { whose: 'mine' | 'empty' | 'other'; here: boolean; fresh?: boolean; tabs?: boolean } };
+export type Policy = { ownerText: string; by: By; ownPort: number; /** the key goes to a private browser window */ veiled?: boolean; /** how many letters of the owner's own words may still go out without a second look */ ownLeft?: number; /** the name of a file or folder in a folder window was just opened for writing by our own step */ naming?: boolean; /** our own painter is at work */ easel?: Easel; /** our own last key marked text in this window (Ctrl+A, Shift+End), so the next letter or Delete takes it away */ marked?: boolean; /** An editor (Notepad, WordPad) is in front. whose: the document is Jarvis's own (begun in this conversation, and nothing in it changed since its last step there), empty, or the owner's (everything else, also what cannot be read). here: this step goes into that document. fresh: empty and, by the window's title, new. tabs: it is the Notepad whose window shows tabs of its own (Windows 11) */ paper?: { whose: 'mine' | 'empty' | 'other'; here: boolean; fresh?: boolean; tabs?: boolean } };
 /** Programs Jarvis never operates: password stores, permission prompts, security tools, other computers, shells. */
 export const BLOCKED = /^(windowsterminal|wt|conhost|openconsole|cmd|powershell|pwsh|bash|wsl|mintty|putty|kitty|alacritty|wezterm(-gui)?|ghostty|hyper|tabby|warp|powershell_ise|conemu\w*|cmder|mobaxterm\w*|securecrt|xshell|termius|git-(bash|cmd)|mstsc|msrdc|anydesk|teamviewer|1password|bitwarden|keepass(xc)?|lastpass|dashlane|nordpass|protonpass|credentialuibroker|consent|securityhealth\w*|sechealthui|regedit|mmc|taskmgr|gpedit|secpol|diskpart|lockapp|logonui)(\.exe)?$/i;
 /** Off limits, also when Windows shows the program inside its frame for Store apps. */
@@ -154,7 +154,7 @@ export function pressing(f: Seen): Verdict {
 }
 
 /** What our painter may touch in the real Paint: tools, colours, the size of the picture, and its own two files. The rest of Paint asks as always. */
-const PAINT_BUTTON = /^(rectangle|oval|polygon|text|color picker|(shape )?(outline|fill)|no outline|solid (fill|color)|color ?[12]\b.*|font family|font size|richedit control|bold|transparent|pixels|using .+ on canvas|open)$/i, PAINT_KEY = /^(ctrl\+[aeosz]|f12|esc|ctrl\+page(up|down))$/;
+const PAINT_BUTTON = /^(line|rectangle|oval|polygon|text|color picker|(shape )?(outline|fill)|no outline|solid (fill|color)|color ?[12]\b.*|font family|font size|richedit control|bold|transparent|pixels|using .+ on canvas|open)$/i, PAINT_KEY = /^(ctrl\+[aeosz]|f12|esc|ctrl\+page(up|down))$/;
 const realPaint = (g?: Program): boolean => { const pkg = g?.pkg?.toLowerCase(), path = g?.path?.toLowerCase().replaceAll('/', '\\') ?? ''; return pkg ? pkg === 'microsoft.paint_8wekyb3d8bbwe' : /^[a-z]:\\windows\\system32\\mspaint\.exe$/.test(path); };
 function painting(a: Step, f: Seen & { ticket?: { windowId?: string } }, e: Easel): boolean {
   if (f.secret || f.lane !== 'desktop' || !realPaint(f.program)) return false; if (a.do === 'press' && f.role === 'menuitem' && /^(no outline|solid (fill|color))$/i.test(norm(f.name))) return true; // the older Paint shows this list in a window of its own
@@ -205,7 +205,9 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     // Notepad and WordPad: a document Jarvis did not begin is the owner's. Their own words still go to the cursor. Nothing of theirs is replaced, and nobody else writes there, without a yes. The question never repeats what stands there.
     if (p.paper?.here && p.paper.whose === 'other') { if (a.into ? a.replace !== false : p.marked) return ask('unclear', 'this would replace text in a document of yours that I did not write'); if (p.by !== 'owner') return ask('unclear', 'this writes into a document of yours that I did not begin'); }
     // Word and Excel: replacing what is already in the document or a cell asks, tied to that exact overwrite.
-    if (desk && OFFICE.test(app) && !goes(f)) {
+    const size = desk && OFFICE.test(app) && p.by === 'owner' && f.automationId === 'FontSize' && /^\d{1,2}(\.\d)?$/.test(a.text); // like Bold: how the letters look, on the owner's word. No text is lost
+    const label = desk && f.class === '#32770' && /^save as$/i.test(f.title) && /^file name:?$/i.test(f.name) && wants(SAVE, p.ownerText); // only the name in the window for saving: nothing is lost by another one, and "Save" is judged by itself
+    if (desk && OFFICE.test(app) && !goes(f) && !size && !label) {
       const now = (f.value ?? '').trim(), over = a.into ? a.replace !== false : p.marked || (a.replace !== false && !f.deep); // words that go to the cursor take nothing away, unless text is marked
       if (over && now && (now !== a.text.trim() || (p.marked && !a.into))) return ask('unclear', `this would overwrite "${one(now, 80)}"`);
       if (over && f.unread) return ask('unclear', 'I cannot read what stands there now, and this would overwrite it');
@@ -244,7 +246,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   }
   if (calm?.keys?.test(k) && (k === 'enter' || k === 'space' || k === 'delete' ? f.role === 'none' : true)) return GO;
   if (KEYS.test(k) || playerKey(k, f, p) || (k === 'ctrl+n' && desk && p.paper?.tabs)) return GO; // in the Notepad with tabs Ctrl+N is "New tab", as Ctrl+T in a browser. In an older Notepad it throws the open document away: asked there
-  if ((k === 'ctrl+shift+n' || k === 'ctrl+shift+p') && p.by === 'owner' && desk && BROWSERS.test(app) && wants(MASKED, p.ownerText)) return GO; // the owner's own "open incognito", in a browser: a new, empty window
+  if ((k === 'ctrl+shift+n' || k === 'ctrl+shift+p') && p.by === 'owner' && desk && BROWSERS.test(app) && (p.veiled || wants(MASKED, p.ownerText))) return GO; // the owner's own "open incognito", in a browser: a new, empty window. Or one more of them from a private window, for the page the owner asked for there
   if (k === 'ctrl+shift+t' && p.by === 'owner' && desk && BROWSERS.test(app) && wants(REOPEN, p.ownerText)) return GO; // the owner's own "reopen the closed tab", in a browser: it loads a page the owner had open, as Alt+Left does
   if (desk && !f.url && !BROWSERS.test(app)) { // the owner said "save", "copy" or "paste", and this is what those words mean
     const own = p.by === 'owner'; if ((k === 'ctrl+s' && (own || LOCAL.test(app)) && wants(SAVE, p.ownerText)) || (/^(ctrl\+shift\+s|f12)$/.test(k) && LOCAL.test(app) && wants(SAVE, p.ownerText))) return GO;
@@ -257,6 +259,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   if (k === 'enter' || k === 'space') {
     if (desk && (LAUNCH.test(app) || (/^explorer$/i.test(app) && (/^run$/i.test(f.title) || /address/i.test(f.name))))) return ask('shell', 'Enter here starts whatever is typed');
     if (desk && OFFICE.test(app) && k === 'enter' && (OFFICE_ENTER.test(f.automationId ?? '') || /^(name box|formula bar|font size|schriftgrad)$/i.test(f.name))) return GO;
+    if (desk && k === 'enter' && p.by === 'owner' && /^winword$/i.test(app) && f.role === 'document' && f.editable && !goes(f) && !p.marked) return GO; // the text of a letter: a new line, and nothing leaves. Over text that was just marked it would take that away
     if (k === 'space' && f.editable) return GO; if (!f.editable) return pressing(f.role === 'none' ? { ...f, opaque: true } : f); if (f.search) return GO;
     return ask('send', `Enter in "${f.name || 'this field'}" may send it`);
   }
