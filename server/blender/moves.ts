@@ -1,4 +1,4 @@
-import { SURFACE, told as lineTold, type Line } from './lines.ts';
+import { skin, SURFACE, told as lineTold, type Line } from './lines.ts';
 
 export type Bit = Extract<Line, { t: 'add' }>;
 /** The shapes a hand can add, by the names in Blender's menu. */ export const CALLED: Record<string, string> = { cube: 'Cube', ball: 'UV Sphere', cylinder: 'Cylinder', cone: 'Cone', ring: 'Torus', monkey: 'Monkey', plane: 'Plane', rock: 'Ico Sphere' };
@@ -43,7 +43,7 @@ export function script(m: Move): { keys: string[][]; click?: number } {
     case 'feel': { const n = SURFACE[m.surface]?.[0] ? 4 : 2; return { keys: Array.from({ length: n }, () => [['ctrl+v'], ...READ]).flat(), click: 3 }; }
     case 'line': return { keys: [['shift+f4'], ...search(['Console', 'Clear Line']), ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k]), ...(m.line.t === 'picture' ? [['f12'], ['home'], ...search(['Render', 'Render Image'])] : []), ...(m.hand ?? []).flatMap((h) => { const k = script(h).keys; return m.first ? [...k, ...k] : k; /* by hand each step may be tried twice */ })], ...((m.hand ?? []).some((h) => script(h).click) ? { click: 2 * (m.hand ?? []).reduce((n, h) => n + (script(h).click ?? 0), 0) } : {}) };
     case 'panel': return { keys: [['n']] };
-    case 'part': { const add = ['Mesh', CALLED[m.bit.shape] ?? ''], [metal] = SURFACE[m.bit.surface] ?? [0], more = m.bit.surface === 'plain' ? 0 : metal ? 2 : 1;
+    case 'part': { const add = ['Mesh', CALLED[m.bit.shape] ?? ''], [metal, rough] = skin(m.bit.surface), more = metal ? 2 : rough === 0.5 ? 0 : 1;
       return { keys: [...(m.copy ? [['shift+d'], ['enter']] : [['shift+a'], ['m'], ['ctrl+a', ...spell(typed(add))], ['down'], ['enter']]), ['n'], numbers(m.bit, m.copy), ...READ, ...READ, ...READ, ...READ, ...(m.copy ? [] : [['ctrl+v'], ...Array.from({ length: more }, () => [['ctrl+v'], ...READ]).flat()])], click: 9 }; }
     case 'start': return { keys: [] }; case 'resave': return { keys: [['ctrl+s']] };
     case 'render': return { keys: [...search(['Render', 'Render Image']), ['home']] };

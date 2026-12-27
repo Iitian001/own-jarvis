@@ -5,8 +5,10 @@
 import type { Ctx, Hit } from '../fastlane/grammar.ts';
 import { asSaid } from '../fastlane/text.ts';
 import type { Order } from './seat.ts';
+import { build, byHand, COLOURS, grow, less, small, steps } from './building.ts';
 import { HEX, SHAPE, type Line } from './lines.ts';
-import { CALLED, spell, type Move } from './moves.ts';
+import { PLANS } from './plans.ts';
+import { spell, type Move } from './moves.ts';
 
 export type BlendAct = { do: 'blend'; order: Order };
 
@@ -51,7 +53,6 @@ const quick = {
 /** One direction: the axis and the number. Two or three: Tab goes from one to the next. */
 function axis(v: Partial<Record<'x' | 'y' | 'z', number>>): string[] { const on = (['x', 'y', 'z'] as const).filter((a) => v[a]); return on.length === 1 ? [on[0]!, ...spell(show(v[on[0]!]!)), 'enter'] : [...spell(show(v.x ?? 0)), 'tab', ...spell(show(v.y ?? 0)), 'tab', ...spell(show(v.z ?? 0)), 'enter']; }
 const menu = (...path: string[]): Move => ({ do: 'menu', path }), named = (...path: string[]): Move => ({ do: 'menu', path, see: 'name' }), add = (t: Thing): Move => named(...t.path);
-const COLOURS: Move = { do: 'menu', path: ['Shading', 'Material Preview'], slow: 60_000 };
 /** One line in Blender's console; `hand`: the same with keys, for when the clipboard cannot be used. */
 const line = (l: Line, ...hand: Move[]): Move => ({ do: 'line', line: l, ...(hand.length ? { hand } : {}) }), COLOURED = line({ t: 'show', as: 'colours' }, COLOURS);
 export const paint = (c: string): Move => line({ t: 'colour', colour: c }, { do: 'paint', hex: HEX[c]! });
@@ -66,18 +67,9 @@ const tree = (x: number, y: number, s = 1): Bit[] => [piece('cylinder', 'brown',
 export const BUILDS: Record<string, { say: string; bits: Bit[] }> = {
   snowman: { say: 'a snowman', bits: [piece('ball', 'white', [0, 0, 1.1], 1.2), piece('ball', 'white', [0, 0, 2.7], 0.85), piece('ball', 'white', [0, 0, 3.9], 0.6), piece('cone', 'orange', [0, -0.8, 3.9], [0.12, 0.12, 0.35], { turn: [90, 0, 0] }), piece('ball', 'black', [-0.2, -0.54, 4.08], 0.07), piece('ball', 'black', [0.2, -0.54, 4.08], 0.07), piece('cylinder', 'black', [0, 0, 4.42], [0.7, 0.7, 0.05]), piece('cylinder', 'black', [0, 0, 4.8], [0.42, 0.42, 0.38]), piece('ring', 'red', [0, 0, 3.4], [0.5, 0.5, 0.5])] },
   table: { say: 'a table with a ball on it', bits: [piece('cube', 'brown', [0, 0, 2], [2, 1.2, 0.1]), ...([[-1.7, -0.9], [1.7, -0.9], [-1.7, 0.9], [1.7, 0.9]] as const).map(([x, y]) => piece('cube', 'brown', [x, y, 1], [0.1, 0.1, 1])), piece('ball', 'red', [0, 0, 2.6], 0.5, { surface: 'shiny' })] },
-  house: { say: 'a small house', bits: [piece('cube', 'yellow', [0, 0, 1], [1.5, 1.2, 1]), piece('roof', 'red', [0, 0, 2.7], [2.2, 1.9, 0.7], { turn: [0, 0, 45] }), piece('cube', 'brown', [0, -1.2, 0.55], [0.3, 0.05, 0.55]), piece('cube', 'light blue', [-0.9, -1.2, 1.2], [0.28, 0.05, 0.28], { surface: 'shiny' }), piece('cube', 'light blue', [0.9, -1.2, 1.2], [0.28, 0.05, 0.28], { surface: 'shiny' }), piece('cube', 'dark red', [0.8, 0.3, 3], [0.18, 0.18, 0.5])] },
   planet: { say: 'a planet with a ring', bits: [piece('ball', 'orange', [5, 5, 1.8], 1.7), piece('ring', 'gold', [5, 5, 1.8], [2.5, 2.5, 0.3], { turn: [24, 14, 0], surface: 'shiny' })] },
   tree: { say: 'a tree', bits: tree(0, 0) },
-  rocket: { say: 'a rocket', bits: [piece('cylinder', 'white', [0, 0, 2.5], [0.6, 0.6, 1.5], { surface: 'shiny', smooth: false }), piece('cone', 'red', [0, 0, 4.7], [0.6, 0.6, 0.7], { surface: 'shiny' }), piece('ball', 'light blue', [0, -0.52, 3.2], 0.24, { surface: 'glass' }), ...[0, 120, 240].map((d) => piece('cube', 'red', [+(0.75 * Math.cos((d * Math.PI) / 180)).toFixed(3), +(0.75 * Math.sin((d * Math.PI) / 180)).toFixed(3), 1.2], [0.3, 0.05, 0.45], { turn: [0, 0, d] })), piece('cone', 'orange', [0, 0, 0.45], [0.4, 0.4, 0.55], { turn: [180, 0, 0], surface: 'glowing' })] },
 };
-/** One part by hand; when that fails twice, the same as a line. What has no field in sight gets the nearest that has. */
-const seen = (b: Bit): Bit => (b.surface === 'glass' ? { ...b, surface: 'shiny' } : b.surface === 'glowing' ? { ...b, surface: 'plain' } : b), alike = (a: Bit | undefined, b: Bit): boolean => !!a && a.shape === b.shape && a.colour === b.colour && a.surface === b.surface;
-const byHand = (bits: Bit[]): Move[] => [...bits.flatMap((x, i): Move[] => { const b = seen(x), copy = alike(bits[i - 1] && seen(bits[i - 1]!), b); return [{ do: 'line', line: b, hand: [{ do: 'part', bit: b, copy }], first: 'hand' }, ...(b.smooth && !copy ? [named('Object', 'Shade Smooth')] : [])]; }), { do: 'panel' }];
-/** A whole thing by hand: with its colours to be seen, one part after the other, and at the end all of it in sight. */
-const grow = (b: (typeof BUILDS)[string]): Move[] => [COLOURS, ...byHand(b.bits), menu('Select', 'All by Type', 'Mesh') /* without the camera and the lights, which stand far away */, { do: 'keys', keys: ['numpoint'], say: 'show all of it (View ▸ Frame Selected)' }, { do: 'keys', keys: ['alt+a'], say: 'choose nothing (Select ▸ None)' }];
-const build = (b: (typeof BUILDS)[string]): Move[] => Array.from({ length: Math.ceil(b.bits.length / 12) }, (_, i, l = Math.ceil(b.bits.length / 12)) => line({ t: 'several', things: b.bits.slice(i * 12, i * 12 + 12), ...(i === l - 1 ? { camera: [0.55, -1, 0.35] as [number, number, number] } : {}) }));
-
 const SIDES: Record<string, string> = { front: 'Front', back: 'Back', behind: 'Back', left: 'Left', 'the left': 'Left', right: 'Right', 'the right': 'Right', side: 'Right', top: 'Top', above: 'Top', bottom: 'Bottom', below: 'Bottom', 'left side': 'Left', 'right side': 'Right', saamne: 'Front', samne: 'Front', peeche: 'Back', upar: 'Top', neeche: 'Bottom' }, SIDE = Object.keys(SIDES).sort((a, b) => b.length - a.length).join('|');
 
 /** Chooses one thing by what it is. A line does it: Blender's list shows only some of its lines, and a name read wrong there would be the wrong thing. */
@@ -94,7 +86,7 @@ function one(t: string, raw: string, fast = false): Part | undefined {
     const say = [big && (k > 1 ? 'big' : 'small'), c && colourName(c), f && FINE[f], floor ? 'floor' : x.say].filter(Boolean).join(' '), art = /^[aeiou]/.test(say) ? 'an' : 'a', what = x.name === 'Text' ? 'text' : `${art} ${say}`;
     const hand = [add(x), ...(floor && !k ? [tool.size(5, 'make it 5 times as big')] : k ? [tool.size(k * (floor ? 5 : 1), `make it ${show(k * (floor ? 5 : 1))} times as big`)] : [])], z = (floor ? 5 : 1) * (k || 1), by = (m: Move): Move[] => (m.do === 'line' ? m.hand ?? [] : [m]);
     // Quickly: one line for all of it. By hand: Shift+A, and the panels only for what is not as Blender makes it.
-    if (Object.hasOwn(SHAPE, x.say)) { const b = piece(x.say, c ? colourName(c) : f ? (FINE[f] === 'metal' ? 'silver' : 'white') : 'clay', [0, 0, 0], z, { ...(f ? { surface: FINE[f]! } : {}), ...(c || f ? {} : { smooth: false }) }), hidden = seen(b) !== b; return p(`add ${what}`, `I added ${what}.`, ...(fast || hidden ? [line(b, ...(f ? [] : c ? [...hand, ...by(paint(colourName(c)))] : hand))] : z === 1 && !c && !f ? [line(b, add(x))] : byHand([b]))); }
+    if (Object.hasOwn(SHAPE, x.say)) { const b = piece(x.say, c ? colourName(c) : f ? (FINE[f] === 'metal' ? 'silver' : 'white') : 'clay', [0, 0, 0], z, { ...(f ? { surface: FINE[f]! } : {}), ...(c || f ? {} : { smooth: false }) }), hidden = less(b); return p(`add ${what}`, `I added ${what}.`, ...(fast || hidden ? [line(b, ...(f ? [] : c ? [...hand, ...by(paint(colourName(c)))] : hand))] : z === 1 && !c && !f ? [line(b, add(x))] : byHand([b]))); }
     return p(`add ${what}`, `I added ${what}.`, ...hand, ...(c ? [paint(colourName(c))] : []), ...(f ? [finish(FINE[f]!)] : []));
   }
   /* choose */
@@ -167,7 +159,10 @@ function one(t: string, raw: string, fast = false): Part | undefined {
   if (R(`(?:delete|remove|erase|clear) (?:${IT}|the (?:selected )?(?:thing|object)s?)|(?:${IT} )?(?:ko )?(?:delete ${DO}|hatao|hata do|mita do)`)) return { ...p('delete what is selected', 'It is gone. Ctrl+Z brings it back.', named('Object', 'Delete')), ask: { kind: 'delete', why: 'This deletes everything that is selected in Blender now.' } };
   if (R(`(?:delete|remove|erase) (?:the |my )?(${THING})|(${THING}) (?:ko )?(?:delete ${DO}|hatao|hata do)`)) { const x = NAMES.get(m[1] ?? m[2]!)!; return { ...p(`delete the ${x.say}`, `The ${x.say} is gone. Ctrl+Z brings it back.`, pick(x, 'last'), named('Object', 'Delete')), ask: { kind: 'delete', why: `This deletes the ${x.say} in Blender. If there are several, the last one in Blender’s list.` } }; }
   /* one whole thing */
-  if (R(`(?:make|build|create|draw|add) (?:me )?(?:a |an |the )?(?:small |little |simple |nice )?(snowman|snow man|table|house|hut|home|tree|rocket|planet)(?: with a (?:ball on (?:it|top)|ring))?`) || R(`(?:ek )?(?:chhota |chota )?(snowman|snow man|table|mez|ghar|ped|per|rocket|planet) (?:banao|bana do)`)) { const b = BUILDS[/^snow/.test(m[1]!) ? 'snowman' : /^(?:table|mez)$/.test(m[1]!) ? 'table' : /^(?:tree|ped|per)$/.test(m[1]!) ? 'tree' : m[1] === 'rocket' || m[1] === 'planet' ? m[1] : 'house']!; return p(`make ${b.say}`, `Here is ${b.say}.`, ...(fast || b.bits.some((x) => !Object.hasOwn(CALLED, x.shape)) ? build(b) : grow(b))); }
+  if (R(`(?:make|build|create|draw|add) (?:me )?(?:a |an |the )?(?:small |little |simple |nice |big |beautiful )?(snowman|snow man|table|house|hut|home|tree|rocket|planet|castle|fort)(?: with a (?:ball on (?:it|top)|ring))?`) || R(`(?:ek )?(?:chhota |chota |bada )?(snowman|snow man|table|mez|ghar|ped|per|rocket|planet|castle|kila|qila) (?:banao|bana do)`)) {
+    const w = m[1]!, k = /^snow/.test(w) ? 'snowman' : /^(?:table|mez)$/.test(w) ? 'table' : /^(?:tree|ped|per)$/.test(w) ? 'tree' : /^(?:castle|fort|kila|qila)$/.test(w) ? 'castle' : w === 'rocket' || w === 'planet' ? w : 'house', plan = PLANS[k]; if (plan) { const s = steps(plan.plan, fast); return p(`make ${plan.say}${s.hand ? ' by hand' : ''}, ${s.parts} parts`, `Here is ${plan.say}.${s.note}`, ...s.moves); }
+    const b = BUILDS[k]!; return p(`make ${b.say}`, `Here is ${b.say}.`, ...(fast || !small(b.bits) ? build(b.bits) : grow(b.bits)));
+  }
   return undefined;
 }
 /** To the first frame, then in steps of ten and of one. Blender's own keys. */

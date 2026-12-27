@@ -6,12 +6,13 @@ import { Digits, written } from './digits.ts';
 import { changed, colour, cut, type Rect } from './eyes.ts';
 import { BUSY, Hand, limit, material, Unseen, type Memory } from './hand.ts';
 import type { Pic } from './jpeg.ts';
-import { HEX, linear, SURFACE, type Line } from './lines.ts';
+import { hexOf, linear, skin, type Line, type Skin } from './lines.ts';
 import { CALLED, numbers, type Bit, type Move } from './moves.ts';
 
 /** What Blender copies out of a field: "2.5", "2.5 m", "24 cm", "120", "120°" (turns can also come as radians: then the picture has to do). */
 export const length = (t: string | undefined, kind = 'size'): number => { const m = /^(-?\d+(?:\.\d*)?(?:e-?\d+)?)\s*(km|m|cm|mm|µm|um|°)?\s*$/.exec(t ?? ''); return m && (m[2] === '°') <= (kind === 'turn') ? +m[1]! * ({ km: 1000, cm: 0.01, mm: 0.001, 'µm': 1e-6, um: 1e-6 }[m[2] ?? ''] ?? 1) : NaN; };
 
+/** As every new material is: nothing to set. */ const plain = (s: Skin): boolean => { const [m, r] = skin(s); return !m && r === 0.5; };
 const LEARNT = new WeakMap<Memory, Digits>();
 export class Builder extends Hand {
   private at?: { place: [number, number]; turn: [number, number]; size: [number, number]; high: number; left: number; step: number }; private opened = false;
@@ -37,7 +38,7 @@ export class Builder extends Hand {
   private async piece(b: Bit, copy: boolean): Promise<void> {
     if (this.stage < 1) { if (copy) await this.twin(); else await this.menu(['Mesh', CALLED[b.shape]!], { key: 'shift+a' }); this.stage = 1; this.bare = !copy; }
     if (this.stage < 2) { if (!plainly(b) || copy) await this.fill(b, copy); this.stage = 2; }
-    if (copy || (b.colour === 'clay' && b.surface === 'plain')) return; if (this.stage < 3) { await this.dye(b.colour === 'clay' ? undefined : HEX[b.colour]!); this.stage = 3; } if (b.surface !== 'plain') await this.finish(b.surface);
+    if (copy || (b.colour === 'clay' && plain(b.surface))) return; if (this.stage < 3) { await this.dye(b.colour === 'clay' ? undefined : hexOf(b.colour)); this.stage = 3; } if (!plain(b.surface)) await this.finish(b.surface);
   }
   /** Shift+D and Enter: the same thing once more, with its colour, in the same place. */
   private async twin(): Promise<void> { await this.aim(this.view); const marks: Pic[] = []; for (const q of this.strips()) marks.push(await this.s.shot(q, true)); await this.s.tap(['shift+d']); if (!(await this.begun(marks, BUSY))) { await this.s.tap(['esc']); throw new Unseen('I pressed Shift+D, but I do not see that the copy began.', true); } await this.s.tap(['enter']); }
@@ -101,7 +102,7 @@ export class Builder extends Hand {
   }
   private made = false; private dyed?: [number, number]; /** a new thing has no material yet. A coloured field that shows now still belongs to the thing before it: Blender has not drawn the page anew */ private bare = false;
   /** Metal and rough: the two numbers right under the colour, in both versions at the same distance. */
-  private async finish(kind: string): Promise<void> { if (this.stage < 3) await this.dye(); const [metal, rough] = SURFACE[kind]!, u = this.scale, f = this.dyed!; if (metal || this.stage === 0) await this.number([f[0], f[1] + Math.round(26 * u)], metal, 'Metallic'); await this.number([f[0], f[1] + Math.round(52 * u)], rough, 'Roughness'); }
+  private async finish(kind: Skin): Promise<void> { if (this.stage < 3) await this.dye(); const [metal, rough] = skin(kind), u = this.scale, f = this.dyed!; if (metal || this.stage === 0) await this.number([f[0], f[1] + Math.round(26 * u)], metal, 'Metallic'); await this.number([f[0], f[1] + Math.round(52 * u)], rough, 'Roughness'); }
   private async number(p: [number, number], v: number, name: string): Promise<void> {
     const r: Rect = [p[0] - 24, p[1] - 6, 48, 12]; for (let n = 0; n < 3; n++) {
       await this.over([p[0] + n * 2, p[1]], 700); if ((n || !this.made) && Math.abs(length(await this.s.copied()) - v) < 0.002) return; const before = await this.s.shot(r); await this.s.dip(String(v));
