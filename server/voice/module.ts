@@ -112,7 +112,7 @@ class Voice implements VoiceService {
       engines: () => this.engines(), brain: (t, sig) => this.ask(t, sig), send: turn, options: () => ({ wakeWord: this.cfg.wakeWord, speakReplies: this.cfg.speakReplies }),
       transcript: (transcript) => { conn.send({ type: 'voice.transcript', transcript }); this.ctx.ws.toAsides({ type: 'voice.transcript', transcript }); }, // the command bar shows the words as well
       speech: (item, pcm) => { conn.send({ type: 'voice.speech', item }); conn.sendBinary(Channel.speech, item.n, new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)); },
-      another: (t) => !!this.ctx.services.tryGet('fastlane')?.goesOn?.(t, this.spokenIn ?? ''), whole: (t) => !!this.ctx.services.tryGet('fastlane')?.whole?.(t), onPartial: (t) => this.ctx.services.tryGet('fastlane')?.preview?.(t), onAddressed: () => this.ctx.services.tryGet('brain')?.warm(),
+      another: (t) => !!this.ctx.services.tryGet('fastlane')?.goesOn?.(t, this.spokenIn ?? ''), whole: (t) => this.ctx.services.tryGet('fastlane')?.whole?.(t), onPartial: (t) => this.ctx.services.tryGet('fastlane')?.preview?.(t), onAddressed: () => this.ctx.services.tryGet('brain')?.warm(),
       onSpoken: (p) => { if (!this.kept()) return; this.ctx.db.prepare('insert into speech_log(id, turn_id, text, heard, ts) values(?,?,?,?,?)').run(randomUUID(), this.turnId ?? null, p.text, p.heard ? 1 : 0, Date.now()); },
     });
     this.session = { conn, s }; turn({ do: 'ready' });

@@ -13,7 +13,7 @@ import { BROWSERS, OWN_APP, OwnerMoved, Refused, Replan, Stopped } from '../scre
 import { closeLaptop } from '../tools/os/os.ts';
 import { Places } from '../tools/places.ts';
 import { Direct } from './direct.ts';
-import { orders, takesBack } from './orders.ts';
+import { corrected, orders, takesBack } from './orders.ts';
 import { PAPER } from './programs.ts';
 import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Act, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
@@ -25,7 +25,7 @@ import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
 import { followUp, nthThen, runWebTasks, shutsTab, webTasks } from './web-tasks.ts';
 import { split, splits } from './split.ts';
 import { pageWords } from './page-words.ts';
-import { command } from './text.ts';
+import { command, unhummed } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
 const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|create|put|copy|paste|likho|calculator|calc|kholo|kholna|khol do|chalu karo|dikhao)\b/, LIST_WAIT = 4000;
@@ -39,6 +39,8 @@ const closed = (a: Act, x: Ctx): boolean => { const only = (names: string[], all
   case 'office': return a.act === 'goto';
   default: return false;
 } };
+/** Orders without words to be written: what a rule knows of them is all of it. */
+const KNOWN = new Set<Act['do']>(['app', 'front', 'focus', 'folder', 'path', 'office', 'work', 'save', 'saveAs', 'keys', 'volume', 'media', 'player', 'scroll', 'window']), FREE_END = /\b(?:type|write|likho|say|saying)\b(?!.*\bsave (?:it|this|that)\b)/i;
 /** Does this order bring another page? Then the next one waits for it. */
 const moves = (s: string): boolean => /^(?:open|go to|search|find|click|press|show|play)\b|\b(?:kholo|khol do|search karo|dabao)$/i.test(s.trim());
 const needless = (acts: Act[]): boolean => acts.every((a) => ['volume', 'media', 'prefer', 'tool', 'brightness', 'name', 'unname', 'tell'].includes(a.do));
@@ -142,7 +144,9 @@ export default defineModule({
       if (!was?.url && !BROWSERS.test(was?.app ?? '')) return; if (/^(?:on|in|at) the /i.test(next)) return; let n = -1, calm = 0, moved = false; const t0 = Date.now();
       while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
     };
+    /** The order that was done last, for "no, I meant 1300". */ let last: { conversation: string; act: Act; until: number } | undefined;
     const handle = async (o: Asked): Promise<FastResult> => {
+      if (!/\b(?:type|write|likho|say|saying|message|mail|note)\b/i.test(o.text)) o = { ...o, text: unhummed(o.text) };
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
@@ -150,6 +154,9 @@ export default defineModule({
       const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
+      if (!o.one && !ctx.safety.state.halted && last?.conversation === o.conversationId && Date.now() < last.until && ready()) {
+        const fix = corrected(o.text, last.act, context()); if (fix) { drop(); await windows(); const undo = fix.undo && /^excel/i.test(wins.find((w) => !w.mine)?.app ?? '') && (await c!.untouched()); return inTurn([...(undo ? ['undo that'] : []), fix.text], o, ms); } // something of the owner came in between: then nothing is taken back, and writing over a full cell asks as always
+      }
       if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       // "Open A, search for B, open the third picture and download it as C": every piece is an order a rule knows.
@@ -235,6 +242,7 @@ export default defineModule({
       }
       if (hit?.kind === 'do' && ['save', 'folder'].includes(hit.tag)) void files.scan(); // so the new name is known at once
       winsAt = 0; // our own step may have changed the windows
+      last = ok && hit?.kind === 'do' && hit.acts.length === 1 ? { conversation: o.conversationId, act: hit.acts[0]!, until: Date.now() + 90_000 } : undefined;
       if (ok && go) { if (go.web) web = { conversation: o.conversationId, until: Date.now() + 90_000 }; run.finish('done'); return handle({ ...o, text: go.words }); } // the side is in front: the rest of the sentence is about that window
       run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return mixed ? apart() : no;
       c!.time(side ? 'split' : queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
@@ -250,7 +258,7 @@ export default defineModule({
         if (h?.kind === 'do' && needless(h.acts)) return 'now'; return h?.kind === 'do' || split(text, x) || webTasks(text)?.length || orders(text, x) || pageWords(text)?.sure ? 'after' : undefined;
       },
       whole(text) {
-        const key = command(text); if (!key || !ready() || takesBack(text) || notPlan(key)) return false; const x = context(), h = instant(text, x); return h?.kind === 'do' && h.acts.length > 0 && h.acts.every((a) => closed(a, x));
+        const key = command(text); if (!key || !ready() || takesBack(text) || notPlan(key)) return undefined; const x = context(), h = instant(text, x); if (h?.kind !== 'do' || !h.acts.length) return !h && orders(text, x) && !FREE_END.test(text) ? 'soon' : undefined; return h.acts.every((a) => closed(a, x)) ? 'now' : h.acts.every((a) => KNOWN.has(a.do) && !(a.do === 'office' && a.act === 'type')) ? 'soon' : undefined;
       },
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
       preview(partial) {

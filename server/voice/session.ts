@@ -16,8 +16,8 @@ export type SessionDeps = {
   onPartial?(text: string): void;
   /** these words are an order of their own, to be done after or beside the one that is at work */
   another?(text: string): boolean;
-  /** a complete order that a rule knows and that harms nothing: no need to wait for a longer silence */
-  whole?(text: string): boolean;
+  /** a complete order that a rule knows. 'now': it only shows something, no need to wait for a longer silence. 'soon': a second of silence is enough, whatever the melody says */
+  whole?(text: string): 'now' | 'soon' | undefined;
   /** Someone is talking to us: warm the connection up. */
   onAddressed?(): void;
   /** What was really said aloud, for an honest history. */
@@ -106,7 +106,7 @@ export class VoiceSession {
   private async soon(from: number, to: number): Promise<void> {
     const l = this.lull; if (!l || l.from !== from || l.to !== to || this.segs.length || this.active?.parts.length || this.d.engines().better) return;
     const r = await l.text.catch(() => undefined); if (!r || this.closed || this.lull !== l || this.open !== from || this.active?.parts.length) return; const { action, cmd } = this.classify(r.text); if (action !== 'command' || unfinished(cmd) || JOINS.test(cmd)) return;
-    if (this.early?.from === from) { if (same(this.early.cmd, cmd)) delete this.early.more; return; } if (!this.d.whole?.(cmd)) return;
+    if (this.early?.from === from) { if (same(this.early.cmd, cmd)) delete this.early.more; return; } if (this.d.whole?.(cmd) !== 'now') return;
     this.early = { from, cmd }; this.d.transcript({ utteranceId: `u${this.uid}`, text: cmd, final: true }); this.d.send({ do: 'heard', action, sttMs: r.ms, text: cmd }); this.order(cmd);
   }
   private order(cmd: string): void {
@@ -121,7 +121,7 @@ export class VoiceSession {
     this.begin(m.from); const l = this.lull, reuse = l && m.lull === l.to && l.from === m.from; this.open = undefined; this.lull = undefined; this.segNo++; this.partialAt = 0;
     const a = this.audio(m.from, m.to); this.text = reuse ? l.text : this.hear([...this.segs, a]); this.segs.push(a);
     this.acoustic ||= m.acoustic; this.over ||= m.over; if (this.active && !e) { this.paused = m.playedMs; this.judged = false; }
-    const seg = this.segNo; this.text.then((r) => { if (!e) this.judgeInterruption(r); if (seg === this.segNo && this.open === undefined) { const c = this.classify(r.text); if (c.action === 'command' && ((this.segs.length === 1 && WHOLE.test(c.cmd)) || (!unfinished(c.cmd) && !JOINS.test(c.cmd) && this.d.whole?.(c.cmd)))) void this.onEndTurn(); } }, () => {});
+    const seg = this.segNo; this.text.then((r) => { if (!e) this.judgeInterruption(r); if (seg === this.segNo && this.open === undefined) { const c = this.classify(r.text); if (c.action !== 'command') return; if (this.segs.length === 1 && WHOLE.test(c.cmd)) return void this.onEndTurn(); const w = unfinished(c.cmd) || JOINS.test(c.cmd) ? undefined : this.d.whole?.(c.cmd); if (w === 'now') void this.onEndTurn(); else if (w) setTimeout(() => { if (seg === this.segNo && this.open === undefined && !this.closed) void this.onEndTurn(); }, Math.max(0, SURE - 420 - r.ms)).unref(); } }, () => {});
   }
   private classify(text: string): { action: HeardAction; cmd: string; yes?: boolean; /** the question that was answered */ id?: string } {
     const o = this.d.options(), w = wake(text, 'jarvis', this.acoustic), cmd = w.hit ? w.command : text, busy = !!this.active, echo = this.d.now() - this.recentAt < 10_000 && isEcho(text, this.recent) && (busy || this.over || this.d.now() - this.recentAt < 1500);
@@ -221,6 +221,8 @@ export class VoiceSession {
     r.sent = true; this.d.send({ do: 'done', id: r.id }); if (!r.parts.length) this.finish(r, 0);
   }
 }
+/** ms of silence after which a complete order is over, also when the melody says that more is coming: the page would hold it for 2.5 s. The longest pauses in the middle of a sentence are shorter (tests/voice/pauses.test.ts). */
+const SURE = 1000;
 /** Ends in a word that joins, English or Hinglish: more is coming, whatever the melody says. */
 const JOINS = /\b(?:and|then|or|but|with|of|the|a|an|to|in|on|at|for|from|by|as|named|called|aur|phir|ya|lekin|ka|ki|ke|ko|me|mein|se|par|pe|wala|wali)[\s,.!…-]*$/i;
 /** The same words, whatever the marks. And what was said after them. */

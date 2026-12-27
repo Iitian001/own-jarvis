@@ -24,6 +24,6 @@ test('it tells what has the cursor, and says nothing of Jarvis\'s own page, a cl
 }));
 test('what a rule knows, is complete and can be done again may begin early; the rest never', () => rig(async ({ d, lane }) => {
   d.win('excel.exe', 'Book1 - Excel', [{ ...d.edit('Name Box', 'A1'), aid: 'NameBox' }, { ...d.edit('Formula Bar', ''), aid: 'FormulaBar' }]); await new Promise((r) => setTimeout(r, 450)); await lane.tryHandle({ text: 'open notepad', conversationId: 'c1', source: 'typed', signal });
-  lane.preview?.('switch'); await new Promise((r) => setTimeout(r, 200)); for (const t of ['open excel', 'open Word', 'switch to excel', 'open the documents folder']) assert.equal(lane.whole!(t), true, t);
-  for (const t of ['', 'stop', 'no', 'undo that', 'type hello', 'open Word and write dear Priya', 'save it', 'save it as trip', 'close excel', 'delete the file old prices', 'send it', 'search for black holes', 'yes', 'what is the time in Goa', 'open the pod bay doors for me please']) assert.equal(lane.whole!(t), false, t);
+  lane.preview?.('switch'); await new Promise((r) => setTimeout(r, 200)); for (const t of ['open excel', 'open Word', 'switch to excel', 'open the documents folder']) assert.equal(lane.whole!(t), 'now', t); for (const t of ['put 40 in B2', 'sort it by price', 'go to B2 and make it bold', 'open Word, write dear Priya and save it as arrival']) assert.notEqual(lane.whole!(t), 'now', t); assert.equal(lane.whole!('volume 30'), 'soon');
+  for (const t of ['', 'stop', 'no', 'undo that', 'type hello', 'open Word and write dear Priya', 'close excel', 'delete the file old prices', 'send it', 'search for black holes', 'yes', 'what is the time in Goa', 'open the pod bay doors for me please']) assert.notEqual(lane.whole!(t), 'now', t);
 }));

@@ -2,6 +2,8 @@
 const FILLER = /^(hey |ok |okay |hi )?(jarvis )?(please |can you |could you |will you |would you |just |kindly |quickly |now |zara |bhai |bro )*/;
 const TAIL = /( please| now| for me| jarvis| na| yaar| zara| bhai| bro)+$/;
 export const clean = (s: string) => s.toLowerCase().normalize("NFKC").replace(/[’']/g, "").replace(/[.,!?;:]+(?=\s|$)/g, "").replace(/\s+/g, " ").trim();
+/** Sounds of thinking at the start and in the middle of an order: "um can you put uh 45 in B2". Never for words that are to be written down. */
+export const unhummed = (s: string): string => s.replace(/(^|\s)(?:u+m+|u+h+|erm+|hmm+)\b[,.]?(?=\s)/gi, '$1').replace(/\s+/g, ' ').trim();
 export const command = (s: string) => clean(clean(s).replace(FILLER, '').replace(TAIL, ''));
 /** The ear sometimes ends a sentence with a quote mark that was never opened. It is not the owner's, so it does not go to anybody. After a number it means inches. */
 const noLoneQuote = (s: string): string => { const m = /^(.*[^\d\s])(["”])([.!?]?)$/s.exec(s); return m && !/["“]/.test(m[1]!) ? m[1]! + m[3]! : s; };

@@ -18,15 +18,15 @@ before(async () => {
 });
 after(() => app.close());
 /** What was begun, in order; the ones that were given up for a longer sentence carry a "-". `soon`: what was begun before the last piece was said. `early`: with the early start, or as it was before. */
-async function speak(pieces: string[], pause: number, early: boolean): Promise<{ did: string[]; soon: string[] }> {
-  let words = '', from = 0, n = 0, last = false; const did: string[] = [], soon: string[] = [], gone = new Set<number>();
+async function speak(pieces: string[], pause: number, early: boolean, over = true): Promise<{ did: string[]; soon: string[] }> {
+  let hold: NodeJS.Timeout | undefined, words = '', from = 0, n = 0, last = false; const did: string[] = [], soon: string[] = [], gone = new Set<number>();
   const s = new VoiceSession({ engines: () => ({ stt: { id: 's', transcribe: async () => words }, tts: { id: 't', speak: async () => ({ samples: new Float32Array(10), rate: 1000 }) }, speak: { voice: 'v', speed: 1 } }), brain: async function* (t, signal) { const i = did.push(t) - 1; if (!last) soon.push(t); signal.addEventListener('abort', () => gone.add(i)); await wait(900); yield 'Done.'; },
-    send: () => {}, transcript: () => {}, speech: () => {}, options: () => ({ wakeWord: true, speakReplies: false }), ...(early ? { whole: (t: string) => !!lane.whole?.(t) } : {}), another: (t) => /^(?:and |then |aur |phir )?(?:open|write|put|type|sort|make|likho)\b/i.test(t) });
+    send: () => {}, transcript: () => {}, speech: () => {}, options: () => ({ wakeWord: true, speakReplies: false }), ...(early ? { whole: (t: string) => lane.whole?.(t) } : {}), another: (t) => /^(?:and |then |aur |phir )?(?:open|write|put|type|sort|make|likho)\b/i.test(t) });
   const page = (m: object): void => void s.message({ type: 'voice.page', ...m } as never), frames = (k: number): void => { for (let i = 0; i < k; i++) s.frame(++n, Buffer.alloc(2053).subarray(5)); };
   /** Silence of so many ms, as the page tells of it. true: it was long enough to end the piece. */
-  const quiet = async (ms: number): Promise<boolean> => { await wait(200); frames(6); const to = n; page({ do: 'lull', from, to }); page({ do: 'over', from, to }); await wait(Math.min(ms, 420) - 200); if (ms < 420) return false; frames(7); page({ do: 'segment', from, to: n, acoustic: false, playedMs: 0, over: false, lull: to }); page({ do: 'endTurn' }); from = 0; await wait(ms - 420); return true; };
-  page({ do: 'listen' }); let ended = true; for (const [i, p] of pieces.entries()) { last = i === pieces.length - 1; words = ended ? p : `${words} ${p}`; if (!from) from = n + 1; frames(20); page({ do: 'hearing', from }); await wait(120); ended = await quiet(i === pieces.length - 1 ? 500 : pause); }
-  await wait(1950); s.close?.(); return { did: did.map((t, i) => (gone.has(i) ? `-${t}` : t)), soon };
+  const quiet = async (ms: number): Promise<boolean> => { await wait(200); frames(6); const to = n; page({ do: 'lull', from, to }); if (over) page({ do: 'over', from, to }); await wait(Math.min(ms, 420) - 200); if (ms < 420) return false; frames(7); page({ do: 'segment', from, to: n, acoustic: false, playedMs: 0, over: false, lull: to }); clearTimeout(hold); if (over) page({ do: 'endTurn' }); else hold = setTimeout(() => page({ do: 'endTurn' }), 2500); from = 0; await wait(ms - 420); return true; };
+  page({ do: 'listen' }); let ended = true; for (const [i, p] of pieces.entries()) { last = i === pieces.length - 1; words = ended ? p : `${words} ${p}`; if (!from) from = n + 1; clearTimeout(hold); frames(20); page({ do: 'hearing', from }); await wait(120); ended = await quiet(i === pieces.length - 1 ? 500 : pause); }
+  await wait(over ? 1950 : 3300); clearTimeout(hold); const l = did.map((t, i) => (gone.has(i) ? `-${t}` : t)); s.close(); return { did: l, soon };
 }
 /** Orders that must not begin before the owner is through, in both languages. */
 const NEVER: string[][] = [['delete', 'the old one'], ['delete the file prices', 'of last year'], ['send it', 'to Ravi'], ['make it bold', 'and red'], ['sort it', 'by price'], ['add up the total', 'of the second column'], ['put 40 in B2', 'and 50 in B3'], ['put 4 in A1', '1'], ['type hello', 'Ravi'], ['save it', 'as trip'], ['close it', 'without saving'], ['undo that', 'and the one before'], ['open', 'the second one'], ['open Paint', '3D'], ['open Word and', 'write dear Priya'], ['open the', 'calculator'], ['open Excel with', 'the trip prices'],
@@ -38,4 +38,7 @@ for (const pause of PAUSES) test(`with ${pause} ms in the middle nothing that wr
 const MAY: [string[], string[]][] = [[['open Word', 'and write dear Priya'], ['-open Word', 'and write dear Priya']], [['open Excel', 'of last year'], ['-open Excel', 'open Excel of last year']], [['excel kholo', 'aur likho 40'], ['-excel kholo', 'aur likho 40']], [['open Excel', 'no, Word'], ['-open Excel', 'open Excel no, Word']]];
 for (const pause of [250, 400]) test(`with ${pause} ms in the middle an order that only shows something begins, and no word after it is lost`, async () => {
   await Promise.all(MAY.map(async ([l, want]) => { const r = await speak(l, pause, true); assert.deepEqual(r.soon.slice(0, 1), [l[0]], l.join(' ... ')); assert.deepEqual(r.did, want, l.join(' ... ')); }));
+});
+for (const pause of PAUSES) test(`when the melody says rightly that more is coming, ${pause} ms are never the end of a sentence`, async () => {
+  await Promise.all(NEVER.filter((l) => l[0] !== 'undo that' /* done at the end of a piece, as before */).map(async (l) => { const r = await speak(l, pause, true, false); assert.deepEqual(r.soon, [], l.join(' ... ')); assert.deepEqual(r.did, [l.join(' ')], l.join(' ... ')); }));
 });

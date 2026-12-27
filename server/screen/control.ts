@@ -102,6 +102,8 @@ export class ScreenControl {
     const why = this.broken ?? this.note ?? 'The watcher for your mouse and keyboard is not running.';
     return { state, ...(this.note || this.broken ? { note: this.note ?? this.broken } : {}), watchingOwner: w, lanes: { desktop: w ? 'works' : why, browser: w ? 'works' : why }, ...(this.task ? { task: this.task.label } : {}) };
   }
+  /** Has the owner used neither mouse nor keyboard since Jarvis did something last? Then what "undo" takes back is Jarvis's own. */
+  async untouched(): Promise<boolean> { const s = await this.hands.ask('status'); return !s.err && !!s.watched && !s.paused && s.owner + s.foreign === this.inputs; }
   /** Owner input counted by the helper up to the last time we looked at it. More than this = the owner did something since. */
   private inputs = 0;
   private last = '';

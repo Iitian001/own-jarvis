@@ -85,12 +85,15 @@ export class Desk {
     const n = (await this.ask({ pid: w.pid, one: c.id }, 1500)) as unknown as (Ctl & { cell?: boolean }) | undefined; if (!n || n.id !== c.id || n.off) return undefined; const own = n.aid === 'letters', full = own ? (this.wrote?.id === c.id ? this.wrote.text : c.full) : n.full.includes(this.home.real) ? this.windows(n.full) : n.full;
     return { ...c, full, value: own || full !== n.full || n.cell ? full.replace(/\s+/g, ' ').slice(0, 200) : n.value, ...(own ? {} : { state: n.state }), focus: this.wrote ? this.wrote.id === c.id : n.focus, ...(n.cell ? {} : { enabled: n.enabled, box: n.box }) };
   }
+  /** Has nothing changed since the last reading, as far as the program itself tells? The real helper keeps its list in the same way until Windows tells it of a change. */
+  async still(w: XWin): Promise<boolean> { return this.wroteThen === this.wrote && (await this.ask({ pid: w.pid, still: true }, 500) as unknown) === true; }
+  private wroteThen?: object;
   /** The cell of the sheet that has the cursor now. undefined: none, or something else is written in. */
   async cell(w: XWin): Promise<Ctl | undefined> { return this.wrote || w.of ? undefined : ((await this.ask({ pid: w.pid, cursor: true }, 1500)) as unknown as Ctl | undefined); }
   /** The box that is being written in, when LibreOffice does not tell it. */
   get writing(): number | undefined { return this.wrote?.id; }
   private async once(w: XWin, deep: boolean): Promise<{ ctls: Ctl[]; title?: string; class?: string; looks?: [number, boolean][] }> {
-    const k = this.kind(w); if (!k) return { ctls: [] }; this.last = k; if (!w.of) this.titles.set(w.id, w.title); const office = k.cmd[0] === 'soffice', r = await this.ask({ pid: w.pid, title: w.title, rect: w.rect, deep }), l = r?.ctls ?? []; let title: string | undefined, cls: string | undefined; if (!r) return { ctls: [] };
+    const k = this.kind(w); if (!k) return { ctls: [] }; this.last = k; this.wroteThen = this.wrote; if (!w.of) this.titles.set(w.id, w.title); const office = k.cmd[0] === 'soffice', r = await this.ask({ pid: w.pid, title: w.title, rect: w.rect, deep }), l = r?.ctls ?? []; let title: string | undefined, cls: string | undefined; if (!r) return { ctls: [] };
     const aids = AIDS[k.app] ?? {}, called = CALLED[k.app] ?? {}, size = Number(/[\d.]+/.exec(r.letters?.size ?? '')?.[0] ?? NaN);
     const fields = l.filter((c) => c.aid === 'paint'); if (fields.length) await this.palette(fields);
     for (const c of l) {
