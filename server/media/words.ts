@@ -70,6 +70,7 @@ export function hear(raw: string): Wish | undefined {
   const at = asks ? ADDRESS.exec(raw)?.[0]?.replace(/[.,;:!?)\]}>]+$/, '') : undefined; if (at) { const rest = command(raw.replace(at, ' ')); if (!PLAIN.test(rest)) return undefined; return { do: 'url', url: /^https?:/i.test(at) ? at : `https://${at}`, open: / (?:and|aur|then) .*(?:open|show|play|kholo|khol do|dikhao|dikha do)/.test(` ${rest}`) }; }
   if (t.length > 200) return undefined;
   if (new RegExp(`^${SEE.replace('open|show', 'open|show|see|view|play')}$|^(?:unhe |use |mujhe )?(?:kholo|khol do|dikhao|dikha do)$`, 'u').test(t) && !/^(?:open|show|see|view|play|show me)$/.test(t)) return { do: 'open', what: 'files' };
+  if (/^(?:open|show(?: me)?) (?:the |my )?(?:last|latest|newest) download$|^(?:last|aakhri) download (?:kholo|dikhao)$/.test(t)) return { do: 'open', what: 'files' }; // right after one of mine; otherwise the browser's last one is meant
   if (/^(?:open|show)(?: me)? (?:the |my )?(?:downloads?|download(?:ed)? (?:pictures?|photos?|images?|videos?)|pictures?|jarvis)? ?folder$|^(?:folder|woh folder) (?:kholo|dikhao)$/.test(t) && !/downloads folder|pictures folder/.test(t)) return { do: 'open', what: 'folder' };
   let s = '';
   const front = /^(?:(?:i want|i would like|id like) (?:you )?to |go (?:and |ahead and )?|try (?:jarvis )?to |find and |search (?:for )?and |look for and )?(?:download|get me|fetch(?: me)?|bring me) (.+)$/u.exec(t), back = new RegExp(`^(.+?)(?: ko)? ${HINDI}((?: (?:aur|phir) .*)?)$`, 'u').exec(t);

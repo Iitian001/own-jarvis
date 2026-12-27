@@ -87,7 +87,7 @@ export class Stage {
     for (let n = 0, was = ''; n < 3; n++) {
       let b: [number, number] | undefined; for (let i = 0; i < 20; i++) { const now = (await d.value<string>(t, `(()=>{const b=${find}?.getBoundingClientRect();return b?JSON.stringify([screenX+(outerWidth-innerWidth)/2+b.x+b.width/2,screenY+outerHeight-innerHeight+b.y+b.height/2]):''})()`)) ?? ''; if (now && now === was) { b = JSON.parse(now) as [number, number]; break; } was = now; await nap(90); } if (!b) return n > 0;
       await this.screen.click(Math.round(b[0]), Math.round(b[1])); for (let i = 0; i < 12; i++) { await nap(80); if (!(await d.value<boolean>(t, `!!${find}`))) return true; }
-    } return true;
+    } return false; // something lies over it
   }
   /** Jarvis's own page, narrow, at the right. What it gets from the server is written down as it arrives. */
   private async window(link: string): Promise<void> {

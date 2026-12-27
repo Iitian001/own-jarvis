@@ -13,6 +13,7 @@ import { missing, nap } from './screen.ts';
 import { SPLITS } from './split.ts';
 import { Stage, type PageEvent, type Seen } from './stage.ts';
 import { TASKS as DESK } from './tasks.ts';
+import { LOAD } from './download-chains.ts';
 import { WEB } from './web-chains.ts';
 
 /** `right` gets the real page after and before the step: true, or what is wrong. */
@@ -43,7 +44,7 @@ const pause = (say: string): Step => ({ say, right: (n, w) => is(n.url === w.url
 /** YouTube keeps the words of the search in its field, also on the page of a video: was it searched for what was said, or for what was heard wrong? */
 const asked = (s: Seen, q: string): boolean => s.query.trim().toLowerCase() === q;
 const zoom = (say: string, to: (now: number, was: number) => boolean): Step => ({ say, right: (n, w) => is(n.url === w.url && to(n.zoom, w.zoom), `the zoom went from ${w.zoom} to ${n.zoom} percent`) });
-const TASKS = { ...DESK, ...WEB };
+const TASKS = { ...DESK, ...WEB, ...LOAD };
 export const CHAINS: Record<string, Step[]> = {
   ...SPLITS,
   short: [openYoutube, search('doomsday trailer'), down, top],
