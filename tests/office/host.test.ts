@@ -99,3 +99,9 @@ test('no value becomes a formula, a member or a place: every field of every oper
   const label = await play([[{ ...SUM, label: '=1+1' }]]); assert.equal(label.cells.A7, '=1+1'); assert.deepEqual(label.log, ['formula =SUM(B2:B6)'], 'it is a text that looks like a formula');
   for (const op of ['Quit', 'run', 'facts ', 'SORT', 'excel sort', "sort' {", '']) assert.equal((await play([[{ ...SORT, op }]])).said[0]!.stop?.code, 'cannot', op);
 });
+test('a show begins at the first slide, whatever the deck itself says, and that wish of the deck stays; the good look goes back to the pattern it found', { skip }, async () => {
+  const three = [{ op: 'page', title: 'Costs' }, { op: 'page', title: 'Budget' }], r = await paper({ deck: true }, [three, { range: 3 }, [{ op: 'show', how: 'start' }], [{ op: 'show', how: 'next' }], [{ op: 'show', how: 'end' }]]) as Paper & { range: number; saved: number; master: string };
+  assert.deepEqual(r.said.slice(1).map((a) => (a.did[0] as { at: number }).at), [1, 2, 0]); assert.equal(r.range, 2); assert.equal(r.saved, -1);
+  const plain = await paper({ deck: true }, []) as typeof r, blue = await paper({ deck: true }, [[{ op: 'theme', look: 'blue' }], [{ op: 'theme', look: 'green' }]]) as typeof r, back = await paper({ deck: true }, [[{ op: 'theme', look: 'blue' }], { last: 0 }]) as typeof r;
+  assert.equal(blue.master, '2 0:14,14 -1:', 'one bar, not two'); assert.equal(back.master, plain.master); assert.equal(back.theme, plain.theme);
+});

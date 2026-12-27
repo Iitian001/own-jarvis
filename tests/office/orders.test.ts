@@ -7,6 +7,7 @@ const ctx = (...apps: string[]): Ctx => ({ apps: ['Excel', 'Word', 'PowerPoint',
 const order = (said: string, ...apps: string[]): unknown => { const h = instant(said, ctx(...apps)); if (h?.kind !== 'do') return h?.kind ?? null; const l = h.acts.map((a: Act) => (a.do === 'work' && a.what === 'office' ? a.order : a)); return l.length === 1 ? l[0] : l; };
 const all = (app: string[], l: [string, unknown][]): void => { for (const [s, want] of l) assert.deepEqual(order(s, ...app), want, s); };
 
+test('a good look by name or just "good", in both languages', () => { for (const s of ['make it look good', 'make the slides look nice', 'give the presentation a professional look', 'use a nice design', 'slides ko accha banao']) assert.deepEqual(order(s, 'powerpnt'), { what: 'theme', look: 'blue' }, s); for (const s of ['make it look good', 'give it a nice look']) assert.equal(order(s, 'chrome'), null, s); });
 test('Excel: columns worked out from others', () => {
   all(['excel'], [
     ['Add a column with 18 percent tax', { what: 'column', make: 'percent', by: 18, name: 'Tax 18%' }], ['add a column with 18% GST on the price', { what: 'column', make: 'percent', by: 18, of: 'price', name: 'GST 18%' }], ['18 percent GST ka column banao', { what: 'column', make: 'percent', by: 18, name: 'GST 18%' }],
@@ -27,7 +28,7 @@ test('Excel: looks, filter, header, colours, sheets', () => {
   assert.deepEqual(order('sort it by price and colour everything over 5000 red', 'excel'), [{ do: 'work', what: 'order', by: 'price' }, { what: 'rule', test: 'over', value: 5000, colour: 'red' }]);
 });
 test('Excel: a question is answered from the table; with another program in front it is no such question', () => {
-  all(['excel'], [['what is the average price', { what: 'tell', fn: 'average', of: 'price' }], ["what's the total", { what: 'tell', fn: 'sum' }], ['which is the most expensive', { what: 'tell', fn: 'max' }], ['sabse sasta kaun sa hai', { what: 'tell', fn: 'min' }], ['price ka average kya hai', { what: 'tell', fn: 'average', of: 'price' }], ['how many rows are there', { what: 'tell', fn: 'count' }]]);
+  all(['excel'], [['what is the average price', { what: 'tell', fn: 'average', of: 'price' }], ["what's the total", { what: 'tell', fn: 'sum' }], ['which is the most expensive', { what: 'tell', fn: 'max', hint: 'price' }], ['which is the largest', { what: 'tell', fn: 'max' }], ['sabse sasta kaun sa hai', { what: 'tell', fn: 'min', hint: 'price' }], ['price ka average kya hai', { what: 'tell', fn: 'average', of: 'price' }], ['how many rows are there', { what: 'tell', fn: 'count' }]]);
   for (const s of ['what is the average price', 'which is the most expensive', 'how many rows are there']) assert.equal(order(s, 'chrome'), null, s); assert.equal(order('what is the average price of a house in Goa and why', 'excel'), null); assert.equal(order('why is the total wrong', 'excel'), null);
 });
 test('Word', () => {
@@ -45,4 +46,14 @@ test('PowerPoint', () => {
 });
 test('Not one of these: another program in front, a second order hidden in it, words that belong to somebody else', () => {
   for (const [s, app] of [['make the slides blue', 'chrome'], ['freeze the header', 'winword'], ['replace Ravi with Meera', 'chrome'], ['add a list: milk, eggs', 'excel']] as const) { const o = order(s, app) as { what?: string } | null; assert.ok(!['theme', 'freeze', 'swap', 'lines'].includes(o?.what ?? ''), `${s} in ${app}`); }
+});
+test('several orders in one sentence: no name swallows the next one, and none is dropped without a word', () => {
+  const col = { what: 'column', make: 'percent', by: 18, name: 'GST' }, by = (n: string): object => ({ do: 'work', what: 'order', by: n }), red = { what: 'slidelook', where: 'title', colour: '#C00000' };
+  all(['excel'], [['add a column with 18 percent tax called GST and sort it by price and make a chart', [col, by('price'), { do: 'work', what: 'graph' }]], ['Add a column with price times quantity, sort it by amount and add up the total amount', [{ what: 'column', make: 'multiply', of: 'price', with: 'quantity', name: 'Amount' }, by('amount'), { do: 'work', what: 'sum', of: 'total amount' }]], ['new sheet called July costs, freeze the header and colour everything over 100 red', [{ what: 'page', name: 'July costs' }, { what: 'freeze', on: true }, { what: 'rule', test: 'over', value: 100, colour: 'red' }]], ['add a new sheet called Food and rent', { what: 'page', name: 'Food and rent' }]]);
+  all(['powerpnt'], [['make a new slide called Costs with three points: rent, food and travel and make the title red', [{ do: 'work', what: 'leaf', title: 'Costs', points: ['Rent', 'Food', 'Travel'] }, red]], ['new slide called Food and drink and make the title red', [{ do: 'work', what: 'leaf', title: 'Food and drink' }, red]], ['make a new slide called Costs, make the title red and write the notes: thank the team', [{ do: 'work', what: 'leaf', title: 'Costs' }, red, { what: 'notes', text: 'Thank the team' }]]]);
+  all(['winword'], [['write a heading Costs and add a list: rice, milk and tea and save it as trip in Documents', [{ what: 'lines', lines: [{ text: 'Costs', style: 'heading' }] }, { what: 'lines', lines: ['Rice', 'Milk', 'Tea'].map((text) => ({ text, style: 'bullet' })) }, { do: 'saveAs', name: 'trip', folder: 'Documents' }]], ['add the title How to make a cake', { what: 'lines', lines: [{ text: 'How to make a cake', style: 'title' }] }]]);
+  // One part that nobody understands: nothing of the sentence is done here, the whole of it goes to the chat model.
+  assert.equal(order('add a new sheet called July and make the header dance', 'excel'), null); assert.equal(order('new slide called Costs and make the picture jump', 'powerpnt'), null); assert.equal(order('add the title Trip to Goa and make the letter sing', 'winword'), null); assert.equal(order('add a column with 18 percent tax called GST and sort it by magic and make the header dance', 'excel'), null);
+  // The words of a letter stay whole.
+  assert.equal(order('type Dear Ravi and make the best of it', 'winword') && JSON.stringify(order('type Dear Ravi and make the best of it', 'winword')).includes('Dear Ravi and make the best of it'), true);
 });

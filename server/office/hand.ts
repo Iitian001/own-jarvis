@@ -42,10 +42,10 @@ const sweep = (): void => { try { for (const f of fs.readdirSync(TRAY)) if (CHAR
 /** The file as the script takes it: a drive, folders with \ between them, a name. A place in another form (a share of a network) is none for the direct way, so the keys do it; the script checks once more, and its no is the last word. */
 export function place(dir: string, name: string, end: string): string | undefined { const f = path.win32.join(dir, `${name}${name.toLowerCase().endsWith(end) ? '' : end}`); return f.length <= 240 && /^[A-Za-z]:\\[^:*?"<>|/\n\t]+$/.test(f) && !/[. ](?:\\|$)/.test(f) ? f : undefined; }
 /** What was heard begins a letter or a sentence with a small letter now and then. Only a plain word gets its capital: no address, no "iPhone". */
-export const begin = (text: string, tail: string): string => (/(?:^|[.!?\n])\s*$/.test(tail) && /^\p{Ll}+(?=[\s,.!?]|$)/u.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text);
+export const begin = (text: string, tail: string): string => (/(?:^|[.!?\n])\s*$/.test(tail) && /^\p{Ll}+(?=\s|[,.!?](?:\s|$)|$)/u.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text);
 
 export class OfficeHand {
-  private ctx: ModuleContext; private link: () => OfficeLink | undefined; private deaf = 0; /** a question it has not answered yet */ private late = false; /** newest last */ private done: Done[] = []; private mine = new Set<string>();
+  private ctx: ModuleContext; private link: () => OfficeLink | undefined; private deaf = 0; /** a question it has not answered yet */ private late = false; /** this order has no way by keys, or is on the direct way already: Office may think longer */ private only = false; /** newest last */ private done: Done[] = []; private mine = new Set<string>();
   constructor(ctx: ModuleContext, link: () => OfficeLink | undefined = officeLink) {
     this.ctx = ctx; this.link = link; sweep(); ctx.onStop(sweep); ctx.onStop(ctx.bus.on('screen.action', (e) => { const top = this.done.at(-1); if (e.ok && top && !this.mine.delete(`${e.runId} ${e.text}`) && !('keys' in top && top.keys === e.runId) && /^(?:Type into|Press (?!ctrl\+(?:home|end|z|y|s)\b|esc\b)|(?:Unt|T)ick|Choose|Drag|Double)/.test(e.text)) this.keep({ keys: e.runId }); }));
   }
@@ -56,7 +56,7 @@ export class OfficeHand {
   /** Does the first of these acts, and as many after it as belong to it. */
   async direct(d: Lent, acts: Act[]): Promise<Way> {
     const a = acts[0], [b, c, e] = acts.slice(1); if (a?.do === 'app' && /\b(?:word|excel|powerpoint)\b/i.test(a.name)) this.link()?.warm(); /* the helper starts beside the program */ if (!a || !likes(a, b) || !this.link() || Date.now() < this.deaf || d.control.heldByOwner || !['owner', 'voice'].includes(d.run.origin)) return NONE;
-    if (d.control.coming && (await d.control.landed(d.signal))) return NONE; // a program that was just started has no window yet
+    this.only = acts.some((x) => x.do === 'work' && x.what === 'office'); if (d.control.coming && (await d.control.landed(d.signal))) return NONE; // a program that was just started has no window yet
     let w = await d.control.desktop.windows(); const own = w.windows.find((x) => x.hwnd === w.front); // a typed order comes from Jarvis's own page, which is in front then: the window behind it is meant, as for every key (desktop.ts, aside)
     if (a.do !== 'focus' && own && isOwnPage(own)) { await d.control.clear(d.signal); try { await d.control.desktop.aside(d.signal); } catch (e) { if (e instanceof Replan) return NONE; throw e; } w = await d.control.desktop.windows(); }
     const at = (id: number | string): Win | undefined => { const x = w.windows.find((y) => String(y.hwnd) === String(id)), app = x && !x.admin ? appOf(x.app) : undefined; return x && app && { hwnd: x.hwnd, app }; }, front = at(w.front);
@@ -108,7 +108,7 @@ export class OfficeHand {
   private async picture(d: Lent, w: Win, name?: string): Promise<Way> {
     const f = await this.facts(w, deckFacts); if (!f) return NONE; if (f.showing) throw new Unsure('The slide show is running. End it first, then I can write.'); const r = await d.tool('find_files', { type: 'picture', max: 5, ...(name ? { name } : {}) }), at = r.text.indexOf('{"files"'), files = r.ok && at >= 0 ? (JSON.parse(r.text.slice(at, r.text.lastIndexOf('}') + 1)) as { files: { path: string }[] }).files.map((x) => x.path) : [], same = name ? files.filter((x) => path.win32.parse(x).name.toLowerCase() === name.toLowerCase()) : [], pick = same[0] ?? (name && files.length > 1 ? undefined : files[0]);
     if (!files.length) throw new Unsure(name ? `I find no picture called ${name}.` : 'I find no picture in your folders.'); if (!pick) throw new Unsure(`I find ${files.length} pictures with that name. Say the whole name of one.`); if (!/\.(?:png|jpe?g|gif|bmp)$/i.test(pick)) return NONE;
-    return this.order(d, { ...w, parts: [{ ops: [{ op: 'picture', path: pick }], will: 'put a picture on the slide', done: () => `the picture ${path.win32.parse(pick).name} is on the slide` }] });
+    return this.order(d, { ...w, parts: [{ ops: [{ op: 'picture', path: path.win32.normalize(pick) }], will: 'put a picture on the slide', done: () => `the picture ${path.win32.parse(pick).name} is on the slide` }] });
   }
   /** One value into one cell. What Excel would read as a formula, a date or something else of its own is typed as before, so that Excel decides. */
   private async cell(d: Lent, w: Win, cell: string, text: string): Promise<Way> {
@@ -129,7 +129,7 @@ export class OfficeHand {
   private async facts<T>(w: Win, kind: z.ZodType<T>): Promise<T | undefined> { const f = kind.safeParse(await this.ask(w, [{ op: 'facts' }])); return f.success ? f.data : undefined; }
   /** Something is only read. A helper that still starts, or an Office that thinks long about its first answer, must not make the order slower than keys are: then the keys do this one, and the answer is waited for beside it. */
   private async look(w: Win, ops: Op[], ms = LOOK_MS): Promise<Answer | undefined> {
-    const link = this.link()!; if (this.late || !(await link.within(READY_MS))) return undefined; let t: NodeJS.Timeout | undefined; this.late = true;
+    const link = this.link()!; if (this.only) ms = Math.max(ms, 6000); if (this.late || !(await link.within(this.only ? 6000 : READY_MS))) return undefined; let t: NodeJS.Timeout | undefined; this.late = true;
     const p = link.ask(w.app, w.hwnd, ops, Math.max(ms, 15_000)).catch((): undefined => { this.deaf = Date.now() + 60_000; }).finally(() => { this.late = false; }); try { return await Promise.race([p, new Promise<undefined>((ok) => { t = setTimeout(() => ok(undefined), ms); })]); } finally { clearTimeout(t); }
   }
 
@@ -176,6 +176,7 @@ export class OfficeHand {
     const t0 = performance.now(), ops = o.parts.flatMap((p) => p.ops), text = `${NAME[o.app]}: ${o.parts.map((p) => p.will).join('; ')}`, link = this.link()!; let ok = false; d.signal.throwIfAborted(); d.control.labels(d.run, {}); // what a sheet or a letter says is private, and it is outside text
     if (o.parts.every((p) => p.reads)) { const r = await this.look(o, ops); return r ? this.tell(o, r) : NONE; }
     try {
+      this.only = true; // the direct way is chosen: a slow answer while it is checked again is not a change
       const r = await this.ctx.gate.execute(this.action(o, ops, o.title ?? text, o.action), { runId: d.run.id, origin: d.run.origin, labels: d.run.labels, signal: d.signal, agentId: d.run.agentId }, () => { if (d.signal.aborted) throw new Stopped(); return link.ask(o.app, o.hwnd, ops, WORK_MS); }, { title: o.title ?? text, ttlMs: d.control.askMs, ...(o.again ? { recheck: async () => this.action(o, (await o.again!())?.flatMap((p) => p.ops) ?? [], o.title ?? text, o.action) } : {}) })
         .catch((e: unknown) => { if (/did not answer in time|helper stopped/i.test(e instanceof Error ? e.message : '')) throw new Unsure(`${NAME[o.app]} did not answer, so I do not know how far it came. Please have a look before you say it again.`); throw e; });
       if (taken && r.stop?.code === taken) throw new Taken(); const end = this.tell(o, r); ok = !r.stop; return end;
