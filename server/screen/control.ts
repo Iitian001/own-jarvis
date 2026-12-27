@@ -210,6 +210,8 @@ export class ScreenControl {
           if (may.length && from) await d.showTab(from.id, () => true, signal, 600); // none of them was it
         } catch (e) { if (!(e instanceof Replan)) throw e; }
       }
+      // It is open nowhere, so a new tab comes next, and Windows gives it to the browser used last: that must be the one the owner had, not the one looked through last.
+      const mine = w.windows.find((x) => BROWSERS.test(x.app) && !x.admin && !x.min); if (mine && (await d.windows()).front !== mine.hwnd) try { await d.raise(mine.hwnd, signal); } catch (e) { if (!(e instanceof Replan)) throw e; }
       return undefined;
     });
     for (const h of up) try { await this.act({ do: 'window', what: 'min', windowId: String(h) }, 'desktop', who); } catch (e) { if (!(e instanceof Replan)) throw e; } // back where the owner had it

@@ -45,6 +45,9 @@ test('a page and a program, and words typed into it', () => run(async (r) => {
   await sure(r, 'on the right type and bread'); assert.deepEqual(Object.values(r.d.pages(pad)), ['buy milkand bread']); assert.match(r.url(...L)!, /maps/);
   await sure(r, 'on the right write, dinner with friends at 7'); await sure(r, 'on the right right call Sam at 6'); assert.deepEqual(Object.values(r.d.pages(pad)), ['buy milkand breaddinner with friends at 7call Sam at 6'], 'write and type are the same in an editor, and the ear cannot tell write from right'); assert.ok(!(await r.say('on the right write a letter to my boss')).ok); assert.ok(!Object.values(r.d.pages(pad)).join().includes('boss'));
 }));
+test('a site that is open nowhere comes into the window in front, not into the one that was looked through last', () => run(async (r) => {
+  await sure(r, 'YouTube on the left and Wikipedia on the right'); const front = r.d.front!, other = r.d.wins.find((w) => w !== front && /chrome/.test(w.app))!, was = other.url; await sure(r, 'open bbc.com'); await sure(r, 'open Instagram'); assert.equal(r.d.front, front); assert.match(front.url!, /instagram/); assert.equal(other.url, was);
+}));
 test('four corners', () => run(async (r) => {
   await sure(r, 'open youtube, wikipedia, github and calculator in four corners'); assert.match(r.url(300, 200)!, /youtube/); assert.match(r.url(1200, 200)!, /wikipedia/); assert.match(r.url(300, 700)!, /github/); assert.match(r.at(1200, 700)!.title, /Calculator/);
 }));
