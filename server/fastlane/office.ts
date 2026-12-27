@@ -2,11 +2,11 @@
  * Word and Excel by AutomationId on the screen. No COM, no macros, no quitting other workbooks.
  * After a change the document or formula bar is read back. A mismatch is not Done.
  */
-import type { Look } from '../../shared/index.ts';
+import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
-import { cell, cellAddr, fontSize, formulaBar, matches, nameBox, officeApp, readBack, ribbon, wordDoc, type OfficeApp } from '../screen/office.ts';
+import { cell, cellAddr, cellEdit, fontSize, formulaBar, matches, nameBox, officeApp, readBack, ribbon, wordDoc, type OfficeApp } from '../screen/office.ts';
 import { Refused, Replan, sleep, type At, type By, type Step, type Who } from '../screen/types.ts';
-import { even } from './pages.ts';
+import { even, plainWord } from './pages.ts';
 import { Unsure } from './web.ts';
 
 type Deps = { control: ScreenControl; who(by: By): Who };
@@ -64,7 +64,7 @@ export class Office {
     await this.front('word', by);
     const doc = await this.until(by, (l) => { const no = this.ready('word', l); if (no) return no; const d = wordDoc(l); return d ? { d, l } : 'I cannot find the Word document by its control id.'; });
     // Added at the end, never in place of what stands there. A space keeps it apart from the last word.
-    const signal = this.d.who(by).signal, read = async (l: Look): Promise<string | undefined> => { const d = wordDoc(l); return d && this.c.whole(d, 'desktop', signal, true); }, count = (s: string): number => even(s).split(even(text)).length - 1;
+    const signal = this.d.who(by).signal, read = async (l: Look): Promise<string | undefined> => { const d = wordDoc(l); return d && this.c.whole(d, 'desktop', signal, true); }, count = (s: string): number => even(plainWord(s, text)).split(even(text)).length - 1;
     const was = await read(doc.l), t = was && /\S$/.test(was) ? ` ${text}` : text;
     await this.act({ do: 'type', into: place(doc.d), text: t, replace: false }, by);
     for (const end = Date.now() + 1500; ; await sleep(60, signal)) {
@@ -82,7 +82,7 @@ export class Office {
     await this.act({ do: 'keys', chord: 'enter' }, by);
     await this.until(by, (l) => { const n = nameBox(l); const v = (n?.value ?? '').toUpperCase(); return v === a || v.startsWith(a) || cell(l, a)?.focused ? { ok: true as const } : `Excel did not go to ${a}.`; });
     let last: string | undefined; const t0 = Date.now(); if (settle) await this.until(by, (l) => {
-      const bar = formulaBar(l), v = bar?.value ?? '', own = (cell(l, a)?.value ?? '').trim(), again = last === v; last = v; if (!bar) return 'I cannot find the Excel formula bar by its control id.';
+      const bar = formulaBar(l), v = bar?.value ?? '', own = (cell(l, a)?.value ?? '').trim(), again = last === v; last = v; if (!bar) return { ok: true as const }; // then the cell itself is opened, and what stands in it is seen there
       if (own && !v.trim()) return `I cannot read what stands in ${a}, so I wrote nothing.`; return (own && matches(l, v, { cell: a })) || (again && v !== box.was) || (again && Date.now() - t0 > 500) ? { ok: true as const } : `Excel did not show what stands in ${a}, so I wrote nothing.`;
     });
     return `Done. ${a}`;
@@ -91,9 +91,11 @@ export class Office {
   private async putCell(addr: string, text: string, by: By): Promise<string> {
     await this.goto(addr, by, true);
     const a = cellAddr(addr)!;
-    const bar = await this.until(by, (l) => { const no = this.ready('excel', l); if (no) return no; const f = formulaBar(l); return f ? { f } : 'I cannot find the Excel formula bar by its control id.'; });
-    await this.act({ do: 'type', into: place(bar.f), text, replace: true }, by);
-    await this.act({ do: 'keys', chord: 'enter' }, by);
+    const bar = await this.until(by, (l) => { const no = this.ready('excel', l); return no ?? { f: formulaBar(l), was: cell(l, a)?.value }; });
+    const write = async (f: Control): Promise<void> => { await this.act({ do: 'type', into: place(f), text, replace: true }, by); await this.act({ do: 'keys', chord: 'enter' }, by); };
+    const inside = async (): Promise<void> => { await this.act({ do: 'keys', chord: 'f2' }, by); const e = await this.until(by, (l) => { const f = cellEdit(l); return f ? { f } : 'I cannot open this cell for writing.'; }); await write(e.f); };
+    if (!bar.f) await inside();
+    else { await write(bar.f); for (const end = Date.now() + 700; ; await sleep(60, this.d.who(by).signal)) { const l = await this.look(by); if (matches(l, text, { cell: a }) || !cell(l, a) || (cell(l, a)?.value ?? '') !== (bar.was ?? '')) break; if (Date.now() > end) { await this.goto(addr, by); await inside(); break; } } } // the bar took no words: the cell still shows what it did
     await this.check(by, text, { cell: a }, `cell ${a} shows something else than I typed.`);
     const l = await this.look(by), got = readBack(l, { cell: a });
     if (got === undefined || !matches(l, text, { cell: a })) throw new Unsure(`Not finished: cell ${a} shows something else than I typed.`);

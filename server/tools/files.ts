@@ -90,6 +90,25 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
     },
   }));
 
+  reg.register(defineTool({
+    name: 'copy_to_paste', title: 'Copy a picture or a table for one paste', risk: 1, kind: 'local', reversible: true, flow: { persists: true, readsPrivate: true }, available: () => { const l = laptop(); return l.writeRich ? l.can('clipboard') : 'this computer cannot do it'; },
+    description: 'Put a picture file, or rows of text as a real table, on the clipboard, so it can be pasted into PowerPoint, Word or a mail.', input: z.object({ picture: p.optional(), find: z.string().max(120).optional().describe('instead of picture: words in its name, or empty for the newest one in the usual folders'), rows: z.array(z.array(z.string().max(500)).min(1).max(12)).min(1).max(100).optional().describe('a real table'), colour: z.string().regex(/^[0-9A-F]{6}$/).optional().describe('of the first row'), cells: z.array(z.array(z.string().max(500)).min(1).max(12)).min(1).max(100).optional().describe('plain cells for a sheet') }), preview: (a) => (a.picture ? `Copy the picture ${a.picture}` : a.find !== undefined ? (a.find ? `Copy your picture "${a.find}"` : 'Copy your newest picture') : `Copy a table of ${(a.rows ?? a.cells)?.length ?? 0} rows`),
+    run: async (a, c) => {
+      // Found here and not with find_files: no name of a file comes back, so nothing written by others is in the conversation when the picture is pasted.
+      if (a.find !== undefined && !a.picture && !a.rows && !a.cells) {
+        const plain = (x: string): string => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), l = (await finderOf(places).find({ type: 'picture', max: 5, ...(a.find ? { name: a.find } : {}) }, c.signal)).hits.map((h) => h.path), same = a.find ? l.filter((f) => plain(path.parse(f).name) === plain(a.find!)) : [], one = same[0] ?? (a.find && l.length > 1 ? undefined : l[0]);
+        if (!l.length) throw new Error(a.find ? `I find no picture called ${a.find}.` : 'I find no picture in your folders.'); if (!one) throw new Error(`I find ${l.length} pictures with that name. Say the whole name of one.`); a = { ...a, picture: one };
+      }
+      if (a.rows || a.cells) { await laptop().writeRich!(a.rows ? { rows: a.rows, ...(a.colour ? { colour: a.colour } : {}) } : { cells: a.cells! }); return 'Copied.'; } if (!a.picture) throw new Error('Which picture?');
+      const f = places.allow(a.picture), s = await fs.promises.stat(f).catch(() => { throw new Error(`There is no file "${f}".`); }); if (!s.isFile() || !/\.(jpe?g|png|gif|bmp)$/i.test(f)) throw new Error('That is not a picture I can copy.'); if (s.size > 40e6) throw new Error(`That picture is too large (${size(s.size)}).`); await laptop().writeRich!({ picture: f }); return 'Copied.';
+    },
+  }));
+
+  reg.register(defineTool({
+    name: 'clipboard_back', title: 'Put back what you had copied', risk: 1, kind: 'local', reversible: true, flow: { persists: true }, available: () => (laptop().clipBack ? laptop().can('clipboard') : 'this computer cannot do it'), description: 'After copy_to_paste and the paste: puts back what the owner had on the clipboard before. Nothing of it is shown.', input: z.object({}), preview: () => 'Put back what you had copied',
+    run: async () => { await laptop().clipBack!(); return 'Done.'; },
+  }));
+
   const writeRisk = (file: string): Risk => { try { const f = places.allow(file); return canRunCode(f) ? 3 : places.isOwn(f) && !fs.existsSync(f) ? 1 : 2; } catch { return 2; } };
   const runs = (file: string): boolean => { try { return canRunCode(places.allow(file)); } catch { return true; } };
   const writeKind = (file: string) => (runs(file) ? 'unclear' as const : 'write' as const);

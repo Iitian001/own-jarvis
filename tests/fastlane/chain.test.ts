@@ -115,12 +115,24 @@ test('in the window for saving, the field for the name has the cursor already: a
   name.value = ''; d.log.length = 0; d.web!.key = (k) => { if (k !== 'ctrl+shift+s') return key(k); d.win('notepad.exe', 'Save as', [name, d.btn('Save')], { focus: 0 }); Object.defineProperty(d.front!, 'focus', { get: () => 0, set() {} }); return true; };
   const y = await r.say('save it as other list'); assert.ok(!y.ok); assert.ok(!d.log.some((l) => /^type/.test(l)), 'the cursor is not in the field, so nothing is typed');
 })));
+test('heard by voice: a folder that is there and a name he said before win over one that only sounds like it; typed words stay as they are', () => atHome(['Documents', 'Documents/Goa'], (dir) => run(async (r) => {
+  const d = r.d, key = d.web!.key, saved: string[] = [], pad = (): void => { d.wins = []; d.win('mspaint.exe', 'Untitled - Paint', []); }, fast = r.app.ctx.services.get('fastlane'), hear = (text: string, source: 'voice' | 'typed' = 'voice') => fast.tryHandle({ text, conversationId: 'c1', source, signal: new AbortController().signal });
+  d.web!.key = (k) => { if (k !== 'ctrl+shift+s') return key(k); const name = d.edit('File name:'), box = d.win('mspaint.exe', 'Save As', [name, d.btn('Save', () => { saved.push(path.basename(name.value ?? '')); d.wins = d.wins.filter((x) => x !== box); })], { class: '#32770' }); return true; };
+  const goa = path.join(dir, 'Documents', 'Goa') + path.sep; d.on1[goa] = (x) => { x.win('explorer.exe', 'Goa - File Explorer', []); }; const yes = autoAnswer(r.app, true); try {
+    pad(); let x = await hear('save it as go a trip'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.equal(saved.at(-1), 'go a trip', 'nobody spoke of Goa yet');
+    await hear('fold the ticket to Goa in half'); pad(); x = await hear('save it as go a trip'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.equal(saved.at(-1), 'Goa trip'); assert.match(x.handled ? x.say ?? '' : '', /Goa trip/, 'he hears which name it became');
+    pad(); x = await hear('save it as go a trip', 'typed'); assert.equal(saved.at(-1), 'go a trip', 'typed is typed');
+    x = await hear('open the goer folder', 'typed'); assert.ok(!(x.handled && x.ok), JSON.stringify(x)); x = await hear('open the goer folder'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.ok(d.log.some((l) => l.includes(goa)), d.log.join());
+  } finally { yes.off(); }
+})));
 test('the window for saving writes a name of its own a moment after it opened: the name is read back and written once more before Save is pressed', () => atHome(['Documents', 'Pictures'], (dir) => run(async (r) => {
   const d = r.d, key = d.web!.key, saved: string[] = []; let late: string[] = []; const pad = (app: string, title: string): void => { d.wins = []; d.win(app, title, [d.edit('Text editor', 'dinner')]); };
   d.web!.key = (k) => { if (k !== 'ctrl+shift+s') return k === 'f12' ? true : key(k); const name = d.edit('File name:'); let left = [...late]; const next = (): void => { const n = left.shift(); if (n) Object.defineProperty(name, 'late', { value: n, configurable: true, enumerable: true, writable: true }); }; next(); const box = d.win(d.front!.app, 'Save As', [name, d.btn('Save', () => { saved.push(name.value ?? ''); d.wins = d.wins.filter((x) => x !== box); })], { class: '#32770' }); const push = d.log.push.bind(d.log); d.log.push = (...x) => { if (String(x[0]).startsWith('type File name')) next(); return push(...x); }; return true; };
   const yes = autoAnswer(r.app, true); try {
     late = ['Untitled.txt']; pad('notepad.exe', 'Untitled - Notepad'); let x = await r.say('save it as my list'); assert.ok(x.ok, `${JSON.stringify(x)} ${d.log.join()}`); assert.deepEqual(saved, [path.join(dir, 'Documents', 'my list')]);
     saved.length = 0; late = Array(9).fill('Untitled.txt'); pad('notepad.exe', 'Untitled - Notepad'); x = await r.say('save it as my list'); assert.ok(!x.ok); assert.match(JSON.stringify(x), /name/i); assert.deepEqual(saved, [], 'a wrong name is never saved');
+    // Windows may show the path with its own slashes only. That is the same place.
+    saved.length = 0; late = []; const plain = d.edit.bind(d); d.edit = (n, v) => { const c = plain(n, v); if (n === 'File name:') { let held = ''; Object.defineProperty(c, 'value', { configurable: true, enumerable: true, get: () => held.replaceAll('/', '\\'), set: (y: string) => { held = y; } }); } return c; }; pad('notepad.exe', 'Untitled - Notepad'); x = await r.say('save it as my list'); d.edit = plain; assert.ok(x.ok, `${JSON.stringify(x)} ${d.log.join()}`); assert.equal(saved.length, 1);
     saved.length = 0; late = []; pad('mspaint.exe', 'Untitled - Paint'); x = await r.say('save it as house'); assert.ok(x.ok, `${JSON.stringify(x)} ${d.log.join()}`); assert.equal(saved.length, 1, 'Paint opens this window with Ctrl+Shift+S');
   } finally { yes.off(); }
 })));

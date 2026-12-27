@@ -109,7 +109,7 @@ export class Desktop implements Driver {
   get knownApps(): AppEntry[] { return this.index.apps; }
 
   /** Our own page asked the question or took the typed command, so it is in front. Work belongs to the window behind it. */
-  private async aside(signal: AbortSignal): Promise<void> {
+  async aside(signal: AbortSignal): Promise<void> {
     const w = await this.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (!f || !isOwnPage(f)) return;
     const next = w.windows.find((x) => !x.min && !isOwnPage(x) && !/^(progman|workerw|shell_traywnd)$/i.test(x.class)); if (!next) throw new Replan('Only my own page is open.');
     await this.run([{ do: 'front', hwnd: next.hwnd }], signal);
@@ -194,8 +194,8 @@ export class Desktop implements Driver {
   async mark(): Promise<{ front: number; gen?: number }> { const [w, l] = await Promise.all([this.windows(), this.h.ask('list', { items: true, max: 0 })]); return { front: w.front, gen: l.gen as number | undefined }; }
   /** Has another window come to the front, or has anything in this one changed since then? undefined: cannot be told. */
   async changed(m: { front: number; gen?: number }): Promise<boolean | undefined> { if ((await this.windows()).front !== m.front) return true; if (m.gen === undefined) return undefined; const l = await this.h.ask('list', { since: m.gen, max: 1 }); return !!l.lines?.length || !!l.gone?.length || l.stale === true; }
-  async look(o: { picture?: boolean; picturesOk?: boolean; signal: AbortSignal }): Promise<Look> {
-    await this.aside(o.signal); const r = await this.items(o.signal), all = await this.windows();
+  async look(o: { picture?: boolean; picturesOk?: boolean; /** every cell of a sheet, for code that reads a table; a model gets the short list */ cells?: boolean; signal: AbortSignal }): Promise<Look> {
+    await this.aside(o.signal); let r = await this.items(o.signal); if (o.cells && /^excel(\.exe)?$/i.test(String(r.app)) && r.items.length >= 400) r = await this.items(o.signal, MANY); /* a big Excel window shows some 600 cells: cut off, the end of a table is not seen */ const all = await this.windows();
     const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h, aid]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(aid ? { automationId: one(aid, 160), aid: one(aid, 160) } : {}), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));
     const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) && !EMPTY.test(page) ? page : undefined; // Edge's own new tab comes from a web address
     const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls,
@@ -233,7 +233,7 @@ export class Desktop implements Driver {
     if (s.do !== 'focus' && !(s.do === 'window' && (s.windowId || s.what === 'desktop'))) await this.aside(signal);
     if (s.do === 'focus' || s.do === 'scroll') { const w = await this.windows(), x = w.windows.find((x) => String(x.hwnd) === (s.do === 'focus' ? s.windowId : String(w.front))); if (!x && s.do === 'focus') throw new Replan('That window is gone.'); return { ...nothing('desktop', x?.app, x?.title), opaque: false, id: String(x?.hwnd ?? 0), ticket: { windowId: String(x?.hwnd ?? 0) } }; }
     let spot: Step = s; if (s.do === 'drag') { const at = async (a: At): Promise<At> => { if (!('ref' in a)) return a; const i = (await this.items(signal, MANY)).items.find((i) => `d${i[0]}` === a.ref); if (!i) throw new Replan('That is no longer on the screen.'); return { x: i[6] + i[8] / 2, y: i[7] + i[9] / 2 }; }; spot = { ...s, from: await at(s.from), to: await at(s.to) }; }
-    const step = this.step(spot); if (s.do === 'press' || s.do === 'type') await this.items(signal, 1); // the list must belong to the window in front
+    const step = this.step(spot); if (s.do === 'type' || (s.do === 'press' && 'ref' in s.at)) await this.items(signal, 1); // the list must belong to the window in front; a place on the screen needs no list, the helper asks Windows what lies there
     const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); const f = this.read(s, step, r);
     if (s.do === 'press' && f.class === '#32770' && /^(save as|open)$/i.test(f.title)) { const v = (await this.items(signal, MANY)).items.filter((i) => i[1] === 'edit' && /^file name:?$/i.test(i[2])); if (v.length === 1) f.saveAs = v[0]![3]; } return f;
   }
@@ -247,6 +247,7 @@ export class Desktop implements Driver {
     const editable = !pw && !(f & F.readonly) && (/^(edit|combo|spinner)$/.test(role) || (role === 'document' && (!!(f & F.text) || EDITORS.test(app)) && !/^https?:/.test(value)));
     return { ...base, role: role === 'edit' ? 'textbox' : role, name, labels: [name].filter(Boolean), editable, secret: pw || (editable && /\b(cvv|cvc|security code|card.?number|otp|one.time (code|password)|pin)\b/i.test(name)), multiline: editable && EDITORS.test(app), disabled: !!(f & F.disabled),
       ...(pw ? {} : { value }), ...(aid ? { automationId: one(aid, 160) } : {}), ...(/^(checkbox|radio)$/.test(role) ? { ticked: /\b(on|selected|ticked)\b/.test(state) } : {}),
+      ...(/\b(on|selected|checked)\b/.test(state) ? { on: true } : /\boff\b/.test(state) ? { on: false } : {}),
       ...(role === 'link' && /^https?:/.test(value) ? { href: value } : {}), expands: !!(f & F.opens) && !(f & F.press), search: editable && /^(search|find)\b|\bsearch( box)?$|^(enter|type)( your| a)? search (text|terms?|words?|query)$/i.test(name.trim()),
       opaque: !editable && !pw && /^(pane|window|custom|other|group|image|document|titlebar)$/.test(role) && !(f & F.press), id: String(id), ticket: { ...base.ticket, box: [x, y, w, h] } };
   }
@@ -264,8 +265,15 @@ export class Desktop implements Driver {
     const stop = () => { void this.h.ask('pause'); }; o.signal.addEventListener('abort', stop, { once: true });
     try { await this.run(steps, o.signal, {}, o.handed); } finally { o.signal.removeEventListener('abort', stop); if (t.box) setTimeout(() => void this.h.ask('box'), 500).unref(); }
   }
+  /** Keys and clicks for Blender (server/blender/seat.ts), which looks at its own pictures after them: in one call, without the look at the controls that Blender does not have. */
+  async quick(list: { s: Step; f: Found }[], signal: AbortSignal): Promise<void> {
+    for (const { f } of list) if (f.mustAsk) throw trouble({ err: 'must_ask', why: f.mustAsk }); const stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });
+    try { await this.run(list.map(({ f }) => this.with(f.ticket.step!, f.ticket)), signal); } finally { signal.removeEventListener('abort', stop); }
+  }
+  /** Only moves the pointer. */ async point(x: number, y: number, signal: AbortSignal): Promise<void> { await this.run([{ do: 'move', x: Math.round(x), y: Math.round(y) }], signal); }
   /** Several steps that need no new question, in one helper call, then a look. Stops at the first failure. Never retries a step that already ran. */
-  async emitMany(list: { s: Step; f: Found }[], signal: AbortSignal): Promise<Msg> {
+  /** `blind`: nobody wants to know what changed, so the helper does not wait for that either. */
+  async emitMany(list: { s: Step; f: Found }[], signal: AbortSignal, blind = false): Promise<Msg> {
     const steps: Msg[] = [];
     for (const { s, f } of list) {
       if (f.mustAsk) throw trouble({ err: 'must_ask', why: f.mustAsk });
@@ -274,8 +282,8 @@ export class Desktop implements Driver {
       else steps.push(this.with(t.step!, t));
       if (t.box) void this.h.ask('box', { rect: t.box });
     }
-    const gen = (await this.mark()).gen ?? 0, stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });
-    try { return await this.run(steps, signal, { observe: gen, settle: 120 }); }
+    const gen = blind ? 0 : (await this.mark()).gen ?? 0, stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });
+    try { return await this.run(steps, signal, blind ? {} : { observe: gen, settle: 120 }); }
     finally { signal.removeEventListener('abort', stop); setTimeout(() => void this.h.ask('box'), 500).unref(); }
   }
 }

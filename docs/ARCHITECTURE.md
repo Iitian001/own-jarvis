@@ -30,7 +30,7 @@ The page knows it is in the program by `web/src/lib/app.ts` and can say two thin
 | SWARM | `server/swarm`, `server/skills` | `mission.start`, `mission.stop` | missions, agents, steps, skills. Ready-made guides are files in `skills/packs`, read by `server/skills/packs.ts` | `swarm`, `skills` |
 | WORKSHOP | `server/workshop`, `native/windows-box` | | projects | `workshop` |
 | VOICE | `web/src/voice`, `server/voice` | `voice.control`, binary `mic` | speech_log | `voice` |
-| SCREEN | `server/screen`, `server/fastlane`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
+| SCREEN | `server/screen`, `server/fastlane`, `server/office`, `native/`, `tests/windows` | `screen.control` | trusted_controls, macros, screen_timings | `screen`, `fastlane` |
 | ROUTINES | `server/protocols`, `web/src/views/protocols`, `web/src/parts/doing.tsx` | | protocols, protocol_runs | `protocols` |
 | POSTER | `server/poster`, `tests/poster` | | none, posters go to Pictures/Jarvis Posters | `poster` |
 | MAIL | `server/mail`, `web/src/views/settings/mail.tsx` | | mail_accounts, mail_out | `mail` |
@@ -100,6 +100,21 @@ Every action goes `run.exec(call)` -> `gate.execute(action, ctx, fn)`. Screen co
 - Still asking, whatever is marked: `delete`, `send`, `buy`, `secret`, `shell`, risk 3, buttons without a name or with words like OK, Yes, Replace, Empty, clicks at a point of a picture, sending a form, closing Word or Excel with work in it, writing over a cell.
 
 An OK is tied to SHA-256 of tool + exact arguments + binding, is used up in one database update before running, ends after 10 minutes, and rules are checked again after it. While `ctx.gate.pending > 0`, screen control must not act. Answering, modes, grants, settings and releasing the kill switch exist only in `core/routes.ts`, for the paired page; `ctx` does not offer them. Text from any model, page or message can never approve.
+
+## Excel, Word and PowerPoint the direct way (`server/office`)
+One request to the running Office instead of keys and clicks. The order of a sentence comes from the same grammar (`sheets.ts`, `works.ts`, `slides.ts`, and `server/office/orders.ts` for what only this way can do). `Job.ownerActions` in `plan.ts` asks `OfficeHand.direct()` first; its answer 0 means: the keys do it.
+
+- **What travels:** `{app, hwnd, ops: [{op, ...}]}`, one JSON line to a second, own process of `server/tools/os/host.ps1 -Office`. `ops.ts` holds the closed list of names. Values are numbers, texts and words of our own lists; never a formula, a member of Office's object model or a script. The script checks each value again. The helper's general `com` verb stays shut.
+- **Which Office:** only a running one, and only when its window is the window the order is about. It never starts one.
+- **Files:** `orders.ts` words to orders; `sheet.ts`, `paper.ts`, `deck.ts` orders and facts to operations (pure, tested without Office); `hand.ts` gate, questions, undo, what is said; `link.ts` the process.
+- **Gate:** one `GateAction` per order, kind `unclear`, risk 2, `free`, because each operation can be taken back. Never free, always asked: writing over full cells, replacing a file, taking back something that broke off half way (kind `delete`), a word that stands in several places. Saving under a new name is kind `write`, risk 1. Reading passes no gate.
+- **Undo:** changes from outside usually empty Excel's own undo list. So the script keeps what stood there (formulas, looks, widths, the order of the rows) and compares before it puts it back: when the owner changed those cells since, it says no. Word has one entry per order in its own list, so one Ctrl+Z is enough.
+- **Read back:** every operation looks at what it did before it answers. Not as it should be: taken back at once, and said.
+- **Broken off in the middle** (a cell is being edited, a window opens): the owner hears what is done, what is not, and why. The keys do not go on from there. "Undo that" covers what is done, also half of a step.
+- **By keys instead:** Office does not answer, is another window's, is busy before anything was touched, thinks longer than 1.2 s about what is there (6 s for what only this way can do, and once this way was chosen), the place to save has another form than a drive with folders, or the program is not Microsoft's.
+- **Several orders in one sentence:** all of them or none. A name never swallows the next order (`NEXT` in `orders.ts`), and a column that is not there is said before anything is done.
+- **Slides:** a show begins at the first slide that is not hidden, whatever range the deck keeps for itself, and that range stays as it was. A colour ("make the slides green", "make it look good" is blue) changes the colours of the theme, puts a narrow bar on the pattern slide and gives the title slide a ground of its own; all three go back with "undo that".
+- **Stand-in:** on the Linux stage `tests/stage/office-uno.py` speaks the same words to LibreOffice. It proves everything above the program, never how Microsoft's programs answer. `tests/office/host.test.ts` runs the real script in PowerShell 7 against a pretend Office. `tests/windows/office-live.ts` is the proof on the laptop; until it ran there, nothing here is proven with a real Office.
 
 ## Runs
 ```ts

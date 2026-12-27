@@ -13,7 +13,7 @@ export type Want =
   | { do: 'remind'; text: string; when: string } | { do: 'timer'; seconds: number; label?: string }
   | { do: 'add'; list?: string; items: string[] } | { do: 'list'; list: string } | { do: 'note'; text: string }
   | { do: 'remember'; text: string; quote: string } | { do: 'recall'; about: string[]; /** he asks what he told: "nothing" is an answer too */ sure?: true }
-  | { do: 'sum'; expression: string; /** goes on with the last result */ more?: true } | { do: 'money'; amount: number; from: string; to: string } | { do: 'clock'; place: string }
+  | { do: 'sum'; expression: string; /** goes on with the last result */ more?: true } | { do: 'money'; amount: number; from: string; to: string } | { do: 'clock'; place: string } | { do: 'now'; what: 'time' | 'day' }
   | FileWant | { do: 'laptop'; what: 'memory' | 'busy' | 'battery' | 'disk' } | { do: 'find'; name: string; open: boolean } | { do: 'which'; nth: number; /** "open it": there was only one */ only?: true } | { do: 'news'; topic?: string }
   | { do: 'mail'; to: string; subject?: string; text: string } | { do: 'undo'; /** the words can mean nothing else, not even the text in front */ sure?: true };
 
@@ -100,6 +100,9 @@ function numbers(t0: string): Want | undefined {
   if (!/^[\d .+\-*/×÷%()^]+$/.test(e.replace(/% of /g, '% '))) return undefined; if (/^\d+ ?% ?\d/.test(e) || (e.match(/\d+(?:\.\d+)?/g)?.length ?? 0) < 2) return undefined; if (/^\d+ ?\/ ?\d+(?: ?\/ ?\d+)?$/.test(e) && !/divided/.test(t) && !/^calculate|^work out|^compute/.test(t)) return undefined; return { do: 'sum', expression: e }; // "9/11" and "24/7" are no sums
 }
 function clock(t: string, raw: string): Want | undefined {
+  // The clock of the laptop itself: no internet and no model is needed for it.
+  if (/^(?:whats the time|what is the time|tell me the time|what time is it|(?:abhi )?(?:kitne baje (?:hai|hain|he|hue hain)|kya time (?:hai|hua hai|ho raha hai)|time kya (?:hai|hua hai|ho raha hai)))(?: right now| now| abhi)?$/.test(t)) return { do: 'now', what: 'time' };
+  if (/^(?:whats|what is|tell me) (?:the date|todays date|the date today)$|^what (?:day|date) is it(?: today)?$|^what (?:day|date) is today$|^aaj (?:kya (?:date|tarikh|din)|kaun ?sa din) hai$/.test(t)) return { do: 'now', what: 'day' };
   const m = new RegExp(`^(?:whats the time|what is the time|tell me the time|what time is it|time)(?: right now| now)? in ${PLACE}(?: right now| now)?$`, 'u').exec(t) ?? new RegExp(`^${PLACE} ${IN} (?:abhi )?(?:kitne baje (?:hai|hain|he|hue hain)|kya time (?:hai|hua hai|ho raha hai)|time kya (?:hai|hua hai|ho raha hai))$`, 'u').exec(t);
   return m && !NO_PLACE.test(m[1]!) ? { do: 'clock', place: cap(asSaid(raw, m[1]!)) } : undefined;
 }

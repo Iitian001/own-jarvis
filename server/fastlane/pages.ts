@@ -39,6 +39,10 @@ export function named(title: string, host: string): boolean {
 }
 /** The title of a browser window that has no page with a name yet. */
 export const NO_PAGE = /^(new tab|untitled|about:blank|loading)|^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?( [-–—] |$)/i;
+/** The browser still fetches this page: it has no name yet and shows next to nothing. That is worth waiting for longer, as a person does on a slow line. */
+export const coming = (l: Look): boolean => { if (!inBrowser(l)) return false; const n = seen(l).filter((c) => c.name.trim()).length; return n === 0 || (n < 3 && NO_PAGE.test(l.title.trim())); };
+/** How long such a page is waited for in all, and after how long that is said. */
+export const patience = (c: ScreenControl): number => (c.pageWaitMs * 5) / 3, SLOW = 5000;
 /** The page that was asked for is there: this window's own address says so, and the page has given it a proper name, whatever pictures still come. One short look, much cheaper than `loaded`. False: not proven this way, then `loaded` looks at the page itself. */
 export async function stood(c: ScreenControl, url: string, hwnd: number, before: string | undefined, signal: AbortSignal): Promise<boolean> {
   const s = await c.desktop.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), title = s?.title.replace(/ [-–—] [^-–—]*$/, '') ?? ''; if (!s?.url || s.hwnd !== hwnd || s.url === before || !title || NO_PAGE.test(title) || DOUBT.test(title) || /^https:\/\/www\.google\.[a-z.]+\/sorry\//.test(s.url)) return false;
@@ -46,25 +50,25 @@ export async function stood(c: ScreenControl, url: string, hwnd: number, before:
 }
 /** Waits until a fresh look shows the page that was asked for. Throws when it did not open or never came to the front. A text: the address is right, but nothing on the page can be seen, and the owner hears that. `before`: the address in front before the opening. Without it nobody can tell the page from before and a page the site sent the browser to apart, and the text says so. `quick`: in the middle of a job the right address is enough, because the next step looks for what it needs. The owner may use the mouse meanwhile; nothing is touched here. */
 export async function loaded(c: ScreenControl, url: string, signal: AbortSignal, lane: Lane = 'desktop', before?: string, quick = false, /** the title of the browser window in front before the opening. Not given: another program was in front */ old?: string): Promise<string | undefined> {
-  const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, saw = false, arrived = false, last = '', blind = false;
+  const host = hostOf(url), t0 = Date.now(), ms = Math.min(c.pageWaitMs, 9000), there = (u: string): boolean => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); }; let good = 0, still = false, end = t0 + ms, saw = false, arrived = false, last = '', blind = false;
   /** the new title of the browser in front; null: still the one from before; undefined: nothing to go by */
   const title = async (): Promise<string | null | undefined> => { if (old === undefined || lane !== 'desktop' || !c.desktop) return undefined; const w = await c.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); return !f || !BROWSERS.test(f.app) ? undefined : one(f.title) === old ? null : one(f.title); };
-  for (; Date.now() - t0 < ms; await sleep(90, signal)) {
-    const now = await title(); if (now && named(now, host)) return undefined;
+  for (; Date.now() < end; await sleep(90, signal)) {
+    if (still && Date.now() - t0 > SLOW) c.slow?.(); const now = await title(); if (now && named(now, host)) return undefined;
     // Still the old title, or only an address: the page is on its way. Reading a half loaded page takes up to a second, in which nobody would see that it has come. So the title is watched first, for a moment.
     if (now !== undefined && Date.now() - t0 < ms * (now === null ? 0.08 : NO_PAGE.test(now) ? 0.2 : 0)) { await sleep(20, signal); continue; }
-    const seenIt = new AbortController(), limit = AbortSignal.any([signal, seenIt.signal, AbortSignal.timeout(Math.max(1, ms - (Date.now() - t0)))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
+    const seenIt = new AbortController(), limit = AbortSignal.any([signal, seenIt.signal, AbortSignal.timeout(Math.max(1, Math.round(end - Date.now())))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
     let by = false; const watch = now === undefined ? undefined : (async () => { while (!limit.aborted) { await sleep(60, limit); const t = await title(); if (t && named(t, host)) { by = true; seenIt.abort(); } } })().catch(() => undefined); // the title may prove it while the page is still being read
     const l = await c.look(lane, { signal: limit, bare: true }).catch((e: unknown) => { blind = e instanceof Replan && /^I cannot read this window/.test(e.message); if (e instanceof Replan || (e instanceof Refused && !signal.aborted) || (limit.aborted && !signal.aborted)) return undefined; throw e; }); seenIt.abort(); await watch; if (by) return undefined; if (l) blind = false;
     // A browser our list of names does not know counts when it shows the asked-for site and has an address field of its own with that site in it.
     if (!l || !(inBrowser(l) || (!!l.url && there(l.url) && (await c.desktop?.strip(signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }))?.bar))) { good = 0; if (c.kept) break; continue; }
-    saw = true; const bad = broken(l) ?? sorry(l); if (bad) throw new Unsure(`Not finished: ${host} did not open: ${bad}.`); const here = arrived = !!l.url && there(l.url); if (!l.url || (seen(l).length < 1 && !(quick && here)) || (!here && l.url === before)) { good = 0; continue; } // the page from before
+    saw = true; if (coming(l)) { still = true; end = t0 + patience(c); } else if (still) { still = false; end = Date.now() + ms; } const bad = broken(l) ?? sorry(l); if (bad) throw new Unsure(`Not finished: ${host} did not open: ${bad}.`); const here = arrived = !!l.url && there(l.url); if (!l.url || (seen(l).length < 1 && !(quick && here)) || (!here && l.url === before)) { good = 0; continue; } // the page from before
     if (!good || l.url !== last) { good = Date.now(); last = l.url; }
     // The second glance need not read the whole page again (up to a second while it loads): the same window in front with the same title says that it is still this page.
     if (here && lane === 'desktop' && l.title && l.windowId && c.desktop) { await sleep(90, signal); const w = await c.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); if (f && String(f.hwnd) === l.windowId && one(f.title) === l.title) return undefined; }
     if (Date.now() - good > (here ? 200 : 1500)) return here || before ? undefined : `I asked your browser for ${host}, but it shows another address.`; // another address: the site sent the browser on
   }
-  if (arrived) return `I opened ${host}, but I cannot see yet that the page has loaded.`;
+  if (arrived) return `I opened ${host}, but I cannot see yet that the page has loaded.${still ? ' The internet may be slow.' : ''}`;
   if (saw) throw new Unsure(`Not finished: I asked to open ${host}, but the page did not load.`);
   if (c.kept) throw new Unsure(`Not finished: I asked your browser to open ${host}, but Windows kept another window in front of it. Please click your browser: the page should be there.`);
   const w = await c.desktop?.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front);
@@ -92,11 +96,17 @@ const atCursor = (was: string | undefined, v: string, t: string): boolean => {
   for (let i = v.indexOf(t); i >= 0; i = v.indexOf(t, i + 1)) { const a = v.slice(0, i).trimEnd(), b = v.slice(i + t.length).trimStart(); if (a.length + b.length <= w.length && w.startsWith(a) && w.endsWith(b)) return true; }
   return false;
 };
-/** Word puts capitals by itself: at the start of a sentence, for a day, for a lone i. What is heard comes in small letters, so "dear ravi" stands there as "Dear ravi". Such a place is given back as it was typed. Only a small letter at the start of a word that became a capital counts: a lost capital or a word all in capitals is still something else. */
-const uncapped = (raw: string, text: string): string => {
-  const v = even(raw), t = even(text), low = (s: string): string => s.replace(/(^|[^\p{L}\p{N}])(\p{Lu})/gu, (m, a: string, b: string) => (b.toLowerCase().length === b.length ? a + b.toLowerCase() : m)), i = t ? low(v).lastIndexOf(low(t)) : -1; if (i < 0) return v;
-  const at = v.slice(i, i + t.length); for (let k = 0; k < t.length; k++) if (at[k] !== t[k] && at[k] !== t[k]!.toUpperCase()) return v; return v.slice(0, i) + t + v.slice(i + t.length);
+/** The signs Word makes out of plain ones while somebody types. */
+const signs = (s: string): string => even(s.replace(/…/g, '...').replace(/½/g, '1/2').replace(/¼/g, '1/4').replace(/¾/g, '3/4').replace(/©/g, '(c)').replace(/®/g, '(r)').replace(/™/g, '(tm)').replace(/→/g, '-->').replace(/←/g, '<--')).replace(/-{2,3}(?!>)/g, '-');
+/** What Word changes by itself: capitals at the start of a sentence, for a day, for a lone i, and typographic signs. What is heard comes in small letters, so "dear ravi" stands there as "Dear ravi". Such a place is given back as it was typed. Only a small letter at the start of a word that became a capital counts: a lost capital or a word all in capitals is still something else. */
+export const plainWord = (raw: string, text: string): string => {
+  const v = signs(raw), t = signs(text), low = (s: string): string => s.replace(/(^|[^\p{L}\p{N}])(\p{Lu})/gu, (m, a: string, b: string) => (b.toLowerCase().length === b.length ? a + b.toLowerCase() : m)), i = t ? low(v).lastIndexOf(low(t)) : -1; if (i < 0) return v;
+  const at = v.slice(i, i + t.length); for (let k = 0; k < t.length; k++) if (at[k] !== t[k] && at[k] !== t[k]!.toUpperCase()) return v; return v.slice(0, i) + even(text) + v.slice(i + t.length);
 };
+/** Up to two letters of a word are different, more or changed places: what a program does when it corrects a typing mistake. */
+const close = (a: string, b: string): boolean => { if (a === b) return true; if (Math.min(a.length, b.length) < 3 || Math.abs(a.length - b.length) > 1) return false; let i = 0; while (a[i] === b[i] && i < a.length) i++; let j = 0; while (j < Math.min(a.length, b.length) - i && a.at(-1 - j) === b.at(-1 - j)) j++; const x = a.length - i - j, y = b.length - i - j; return (x <= 1 && y <= 1) || (x === 2 && y === 2 && a[i] === b[i + 1] && a[i + 1] === b[i]); };
+/** The words stand there, but the program corrected a few of them. */
+const corrected = (raw: string, text: string): boolean => { const v = signs(raw).toLowerCase().split(' '), t = signs(text).toLowerCase().split(' '); for (let i = 0; i + t.length <= v.length; i++) { let n = 0; if (t.every((w, k) => close(w, v[i + k]!) && (w === v[i + k] || ++n <= Math.max(1, t.length / 4)))) return n > 0; } return false; };
 const shows = (raw: string, want: Filled): boolean => { const v = even(raw), t = even(want.text); return !t || (want.replace ? v === t || v.endsWith(t) || atCursor(want.was, v, t) : v.includes(t)); };
 /** As far as a look shows it. Cut off, a field that was replaced must begin with the new text; for words added to a long text a look cannot tell, but the helper compared them itself while typing. */
 const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (cutOff(raw) && (!want.replace || even(want.text).startsWith(even(raw.slice(0, -1)))));
@@ -104,7 +114,7 @@ const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (
 export function fieldHolds(l: Look, want: Filled): boolean { return meant(l, want).some((c) => looksRight(c.value ?? '', want)); }
 /** The same, but a field that the look cut off is read whole. Only when the window does not give it either, the look decides. */
 export async function reallyHolds(c: ScreenControl, l: Look, want: Filled, signal: AbortSignal, lane: Lane): Promise<boolean> {
-  for (const f of meant(l, want)) { const v = f.value ?? '', silent = !v && lane === 'desktop' && /^document\b/.test(f.role) /* Word shows no text in the list: it is asked for */, all = !shows(v, want) && (cutOff(v) || silent) ? await c.whole(f, lane, signal, silent) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want) || (silent && shows(uncapped(all, want.text), want))) return true; } return false;
+  for (const f of meant(l, want)) { const v = f.value ?? '', silent = !v && lane === 'desktop' && /^document\b/.test(f.role) /* Word shows no text in the list: it is asked for */, all = !shows(v, want) && (cutOff(v) || silent) ? await c.whole(f, lane, signal, silent) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want) || (silent && shows(plainWord(all, want.text), want))) return true; } return false;
 }
 
 /** After typing: look again. A mismatch is not finished, and the step is not typed again. */
@@ -115,7 +125,7 @@ export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: Ab
   for (let end = Date.now() + 1500, late = false; ; await sleep(60, signal)) {
     const l = await c.look(lane, { signal, bare: true }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
     if (Date.now() > end && !late && (await behind(l))) { late = true; end += 2500; }
-    if (Date.now() > end) throw new Unsure('Not finished: the field shows something else than I typed.');
+    if (Date.now() > end) { for (const w of filled) for (const f of lane === 'desktop' ? meant(l, w) : []) if (/^document\b/.test(f.role) && corrected((await c.whole(f, lane, signal, true)) ?? '', w.text)) throw new Unsure('I typed it, but the program changed a word by itself (its automatic correction). Please have a look.'); throw new Unsure('Not finished: the field shows something else than I typed.'); }
   }
 }
 

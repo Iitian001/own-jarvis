@@ -8,6 +8,7 @@ import { norm, one } from '../screen/review.ts';
 import type { Tab } from '../screen/desktop.ts';
 import { BROWSERS, Pressed, Refused, Replan, sleep, Stopped, type By, type Found, type Step, type Who } from '../screen/types.ts';
 import type { Service } from './grammar.ts';
+import { broken, coming, patience, SLOW } from './pages.ts';
 import { onSite, siteById, titled, type Site } from './sites.ts';
 import { sim } from './text.ts';
 
@@ -127,9 +128,9 @@ export class Web {
   private look(by: By): Promise<Look> { const w = this.d.who(by); return this.c.look('desktop', { signal: w.signal, run: w.run, bare: true }); }
   /** Reads the page again and again until `f` finds what it needs. Text means: not yet, and this is why. */
   async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
-    const { signal } = this.d.who(by); for (const end = Date.now() + ms; ; ) {
-      let why: string; try { const r = f(await this.look(by)); if (typeof r !== 'string') return r; why = r; } catch (e) { if (e instanceof Refused && e.level === 'block') await this.behind(); if (!(e instanceof Replan)) throw e; why = e.message; }
-      await this.behind(); if (Date.now() > end) throw new Refused('now', why); await sleep(90, signal); await this.c.clear(signal);
+    const { signal } = this.d.who(by), t0 = Date.now(); for (let still = false, came = t0; ; ) { // `came`: the time to look for something begins when the page is there
+      let why: string; try { const l = await this.look(by), r = f(l); if (typeof r !== 'string') return r; why = r; const bad = broken(l); if (bad) throw new Refused('now', `The page did not open: ${bad}.`); still = coming(l); if (still) came = Date.now(); } catch (e) { if (e instanceof Refused && e.level === 'block') await this.behind(); if (!(e instanceof Replan)) throw e; why = e.message; }
+      await this.behind(); const gone = Date.now() - t0; if (still ? gone > Math.max(ms, patience(this.c)) : Date.now() - came > ms) throw new Refused('now', still ? 'The page did not load. The internet may be too slow. Try again in a moment.' : why); if (still && gone > SLOW) this.c.slow?.(); await sleep(90, signal); await this.c.clear(signal);
     }
   }
   /** The page is in the browser, but Windows kept another window in front of it (the laptop, 26 Dec 2026). Waiting does not help then: the owner hears it at once, and what to do. */

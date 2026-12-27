@@ -1,3 +1,4 @@
+import type { Clip } from '../blender/seat.ts';
 import path from 'node:path';
 import * as z from 'zod';
 import { defineTool, output, type Block, type Lane, type Look, type RunHandle } from '../../shared/index.ts';
@@ -51,7 +52,7 @@ export function lookText(l: Look, max = 160): string {
 }
 const show = (l: Look, note = ''): ReturnType<typeof output> => { const b: Block[] = [{ type: 'text', text: (note ? note + '\n\n' : '') + lookText(l) }]; if (l.jpeg) b.push({ type: 'image', mediaType: 'image/jpeg', data: l.jpeg.data }); return output(b, note || `Looked at ${l.title}`.slice(0, 120)); };
 
-export type ScreenModuleOptions = { hands?: (ctx: ModuleContext) => HandsApi; browser?: Partial<BrowserOptions> };
+export type ScreenModuleOptions = { /** the clipboard, when it is not the one of this computer */ clip?: Clip; /** where the owner keeps documents, when it is not this computer's folder */ documents?: () => Promise<string | undefined>; hands?: (ctx: ModuleContext) => HandsApi; browser?: Partial<BrowserOptions> };
 export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
   return defineModule({
     id: 'screen',
@@ -68,7 +69,7 @@ export function screenModule(o: ScreenModuleOptions = {}): JarvisModule {
       });
       hands.on('watching', () => { if (shown) void arm().catch(() => {}); }); hands.on('gone', () => ready());
       const c = new ScreenControl(ctx, hands, new Browser({ profile: path.join(ctx.config.dataDir, 'browser'), channel: () => ctx.settings.get().screen.browser, onBlocked: () => ctx.bus.emit({ type: 'notice', level: 'warn', text: 'A page tried to send a form by itself. I stopped it.' }), ...o.browser }));
-      setControl(ctx.services, c); ctx.onStop(() => c.close());
+      if (o.clip) c.clip = o.clip; if (o.documents) c.documents = o.documents; setControl(ctx.services, c); ctx.onStop(() => c.close());
       ctx.services.provide('screen', { status: () => c.status(), stop: (why) => c.stop(why), front: () => c.front() });
       ctx.bus.on('settings', (e) => c.switched(e.settings.screen.enabled)); ctx.bus.on('stopped', (e) => { if (c.busy) c.stop(e.why); }); ctx.bus.on('safety', (e) => { if (!e.state.halted && c.status().state !== 'off') void c.start(); });
 
