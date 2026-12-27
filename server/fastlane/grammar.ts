@@ -2,6 +2,7 @@
  * The instant lane: whole-sentence rules, no model. A rule must explain EVERY word, otherwise the sentence goes on to the model.
  * English plus common Hinglish word order ("YouTube kholo", "volume kam karo").
  */
+import { city } from './cities.ts';
 import type { PageAct } from './page-words.ts';
 import type { Step } from '../screen/types.ts';
 import type { Args } from './recipes.ts';
@@ -204,7 +205,7 @@ function single(t: string, raw: string, x: Ctx): Hit {
   const always = choice(t); if (always) return always;
   if (!OPEN_END.test(t) && R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });
   /** "... by train" is how he travels, not a part of the place. */
-  const way = (to: string, from?: string): Hit => { const k = / (?:(?:by|on|in|via) (?:a |the )?(train|bus|metro|car|bike|cycle|foot)|(walk)ing)$/, by = k.exec(to) ?? (from ? k.exec(from) : null); return rec('maps.route', { to: to.replace(k, ''), ...(from ? { from: from.replace(k, '') } : {}), ...(by ? { by: by[1] ?? by[2]! } : {}) }); };
+  const way = (to: string, from?: string): Hit => { const k = / (?:(?:by|on|in|via) (?:a |the )?(train|bus|metro|car|bike|cycle|foot)|(walk)ing)$/, by = k.exec(to) ?? (from ? k.exec(from) : null), heard = (p: string): string => { const c = city(p); return c === p ? p : c.toLowerCase(); }; return rec('maps.route', { to: heard(to.replace(k, '')), ...(from ? { from: heard(from.replace(k, '')) } : {}), ...(by ? { by: by[1] ?? by[2]! } : {}) }); };
   // "directions from Paris to Brussels" and "Pune se Mumbai ka rasta": where from comes first, and is no part of the place to go to.
   if (R(/^(?:(?:show|give|get|find) (?:me )?)?(?:the )?(?:directions|navigate|route|way|rasta) from (.+?) to (.+)$/) || R(/^(.+?) se (.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : way(m[2]!, m[1]!);
   if (R(/^(.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : way(m[1]!);

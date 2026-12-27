@@ -2,6 +2,7 @@
  * Everyday wishes that one tool of Jarvis answers by itself: weather, a reminder, a list, a sum, "where is my car", an email with its words. Words in, wish out; nothing happens here.
  * Only whole sentences in which every word is understood. A second order, a "don't" or an unknown word: undefined, and the thinking part gets the sentence as it was said.
  */
+import { city } from './cities.ts';
 import { fileWant, type FileWant } from './downloads.ts';
 import { aboutPermission, plainFacts } from '../memory/learn.ts';
 import { figure } from './grammar.ts';
@@ -28,7 +29,7 @@ const digits = (t: string, unit: string): string => t.replace(new RegExp(`((?:\\
 /* ---------- weather ---------- */
 const PLACE = '([\\p{L}][\\p{L}.\' -]{1,40}?(?:, ?[\\p{L} ]{2,30})?)', NO_PLACE = /\b(?:my|me|this|that|the|here|and|then|or|aur|ya|weather|forecast|morning|evening|night|week|weekend|celsius|fahrenheit|general|detail|details|hindi|english|today|tomorrow|kal|aaj|made)\b|^(?:in|at|for|kya|yahan|yaha)$/;
 function weather(t: string, raw: string): Want | undefined {
-  const day = (...w: (string | undefined)[]): 0 | 1 => (w.some((x) => /tomorrow|kal/.test(x ?? '')) ? 1 : 0), place = (s: string | undefined): string | undefined | null => (s === undefined ? undefined : NO_PLACE.test(s) ? null : cap(asSaid(raw, s)));
+  const day = (...w: (string | undefined)[]): 0 | 1 => (w.some((x) => /tomorrow|kal/.test(x ?? '')) ? 1 : 0), place = (s: string | undefined): string | undefined | null => (s === undefined ? undefined : NO_PLACE.test(s) ? null : cap(city(asSaid(raw, s))));
   const of = (p: string | undefined, d: 0 | 1, more: object = {}): Want | undefined => { const at = place(p); return at === null ? undefined : { do: 'weather', ...(at ? { place: at } : {}), day: d, ...more }; }; let m: RegExpExecArray | null; const WHEN = '(today|tomorrow|now|right now)', R = (s: string): boolean => !!(m = new RegExp(`^(?:${s})$`, 'u').exec(t));
   if (R(`(?:${ASK} |what will |how will )?(?:the )?(?:weather|temperature)(?: be| look)?(?: like)?(?: ${WHEN})?(?: (?:in|at|for|of) ${PLACE})?(?: (?:be )?(?:like )?${WHEN})?`) && !/^(?:temperature|the temperature)$/.test(t)) return of(m![2], day(m![1], m![3]));
   if (R(`(?:how (?:hot|cold|warm) (?:is|will) it(?: be)?)(?: in ${PLACE})?(?: ${WHEN})?`)) return of(m![1], day(m![2]));
