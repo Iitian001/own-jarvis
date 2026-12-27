@@ -30,9 +30,11 @@ export function sorry(l: Look): string | undefined {
 }
 /** Titles that may be a page about a failure, or a check for robots: such a page is looked at with care. */
 const DOUBT = /error|denied|forbidden|not found|unavailable|too many|blocked|captcha|are you|human|moment|attention|verify|privacy|security|problem|can[’']t|cannot|unsafe|warning|offline|sign ?in|log ?in|\b[45]\d\d\b/i;
+/** Many sites write their name in words: "Free Stock Photos | ISO Republic" is isorepublic.com. Whole words next to each other, nothing left over. */
+const spelt = (title: string, brand: string): boolean => { const w = title.toLowerCase().split(/[^\p{L}\p{N}.]+/u).filter(Boolean), b = brand.toLowerCase().replaceAll('-', ''); return b.length > 5 && w.some((_, i) => { let s = ''; for (let j = i; j < w.length && s.length < b.length; j++) s += w[j]; return s === b; }); };
 /** The title of a window that can only come from a page of this site that is there: "relaxing piano - YouTube". Not the bare address a browser shows while it loads or when it failed, and no title of an error. Reading a big page while it loads takes a second; this takes nothing. */
 export function named(title: string, host: string): boolean {
-  const brand = host.replace(/^www\./, '').split('.').at(-2) ?? '', t = title.replace(/ [-–—] [^-–—]*$/, ''); if (brand.length < 4 || !new RegExp(`(^|[^\\p{L}\\p{N}.])${brand}($|[^\\p{L}\\p{N}.])`, 'iu').test(t)) return false;
+  const brand = host.replace(/^www\./, '').split('.').at(-2) ?? '', t = title.replace(/ [-–—] [^-–—]*$/, ''); if (brand.length < 4 || (!new RegExp(`(^|[^\\p{L}\\p{N}.])${brand}($|[^\\p{L}\\p{N}.])`, 'iu').test(t) && !spelt(t, brand))) return false;
   return !/[\w-]+\.[a-z]{2,}([/:?]|$| )/i.test(t) && !DOUBT.test(t) && !/\brobot/i.test(t);
 }
 /** The title of a browser window that has no page with a name yet. */
@@ -121,7 +123,7 @@ export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: Ab
   // A page that is still empty, or shows only the beginning of the words, is late, not different: a program that was only just opened can take seconds to show the first words. They went there already, so nothing is typed again.
   const behind = async (l: Look): Promise<boolean> => { for (const w of filled) for (const f of meant(l, w)) if (!even(w.text).toLowerCase().startsWith(even(f.value ?? (lane === 'desktop' && /^document\b/.test(f.role) ? await c.whole(f, lane, signal, true) : undefined) ?? '').toLowerCase())) return false; return true; }; // the helper leaves an empty page out, so "no answer" is late too. Only the waiting hangs on this: it never counts as written
   for (let end = Date.now() + 1500, late = false; ; await sleep(60, signal)) {
-    const l = await c.look(lane, { signal }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
+    const l = await c.look(lane, { signal, bare: true }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
     if (Date.now() > end && !late && (await behind(l))) { late = true; end += 2500; }
     if (Date.now() > end) { for (const w of filled) for (const f of lane === 'desktop' ? meant(l, w) : []) if (/^document\b/.test(f.role) && corrected((await c.whole(f, lane, signal, true)) ?? '', w.text)) throw new Unsure('I typed it, but the program changed a word by itself (its automatic correction). Please have a look.'); throw new Unsure('Not finished: the field shows something else than I typed.'); }
   }

@@ -1,5 +1,6 @@
 /** One owner message from start to finish, plus the other ways parts use a model (complete, agent, stream, search). */
 import { settled } from '../fastlane/orders.ts';
+import { loosen } from '../fastlane/loose.ts';
 import { randomUUID } from 'node:crypto';
 import type { ActionKind, Block, BrainError, BrainEvent, BrainMode, BrainService, CompleteOptions, CompleteResult, Effort, Labels, RunHandle, StoredMessage, Tier, Tool, ToolDef, Usage } from '../../shared/index.ts';
 import { kv } from '../core/db.ts';
@@ -56,7 +57,7 @@ export class Chat implements BrainService {
   private async answer(o: SendOptions, text: string, images: { mediaType: string; data: string }[], pasted: string[], asked: StoredMessage[], turnId: string, ctl: AbortController): Promise<void> {
     const { bus, services, settings } = this.c, { conversationId } = o, t0 = performance.now(), spoken = o.source === 'voice';
     if (o.source !== 'schedule' && text && !images.length && !pasted.length) {
-      if (ctl.signal.aborted) return void bus.emit({ type: 'turn.end', turnId, conversationId, reason: 'aborted' }); const ask = { text: settled(text), conversationId, source: o.source, signal: ctl.signal }, many = await services.tryGet('protocols')?.tryHandle(ask).catch((e: unknown) => { this.c.log.warn('protocols', e); return undefined; });
+      if (ctl.signal.aborted) return void bus.emit({ type: 'turn.end', turnId, conversationId, reason: 'aborted' }); const ask = { text: loosen(settled(text)), conversationId, source: o.source, signal: ctl.signal }, many = await services.tryGet('protocols')?.tryHandle(ask).catch((e: unknown) => { this.c.log.warn('protocols', e); return undefined; });
       const r = many?.handled ? many : await services.tryGet('fastlane')?.tryHandle(ask).catch((e: unknown) => { this.c.log.warn('fast lane', e); return undefined; });
       if (r?.handled) { bus.emit({ type: 'lane', conversationId, text, result: r }); if (r.say) { const runId = r.labels && randomUUID(); bus.emit({ type: 'chat.message', message: this.talks.add({ conversationId, role: 'assistant', origin: 'assistant', text: r.say, source: o.source, ...(runId ? { runId } : {}) }) }); if (runId) { this.talks.link(asked.map((m) => m.id), conversationId, runId); this.talks.saveTurn(conversationId, runId, '', [{ role: 'user', parts: [{ type: 'text', text }] }, { role: 'assistant', parts: [{ type: 'text', text: r.say }] }], r.labels!); } } return; }
     }

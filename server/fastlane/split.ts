@@ -82,7 +82,7 @@ function list(raw: string, knows: (words: string) => boolean): string[] | undefi
 const S = `(?:the |my )?${UP}${LR}`, HI = '(?:karo|kar do|kardo|karna|kar dena)', BIG = '(?:big|bigger|larger|wider)', FULL = '(?:full(?: ?screen)?|the whole screen|full size|maximi[sz]ed|as big as possible)', LITTLE = '(?:small|smaller|narrower)';
 const VEIL = /\s*\b(?:(?:in|on|with) (?:an? |the )?(?:(?:in ?cognito|ingonito|in ?private)(?: (?:mode|window|tab)s?)?|private (?:mode|window|tab)s?)|(?:in ?cognito|ingonito)(?: (?:mode|window))? (?:me|mein|main|pe|par))\b/i;
 /** "pause the one on the top right" is "pause the top right one". */
-const point = (s: string): string => s.replace(/^(\S+(?: (?!the )\S+)?) (?:the )?(?:one|video|window|page) (?:on|in|at) (?:the )?((?:(?:top|upper|bottom|lower) )?(?:left|right))(?: (?:side|corner))?$/i, '$1 the $2 one');
+const point = (s: string): string => s.replace(/^(?:(?:paused?|paws|pores|pours)(?= )(?=.*\b(?:left|right)\b)|was(?= the one (?:on|in|at) the (?:(?:top|bottom)[ -])?(?:left|right)[.?]?$))/i, 'pause') /* one sound */.replace(/^(\S+(?: (?!the )\S+)?) (?:the )?(?:one|1|video|window|page),? (?:on |in |at )?(?:the )?((?:(?:top|upper|bottom|lower)[ -])?(?:left|right))(?: (?:side|corner))?$/i, (_, a: string, b: string) => `${a} the ${b.replace('-', ' ')} one`);
 /** What the sentence asks of the sides. `x`: what is on this laptop, for lists without sides. */
 export function split(raw: string, x: Ctx): Split | undefined {
   if (VEIL.test(raw)) { const s = split(raw.replace(VEIL, ' ').replace(/\s+/g, ' ').trim(), x); return s && ((s.do === 'start' && s.parts.some((p) => task(p.words, x)?.kind === 'web')) || ((s.do === 'on' || s.do === 'add') && task(s.words, x)?.kind === 'web')) ? { ...s, veil: true } : undefined; }

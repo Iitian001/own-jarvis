@@ -45,7 +45,7 @@ export class VoiceSession {
   get speaking(): boolean { return !!this.active?.parts.length; }
   get busy(): boolean { return !!this.active; }
   /** Still listening, or it was when this sentence began: a long wish must not be lost because it ended too late. */
-  private get awake(): boolean { return this.d.now() < this.awakeUntil || (this.inTime !== undefined && this.d.now() - this.inTime < 20_000); } private inTime?: number;
+  private get awake(): boolean { return this.d.now() < this.awakeUntil || (this.inTime !== undefined && (this.saidAt ?? this.d.now()) - this.inTime < 20_000); } private inTime?: number; /** its last words were spoken then: how long the ear needs to write them down is not the owner's fault */ private saidAt?: number;
   private listen(ms = this.d.followUpMs): void { this.awakeUntil = this.d.now() + ms; this.d.send({ do: 'listen', ms }); }
 
   /* ---------- from the page ---------- */
@@ -118,7 +118,7 @@ export class VoiceSession {
   private onSegment(m: Extract<VoicePageMessage, { do: 'segment' }>): void {
     const e = this.early?.from === m.from ? this.early : (this.early = undefined);
     if (e && !e.more) { this.open = undefined; this.lull = undefined; this.partialAt = 0; this.early = undefined; this.reset(); this.ended = ++this.segNo; return; } // it was done at the short quiet
-    this.begin(m.from); const l = this.lull, reuse = l && m.lull === l.to && l.from === m.from; this.open = undefined; this.lull = undefined; this.segNo++; this.partialAt = 0;
+    this.begin(m.from); this.saidAt = this.d.now(); const l = this.lull, reuse = l && m.lull === l.to && l.from === m.from; this.open = undefined; this.lull = undefined; this.segNo++; this.partialAt = 0;
     const a = this.audio(m.from, m.to); this.text = reuse ? l.text : this.hear([...this.segs, a]); this.segs.push(a);
     this.acoustic ||= m.acoustic; this.over ||= m.over; if (this.active && !e) { this.paused = m.playedMs; this.judged = false; }
     const seg = this.segNo; this.text.then((r) => { if (!e) this.judgeInterruption(r); if (seg === this.segNo && this.open === undefined) { const c = this.classify(r.text); if (c.action !== 'command') return; if (this.segs.length === 1 && WHOLE.test(c.cmd)) return void this.onEndTurn(); const w = unfinished(c.cmd) || JOINS.test(c.cmd) ? undefined : this.d.whole?.(c.cmd); if (w === 'now') void this.onEndTurn(); else if (w) setTimeout(() => { if (seg === this.segNo && this.open === undefined && !this.closed) void this.onEndTurn(); }, Math.max(0, SURE - 420 - r.ms)).unref(); } }, () => {});
@@ -173,7 +173,7 @@ export class VoiceSession {
     }
   }
   private ended = -1;
-  private reset(): void { this.inTime = undefined; this.segs = []; this.acoustic = false; this.over = false; this.judged = false; this.cut = false; this.warmed = false; this.uid++; }
+  private reset(): void { this.inTime = undefined; this.saidAt = undefined; this.segs = []; this.acoustic = false; this.over = false; this.judged = false; this.cut = false; this.warmed = false; this.uid++; }
 
   /* ---------- speaking ---------- */
   /** Say something nobody asked for right now (reminders, finished work). Waits for a pause. */

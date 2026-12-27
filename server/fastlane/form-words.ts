@@ -38,6 +38,8 @@ const VERB = /^(?:(?:the|my|and|aur|set|put|choose|select|pick|write|enter|with|
 export function cutForm(raw: string, l: Look): { items: Item[]; /** what the page has no place for */ lost: string[] } {
   const list = slots(l), out: { s: Slot; from: number; text: string; on?: boolean }[] = [], lone: { s: Slot; on: boolean }[] = []; const lost: string[] = []; if (!list.length) return { items: [], lost };
   raw = raw.replace(/(?<=^|[\s,;.])(\p{L}+)-(?=\p{L})/gu, (all: string, w: string) => (list.some((s) => few(s.name) === few(plain(w))) ? `${w} ` : all)); // the ear joins "city, Delhi" to "city-Delhi"
+  // "Citymumbai": it joins the name of a field to what follows. Only at the start of a part, and only when that name is said nowhere else.
+  raw = raw.replace(/(?<=^|[,;.]\s*)(\p{L}{7,})(?=[\s,;.]|$)/gu, (w: string) => { const p = few(plain(w)), s = list.filter((x) => x.name.length > 3 && !x.name.includes(' ') && p.startsWith(x.name) && p.length > x.name.length + 2), one = s.length === 1 ? s[0]! : undefined; return one && !list.some((x) => few(x.name).split(' ').includes(p)) && !new RegExp(`\\b${one.name}\\b`, 'iu').test(raw) ? `${w.slice(0, one.name.length)} ${w.slice(one.name.length).replace(/^\p{L}/u, (x) => x.toUpperCase())}` : w; });
   const words = [...raw.matchAll(/[^\s,;]+/g)].map((m) => ({ at: m.index, end: m.index + m[0].length, w: m[0] })), taken = (s: Slot): boolean => out.some((o) => o.s === s) || lone.some((o) => o.s === s); let ticks: boolean | undefined, after = -1; // after: the first word behind a tick, where something new begins
   for (let i = 0; i < words.length; i++) {
     const before = raw.slice(i ? words[i - 1]!.end : 0, words[i]!.at), and = i > 0 && /^(?:and|aur|then|phir|with)$/i.test(words[i - 1]!.w), strong = !i || (i === after && !/^(?:and|aur|then|phir|with)$/i.test(words[i]!.w)) || /[,;]/.test(before) || and || /[.!?:]$/.test(words[i - 1]!.w), last = out.at(-1), long = !!last && LONG.test(last.s.name);
@@ -56,7 +58,8 @@ export function cutForm(raw: string, l: Look): { items: Item[]; /** what the pag
       const end = words[j0 + n - 1]!.end, name = raw.slice(words[j0]!.at, end).replace(/[:=]+$/, ''); if (/[,;]/.test(name)) continue; const s = called(name, list.filter((x) => (x.how !== 'tick') && !taken(x)), !strong || long); if (!s) continue;
       const from = end + (IS.exec(raw.slice(end))?.[0].length ?? 0); if (last && !last.text) last.text = tidy(raw.slice(last.from, words[i]!.at)); out.push({ s, from, text: '' }); ticks = undefined; i = j0 + n - 1; break;
     }
-    if (strong && ticks !== undefined && out.at(-1) === last && !lone.some((o) => o.s.name === few(plain(seg)))) { lost.push(seg.replace(TICK, '')); const to = words[i]!.at + (stop?.index ?? part.length); while (i + 1 < words.length && words[i + 1]!.end <= to) i++; }
+    // Words that no field takes: after a choice nothing before them is still open, so they are told, not dropped.
+    if (strong && (ticks !== undefined || (last ? !!last.text : lone.length > 0)) && out.at(-1) === last && !lone.some((o) => o.s.name === few(plain(seg)))) { lost.push(seg.replace(TICK, '')); const to = words[i]!.at + (stop?.index ?? part.length); while (i + 1 < words.length && words[i + 1]!.end <= to) i++; }
   }
   const z = out.at(-1); if (z && !z.text) z.text = tidy(raw.slice(z.from)); return { lost, items: [...out.filter((o) => o.text).map((o): Item => (o.s.how === 'date' ? { c: o.s.c, text: o.text, how: 'date', parts: o.s.parts! } : { c: o.s.c, text: o.text, how: o.s.how as 'write' })), ...lone.map(({ s, on }): Item => ({ c: s.c, text: s.name, how: 'tick', on }))] };
 }

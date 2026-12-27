@@ -2,6 +2,7 @@
  * The instant lane: whole-sentence rules, no model. A rule must explain EVERY word, otherwise the sentence goes on to the model.
  * English plus common Hinglish word order ("YouTube kholo", "volume kam karo").
  */
+import { city } from './cities.ts';
 import type { PageAct } from './page-words.ts';
 import type { Step } from '../screen/types.ts';
 import type { Args } from './recipes.ts';
@@ -210,10 +211,12 @@ function single(t: string, raw: string, x: Ctx): Hit {
   const f = seek(t, raw, x); if (f !== undefined) return f;
   const always = choice(t); if (always) return always;
   if (!OPEN_END.test(t) && R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });
+  /** "... by train" is how he travels, not a part of the place. */
+  const way = (to: string, from?: string): Hit => { const k = / (?:(?:by|on|in|via) (?:a |the )?(train|bus|metro|car|bike|cycle|foot)|(walk)ing)$/, by = k.exec(to) ?? (from ? k.exec(from) : null), heard = (p: string): string => { const c = city(p); return c === p ? p : c.toLowerCase(); }; return rec('maps.route', { to: heard(to.replace(k, '')), ...(from ? { from: heard(from.replace(k, '')) } : {}), ...(by ? { by: by[1] ?? by[2]! } : {}) }); };
   // "directions from Paris to Brussels" and "Pune se Mumbai ka rasta": where from comes first, and is no part of the place to go to.
-  if (R(/^(?:(?:show|give|get|find) (?:me )?)?(?:the )?(?:directions|navigate|route|way|rasta) from (.+?) to (.+)$/) || R(/^(.+?) se (.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[2]!, from: m[1]! });
-  if (R(/^(.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]! });
-  if (R(/^(?:(?:show|give|get|find) (?:me )?(?:the )?)?(?:directions|navigate|route|rasta) (?:to )?(.+?)(?: from (.+))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]!, ...(m[2] ? { from: m[2] } : {}) });
+  if (R(/^(?:(?:show|give|get|find) (?:me )?)?(?:the )?(?:directions|navigate|route|way|rasta) from (.+?) to (.+)$/) || R(/^(.+?) se (.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : way(m[2]!, m[1]!);
+  if (R(/^(.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : way(m[1]!);
+  if (R(/^(?:(?:show|give|get|find) (?:me )?(?:the )?)?(?:directions|navigate|route|rasta) (?:to )?(.+?)(?: from (.+))?$/)) return JOIN.test(t) ? null : way(m[1]!, m[2]);
   if (R(/^(?:click|press|tap)(?: on)? (?:the )?(enter|escape|tab)(?: key)?$/)) return one([{ do: 'keys', chord: m[1]! }], 'key');
   if (R(/^(?:click|press|tap|select)(?: on)? (.+)$/)) return JOIN.test(m[1]!) || / and /.test(m[1]!) ? null : one([{ do: 'press', at: { name: m[1]!.replace(/^the /, '').replace(/ (button|link|tab|icon|menu|option)$/, '') } }], 'click');
   // Notepad has one place to write and no fields: "type meet me in Tokyo at 5" is all text there.

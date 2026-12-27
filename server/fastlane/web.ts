@@ -125,7 +125,7 @@ export class Web {
   private static left = new WeakMap<ScreenControl, { service: Service; name: string; text: string }>();
   private d: Deps; private c: ScreenControl; constructor(d: Deps) { this.d = d; this.c = d.control; }
   private act(s: Step, by: By): Promise<Found> { return this.c.act(s, 'desktop', this.d.who(by)); }
-  private look(by: By): Promise<Look> { const w = this.d.who(by); return this.c.look('desktop', { signal: w.signal, run: w.run }); }
+  private look(by: By): Promise<Look> { const w = this.d.who(by); return this.c.look('desktop', { signal: w.signal, run: w.run, bare: true }); }
   /** Reads the page again and again until `f` finds what it needs. Text means: not yet, and this is why. */
   async until<T extends object>(by: By, f: (l: Look) => T | string, ms = this.c.pageWaitMs): Promise<T> {
     const { signal } = this.d.who(by), t0 = Date.now(); for (let still = false, came = t0; ; ) { // `came`: the time to look for something begins when the page is there

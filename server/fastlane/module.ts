@@ -131,7 +131,7 @@ export default defineModule({
     const picker = new Picker(() => ctx.settings.get().pick, (l) => ctx.log.info(l)), pick = async (text: string, key: string, signal: AbortSignal): Promise<{ hit: Extract<Hit, { kind: 'do' }>; saw?: Look } | undefined> => {
       const as = (acts: Act[], say: string) => ({ kind: 'do' as const, lane: 'instant' as const, acts, tag: 'pick', say }); if (!ASKS_BUTTON.test(key)) { const p = await picker.command(text, context(), signal); return p && { hit: as(p.acts, p.say) }; }
       if (!picker.buttons) return undefined; const l = await eyes(signal), b = l && (await picker.button(text, l, signal)); return b && { hit: as([button(b.hit)], took(b.hit)), saw: l };
-    }, eyes = (signal: AbortSignal): Promise<Look | undefined> => control()!.look('desktop', { signal }).catch(() => undefined), nearly = (text: string, signal: AbortSignal) => early(eyes, async (l, s) => (await picker.button(text, l, s))?.hit, signal);
+    }, eyes = (signal: AbortSignal): Promise<Look | undefined> => control()!.look('desktop', { signal, bare: true }).catch(() => undefined), nearly = (text: string, signal: AbortSignal) => early(eyes, async (l, s) => (await picker.button(text, l, s))?.hit, signal);
 
     /** With a mail account connected, the mail tools write and send, not the web page of Gmail. */
     const mails = (key: string) => /^(?:(?:send|write|draft|compose) (?:an? |the )?)?(?:e-?mail|mail) (?!kholo|khol|band)\S/.test(key) && !!ctx.services.tryGet('mail')?.accounts().length;
@@ -149,10 +149,12 @@ export default defineModule({
     };
     /** Is this the page that the order opens? undefined: the order names no page. */
     const leads = (text: string): ((url: string) => boolean) | undefined => { const h = instant(text, context()), a = h?.kind === 'do' ? h.acts.at(-1) : undefined; if (a?.do === 'site') { const s = siteById(a.id) ?? names.site(a.id); return s && ((u) => onSite(s, u)); } const to = a?.do === 'open' && 'url' in a ? URL.parse(a.url) : null; return to ? (u) => URL.parse(u)?.hostname.replace(/^www\./, '') === to.hostname.replace(/^www\./, '') : undefined; };
+    /** Only what is counted or done to the page as it stands needs a list that no longer grows. What has a name is waited for by its name. */
+    const COUNTS = /\b(?:first|second|third|fourth|fifth|last|\d+(?:st|nd|rd|th)|pehl\w+|d(?:oo|u)sr\w+|t(?:ee|i)sr\w+|chauth\w+|this|that|it|isko|scroll|form|pictures?|photos?|images?|videos?|play|copy|read|table|down|up|neeche|niche)\b/i;
     /** After a step that brings another page: that page is there and its list no longer grows, or the next order would be about the old one. */
     const arrived = async (was: Look | undefined, next: string, signal: AbortSignal, there?: (url: string) => boolean): Promise<void> => {
       if (!was?.url && !BROWSERS.test(was?.app ?? '')) return; if (/^(?:on|in|at) the /i.test(next)) return; let n = -1, calm = 0, moved = false; const t0 = Date.now();
-      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
+      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; if (!l.url && !BROWSERS.test(l.app) && l.windowId !== was!.windowId) return; /* a program came, not a page: a small one like Notepad never has as many buttons as a page */ moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; if (moved && k > 25 && !COUNTS.test(next)) return; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
     };
     /** The order that was done last, for "no, I meant 1300". */ let last: { conversation: string; act: Act; until: number; /** what stood there before it was put right, as an order: "undo that" brings exactly this back */ was?: string } | undefined;
     const handle = async (o: Asked): Promise<FastResult> => {
@@ -182,7 +184,7 @@ export default defineModule({
       if (!prior) web = undefined; // A step that works starts the time again below. One that fails, or that nobody here knows, does not end the chain: the site is still in front, and that is looked at first.
       const nth = nthThen(key), next = prior && !notPlan(key) ? followUp(key) : undefined, shut = shutsTab(key);
       if (!queue && !mixed && (nth || next || shut) && ready()) {
-        const url = (await c!.look('desktop', { signal: o.signal }).catch(() => undefined))?.url; // also puts Jarvis's own window aside, when this was typed there
+        const url = (await c!.look('desktop', { signal: o.signal, bare: true }).catch(() => undefined))?.url; // also puts Jarvis's own window aside, when this was typed there
         if (shut) { const id = SITES.find((s) => onSite(s, url))?.id; if (id) here = { act: { do: 'closeSite', id }, tag: 'close' }; else if (!url && (await c!.desktop.strip(o.signal).catch(() => undefined))?.empty) here = { act: { do: 'closeEmpty' }, tag: 'close' }; }
         else if (onSite(siteById('youtube')!, url)) queue = nth ?? [next!];
         else if (next?.kind === 'youtube' && !next.play) { const s = SITES.find((s) => s.search && onSite(s, url)); if (s) here = { act: { do: 'site', id: s.id, q: next.query }, tag: 'search' }; }
@@ -207,7 +209,7 @@ export default defineModule({
       const voice = o.source === 'voice', like = voice && !queue && !side && !here && !instant(o.text, context()) ? openLike(o.text, files.get()) : undefined, first: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(like ?? o.text, context());
       const usual: Hit = voice && first?.kind === 'do' ? { ...first, acts: first.acts.map((a) => (a.do === 'saveAs' ? { ...a, name: saveLike(a.name, papers, before) } : a.do === 'work' && a.what === 'office' && a.order.what === 'pdf' && a.order.name ? { ...a, order: { ...a.order, name: saveLike(a.order.name, papers, before) } } : a)) } : first;
       // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
-      const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
+      const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal, bare: true }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
       const known: Hit = wish ? { kind: 'do', lane: 'instant', acts: [wish], tag: 'page' } : usual, mac = queue || known || side ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       // No rule knows it. When the owner turned the picker on, it may choose a command or a button that exists. Its steps are a model's, never the owner's (job.act with 'model').
       const picked = !side && !queue && !mixed && !known && !mac && picker.on && !shop?.near(o.text, o.conversationId) ? await pick(o.text, key, o.signal) : undefined, hit: Hit = known ?? picked?.hit ?? null; o.signal.throwIfAborted();

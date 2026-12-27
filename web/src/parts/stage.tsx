@@ -36,8 +36,14 @@ export function CoreCanvas() {
       end = () => { offFeel(); document.removeEventListener('visibilitychange', hidden); clearTimeout(soon); mo.disconnect(); seen.disconnect(); c.dispose(); core = null; };
     };
     const f = (e: MediaQueryListEvent) => setOs(e.matches); reducedOS.addEventListener('change', f);
-    const t = setTimeout(() => { void import('../core/core.ts').then((x) => { if (!gone) begin(x.JarvisCore); }, () => { root.dataset.nogl = ''; }); }, 30);
-    return () => { gone = true; clearTimeout(t); reducedOS.removeEventListener('change', f); end(); };
+    // Starting the picture keeps a slow computer busy for one or two seconds. So the chat comes first: only when Jarvis has told the page what it shows, and a moment to put it there. Without an answer the picture comes all the same.
+    // On a slow computer it also waits until the start lines are gone, or they would stand still. Slow is measured: one piece of work of the page itself took 100 ms or more (a fast computer needs less than 50, one six times slower about 200).
+    const WAIT = 120, SLOW = 100, LINES = 3000; let longest = 0; const work = new PerformanceObserver((l) => { for (const e of l.getEntries()) longest = Math.max(longest, e.duration); }); try { work.observe({ type: 'longtask', buffered: true }); } catch { /* not told here: then it counts as fast */ }
+    // The code of the picture is fetched at once, only the drawing waits: fetched later, it could come from another program that took the port after Jarvis was closed.
+    const code = import('../core/core.ts'); code.catch(() => {}); let t = 0, asked = false; const get = (): void => { work.disconnect(); void code.then((x) => { if (!gone) begin(x.JarvisCore); }, () => { root.dataset.nogl = ''; }); };
+    const load = (): void => { if (asked) return; asked = true; off(); clearTimeout(late); const from = performance.now(), after = (): void => { if (document.querySelector('.start') && performance.now() - from < LINES) t = window.setTimeout(after, 50); else get(); }; t = window.setTimeout(() => (longest >= SLOW ? after() : get()), WAIT); };
+    const told = (x: ReturnType<typeof useStore.getState>): boolean => !!x.settings || x.conn === 'signed-out', off = useStore.subscribe((x) => { if (told(x)) load(); }), late = window.setTimeout(load, 3000); if (told(useStore.getState())) load();
+    return () => { gone = true; work.disconnect(); off(); clearTimeout(late); clearTimeout(t); reducedOS.removeEventListener('change', f); end(); };
   }, []); // eslint-disable-line
   useEffect(() => { const c = core; if (!c || !look) return; c.reduced = os || look.reducedMotion; c.setTheme(theme); c.choose(look.quality); }, [on, theme, look?.quality, look?.reducedMotion, os]); // eslint-disable-line
   useLayoutEffect(() => { core?.setState(LOOK[m]); }, [on, m]);

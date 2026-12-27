@@ -22,7 +22,7 @@ const full = (l: Look): boolean | undefined => either(l, /^exit full ?screen\b/i
 const spot = (l: Look): number | undefined => { const v = page(l).all.find((c) => is(c.role, 'slider') && /^seek\b/i.test(norm(c.name)))?.value?.trim(); return v && /^\d+(\.\d+)?$/.test(v) ? +v : undefined; };
 
 export async function player(d: Deps, a: PlayerAct): Promise<string> {
-  const look = (): Promise<Look> => d.control.look('desktop', { signal: d.signal }), l = await look();
+  const look = (): Promise<Look> => d.control.look('desktop', { signal: d.signal, bare: true }), l = await look();
   const until = async (ok: (l: Look) => boolean | Promise<boolean>, ms = 3000): Promise<boolean> => { for (const end = Date.now() + ms; ; await sleep(120, d.signal)) { if (await ok(await look())) return true; if (Date.now() > end) return false; await d.control.clear(d.signal); } };
   // A page that just opened still changes its title, and a key is refused then ("the target changed"). That try pressed nothing, so it is tried again, judged anew each time.
   const key = async (chord: string): Promise<void> => { for (let n = 0; ; n++) try { await d.step({ do: 'keys', chord }); return; } catch (e) { if (!(e instanceof Replan) || n > 4 || !/^The target changed/.test(e.message)) throw e; await sleep(150, d.signal); } };
@@ -70,6 +70,6 @@ export async function player(d: Deps, a: PlayerAct): Promise<string> {
 
 /** "Pause" and "play" where the media keys of Windows found nothing: the button of the one player on the page in front. */
 export async function playButton(d: Deps, what: 'play' | 'pause'): Promise<boolean> {
-  const look = async (): Promise<Bar | undefined> => { const l = await d.control.look('desktop', { signal: d.signal }).catch(() => undefined); return l?.url && !VIDEO.test(l.url) ? barOf(l) : undefined; }, b = await look(), c = b?.[what], over = what === 'play' ? 'pause' : 'play'; if (!b) return false; if (!c) return !!b[over];
+  const look = async (): Promise<Bar | undefined> => { const l = await d.control.look('desktop', { signal: d.signal, bare: true }).catch(() => undefined); return l?.url && !VIDEO.test(l.url) ? barOf(l) : undefined; }, b = await look(), c = b?.[what], over = what === 'play' ? 'pause' : 'play'; if (!b) return false; if (!c) return !!b[over];
   await d.step({ do: 'press', at: { ref: c.ref }, is: { name: c.name } }); for (const end = Date.now() + 2500; Date.now() < end; await sleep(120, d.signal)) { const n = await look(); if (n?.[over] && !n[what]) return true; } throw new Refused('now', `I pressed ${what === 'play' ? 'Play' : 'Pause'} on the page, but nothing changed.`);
 }
