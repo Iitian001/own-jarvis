@@ -164,6 +164,7 @@ async function cut(): Promise<void> {
   try { sweep(); } catch { tally.left.push(`files of this test may still be in Documents and Pictures: their names begin with ${id}`); }
   try { if (vol) await c.hands.ask('volume', { set: vol.level, mute: vol.mute }); } catch { /* the run was not that far yet */ }
   await clipBack().catch(() => {}); // before the clipboard was read at the start there is nothing to put back
+  try { await app.close(); } catch { /* it broke while closing */ } // ends the helper and removes the test's own folder in the temp folder
 }
 
 /* ---------- tidy up: only what this test opened and made ---------- */
