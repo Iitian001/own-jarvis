@@ -501,7 +501,7 @@ export class ScreenControl {
     const t0 = performance.now(); let n = 0, ok = false, sent = false, bad: Error | undefined;
     /** Each step is allowed and logged by itself, all around the one call to the helper, so the log says "done" only of steps the helper did. */
     const from = async (i: number): Promise<void> => {
-      const x = ready[i]; if (!x) { sent = true; try { await d.emitMany(ready.map((y) => ({ s: y.s, f: y.f })), signal); n = ready.length; } catch (e) { bad = e instanceof Error ? e : new Error(String(e)); n = Number((e as { done?: number }).done ?? 0); } return; }
+      const x = ready[i]; if (!x) { sent = true; try { await d.emitMany(ready.map((y) => ({ s: y.s, f: y.f })), signal, !!who.easel || !!who.chain); n = ready.length; } catch (e) { bad = e instanceof Error ? e : new Error(String(e)); n = Number((e as { done?: number }).done ?? 0); } return; }
       if (x.f.ticket.box && ['press', 'type', 'keys'].includes(x.s.do)) this.x.bus.emit({ type: 'screen.target', rect: x.f.ticket.box as [number, number, number, number], what: describe(x.s, x.f) });
       await this.x.gate.execute(x.a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
