@@ -34,6 +34,8 @@ type Cover = { run: RunHandle; list: { s: Step; f: Found }[]; i: number; until: 
 
 /** Goes to whatever has the cursor. */
 export const loose = (s: Step): boolean => s.do === 'keys' || (s.do === 'type' && !s.into);
+/** the only program where together() takes a chain, and the keys that put the cursor somewhere and let go of what was marked */
+const WORD = /^winword(\.exe)?$/i, SETS = /^(ctrl\+)?(up|down|left|right|home|end)$/;
 const office = (f: Found): boolean => f.lane === 'desktop' && OFFICE.test(f.app.replace(/\.exe$/i, ''));
 /** Editors with one document per window or tab. Word and Excel have their own rules (OFFICE). */
 const PADS = /^(notepad|wordpad)(\.exe)?$/i;
@@ -481,13 +483,16 @@ export class ScreenControl {
     if (await this.clear(signal) === 'owner') { this.cover = undefined; throw new Moved(); }
     if (this.stale.has(run)) throw new Replan('Other work used the screen in between, so I look again first.');
     for (const raw of steps) {
-      if (raw.do === 'type' && !who.chain && ready.some((x) => office(x.f))) break; // a step before it can bring another cell or sheet, so what stands there is read after that step
-      if (!['press', 'type', 'keys', 'scroll', ...(who.easel ? ['drag'] : [])].includes(raw.do) || (ready.length && loose(raw) && !(who.chain && !ready.some((x) => x.s.do === 'keys' && MARKS.test(chord(x.s.chord)))))) break; // where the cursor is after the steps before it, nobody knows yet. A chain of our own stays in one field: each ticket names it, so the helper stops when the cursor is somewhere else
+      // A chain of our own counts only in Word, where it stays in the one letter: in Excel a key brings another cell, and what stands there has to be read first. Each ticket names the field, so the helper stops when the cursor is somewhere else.
+      // Words come only after a key of ours that set the cursor, with no marking key since: what the owner had marked is let go by then, and nothing marked is ever replaced.
+      const keyed = ready.flatMap((x) => (x.s.do === 'keys' ? [chord(x.s.chord)] : [])), chained = !!who.chain && ready.every((x) => WORD.test(x.f.app)) && !keyed.some((k) => MARKS.test(k)) && (raw.do === 'keys' || (raw.do === 'type' && !raw.into && keyed.some((k) => SETS.test(k))));
+      if (raw.do === 'type' && !chained && ready.some((x) => office(x.f))) break; // a step before it can bring another cell or sheet, so what stands there is read after that step
+      if (!['press', 'type', 'keys', 'scroll', ...(who.easel ? ['drag'] : [])].includes(raw.do) || (ready.length && loose(raw) && !chained)) break; // where the cursor is after the steps before it, nobody knows yet
       const s = structuredClone(raw);
       try {
         if (['press', 'type', 'keys', 'scroll', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
         if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); // before the field is judged, never after
-        const f = await this.identify(await this.known(s, lane, signal)); policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (this.owes(s, f, run, policy.paper) || (ready.length && policy.paper?.here)) break; /* act() gets the new document first; and a step before it can bring another tab, so whose document it is, is read after that step */ if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
+        const f = await this.identify(await this.known(s, lane, signal)); if (chained && ready.length && !WORD.test(f.app)) break; policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (this.owes(s, f, run, policy.paper) || (ready.length && policy.paper?.here)) break; /* act() gets the new document first; and a step before it can bring another tab, so whose document it is, is read after that step */ if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
         if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels, undefined, run.origin).do !== 'run') break;
         ready.push({ s, f, a, p: policy.paper }); if (s.do === 'type' && who.by !== 'owner') policy.ownLeft! -= s.text.length;
       } catch (e) { if (e instanceof Moved || e instanceof OwnerMoved || e instanceof Stopped || e instanceof Refused) throw e; if (!ready.length) throw e; break; }
