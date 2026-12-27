@@ -38,7 +38,7 @@ export const SITES: Record<string, Task> = {
     shows('open my date page', 'jqueryui.com'),
     { say: 'click on the date field', right: stays((n) => is(more<Day>(n).open && more<Day>(n).month === month(0), `the calendar is ${more<Day>(n).open ? `at ${more<Day>(n).month}` : 'closed'}`)) },
     asked({ say: 'next month', right: stays((n) => is(more<Day>(n).month === month(1), `the calendar shows ${more<Day>(n).month}`)) }),
-    asked({ say: 'pick the 15th', right: stays((n) => is(more<Day>(n).date === mm(1), `the date is "${more<Day>(n).date}", not ${mm(1)}`)) }),
+    { say: 'pick the 15th', right: stays((n) => is(more<Day>(n).date === mm(1), `the date is "${more<Day>(n).date}", not ${mm(1)}`)) },
     { say: 'change the date to 20 March 2027', right: stays((n) => is(more<Day>(n).date === '03/20/2027', `the date is "${more<Day>(n).date}"`)) }] },
   siteshop: { what: 'A practice shop: sorted, filtered, the next page. Nothing goes into the basket', setup: named({ 'tool shop': 'practicesoftwaretesting.com' }, `{prices:[...document.querySelectorAll('[data-test=product-price]')].map(e=>+e.innerText.replace(/[^\\d.]/g,'')),names:[...document.querySelectorAll('[data-test=product-name]')].map(e=>e.innerText),ticks:[...document.querySelectorAll('input[type=checkbox]:checked')].map(e=>e.parentElement.innerText.trim()),page:document.querySelector('.pagination .active')?.innerText??'',cart:document.querySelector('[data-test=cart-quantity]')?.innerText??''}`), steps: [
     { ...shows('open my tool shop', 'practicesoftwaretesting.com') },
