@@ -46,7 +46,7 @@ export function orders(raw: string, x: Ctx): string[] | undefined {
 /** The first words take back what is being done: "no, open BBC", "wait", "nahi ruko". */
 export const takesBack = (s: string): boolean => /^\W*(?:(?:hey )?jarvis\W+)?(?:oh )?(?:no|nope|wait|dont|don't|do not|never ?mind|forget (?:it|that)|instead|sorry|nahi|nahin|mat|ruko|cancel)\b/i.test(s);
 
-const TURN = /[\s,.;:–—-]*(?:\b(?:oh )?(?:no[, ]+wait(?:[, ]+no)?|wait[, ]+no|no[, ]+no|no[, ]+sorry|sorry[, ]+no|scratch that|nahi[, ]+nahi|(?:arre[, ]+)?nahi[, ]+ruko|ruko[, ]+nahi|arre[, ]+nahi)\b|(?<=[,.;–—-]\s*)\b(?:sorry|i mean|i meant|actually|rather)\b)[\s,.;:–—-]*/gi;
+const TURN = /[\s,.;:–—-]*(?:\b(?:oh )?(?:no[, ]+wait(?:[, ]+no)?|no weight(?=\s*[,.;:–—-])|wait[, ]+no|no[, ]+no|no[, ]+sorry|sorry[, ]+no|scratch that|nahi[, ]+nahi|(?:arre[, ]+)?nahi[, ]+ruko|ruko[, ]+nahi|arre[, ]+nahi)\b|(?<=[,.;–—-]\s*)\b(?:sorry|i mean|i meant|actually|rather)\b)[\s,.;:–—-]*/gi;
 const NAMING = /^(?:(?:please )?(?:call|name) it|(?:its name is|save it as|download it as)|iska naam) (.+)$/i, AS = /^(.*\b(?:as|call it|name it))\s+(.+)$/is, VERB = /^(?:open|play|search|find|look|download|save|scroll|click|press|pause|resume|mute|unmute|write|type|swap|make|close|move|rename|choose|select|tick|untick|set|change|put|go|show|zoom|add|fill|turn|start|remind)\b/i;
 /**
  * A sentence that changes its mind in the middle: "... as green hills, no wait, call it blue lake". Only the words that were taken back go; the rest stays as it was said.
