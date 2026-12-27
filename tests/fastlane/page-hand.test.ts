@@ -31,6 +31,10 @@ test('the whole form in one sentence, and it says that nothing was sent', () => 
   assert.deepEqual([f.value('name'), f.value('email'), f.value('message')], ['Sam Example', 'sam@example.com', 'this is a test from Jarvis']); assert.equal(f.trap(), 'off'); assert.deepEqual(sent, []);
 }));
 test('typed in Hinglish', () => run(async (r) => { const f = form([]); open(r, f.draw); const a = await r.say('name me Sam likho, email me sam@example.com aur message me yeh ek test hai likho'); assert.equal(a.ok, true, a.say); assert.deepEqual([f.value('name'), f.value('email'), f.value('message')], ['Sam', 'sam@example.com', 'yeh ek test hai']); }));
+test('"search for ... on this site" uses the field of the page and Enter; a page without one says so', () => run(async (r) => {
+  const box: Record<string, { value?: string }> = {}; open(r, (put) => { put('h', 'text', 'Free pictures', [40, 20, 300, 30]); box.q = put('q', 'edit', 'Enter Search Text', [40, 80, 300, 30]); box.m = put('m', 'edit', 'Your email address', [40, 130, 300, 30]); });
+  const q = autoAnswer(r.app, false), a = await r.say('search for forest on this site'); q.off(); assert.equal(a.ok, true, a.say); assert.equal(q.length, 0, 'the name says that it only searches'); assert.equal(box.q!.value, 'forest'); assert.ok(!box.m!.value);
+}));
 test('two buttons with one name: it asks which one, and the answer is enough', () => run(async (r) => {
   const hit: string[] = []; open(r, (put) => { for (const [i, who] of ['Smith', 'Bach', 'Doe'].entries()) { put(`r${i}`, 'text', who, [40, 80 + i * 40, 80, 20]); put(`e${i}`, 'link', 'edit', [300, 80 + i * 40, 40, 20], { value: `${URL_}edit/${who}`, on: () => { hit.push(who); } }); } });
   const a = await r.say('click edit'); assert.equal(a.ok, false); assert.match(a.say!, /I see 3 of them: "edit".*next to Smith, next to Bach, next to Doe\?/); assert.deepEqual(hit, []);

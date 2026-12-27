@@ -13,7 +13,7 @@ const plain = (s: string): string => s.toLowerCase().normalize('NFKC').replace(/
 const FIELD = /^(edit|combo|spinner|textbox|searchbox|document)$/, TICK = /^(checkbox|radio)$/;
 const KIND: Record<Kind, RegExp> = { field: FIELD, button: /^(button|link|menuitem|tab)$/, link: /^link$/, tick: TICK, combo: /^(combo|list)$/, slider: /^(slider|spinner)$/, tab: /^tab$/, option: /^(item|menuitem|radio|row|treeitem|option)$/, picture: /^(image|link|button)$/ };
 /** What a wish can be about at all. */
-const FOR: Record<Want, RegExp> = { click: /^(link|button|checkbox|radio|tab|menuitem|item|combo|edit|treeitem|row|headeritem|slider|image|spinner)$/, fill: FIELD, form: FIELD, choose: /^(item|menuitem|radio|row|treeitem|option|button|link|tab|checkbox)$/, tick: /^(checkbox|radio|menuitem|button|item)$/, slide: KIND.slider, drag: /./, scroll: /./, copy: /./, paste: FIELD, popup: /^(button|link)$/ };
+const FOR: Record<Want, RegExp> = { click: /^(link|button|checkbox|radio|tab|menuitem|item|combo|edit|treeitem|row|headeritem|slider|image|spinner)$/, fill: FIELD, form: FIELD, choose: /^(item|menuitem|radio|row|treeitem|option|button|link|tab|checkbox)$/, tick: /^(checkbox|radio|menuitem|button|item)$/, slide: KIND.slider, drag: /./, scroll: /./, save: /^image$/, find: FIELD, copy: /./, paste: FIELD, popup: /^(button|link)$/ };
 const seen = (c: Control, at: Box): boolean => { const b = box(c); return b[2] > 1 && b[3] > 1 && b[0] + b[2] > at[0] && b[1] + b[3] > at[1] && b[0] < at[0] + at[2] && b[1] < at[1] + at[3]; };
 /** As a person reads: line by line, and in a line from the left. */
 export const reading = (l: Control[]): Control[] => { const s = [...l].sort((a, b) => cy(a) - cy(b)), out: Control[][] = []; for (const c of s) { const line = out.at(-1), f = line?.[0]; if (f && Math.abs(cy(c) - cy(f)) < Math.max(8, Math.min(box(c)[3], box(f)[3]) / 2)) line!.push(c); else out.push([c]); } return out.flatMap((r) => r.sort((a, b) => box(a)[0] - box(b)[0])); };
@@ -44,7 +44,9 @@ const linkOf = (c: Control, all: Control[]): Control => all.filter((o) => /^(lin
 export function resolve(l: Look, s: Spot, want: Want, last?: { ref: string; name: string }): Found {
   const { all: here, at } = page(l), all = here.filter((c) => seen(c, at as Box)), none: Found = { none: true }, one = (c?: Control): Found => (c ? { hit: c } : none);
   if (s.it) return one(all.find((c) => c.ref === last?.ref) ?? (last?.name ? all.find((c) => c.name === last.name) : undefined));
-  if (s.kind === 'picture') { const p = pictures(all), c = s.nth !== undefined ? p.at(s.nth > 0 ? s.nth - 1 : s.nth) : s.side ? extreme(p, s.side, at as Box) : s.name ? p.find((x) => plain(x.name).includes(plain(s.name!))) : p.length === 1 ? p[0] : undefined; return one(c && want === 'click' ? linkOf(c, all) : c); }
+  if (s.kind === 'picture') { const p = pictures(all), area = (c?: Control): number => (c ? box(c)[2] * box(c)[3] : 0), [a, b] = [...p].sort((x, y) => area(y) - area(x));
+    if (s.nth === undefined && !s.side && !s.name && p.length > 1 && area(a) < 2 * area(b)) return { many: p.map((c) => ({ c, near: nearBy(c, all, p) })) }; // "this picture" is the large one, if there is one
+    const c = s.nth !== undefined ? p.at(s.nth > 0 ? s.nth - 1 : s.nth) : s.side ? extreme(p, s.side, at as Box) : s.name ? p.find((x) => plain(x.name).includes(plain(s.name!))) : a; return one(c && want === 'click' ? linkOf(c, all) : c); }
   const kind = want === 'tick' && (s.kind === 'field' || !s.kind) ? TICK : s.kind ? KIND[s.kind] : FOR[want]; // "the first box" to tick is a tick box
   // A field of a form can be scrolled away and is still meant when it is named. Numbers and sides count only what the owner sees.
   const field = want === 'fill' || want === 'form' || want === 'paste', away = field && s.name ? l.controls.filter((c) => FIELD.test(roleOf(c)) && roleOf(c) !== 'document' && !all.includes(c) && !/^address and search bar$/i.test(c.name) && box(c)[1] >= at[1]!) : [];

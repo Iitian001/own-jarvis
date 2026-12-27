@@ -32,7 +32,7 @@ export class DevTools {
 export type Box = [x: number, y: number, w: number, h: number];
 /** One control, with what the helper knows about it. `node`: where it is in the page. */
 export type Ctl = { id: number; role: string; name: string; value: string; /** the whole text of a field */ full: string; state: string; aid: string; box: Box; off: boolean; enabled: boolean; focus: boolean; password: boolean; readonly: boolean; hasValue: boolean; press: boolean; expand: boolean; toggle: boolean; select: boolean; native: boolean; node?: { session: string; backend: number }; /** part of the browser itself: what a press does */ ui?: { tab: string } | { keys: string } };
-export type Tab = { id: string; no: number; session: string; title: string; url: string; window?: number; opened: number };
+export type Tab = { id: string; no: number; session: string; title: string; url: string; window?: number; opened: number; /** in a private window */ dark?: boolean };
 export type Page = { tab: Tab; url: string; title: string; at: Box; ctls: Ctl[]; };
 
 /** Chromium's own names for things, as its Windows version tells them to UI Automation. What is missing here is a plain group. */
@@ -72,11 +72,11 @@ export class Chrome {
     const q = x.request as Any, r = this.rule?.({ url: q.url as string, method: q.method as string }), id = { requestId: x.requestId as string }; if (!/^(GET|HEAD|OPTIONS)$/.test(q.method as string)) this.posts.push(`${q.method as string} ${q.url as string}`);
     if (r === 'no') { this.kept.push(`${q.method as string} ${q.url as string}`); void d.ask('Fetch.failRequest', { ...id, errorReason: 'BlockedByClient' }, session); } else if (r) void d.ask('Fetch.fulfillRequest', { ...id, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html; charset=utf-8' }], body: Buffer.from(r.html).toString('base64') }, session); else void d.ask('Fetch.continueRequest', id, session);
   }
-  private known = new Set<string>();
+  /** the ordinary profile: the one of the first tab */ private home?: string; private known = new Set<string>();
   private async seen(d: DevTools, i: Any): Promise<void> {
     if (i.type !== 'page' || /^devtools:/.test(i.url as string)) return; const old = this.tabs.find((t) => t.id === i.targetId); if (old) { old.title = i.title as string; old.url = i.url as string; return; }
     if (this.known.has(i.targetId as string)) return; this.known.add(i.targetId as string); const s = await d.ask('Target.attachToTarget', { targetId: i.targetId, flatten: true }); if (!s) { this.known.delete(i.targetId as string); return; }
-    const session = s.sessionId as string, t: Tab = { id: i.targetId as string, no: ++Chrome.next, session, title: i.title as string, url: i.url as string, opened: ++this.n }; this.tabs.push(t); this.tabs.sort((a, b) => a.opened - b.opened);
+    const session = s.sessionId as string, t: Tab = { id: i.targetId as string, no: ++Chrome.next, session, title: i.title as string, url: i.url as string, opened: ++this.n, dark: (this.home ??= String(i.browserContextId ?? '')) !== String(i.browserContextId ?? '') }; this.tabs.push(t); this.tabs.sort((a, b) => a.opened - b.opened);
     void d.ask('Page.enable', {}, session); void d.ask('Accessibility.enable', {}, session); void this.locked(t); t.window = (await d.ask('Browser.getWindowForTarget', { targetId: t.id }))?.windowId as number | undefined;
   }
   /** The number of a control: the same for as long as it lives in its page. */
@@ -113,7 +113,7 @@ export class Chrome {
     const base = { state: '', aid: '', off: false, enabled: true, focus: false, password: false, readonly: false, hasValue: false, press: true, expand: false, toggle: false, select: false, native: false, value: '', full: '' }, [x, y, width] = w.rect, wide = Math.min(232, Math.floor((width - 190) / Math.max(1, s.tabs.length))), out: Ctl[] = [];
     for (const [i, t] of s.tabs.entries()) out.push({ ...base, id: t.no, role: 'tab', name: clip(t.title || 'New Tab', 160), state: t === s.on ? 'selected' : '', select: true, box: [x + 44 + i * wide, y + 6, wide - 2, 32], ui: { tab: t.id } });
     const b = (name: string, at: Box, keys: string): Ctl => ({ ...base, id: this.no(`ui/${w.id}/${name}`), role: 'button', name, box: [x + at[0], y + at[1], at[2], at[3]], ui: { keys } });
-    out.push(b('New Tab', [50 + s.tabs.length * wide, 8, 28, 28], 'ctrl+t'), b('Back', [12, 48, 30, 30], 'alt+left'), b('Forward', [48, 48, 30, 30], 'alt+right'), b('Reload', [84, 48, 30, 30], 'f5'));
+    out.push(b('New Tab', [50 + s.tabs.length * wide, 8, 28, 28], 'ctrl+t'), b('Back', [12, 48, 30, 30], 'alt+left'), b('Forward', [48, 48, 30, 30], 'alt+right'), b('Reload', [84, 48, 30, 30], 'f5')); if (s.on?.dark) out.push(b('Incognito', [width - 130, 48, 96, 30], '')); // as Chrome says it
     const url = page && /^https?:/.test(page.url) ? page.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') : ''; out.push({ ...base, id: this.no(`ui/${w.id}/address`), role: 'edit', name: 'Address and search bar', value: clip(url, 200), full: url, hasValue: true, press: false, box: [x + 126, y + 47, Math.max(100, width - 370), 32], ui: { keys: 'ctrl+l' } }); return out;
   }
   /** A place inside this control that nothing covers, as [x, y] on the screen. */

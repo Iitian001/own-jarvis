@@ -14,7 +14,7 @@ export type Part = { into: Spot; text: string };
 export type PageAct = { do: 'page'; sure?: true } & (
   | { act: 'click'; what: Spot; how?: 'double' | 'right' } | { act: 'fill'; into: Spot; text: string } | { act: 'form'; parts: Part[] } | { act: 'choose'; option: Spot; from?: Spot } | { act: 'tick'; what: Spot; on: boolean }
   | { act: 'slide'; what: Spot; to?: number; percent?: number; by?: number } | { act: 'drag'; what: Spot; to?: Spot; dir?: Dir; far?: number } | { act: 'scroll'; in: Spot; dy: number }
-  | { act: 'copy'; what: Spot } | { act: 'paste'; into?: Spot } | { act: 'popup' });
+  | { act: 'copy'; what: Spot } | { act: 'paste'; into?: Spot } | { act: 'popup' } | { act: 'save'; what: Spot; as?: string } | { act: 'find'; text: string });
 
 const NTH: Record<string, number> = { last: -1, aakhri: -1, akhri: -1 };
 for (const [i, l] of ['first 1st pehla pehle pehli pahla pahle pahli', 'second 2nd doosra doosre doosri dusra dusre dusri', 'third 3rd teesra teesre teesri tisra tisre tisri', 'fourth 4th chautha chauthe chauthi', 'fifth 5th paanchva paanchve panchva', 'sixth 6th', 'seventh 7th', 'eighth 8th', 'ninth 9th', 'tenth 10th'].entries()) for (const w of l.split(' ')) NTH[w] = i + 1;
@@ -72,10 +72,17 @@ export function pageWords(raw: string): PageAct | undefined {
   const said = raw.trim(), t = command(said); if (!t || t.length > 400 || said.includes('\n')) return undefined; let m!: RegExpExecArray; const R = (re: RegExp): boolean => { const k = re.exec(t); if (k) m = k; return !!k; };
   const own = (part: string): string => bare(asSaid(said, part, t.endsWith(part))), S = (s: string): Spot | undefined => (JOIN.test(s) ? undefined : spot(s));
   const form = /^(?:.*?\b)?(?:fill|complete)(?: in| out| up)? (?:this |the |that |my )?(?:\w+ )?form\b(?: (?:with|as|like this))?[\s:,.-]*(.*)$/is.exec(said) ?? /^(?:.*?\b)?(?:form|फॉर्म) (?:bharo|bhar do|fill karo|fill kar do)\b[\s:,.-]*(.*)$/is.exec(said);
-  if (form) { const parts = formParts(form[1]!); return parts.length ? act({ act: 'form', parts }) : undefined; }
+  if (form) { const parts = formParts(form[1]!.replace(/^name[ds]\b/i, 'name')); // the ear joins "form, name Sam" to "form named Sam"
+    return parts.length ? act({ act: 'form', parts }) : undefined; }
   if (new RegExp(`\\b${PUT}$`).test(t) && /\b(?:me|mein)\b/.test(t)) { const parts = formParts(said.replace(new RegExp(`[ ,]+${PUT}(?=[ ,.;]+(?:aur |phir |and )?(?:${ASKED})\\b)`, 'gi'), ',')); if (parts.length > 1) return act({ act: 'form', parts }); }
   if (t.length > 260) return undefined;
   if (R(/^(?:close|dismiss|remove|get rid of|shut|hide) (?:this |the |that )?(?:annoying )?(?:pop ?up(?: window)?|(?:cookies?|privacy) (?:banner|window|message|notice|pop ?up|box)|banner|notice|overlay|newsletter(?: (?:window|pop ?up))?|ad|advert(?:isement)?|dialog(?: box)?|modal)$/) || R(new RegExp(`^(?:pop ?up|cookie banner|cookie notice|banner|ad)(?: ko)? (?:band ${DO}|hatao|hata do)$`))) return act({ act: 'popup' });
+  // the search of the page itself, not of the web
+  if (R(/^(?:search|look|find|search up)(?: for)? (.+?) (?:(?:on|in|at|inside|with) (?:this|the) (?:site|page|website|web ?page|shop|store)|(?:over )?here)$/) || R(/^search (?:on |in )?(?:this|the) (?:site|page|website|shop|store) for (.+)$/) || R(new RegExp(`^(?:(?:is|iss) (?:site|page|website) (?:pe|par|me|mein)|yahan|yaha|idhar)(?: pe| par)? (.+?) (?:search ${DO}|dhundo|dhoondo|dhund do|khojo)$`))) { const text = own(m[1]!); return text && !JOIN.test(m[1]!) ? act({ act: 'find', text }) : undefined; }
+  // one picture of the page, or the button that the page has for it
+  { const as = /^(.+?)(?: (?:and )?(?:as|and call it|and name it|call it|name it|naam se|naam))[ :]+(.+)$/.exec(t), d = as?.[1] ?? t, w = /^(?:download|save) (.+)$/.exec(d) ?? new RegExp(`^(.+?) (?:ko )?(?:download|save) ${DO}$`).exec(d), what = w && S(w[1]!.replace(/ (?:on|from) (?:this|the) (?:page|site|website|screen)$/, '').replace(/^(?:yeh|ye|is|iss) /, 'this '));
+    if (what?.kind === 'picture' && !/\b(?:video|clip)s?\b/.test(w![1]!)) return act({ act: 'save', what, ...(as ? { as: own(as[2]!) } : {}) });
+    if (!as && /^download (?:it|this|that|(?:the |this |that )?(?:file|pdf|video|clip|document|book|song|free version))$|^(?:isko|ise|ye|yeh|is|iss)?(?: ?(?:file|pdf|video|clip|document|book))? ?(?:ko )?download (?:karo|kar do|kardo)$/.test(t)) return act({ act: 'click', what: { name: 'download' } }, false); }
   // sliders before fields: "set the price slider to 40"
   if (R(/^(?:move|set|put|drag|slide|turn|push|pull) (?:the )?(.*?) ?\b(?:slider|knob)\b (.+)$/) && !JOIN.test(m[2]!)) {
     const what: Spot = { ...(m[1] ? spot(m[1]) : {}), kind: 'slider' }, to = m[2]!, n = /^(?:to |at |up to |on )?(-?\d+(?:\.\d+)?)( ?%| percent| per cent)?$/.exec(to), d = new RegExp(`^(?:(a (?:bit|little)|slightly|some|more) )?(?:more )?(?:to(?:wards)? the )?(left|right|up|down)(?: (a (?:bit|little)))?$`).exec(to);

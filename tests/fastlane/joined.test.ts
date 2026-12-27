@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Look } from '../../shared/index.ts';
-import { fieldHolds, loaded } from '../../server/fastlane/pages.ts';
+import { fieldHolds, loaded, named } from '../../server/fastlane/pages.ts';
 import type { ScreenControl } from '../../server/screen/control.ts';
 import { autoAnswer } from '../helpers.ts';
 import { Moved } from '../../server/screen/types.ts';
@@ -80,4 +80,9 @@ test('one full look and one glance at the title are enough for a page that is th
   const c = { pageWaitMs: 2500, look: async () => { looks++; return { ...at('https://new.example/'), windowId: '7', title } }, desktop: { windows: async () => ({ front: 7, windows: [{ hwnd: 7, title: looks < 2 ? 'Still coming' : title, app: 'chrome.exe' }] }) } } as unknown as ScreenControl;
   assert.equal(await loaded(c, 'https://new.example/', signal, 'desktop', 'https://old.example/'), undefined); assert.equal(looks, 2, 'the title had changed after the first look'); assert.equal(await loaded(c, 'https://new.example/', signal, 'desktop', 'https://old.example/'), undefined); assert.equal(looks, 3, 'now one look was enough');
   title = 'Error 404'; const bad = { ...c, look: async () => ({ ...at('https://new.example/', ['Not found']), windowId: '7', title }) } as unknown as ScreenControl; await assert.rejects(loaded(bad, 'https://new.example/', signal, 'desktop', 'https://old.example/'), /no page there/);
+});
+
+test('the title of a window proves a page only when it is the page\'s own and not an address or an error', () => {
+  for (const t of ['relaxing piano - YouTube - Google Chrome', 'YouTube - Google Chrome', '(3) YouTube - Microsoft​ Edge']) assert.ok(named(t, 'www.youtube.com'), t);
+  for (const t of ['youtube.com/results?search_query=x - Google Chrome', 'www.youtube.com - Google Chrome', 'New Tab - Google Chrome', 'YouTube 404 - Google Chrome', 'Sign in - YouTube - Google Chrome', 'my youtubers - Blog - Google Chrome', 'Error - YouTube - Google Chrome', 'Google Chrome']) assert.ok(!named(t, 'www.youtube.com'), t);
 });
