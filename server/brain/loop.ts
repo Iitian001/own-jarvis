@@ -41,11 +41,11 @@ async function* steps(p: Providers, o: LoopInput, seat: Seat): AsyncGenerator<Br
   const end = (reason: LoopResult['reason'], error?: BrainError): LoopResult => ({ reason, error, text: text.trim(), usage: total, msgs: mine, route, sources: [...sources].map(([url, title]) => ({ url, title })) });
   const finish = function* (reason: LoopResult['reason'], error?: BrainError): Generator<BrainEvent, LoopResult> { yield { type: 'end', reason, ...(error ? { error } : {}) }; return end(reason, error); };
   if (!route && chain[0]) return yield* finish('error', { kind: 'private-data', message: `This needs private things. ${shut(chain[0])}`, providerId: chain[0].provider });
-  if (!route) return yield* finish('error', { kind: 'signed-out', message: 'No model is connected yet. Sign in with ChatGPT in Settings, or add another provider there.', providerId: '' });
+  if (!route) return yield* finish('error', p.nobody());
   const sit = (r: Route): BrainEvent => { route = r; seat.leave?.(); if (o.humble) seat.leave = p.join(r); return { type: 'model', providerId: r.provider, label: r.label, model: r.model }; }; yield sit(route);
   const max = o.maxSteps ?? 24;
   for (let n = 0; n < max; n++) {
-    let tries = 0, done: Extract<StepEvent, { t: 'done' }> | undefined, now = '';
+    let tries = 0, waited = false, done: Extract<StepEvent, { t: 'done' }> | undefined, now = '';
     while (!done) {
       if (o.signal.aborted) return yield* finish('aborted');
       if (!may(route!)) { // it read something private on the way: only a model that may see it goes on
@@ -70,7 +70,7 @@ async function* steps(p: Providers, o: LoopInput, seat: Seat): AsyncGenerator<Br
       // Words were already shown or spoken: starting again would say them twice.
       if (now) { p.failed(r, e); mine.push({ role: 'assistant', parts: [{ type: 'text', text: now + ' [cut off]' }] }); return yield* finish('error', e); }
       if (e.kind === 'context-too-long' && squeeze < 2) { squeeze++; continue; }
-      if (RETRY.has(e.kind) && tries < (chain.some((x) => x.by !== r.by && !gone.has(x.by) && may(x)) ? 1 : 2) && (e.retryAfterMs ?? 0) <= 8000) { await nap(e.retryAfterMs ?? 400 * 2 ** tries + Math.random() * 200, o.signal); tries++; continue; }
+      if (RETRY.has(e.kind) && tries < (chain.some((x) => x.by !== r.by && !gone.has(x.by) && may(x)) ? (e.silent ? 0 : 1) : 2) && (e.retryAfterMs ?? 0) <= 8000 && !(e.silent && waited)) { waited ||= !!e.silent; await nap(e.retryAfterMs ?? 400 * 2 ** tries + Math.random() * 200, o.signal); tries++; continue; }
       if (!shutNow) p.failed(r, e); gone.add(r.by); const next = SWITCH.has(e.kind) ? pick() : undefined, other = !next && SWITCH.has(e.kind) ? hidden() : undefined; if (!next) return yield* finish('error', other ? { ...e, message: `${e.message} ${shut(other)}` } : e);
       // Tools that already ran are in `mine`, so the next model carries on and nothing is done twice.
       yield { type: 'switched', from: `${r.label} (${r.model})`, to: `${next.label} (${next.model})`, because: e }; yield sit(next); tries = 0; squeeze = 0;

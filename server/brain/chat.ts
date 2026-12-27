@@ -17,6 +17,8 @@ type SendOptions = Parameters<BrainService['send']>[0] & { pasted?: string[]; cl
 /** before: an order that is still at work and goes on beside this one. */
 type Live = { turnId: string; ctl: AbortController; over: Promise<void>; before?: Live; done?: true };
 const end = (l: Live | undefined, why: string): void => { for (let x = l; x; x = x.before) x.ctl.abort(new Error(why)); };
+/** ms without a sign of life before the owner is told */
+const quietMs = (): number => Number(process.env.JARVIS_QUIET_MS) || 10_000;
 const COMPACT_AT = 110_000, ALL_TOOLS = 26;
 const say = (t: string): Msg => ({ role: 'user', parts: [{ type: 'text', text: t }] });
 const readJson = (s: string): unknown => { const t = s.trim().replace(/^```(?:json)?\s*|\s*```$/g, ''); try { return JSON.parse(t); } catch { const a = t.search(/[[{]/), b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']')); if (a < 0 || b <= a) return undefined; try { return JSON.parse(t.slice(a, b + 1)); } catch { return undefined; } } };
@@ -63,7 +65,7 @@ export class Chat implements BrainService {
     this.talks.link(asked.map((m) => m.id), conversationId, run.id); bus.emit({ type: 'turn.start', conversationId, turnId, runId: run.id, source: o.source });
     const status = (s: 'thinking' | 'working' | 'waiting-for-ok' | 'writing', note?: string) => bus.emit({ type: 'turn.status', turnId, status: s, ...(note ? { note } : {}) }); status('thinking');
     const open = new Set<string>(), offs = [bus.on('approval.request', (e) => { if (e.approval.runId === run.id) { open.add(e.approval.id); status('waiting-for-ok', e.approval.title); } }), bus.on('approval.resolved', (e) => { if (open.delete(e.id) && !open.size) status('working'); })];
-    let memoryOnly = false; let res: LoopResult | undefined, first: number | undefined, crash: unknown; const seen: Seen[] = [];
+    let memoryOnly = false, quiet: NodeJS.Timeout | undefined; let res: LoopResult | undefined, first: number | undefined, crash: unknown; const seen: Seen[] = [];
     try {
       const past = this.talks.history(conversationId, new Set(asked.map((m) => m.id))); let secret = past.secret, guarded = false; if (past.labels.length) run.mark(join(past.labels)); if (pasted.length || images.length) run.mark({ untrusted: true });
       const memory = services.tryGet('memory'), profile = memory?.profile() ?? '', lessons = memory?.lessons?.() ?? [], memories = text ? (memory?.recall(text, 8) ?? []).filter((m) => !lessons.some((l) => l.id === m.id)) : [], lookedInMemory = !!text && !!memory && !memories.length, plan = defaultPlan(text || 'Picture'), plans = this.plans;
@@ -83,18 +85,20 @@ export class Chat implements BrainService {
         once.saw(c.name, kind, input, r); seen.push({ name: c.name, ok: r.ok, text: textOf(r), refused: r.refused, title: tool?.title, outside: !!f.returnsUntrusted, kind, input }); this.seen.set(run.id, seen); if (this.seen.size > 200) this.seen.delete(this.seen.keys().next().value!); return r;
       };
       const parts: Msg['parts'] = [...pasted.map((x) => ({ type: 'text' as const, text: wrapOutside(x, 'pasted by the owner') })), ...(text ? [{ type: 'text' as const, text }] : []), ...images.map((x) => ({ type: 'image' as const, ...x }))];
-      const kit = this.kit(run, conversationId), g = loop(this.p, {
-        chain: this.p.chain(images.length ? 'vision' : spoken ? 'fast' : 'chat'), instructions: instructions({ mode: this.mode, settings: settings.get(), skills: services.tryGet('skills')?.summary(), groups: services.tryGet('skills')?.groups(), finder: kit.finder }),
+      const kit = this.kit(run, conversationId), chain = await this.p.chainFor(images.length ? 'vision' : spoken ? 'fast' : 'chat', run.signal), g = loop(this.p, {
+        chain, instructions: instructions({ mode: this.mode, settings: settings.get(), skills: services.tryGet('skills')?.summary(), groups: services.tryGet('skills')?.groups(), finder: kit.finder }),
         before: (full) => [...past.msgs, factsOf(full)], private: () => secret, input: { role: 'user', parts }, tools: kit.tools, exec: act, afterTools: guard, signal: run.signal, effort: spoken ? this.p.spokenEffort(this.p.chain(images.length ? 'vision' : 'fast')[0] ?? this.p.chain('chat')[0]) : settings.get().brain.effort, maxSteps: red ? 80 : 30, cacheKey: conversationId,
       });
+      // Silence for a while is said, so nobody thinks that Jarvis hangs.
+      const still = () => status('thinking', 'Still waiting for the answer. The internet may be slow.'); quiet = setTimeout(still, quietMs());
       for (;;) {
-        const n = await g.next(); if (n.done) { res = n.value; break; } const e = n.value;
+        const n = await g.next(); clearTimeout(quiet); if (n.done) { res = n.value; break; } const e = n.value;
         if (e.type === 'text') { if (first === undefined) { first = Math.round(performance.now() - t0); status('writing'); } bus.emit({ type: 'turn.text', turnId, delta: e.delta }); }
-        else if (e.type === 'reasoning') bus.emit({ type: 'turn.reasoning', turnId, delta: e.delta }); else if (e.type === 'tool-call') status('working'); else if (e.type === 'tool-result') status('thinking');
+        else if (e.type === 'reasoning') bus.emit({ type: 'turn.reasoning', turnId, delta: e.delta }); else if (e.type === 'tool-call') status('working'); else if (e.type === 'tool-result') { status('thinking'); quiet = setTimeout(still, quietMs()); } else if (e.type === 'model') quiet = setTimeout(still, quietMs());
         else if (e.type === 'switched') bus.emit({ type: 'turn.switched', turnId, from: e.from, to: e.to, because: e.because });
       }
       memoryOnly = guarded && !secret;
-    } catch (e) { crash = e; this.c.log.error('turn', e); } finally { for (const f of offs) f(); }
+    } catch (e) { crash = e; this.c.log.error('turn', e); } finally { clearTimeout(quiet); for (const f of offs) f(); }
     const reason = res?.reason ?? 'error', error: BrainError | undefined = res?.error ?? (crash ? { kind: 'unknown', message: this.c.secrets.redact(crash instanceof Error ? crash.message : String(crash)), providerId: '' } : undefined);
     let answer = res?.text ?? ''; if (reason === 'max-steps') { const more = 'I stopped after many steps. Say "go on" and I will continue.'; bus.emit({ type: 'turn.text', turnId, delta: (answer ? '\n\n' : '') + more }); answer += (answer ? '\n\n' : '') + more; }
     const held = this.plans.get(run.id); if (held && answer) { const honest = honestAnswer(answer, held, seen); if (honest !== answer) { bus.emit({ type: 'turn.text', turnId, delta: (answer ? '\n\n' : '') + honest }); answer = honest; } }
@@ -135,9 +139,9 @@ export class Chat implements BrainService {
   /* ---------- for the other parts ---------- */
   private mayWorkAlone(): void { if (!this.c.settings.get().background.enabled) throw new BrainFailure({ kind: 'budget', message: 'Background work is off. The owner can turn it on in Settings.', providerId: '' }); }
   private role(tier: Tier | undefined, input: string | Block[], other: Role = tier === 'smart' ? 'chat' : 'fast'): Role { return typeof input !== 'string' && input.some((b) => b.type === 'image') ? 'vision' : other; }
-  private one(o: Omit<CompleteOptions, 'onText'>): AsyncGenerator<BrainEvent, LoopResult> {
+  private async *one(o: Omit<CompleteOptions, 'onText'>): AsyncGenerator<BrainEvent, LoopResult> {
     this.c.safety.check(); if (o.background) this.mayWorkAlone();
-    return loop(this.p, { chain: this.p.chain(this.role(o.tier, o.input)), instructions: o.system, before: [], input: { role: 'user', parts: typeof o.input === 'string' ? [{ type: 'text', text: o.input }] : o.input }, signal: AbortSignal.any([o.signal, this.c.safety.signal]), effort: o.effort ?? (o.tier === 'smart' ? this.c.settings.get().brain.effort : 'none'), schema: o.schema, maxAnswer: o.maxTokens, maxSteps: 1, humble: o.background || o.helper, private: () => o.private !== false });
+    return yield* loop(this.p, { chain: await this.p.chainFor(this.role(o.tier, o.input), o.signal), instructions: o.system, before: [], input: { role: 'user', parts: typeof o.input === 'string' ? [{ type: 'text', text: o.input }] : o.input }, signal: AbortSignal.any([o.signal, this.c.safety.signal]), effort: o.effort ?? (o.tier === 'smart' ? this.c.settings.get().brain.effort : 'none'), schema: o.schema, maxAnswer: o.maxTokens, maxSteps: 1, humble: o.background || o.helper, private: () => o.private !== false });
   }
   async complete(o: CompleteOptions): Promise<CompleteResult> {
     for (let again = false; ; again = true) {
@@ -151,7 +155,7 @@ export class Chat implements BrainService {
   async agent(o: Parameters<BrainService['agent']>[0]): Promise<{ status: 'done' | 'failed' | 'stopped' | 'budget'; text: string; usage: Usage; error?: string }> {
     const { run } = o, helper = !!(run.agentId ?? run.missionId), alone = !helper && run.origin !== 'owner' && run.origin !== 'voice', kit = this.kit(run, `run:${run.id}`, o.tools), once = new Once();
     const exec: LoopInput['exec'] = async (c) => { const { tool, kind, input } = this.seenAs(c.name, c.input), no = once.refuse(c.name, kind, input); if (no) return { ok: false, refused: 'rule', content: [{ type: 'text', text: no }] }; const r = await kit.exec!(c); once.saw(c.name, kind, input, r); return r; };
-    const all = this.p.chain(this.role(o.tier, o.input, helper && o.tier !== 'smart' ? 'swarm' : undefined)), secret = () => !!o.private || run.labels.private, chain = helper ? this.p.spread(all) : all;
+    const all = await this.p.chainFor(this.role(o.tier, o.input, helper && o.tier !== 'smart' ? 'swarm' : undefined), run.signal), secret = () => !!o.private || run.labels.private, chain = helper ? this.p.spread(all) : all;
     const g = loop(this.p, { chain, private: secret, instructions: o.instructions, before: o.context ? [say(o.context)] : [], input: { role: 'user', parts: o.input }, tools: kit.tools, exec, signal: run.signal, effort: o.effort ?? 'low', maxSteps: o.maxSteps, maxTokens: o.maxTokens, schema: o.outputSchema, cacheKey: run.id, humble: helper || alone });
     let n = await g.next(); while (!n.done) { o.onEvent?.(n.value); n = await g.next(); } const r = n.value; this.found.delete(`run:${run.id}`);
     const status = r.reason === 'aborted' ? 'stopped' : r.reason === 'budget' || r.reason === 'max-steps' ? 'budget' : r.reason === 'error' ? 'failed' : 'done';

@@ -6,6 +6,7 @@
 import { createHash, createPublicKey, randomBytes, randomUUID, verify, type JsonWebKey } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { netWords } from '../../scripts/way.mjs';
 
 const RESOURCE = 'https://api.openai.com/v1';
 export const PLAN_SCOPE = 'chatgpt.tokens.use.direct';
@@ -28,7 +29,7 @@ type TokenReply = { access_token?: unknown; refresh_token?: string; id_token?: s
 type Claims = { sub: string; email?: string; name?: string };
 
 export class ChatGptAccount {
-  private keep: Keep; private ep: Endpoints; private p: Profile; private t: Tokens; private refreshing?: Promise<string>;
+  private keep: Keep; private ep: Endpoints; private p: Profile; private t: Tokens; private refreshing?: Promise<string>; private keys: (JsonWebKey & { kid?: string })[] = [];
   constructor(keep: Keep, ep: Endpoints = OPENAI) { this.keep = keep; this.ep = ep; const x = keep.load(); this.p = x.profile ?? { hostId: `urn:uuid:${randomUUID()}` }; this.t = x.tokens ?? {}; if (!x.profile) this.save(); }
   private save(): void { this.keep.save(this.p, this.t); }
   get signedIn(): boolean { return !!this.t.refreshToken; }
@@ -107,19 +108,28 @@ export class ChatGptAccount {
     this.t = { idToken: t.id_token ?? this.t.idToken, accessToken: t.access_token, refreshToken: t.refresh_token ?? this.t.refreshToken };
     this.p = { ...this.p, expiresAt: Date.now() + (t.expires_in ?? 3600) * 1000, ...(typeof t.scope === 'string' ? { scopes: t.scope.split(' ') } : {}) }; this.save();
   }
+  /** A refresh token is used up the moment the server reads it. So a slow answer is waited for: thrown away, it would sign the owner out. Who needs the token has a limit of its own. */
   private async call(form: Record<string, string>): Promise<TokenReply> {
-    let r: Response; try { r = await fetch(this.ep.token, { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams(form), redirect: 'error', signal: AbortSignal.timeout(30_000) }); } catch (e) { throw new SignInError('network', 'I cannot reach ChatGPT. Check the internet connection.', false); }
-    const j = (await r.json().catch(() => ({}))) as TokenReply; if (r.ok) return j;
+    let r: Response, raw: string; try { r = await fetch(this.ep.token, { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams(form), redirect: 'error', signal: AbortSignal.timeout(90_000) }); raw = await r.text(); } catch (e) { throw new SignInError('network', `I cannot reach ChatGPT. ${netWords(e) ?? 'Check the internet connection.'}`, false); }
+    let j: TokenReply | undefined; try { j = JSON.parse(raw) as TokenReply; } catch { throw new SignInError('network', 'Something in this network answers instead of ChatGPT. If it wants a sign-in, open any page in your browser and sign in there. Then try again.', false); } if (r.ok) return j;
     const e = j.error, code = typeof e === 'string' ? e : String((e as { code?: string } | undefined)?.code ?? `http_${r.status}`); throw new SignInError(code, `ChatGPT did not accept the sign-in (${code}).`);
   }
+  /** OpenAI's public key with this name. Null: the list cannot be read now, after three tries. */
+  private async keyFor(kid?: string): Promise<(JsonWebKey & { kid?: string }) | null | undefined> {
+    const known = () => this.keys.find((k) => k.kid === kid); if (known()) return known();
+    for (let i = 0; i < 3; i++) { if (i) await new Promise((r) => setTimeout(r, 400 * i)); try { const r = await fetch(this.ep.jwks, { redirect: 'error', signal: AbortSignal.timeout(10_000) }), j = (await r.json()) as { keys?: unknown }; if (r.ok && Array.isArray(j.keys)) { this.keys = j.keys as typeof this.keys; return known(); } } catch { /* once more */ } } return null;
+  }
+  /**
+   * `nonce`: a new sign-in, where the signature must be checked. At a renewal the token comes straight from OpenAI over TLS, which OpenID Connect accepts instead of the signature (Core 1.0, 3.1.3.7, 6).
+   * So when only the list of keys cannot be read, the new token is kept: the old one is used up, and throwing the new one away would sign the owner out. Everything else in it is checked as always.
+   */
   private async identity(jwt: unknown, audience: string, nonce?: string): Promise<Claims> {
     const bad = (why: string) => new SignInError('invalid_id_token', `The sign-in could not be checked (${why}).`); if (typeof jwt !== 'string') throw bad('missing');
     const [h, p, s] = jwt.split('.') as [string, string, string]; let head: { alg?: string; kid?: string }, c: Record<string, unknown>;
     try { head = JSON.parse(Buffer.from(h, 'base64url').toString()) as typeof head; c = JSON.parse(Buffer.from(p, 'base64url').toString()) as typeof c; } catch { throw bad('format'); }
     if (head.alg !== 'RS256') throw bad('algorithm');
-    const { keys } = (await (await fetch(this.ep.jwks, { signal: AbortSignal.timeout(15_000) })).json().catch(() => ({ keys: [] }))) as { keys: (JsonWebKey & { kid?: string })[] };
-    const key = keys.find((k) => k.kid === head.kid); if (!key) throw bad('unknown key');
-    if (!verify('RSA-SHA256', Buffer.from(`${h}.${p}`), createPublicKey({ key, format: 'jwk' }), Buffer.from(s, 'base64url'))) throw bad('signature');
+    const key = await this.keyFor(head.kid); if (key === null) { if (nonce !== undefined) throw new SignInError('network', 'The connection to ChatGPT broke off just before the end of the sign-in. Try again.'); }
+    else if (!key) throw bad('unknown key'); else if (!verify('RSA-SHA256', Buffer.from(`${h}.${p}`), createPublicKey({ key, format: 'jwk' }), Buffer.from(s, 'base64url'))) throw bad('signature');
     if (c.iss !== this.ep.issuer) throw bad('issuer'); if (![c.aud].flat().includes(audience)) throw bad('audience');
     if (typeof c.exp !== 'number' || c.exp * 1000 < Date.now() - 60_000) throw bad('expired'); if (nonce !== undefined && c.nonce !== nonce) throw bad('nonce'); if (typeof c.sub !== 'string') throw bad('subject');
     return { sub: c.sub, email: typeof c.email === 'string' ? c.email : undefined, name: typeof c.name === 'string' ? c.name : undefined };

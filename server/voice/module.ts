@@ -149,11 +149,12 @@ class Voice implements VoiceService {
   private left?: string;
   private async *ask(text: string, signal: AbortSignal): AsyncGenerator<string> {
     const brain = this.ctx.services.tryGet('brain'); if (!brain) { yield 'My brain is not connected yet. Please check the start page.'; return; }
-    const chat = this.session?.chat, conversationId = chat?.id ?? this.where(), { bus } = this.ctx; this.spokenIn = conversationId; const q: string[] = []; let wake = () => {}, over = false, turnId: string | undefined, wrote = false;
+    const chat = this.session?.chat, conversationId = chat?.id ?? this.where(), { bus } = this.ctx; this.spokenIn = conversationId; const q: string[] = []; let wake = () => {}, over = false, turnId: string | undefined, wrote = false, told = false;
     const put = (t?: string, end = false) => { if (t) { q.push(t); wrote = true; } over ||= end; wake(); };
     const off = [
       bus.on('lane', (e) => { if (e.conversationId === conversationId && e.text === text && e.result.handled) put(e.result.say ?? (e.result.ok ? '' : 'That did not work.'), true); }),
       bus.on('turn.start', (e) => { if (e.conversationId === conversationId && e.source === 'voice' && !turnId) this.turnId = turnId = e.turnId; }),
+      bus.on('turn.status', (e) => { if (e.turnId === turnId && e.status === 'thinking' && e.note && !wrote && !told) { told = true; q.push(`${e.note} `); wake(); } }), // silence for ten seconds, said once
       bus.on('turn.text', (e) => { if (e.turnId === turnId) put(e.delta); }),
       bus.on('turn.end', (e) => { if (e.turnId === turnId) put(e.reason === 'done' || e.reason === 'aborted' || (wrote && !e.error) ? undefined : e.error?.message ? ` ${e.error.message}` : ' I could not finish that.', true); })];
     const stop = () => { if (!over) { if (GOES_ON.test(String((signal.reason as Error | undefined)?.message)) && this.ctx.services.tryGet('fastlane')?.atWork?.(conversationId)) this.left = conversationId; /* he speaks again while the screen is at work: what he says decides (brain.send), and "stop" ends it below */ else brain.stop(conversationId); } wake(); }; signal.addEventListener('abort', stop, { once: true });

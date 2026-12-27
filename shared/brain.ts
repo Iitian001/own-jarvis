@@ -29,7 +29,7 @@ export type ErrorKind =
   | 'plan-limit' | 'private-data'
   | 'signed-out' | 'auth' | 'quota' | 'rate-limit' | 'overloaded' | 'context-too-long' | 'model-not-found'
   | 'unsupported' | 'network' | 'blocked-address' | 'bad-request' | 'aborted' | 'budget' | 'unknown';
-export type BrainError = { kind: ErrorKind; /** plain English, safe to show */ message: string; status?: number; retryAfterMs?: number; providerId: string; /** a page of the provider that helps, for a button */ link?: { label: string; url: string } };
+export type BrainError = { kind: ErrorKind; /** plain English, safe to show */ message: string; status?: number; retryAfterMs?: number; /** nothing came until the limit: trying often would only make the owner wait longer */ silent?: boolean; providerId: string; /** a page of the provider that helps, for a button */ link?: { label: string; url: string } };
 export type Usage = { input: number; output: number; cached?: number; reasoning?: number };
 
 export type BrainEvent =

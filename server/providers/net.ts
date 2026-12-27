@@ -55,7 +55,7 @@ export class Origin {
     const check = (ip: string) => { if (classify(ip) !== net) throw new BlockedAddress(`${base.hostname} now points somewhere else (${ip}), so I did not connect.`); };
     const h = base.hostname.replace(/^\[|\]$/g, ''); if (isIP(h)) check(h);
     const lookup: LookupFunction = (host, o, cb) => { dns.lookup(host, { ...o, all: true }, (e, as) => { if (e) return cb(e, '', 0); try { for (const a of as) check(a.address); } catch (x) { return cb(x as Error, '', 0); } if (o.all) (cb as (e: null, a: dns.LookupAddress[]) => void)(null, as); else cb(null, as[0]!.address, as[0]!.family); }); };
-    this.agent = new (this.lib as typeof https).Agent({ keepAlive: true, maxFreeSockets: 4, scheduling: 'lifo', lookup } as https.AgentOptions);
+    this.agent = new (this.lib as typeof https).Agent({ keepAlive: true, maxFreeSockets: 4, scheduling: 'lifo', timeout: 55_000 /* a connection that rests this long is let go: after sleep or in another network it is dead, and nobody says so */, lookup } as https.AgentOptions);
   }
   async request(path: string, o: Ask = {}): Promise<Reply> {
     this.lastUsed = Date.now();
@@ -78,7 +78,7 @@ export class Origin {
       } catch (e) {
         done();
         // A kept connection that the server had already closed: nothing was sent to a model yet, so use a new one.
-        if (!again && req?.reusedSocket && /ECONNRESET|EPIPE/.test((e as NodeJS.ErrnoException).code ?? '') && !o.signal?.aborted) continue;
+        if (!again && req?.reusedSocket && /ECONNRESET|EPIPE|ECONNABORTED|ENOTCONN|ENETDOWN/.test((e as NodeJS.ErrnoException).code ?? '') && !o.signal?.aborted) continue;
         throw e;
       }
     }
