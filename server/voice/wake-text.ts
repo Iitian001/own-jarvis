@@ -55,6 +55,11 @@ export const STOP = /^(?:(?:please|ok|okay|hey|no|jarvis)[\s,.]+)*(?:stop|top ta
 export const BACKCHANNEL = /^(?:(?:mm+|m+h+m+|uh[\s-]*huh|hmm+|ah+|oh|yeah|yep|yes|ok|okay|right|sure|cool|nice|wow|got it|i see)[\s,.!-]*)+$/i;
 /** The words themselves say more is coming ("remind me to", "and um"): wait a little longer whatever the turn model thinks. */
 export const UNFINISHED = /(?:^|[\s,])(?:and|or|but|because|so|if|when|that|which|to|the|a|an|my|your|of|for|with|in|on|at|from|by|about|than|um+|uh+|er+|erm)[\s,.…-]*$/i;
+/** Whole sentences that end in such a word all the same: "undo that", "what is that", "turn the wifi on", "zoom in". */
+const ENDS = /(?:^|[\s,])(?:(?:undo|open|close|play|pause|read|save|delete|show|hide|copy|do|repeat|skip|explain|cancel|send|download|translate|what is|what's|who is|who's)(?: me)? that|(?:turn|switch)(?: \S+){1,3} on|(?:zoom|log|sign) in|go on)[\s.!?]*$/i;
+export const unfinished = (s: string): boolean => UNFINISHED.test(s) && !ENDS.test(s);
+/** Short orders that are whole and harmless, and can be taken back. They are done at the first pause. Never a yes, never anything that sends, buys or deletes, and nothing that could go on ("open that ..."). */
+export const WHOLE = /^(?:please[\s,]+)?(?:undo(?:[\s,]+(?:that|it|this))?|put (?:everything|it all) back|scroll (?:up|down)|zoom (?:in|out)|go back|volume (?:up|down))(?:[\s,]+please)?[\s.!]*$/i;
 /** "Stop everything": also end work that is running quietly. */
 export const STOP_ALL = /\b(?:everything|all)\b/i;
 export const MUTE = /^(?:please[\s,]+)?(?:stop listening|go to sleep|mute(?: yourself)?|turn (?:off|yourself off))[\s.!]*$/i;

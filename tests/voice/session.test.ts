@@ -4,7 +4,7 @@ import test from 'node:test';
 import type { VoiceTurn } from '../../shared/index.ts';
 import { Chunker, speakable } from '../../server/voice/chunker.ts';
 import { VoiceSession, type SessionDeps } from '../../server/voice/session.ts';
-import { BACKCHANNEL, NO, STOP, YES, isEcho, wake } from '../../server/voice/wake-text.ts';
+import { BACKCHANNEL, NO, STOP, YES, isEcho, unfinished, wake } from '../../server/voice/wake-text.ts';
 
 const split = (t: string) => { const out: string[] = [], c = new Chunker((s) => out.push(s)); for (const k of t.match(/.{1,3}/gs)!) c.push(k); c.end(); return out; };
 test('reply is cut into sentences; code, links and marks are not read out', () => {
@@ -103,4 +103,19 @@ test('Jarvis reads "Jarvis, ..." aloud from a mail: its own voice in the microph
 test('an online listener gets only speech meant for Jarvis', async () => {
   let online = 0, text = 'the news at six'; const r = rig({ engines: () => ({ stt: { id: 'l', transcribe: async () => text }, better: { id: 'o', transcribe: async () => { online++; return 'Jarvis, open the mail'; } }, tts: { id: 't', speak: async () => ({ samples: new Float32Array(10), rate: 1000 }) }, speak: { voice: '', speed: 1 } }) });
   await r.say(''); assert.equal(online, 0); text = 'Jarvis, open the nail'; await r.say(''); assert.equal(online, 1); assert.deepEqual(r.heard, ['open the mail']);
+});
+
+test('a short order that is whole is done at once: "undo that" waits neither for the melody nor for more words, and is done once', async () => {
+  const r = rig({ brain: async function* (t) { r.heard.push(t); yield 'Undone.'; } });
+  // the page thinks more is coming and would say endTurn only seconds later
+  r.set('Jarvis, undo that.'); void r.s.message({ type: 'voice.page', do: 'segment', ...r.frames(), acoustic: false, playedMs: 0, over: false }); await wait(30); assert.deepEqual(r.shown, ['undo that.']); assert.deepEqual(r.heard, ['undo that.']);
+  void r.s.message({ type: 'voice.page', do: 'endTurn' }); await wait(30); assert.deepEqual(r.heard, ['undo that.'], 'the late end of the turn does nothing again');
+  const q = rig(); q.set('undo that.'); void q.s.message({ type: 'voice.page', do: 'segment', ...q.frames(), acoustic: false, playedMs: 0, over: false }); await wait(30); assert.deepEqual(q.shown, [], 'without the name it is still nothing');
+  const both = rig({ brain: async function* (t) { both.heard.push(t); yield 'Undone.'; } }); await both.say('Jarvis, undo that.'); await wait(30); assert.deepEqual(both.heard, ['undo that.'], 'both ends at nearly the same moment do it once');
+  // anything that could go on still waits for the end of the turn
+  for (const t of ['Jarvis, open that', 'Jarvis, open YouTube', 'Jarvis, remind me to', 'Jarvis, yes', 'Jarvis, send it']) { const x = rig(); x.set(t); void x.s.message({ type: 'voice.page', do: 'segment', ...x.frames(), acoustic: false, playedMs: 0, over: false }); await wait(30); assert.deepEqual(x.shown, [], t); }
+});
+test('a sentence may end in "that", "on" or "in"; "remind me to" may not', () => {
+  for (const s of ['undo that', 'Open that.', 'what is that?', 'turn the wifi on', 'zoom in', 'Jarvis, turn it on.', 'read that']) assert.ok(!unfinished(s), s);
+  for (const s of ['remind me to', 'tell her that', 'I think that', 'open the', 'and um', 'send an email to', 'put it on', 'go on', 'what is that in']) assert.equal(unfinished(s), s !== 'go on', s);
 });
