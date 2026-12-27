@@ -4,16 +4,16 @@
  * The format is described for writers of plans in docs/blender-plan.md. Keep both the same.
  */
 import { z } from 'zod';
-import { HEX, type Line } from './lines.ts';
+import { HEX, hexOf, type Line } from './lines.ts';
 import type { Bit } from './moves.ts';
 
 /** The shapes, and how large Blender makes each of them (width, depth, height) before it is sized. */
 export const NATURAL: Record<string, [number, number, number]> = { cube: [2, 2, 2], ball: [2, 2, 2], cylinder: [2, 2, 2], cone: [2, 2, 2], pyramid: [2, 2, 2], ring: [2.5, 2.5, 0.5], plane: [2, 2, 1], rock: [2, 2, 2], monkey: [2.734, 1.703, 1.969] };
 export const LIMITS = { parts: 60, all: 200, place: 40, size: 60, turn: 360, bevel: 0.5 } as const;
-const num = (lo: number, hi: number) => z.number().min(lo).max(hi), three = (lo: number, hi: number) => z.tuple([num(lo, hi), num(lo, hi), num(lo, hi)]), colour = z.string().refine((c) => Object.hasOwn(HEX, c) || /^#[0-9a-fA-F]{6}$/.test(c), 'a colour is a name from the list or six hex letters like #C04020');
+const num = (lo: number, hi: number) => z.number().min(lo).max(hi), /* a list of three, not a tuple: some model providers do not take the schema of a tuple */ three = (lo: number, hi: number) => z.array(num(lo, hi)).length(3) as unknown as z.ZodType<[number, number, number]>, colour = z.string().refine((c) => Object.hasOwn(HEX, c) || /^#[0-9a-fA-F]{6}$/.test(c), 'a colour is a name from the list or six hex letters like #C04020');
 const far = LIMITS.place, Repeat = z.discriminatedUnion('kind', [
   /** the same part again, each one a step further */ z.strictObject({ kind: z.literal('row'), count: z.int().min(2).max(40), step: three(-far, far) }),
-  /** the same part all round a point */ z.strictObject({ kind: z.literal('ring'), count: z.int().min(2).max(40), around: z.tuple([num(-far, far), num(-far, far)]).default([0, 0]), /** each one looks outward */ face: z.boolean().default(true) }),
+  /** the same part all round a point */ z.strictObject({ kind: z.literal('ring'), count: z.int().min(2).max(40), around: (z.array(num(-far, far)).length(2) as unknown as z.ZodType<[number, number]>).default([0, 0]), /** each one looks outward */ face: z.boolean().default(true) }),
   /** the same part on the other side */ z.strictObject({ kind: z.literal('mirror'), axis: z.enum(['x', 'y', 'both']) }),
 ]);
 const Part = z.strictObject({
@@ -34,11 +34,12 @@ export function design(data: unknown): Design {
   const n = pieces(r.data).length; if (n > LIMITS.all) throw new BadPlan(`This plan cannot be built: with everything repeated it has ${n} parts, and ${LIMITS.all} is the most.`); if (pieces(r.data).some((b) => b.at.some((v) => Math.abs(v) > 2 * far))) throw new BadPlan('This plan cannot be built: a repeated part would stand too far away.'); return r.data;
 }
 
+/** Strong light of a colour burns out to white in the picture, so only what is nearly white may glow more than this. */ const GLOW = 1.5, bright = (c: string, glow: number): number => (glow > GLOW && Math.min(...[0, 2, 4].map((i) => parseInt(hexOf(c).slice(i, i + 2), 16))) < 170 ? GLOW : glow);
 const tidy = (v: number): number => +v.toFixed(3) + 0;
 /** Every single part of it, with what is repeated written out. Parts of one shape and one look stand together, so that by hand each is a copy of the one before. */
 export function pieces(d: Design): Bit[] {
   const out: Bit[] = []; for (const p of d.parts) {
-    const n = NATURAL[p.shape]!, round = p.shape === 'ball' || p.shape === 'ring' || p.shape === 'cylinder' || p.shape === 'cone' || p.shape === 'monkey'; const one: Bit = { t: 'add', shape: p.shape, at: p.at, size: p.size.map((v, i) => tidy(p.shape === 'plane' && i === 2 ? 1 : v / n[i]!)) as Bit['size'], turn: p.turn, colour: p.colour.startsWith('#') ? p.colour.toUpperCase() : p.colour, surface: [p.metal, p.rough, p.glass, p.glow].map(tidy) as [number, number, number, number], smooth: p.smooth ?? round, ...(p.bevel ? { bevel: tidy(p.bevel) } : {}) };
+    const n = NATURAL[p.shape]!, round = p.shape === 'ball' || p.shape === 'ring' || p.shape === 'cylinder' || p.shape === 'cone' || p.shape === 'monkey'; const one: Bit = { t: 'add', shape: p.shape, at: p.at, size: p.size.map((v, i) => tidy(p.shape === 'plane' && i === 2 ? 1 : v / n[i]!)) as Bit['size'], turn: p.turn, colour: p.colour.startsWith('#') ? p.colour.toUpperCase() : p.colour, surface: [p.metal, p.rough, p.glass, bright(p.colour.startsWith('#') ? p.colour.toUpperCase() : p.colour, p.glow)].map(tidy) as [number, number, number, number], smooth: p.smooth ?? round, ...(p.bevel ? { bevel: tidy(p.bevel) } : {}) };
     let all = [one]; for (const r of p.repeat) all = all.flatMap((b) => again(b, r)); out.push(...all.map((b) => ({ ...b, at: b.at.map(tidy) as Bit['at'], turn: b.turn.map(tidy) as Bit['turn'] })));
   }
   const seen = new Set<string>(), only = out.filter((b) => { const k = JSON.stringify([b.shape, b.at, b.size, b.turn]); return !seen.has(k) && !!seen.add(k); }); /* mirrored onto itself: once */

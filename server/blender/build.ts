@@ -41,7 +41,7 @@ export class Builder extends Hand {
     if (copy || (b.colour === 'clay' && plain(b.surface))) return; if (this.stage < 3) { await this.dye(b.colour === 'clay' ? undefined : hexOf(b.colour)); this.stage = 3; } if (!plain(b.surface)) await this.finish(b.surface);
   }
   /** Shift+D and Enter: the same thing once more, with its colour, in the same place. */
-  private async twin(): Promise<void> { await this.aim(this.view); const marks: Pic[] = []; for (const q of this.strips()) marks.push(await this.s.shot(q, true)); await this.s.tap(['shift+d']); if (!(await this.begun(marks, BUSY))) { await this.s.tap(['esc']); throw new Unseen('I pressed Shift+D, but I do not see that the copy began.', true); } await this.s.tap(['enter']); }
+  private async twin(): Promise<void> { await this.aim(this.view); const marks: Pic[] = []; for (const q of this.strips()) marks.push(await this.s.shot(q, true)); await this.s.tap(['shift+d']); if (!(await this.begun(marks, BUSY, true))) { await this.s.tap(['esc']); throw new Unseen('I pressed Shift+D, but I do not see that the copy began.', true); } await this.s.tap(['enter']); }
 
   /** N shows the numbers of the chosen thing beside the view. It is closed again at the end when it was not open before. */
   private async panelOpen(): Promise<NonNullable<Builder['at']>> {

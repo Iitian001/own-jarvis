@@ -73,7 +73,7 @@ export class Hand {
     return { before };
   }
   /** A tool holds the keys now: Blender shows other hints at the bottom and numbers at the top. */
-  protected async begun(marks: Pic[], ms: number): Promise<boolean> { for (const on = limit(ms); on(); ) { await this.s.nap(25); const now: Pic[] = []; for (const q of this.strips()) now.push(await this.s.shot(q, true)); if (now.some((p, i) => changed(marks[i]!, p, undefined, 60).n > 20 * this.scale)) return true; } return false; }
+  protected async begun(marks: Pic[], ms: number, /** both have to change: an error that Blender reports changes the bottom only */ both = false): Promise<boolean> { for (const on = limit(ms); on(); ) { await this.s.nap(25); const now: Pic[] = []; for (const q of this.strips()) now.push(await this.s.shot(q, true)); const n = now.filter((p, i) => changed(marks[i]!, p, undefined, 60).n > 20 * this.scale).length; if (n >= (both ? now.length : 1)) return true; } return false; }
   /** The search window is gone. Until then keys would still go into it. */
   private async gone(ms = 3000): Promise<void> { const { r, p } = this.pop ?? {}; for (const on = limit(ms); r && p && on(); ) { if (changed(p, await this.s.shot(r, true), undefined, 45).share > 0.3) return; await this.s.nap(25); } }
   /** Does the picture say that the last step was this one? Blender writes its name in the lower left corner of the view. */
