@@ -10,8 +10,8 @@ import path from 'node:path';
 import { nap, type Screen } from './screen.ts';
 import type { Speaker } from './hands.ts';
 
-/** Where the last word ends, in samples. The made voice breathes out very softly for up to 0.7 s after it (0.01 to 0.02, a word is 0.1 and more): that is no word, and counting it made every time look up to 0.7 s shorter than it was. */
-export function spoken(pcm: Float32Array): number { let last = pcm.length; while (last > 0 && Math.abs(pcm[last - 1]!) < 0.02) last--; return last; }
+/** Where the last word ends, in samples. The made voice breathes out very softly for up to 0.7 s after it (0.01 to 0.03, a word is 0.1 and more): that is no word, and counting it made every time look that much shorter than it was. At 0.03 the end lies within about a tenth of a second of the one at 0.05, in all lines that were measured. */
+export function spoken(pcm: Float32Array): number { let last = pcm.length; while (last > 0 && Math.abs(pcm[last - 1]!) < 0.03) last--; return last; }
 
 export class Sound implements Speaker {
   private x: Screen; private dir: string; readonly env: NodeJS.ProcessEnv; private noise?: ChildProcess;
