@@ -373,6 +373,8 @@ Node 24 and Git are enough for everything except `native/`. For Rust parts also:
 - [ ] Open from that review: "In: title" of a kept question can hold the first line of an unsaved note (repair it if the laptop shows it); WordPad: Ctrl+T of the model changes the paragraph without a question; two conversations share one memory of "an editor was asked for"; a Notepad text that begins with an address refuses the owner's own "type"
 
 **Built on 27 Dec for the owner's wishes, right on the Linux stage with real pages, not tried on Windows**
+- [ ] Videos on every site, not only YouTube (`server/fastlane/any-player.ts`): "play the first video", pause, play, sound, full screen by the buttons of the page, never a letter. Open: skipping ahead there.
+- [ ] Clean films for showing: the stage has a desktop with a taskbar (`tests/stage/look.ts`), and `--silent` keeps Jarvis from speaking.
 - [ ] Incognito: "open incognito", "open YouTube in incognito", "incognito kholo". What is opened from the private window stays in it; if that fails Jarvis says so and does not use the ordinary window (`ScreenControl.mask`, `hidden`; `tests/fastlane/incognito.test.ts`). Try it in Chrome, Edge and Firefox
 - [ ] Split screen: "open Wikipedia on the left and GitHub on the right", four corners, "swap the sides", "make the left one full screen", "show both again" (`split.ts` knows the words, `sides.ts` runs them). Try: is there a second browser window with no empty tab left; Calculator in a quarter; a video in full screen, then "open Wikipedia on the right"; two monitors
 - [ ] Forms on a page by voice: "write Sam in the name", "fill the form, name ..., email ..., message ...", "click send it" asks first (`page-hand.ts`, `page-words.ts`)

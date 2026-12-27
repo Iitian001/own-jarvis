@@ -11,7 +11,7 @@ import { findControl } from '../screen/find.ts';
 import { cell, cellAddr, fontSize, nameBox, officeApp, ribbon } from '../screen/office.ts';
 import { Replan, sleep, type By, type Step, type Who } from '../screen/types.ts';
 import { figure, type Act, type Ctx, type Hit } from './grammar.ts';
-import { Sheets, tables, type SheetAct } from './sheets.ts';
+import { charted, Sheets, tables, type SheetAct } from './sheets.ts';
 import { asSaid, clean, pick } from './text.ts';
 import { Unsure } from './web.ts';
 
@@ -89,7 +89,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
 }
 /** "open old plan" with a folder in front, when no program, page or known file has that name: something in this folder is meant. Asked last, so it takes nothing away from the others. */
 export function inFront(t: string, raw: string, x: Ctx): Hit | undefined {
-  if (!/^explorer(\.exe)?$/i.test(x.open.find((w) => !w.mine)?.app ?? '')) return undefined;
+  const top = x.open.find((w) => !w.mine); if (!/^explorer(\.exe)?$/i.test(top?.app ?? '') || top?.shell) return undefined; // the empty desktop and the taskbar belong to Explorer too, but they are no folder window
   const m = /^(?:open|show) (?:the |my )?(?:file |folder )?(.+?)(?: file| folder)?$/.exec(t) ?? /^(.+?)(?: file| folder)? (?:kholo|khol do|open karo|dikhao)$/.exec(t), n = m && asSaid(raw, m[1]!); return n && n.length > 2 && n.length < 80 && !/\b(?:tabs?|windows?|pages?|wapas|back|again|last|closed)\b/i.test(n) && !/ (?:and|then|aur|phir|in|on|from|with) /i.test(n) ? hit({ do: 'work', what: 'inside', name: n }) : undefined;
 }
 
@@ -201,7 +201,7 @@ export class Worker {
     await this.range(from, to); const re = down ? /^sort (descending|z to a|largest to smallest)$/i : /^sort (ascending|a to z|smallest to largest)$/i, see = (l: Look): Control | undefined => l.controls.find((c) => /^(button|splitbutton|menuitem)\b/.test(c.role) && re.test(one(c.name)));
     let b = see(await this.b.look()); if (!b) { await this.press(await this.get('Data', kind(/^tab\b/), 'the tab')); await this.b.when((l) => !!see(l), 2000); b = see(await this.b.look()); } if (!b) throw new Replan('I cannot find the button for sorting.'); await this.press(b); return 'Done. It is sorted.';
   }
-  private async chart(from: string, to: string): Promise<string> { await this.range(from, to); await this.b.step({ do: 'keys', chord: 'alt+f1' }); return 'Done. The chart is in the table.'; }
+  private async chart(from: string, to: string): Promise<string> { await this.range(from, to); return charted(this.b); }
 }
 /** Every cell of a block, at most a thousand. */
 export function cells(from: string, to: string): string[] {

@@ -29,7 +29,7 @@ export type ChatService = Service | 'teams';
 export type Contact = Named & { phone?: string; email?: string };
 export type Ctx = {
   /** Start menu names */ apps: string[];
-  /** open windows, front first; the browser that shows Jarvis itself last */ open: { hwnd: string; app: string; names: string[]; mine?: boolean }[];
+  /** open windows, front first; the browser that shows Jarvis itself last */ open: { hwnd: string; app: string; names: string[]; mine?: boolean; /** the empty desktop or the taskbar */ shell?: boolean }[];
   /** what the owner saved about a person; asked only when a sentence needs it */ people(name: string): Contact[];
   files: (Named & { path: string })[];
   /** the owner's own names */ own?: Own[];
@@ -92,6 +92,9 @@ function service(what: string, x: Ctx): Hit {
 const ownOf = (what: string, x: Ctx): Own | undefined => (x.own?.length ? x.own.find((o) => o.key === keyOf(what)) : undefined);
 function opening(what: string, x: Ctx, sites = true): Hit {
   const mine = ownOf(what, x); if (mine) return mine.url ? one([{ do: 'site', id: `own:${mine.key}` }], 'open') : opening(mine.target!, { ...x, own: [] }, sites);
+  // "the file prices" can only be a file, and so can "prices in Excel": the one of that name that this program opens.
+  const said = /^(?:the |my )?file (?:called |named |with the name )?(.+)$/.exec(what), via = /^(?:the |my )?(?:file )?(.+?) (?:in|with) (?:microsoft |ms )?(excel|word|notepad|powerpoint)$/.exec(what);
+  if (said || via) { const kind = via && { excel: /\.(xlsx?|csv)$/i, word: /\.docx?$/i, notepad: /\.(txt|md)$/i, powerpoint: /\.pptx?$/i }[via[2] as 'excel'], p = pick((via ?? said)![1]!, x.files.filter((f) => (kind ? kind.test(f.path) : !/[\\/]$/.test(f.path)))); if (p.kind === 'one') return one([{ do: 'path', path: p.item.path }], 'open'); if (p.kind === 'many') return { kind: 'which', choices: p.items.map((i) => i.path).slice(0, 5) }; if (said) return null; }
   if (/^(?:the |my )?(?:text )?editor$/.test(what) && x.apps.some((a) => /^notepad$/i.test(a))) what = 'notepad'; // "the editor" is Notepad, unless the owner gave that name to something else: their own names were looked at above
   const web = sites && service(what, x); if (web) return web;
   const own = [...x.apps, ...x.files.flatMap((f) => [...f.names, f.path.split(/[\\/]/).pop()!])].some((n) => flat(n) === flat(what)), at = sites && !own ? address(what) : undefined; if (at) return one([ 'site' in at ? { do: 'site', id: at.site.id } : { do: 'open', url: `https://${at.host}/` }], 'open');
