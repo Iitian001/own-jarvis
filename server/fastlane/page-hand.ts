@@ -126,6 +126,11 @@ export class PageHand {
     this.asked = undefined; if (done.length) { const n = done.length > 1 ? await r.all?.(done) ?? 0 : 0; for (const [i, d] of done.entries()) if (i >= n) await r.write(d.ref, d.text, titles[i]!); }
     if (!done.length) throw new Unsure('I do not see such a form on this page.'); await this.holds(r, done); const no = missing.length ? ` I found no field for ${missing.join(' and ')}.` : ''; return `The form is filled in${missing.length ? ' as far as I could' : ''}.${no} I have not sent it.`;
   }
+  /** A closed list goes to the entry whose letters are typed. What it shows afterwards decides; if that is another entry, the old one is put back the same way. */
+  private async byLetters(r: Reach, c: Control, name: string): Promise<boolean> {
+    const now = async (): Promise<string> => even((await r.look()).controls.find((x) => x.ref === c.ref)?.value ?? '').toLowerCase(), want = even(name).toLowerCase(), was = c.value ?? '', fits = (v: string): boolean => v === want || v.startsWith(`${want} `);
+    await r.step({ do: 'type', text: name }); for (const end = Date.now() + 900; Date.now() < end; await sleep(50, r.signal)) if (fits(await now())) return true; if ((await now()) !== even(was).toLowerCase() && was) await r.step({ do: 'type', text: was }).catch(() => {}); return false;
+  }
   /** Entries that can be chosen and are on show now. */
   private options(l: Look, s: Spot): Control[] {
     const all = page(l).all.filter((c) => /^(item|menuitem|radio|treeitem|option)$/.test(roleOf(c)) && c.name.trim() && c.box![2]! > 1); if (s.nth !== undefined) { const c = reading(all).at(s.nth > 0 ? s.nth - 1 : s.nth); return c ? [c] : []; }
@@ -133,14 +138,17 @@ export class PageHand {
   }
   private async fromList(r: Reach, c: Control, s: Spot): Promise<boolean> {
     this.last = { ref: c.ref, name: c.name }; if (!/\bopen\b/.test(stateOf(c))) await r.step({ do: 'press', at: { ref: c.ref } });
-    for (const end = Date.now() + 1000; ; await sleep(60, r.signal)) { const l = await r.look(), o = this.options(l, s); if (o.length) { r.mark(l); if (o.length > 1) { const near = o.map((x) => x.name.trim()); if (new Set(near).size > 1) throw new Many(said(s), near.map((n) => n)); } await r.step({ do: 'press', at: { ref: o[0]!.ref } }); return true; } if (Date.now() > end) { await r.step({ do: 'keys', chord: 'esc' }); return false; } }
+    const plain = s.name && s.nth === undefined && !/edit/.test(c.role) && !!c.value; // a list of the system, which many browsers draw outside of the page
+    for (const end = Date.now() + (plain ? 450 : 1000); ; await sleep(60, r.signal)) { const l = await r.look(), o = this.options(l, s); if (o.length) { r.mark(l); if (o.length > 1) { const near = o.map((x) => x.name.trim()); if (new Set(near).size > 1) throw new Many(said(s), near.map((n) => n)); } await r.step({ do: 'press', at: { ref: o[0]!.ref } }); return true; } if (Date.now() > end) { await r.step({ do: 'keys', chord: 'esc' }); return plain ? this.byLetters(r, c, s.name!) : false; } }
   }
 }
 const isMail = (c: Control, l: Look): boolean => /e-?mail/i.test(`${c.name} ${c.automationId ?? ''} ${labelOf(c, l.controls)}`);
 const NUMBER = /^spinner$/, ticked = (c: Control): boolean => /\b(on|selected)\b/.test(stateOf(c));
+/** What the ear writes for a number that stands alone. */
+const SOUNDS: Record<string, string> = { for: 'four', fore: 'four', to: 'two', too: 'two', won: 'one', ate: 'eight', tree: 'three', ek: 'one', do: 'two', teen: 'three', char: 'four', chaar: 'four', paanch: 'five' };
 const NUMERAL = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
 /** "two guests" for a field that takes a number. */
-const figure = (s: string): string => { const n = NUMERAL.indexOf(s.trim().toLowerCase().split(' ')[0]!); return n >= 0 ? String(n) : /-?\d+(?:[.,]\d+)?/.exec(s)?.[0] ?? s; };
+const figure = (s: string): string => { const w = s.trim().toLowerCase().split(/[^a-z]/)[0]!, n = NUMERAL.indexOf(SOUNDS[w] ?? w); return n >= 0 ? String(n) : /-?\d+(?:[.,]\d+)?/.exec(s)?.[0] ?? s; };
 const CAN = new Set<PageAct['act']>(['click', 'fill', 'form', 'fix', 'slide', 'tick', 'choose', 'save', 'find']);
 const SEARCH: Spot = { name: 'search', kind: 'field' };
 /** The drop-down lists that are meant: the named one, or all. */

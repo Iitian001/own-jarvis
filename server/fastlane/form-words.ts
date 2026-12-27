@@ -20,12 +20,13 @@ export function dayOf(s: string, now = new Date()): { day: number; month: number
 type Slot = { c: Control; name: string; how: Item['how']; parts?: { day?: Control; month?: Control; year?: Control } };
 /** Everything on the page that a form asks, with the name a person reads at it. */
 function slots(l: Look): Slot[] {
-  const { all, at } = page(l), out: Slot[] = [], dates = new Map<string, Slot>();
+  const { all, at } = page(l), out: Slot[] = [], dates: Slot[] = [], beside = (a: Control, b: Control): boolean => Math.abs(box(a)[1] - box(b)[1]) < 12 && Math.abs(box(a)[0] - box(b)[0]) < 260;
   for (const c of l.controls) {
     const r = roleOf(c); if (c.secret || !c.box || (c.box[1] < at[1]! && box(c)[1] < at[1]!) || !(WRITE.test(r) || /^(combo|slider|checkbox|radio)$/.test(r))) continue; const name = plain(c.name.trim() || labelOf(c, all)); if (!name || box(c)[2] <= 1) continue;
-    if (r === 'spinner' && PIECE.test(c.name.trim())) { const k = PIECE.exec(c.name.trim())![1]!.toLowerCase() as 'day', of = plain(c.name.trim().replace(PIECE, '')), d = dates.get(of) ?? { c, name: of || 'date', how: 'date' as const, parts: {} }; d.parts![k] = c; if (!dates.has(of)) { dates.set(of, d); out.push(d); } continue; }
+    if (r === 'spinner' && PIECE.test(c.name.trim())) { // the parts stand side by side, in the order of the country; the label belongs to the first of them
+      const k = PIECE.exec(c.name.trim())![1]!.toLowerCase() as 'day', of = plain(c.name.trim().replace(PIECE, '')); const own = !/^(?:day|month|year)?$/.test(of); let d = dates.find((x) => !x.parts![k] && (own ? x.name === of : Object.values(x.parts!).some((y) => beside(y, c)))); if (!d) { d = { c, name: (own ? of : plain(labelOf(c, all))) || 'date', how: 'date', parts: {} }; dates.push(d); out.push(d); } d.parts![k] = c; continue; }
     out.push({ c, name, how: r === 'combo' && !/edit/.test(c.role) ? 'choose' : r === 'slider' ? 'slide' : /^(checkbox|radio)$/.test(r) ? 'tick' : 'write' });
-  } return out.filter((s) => !(s.how === 'write' && [...dates.values()].some((d) => d.name === s.name))); // the date itself, around its three parts
+  } return out.filter((s) => !(s.how === 'write' && dates.some((d) => d.name === s.name))); // the date itself, around its three parts
 }
 /** The field these words call, when only one fits. `exact`: the very name, for words with nothing before them that ends the one before. */
 function called(words: string, list: Slot[], exact = false): Slot | undefined {
@@ -55,7 +56,7 @@ export function cutForm(raw: string, l: Look): { items: Item[]; /** what the pag
   }
   const z = out.at(-1); if (z && !z.text) z.text = tidy(raw.slice(z.from)); return { lost, items: [...out.filter((o) => o.text).map((o): Item => (o.s.how === 'date' ? { c: o.s.c, text: o.text, how: 'date', parts: o.s.parts! } : { c: o.s.c, text: o.text, how: o.s.how as 'write' })), ...lone.map(({ s, on }): Item => ({ c: s.c, text: s.name, how: 'tick', on }))] };
 }
-const tidy = (s: string): string => { let t = s.trim(); for (let o = ''; o !== t; ) { o = t; t = t.replace(/[\s,;]+(?:and|aur|then|phir|with|the|my|set|choose|select|put)$/i, '').replace(/[\s,;]+$/, ''); } return t.replace(/^["“'](.+)["”']$/s, '$1').replace(/[.!]+$/, '').trim(); };
+const tidy = (s: string): string => { let t = s.trim(); for (let o = ''; o !== t; ) { o = t; t = t.replace(/[\s,;]+(?:and|aur|then|phir|with|the|my|set|choose|select|put)$/i, '').replace(/[\s,;]+$/, ''); } return t.replace(/^["“'](.+)["”']$/s, '$1').replace(/[.!:]+$/, '').trim(); };
 /** One field by its name, for a change: "the guests to 2", "budget ko 80 karo". */
 export function slot(name: string, text: string, l: Look): Item | undefined {
   const s = called(name.replace(/^(?:the|my) /i, ''), slots(l)); return !s || !text ? undefined : s.how === 'date' ? { c: s.c, text, how: 'date', parts: s.parts! } : s.how === 'tick' ? undefined : { c: s.c, text, how: s.how as 'write' };

@@ -9,7 +9,7 @@ import { run } from '../screen/web-rig.ts';
 const x = { apps: ['Notepad', 'Calculator', 'Google Chrome'], open: [{ hwnd: '1', app: 'chrome.exe', names: ['Google Chrome'] }], people: () => [], files: [], prefer: () => undefined, own: [] } as unknown as Ctx;
 test('one breath is cut into the orders it holds, and only when every piece is one', () => {
   assert.deepEqual(orders('Open iso republic dot com, search for waterfall, open the third picture and download it as blue lake.', x), ['Open iso republic dot com', 'search for waterfall on this site', 'open the third picture', 'download it as blue lake']);
-  assert.deepEqual(orders('On the bottom right write call Sam at six, on the bottom left scroll down, and pause the one on the top right.', x), ['On the bottom right write call Sam at six', 'on the bottom left scroll down', 'pause the top right one']);
+  assert.deepEqual(orders('On the bottom right write call Sam at six, on the bottom left scroll down, and pause the one on the top right.', x), ['On the bottom right write call Sam at six', 'on the bottom left scroll down', 'pause the one on the top right']);
   assert.deepEqual(orders('isorepublic.com kholo, waterfall search karo aur teesri photo kholo', x), ['isorepublic.com kholo', 'is site pe waterfall search karo', 'teesri photo kholo']);
   assert.deepEqual(orders('Rename it to old lake, move it to Pictures and open it', x), ['Rename it to old lake', 'move it to Pictures', 'open it']);
 });

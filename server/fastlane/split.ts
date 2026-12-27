@@ -81,10 +81,12 @@ function list(raw: string, knows: (words: string) => boolean): string[] | undefi
 
 const S = `(?:the |my )?${UP}${LR}`, HI = '(?:karo|kar do|kardo|karna|kar dena)', BIG = '(?:big|bigger|larger|wider)', FULL = '(?:full(?: ?screen)?|the whole screen|full size|maximi[sz]ed|as big as possible)', LITTLE = '(?:small|smaller|narrower)';
 const VEIL = /\s*\b(?:(?:in|on|with) (?:an? |the )?(?:(?:in ?cognito|ingonito|in ?private)(?: (?:mode|window|tab)s?)?|private (?:mode|window|tab)s?)|(?:in ?cognito|ingonito)(?: (?:mode|window))? (?:me|mein|main|pe|par))\b/i;
+/** "pause the one on the top right" is "pause the top right one". */
+const point = (s: string): string => s.replace(/^(\S+(?: (?!the )\S+)?) (?:the )?(?:one|video|window|page) (?:on|in|at) (?:the )?((?:(?:top|upper|bottom|lower) )?(?:left|right))(?: (?:side|corner))?$/i, '$1 the $2 one');
 /** What the sentence asks of the sides. `x`: what is on this laptop, for lists without sides. */
 export function split(raw: string, x: Ctx): Split | undefined {
   if (VEIL.test(raw)) { const s = split(raw.replace(VEIL, ' ').replace(/\s+/g, ' ').trim(), x); return s && ((s.do === 'start' && s.parts.some((p) => task(p.words, x)?.kind === 'web')) || ((s.do === 'on' || s.do === 'add') && task(s.words, x)?.kind === 'web')) ? { ...s, veil: true } : undefined; }
-  raw = raw.replace(NAME, '').replace(POLITE, '').replace(/\b(left|right)-(?=(?:type|write|search|open|play|pause|scroll|close)\b)/gi, '$1 ') /* heard as one word */.trim(); const t = command(raw); if (!t || t.length > 400 || NOT.test(t)) return undefined;
+  raw = raw.replace(NAME, '').replace(POLITE, '').replace(/\b(left|right)-(?=(?:type|write|search|open|play|pause|scroll|close)\b)/gi, '$1 ') /* heard as one word */.trim(); raw = point(raw.replace(/[.!]+$/, '')); const t = command(raw); if (!t || t.length > 400 || NOT.test(t)) return undefined;
   let m!: RegExpExecArray; const R = (re: string): boolean => { const k = new RegExp(`^(?:${re})$`).exec(t); if (k) m = k; return !!k; }, P = (): Place => { const g = m.slice(1), i = g.findIndex((v) => v && IS_LR.test(v)); return at(i ? g[i - 1] : undefined, g[i]!); };
 
   if (R(`(?:swap|switch|exchange|flip|change|interchange) (?:the )?(?:two |both )?(?:sides?|places|left and right|left right)(?: around| over)?|(?:swap|flip|exchange) (?:them|both|the two|the (?:two )?(?:windows|screens|pages))(?: around| over)?|(?:sides?|left right|left aur right|dono) (?:ko )?(?:badlo|badal do|swap ${HI}|change ${HI}|ulta ${HI})`)) return { do: 'swap' };

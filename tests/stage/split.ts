@@ -12,8 +12,9 @@ export function at(s: Seen, spot: Spot): Pane | undefined {
 type Want = [Spot, /** the address, or the program */ RegExp, /** more about it */ ((p: Pane, was: Seen) => true | string)?];
 const tells = (s: Seen): string => s.panes.map((p) => `${p.app} ${p.rect.join(',')} ${p.url}`).join(' ; ');
 /** Every side at once: a step on one side is right only while the others are still what they were. */
-const sides = (...l: Want[]) => (n: Seen, w: Seen): true | string => { for (const [spot, what, more] of l) { const p = at(n, spot); if (!p) return `nothing fills the part ${spot}: ${tells(n)}`; if (!what.test(p.url || p.app)) return `on the part ${spot} is ${p.url || p.app}`; const m = more?.(p, w) ?? true; if (m !== true) return `${spot}: ${m}`; } return true; };
-const plays = (p: Pane): true | string => is(p.media.some((m) => !m.paused && m.at > 0) || !!p.wall, 'the video does not play'), paused = (p: Pane): true | string => is(p.media.length > 0 && p.media.every((m) => m.paused), 'the video still plays'), one = (p: Pane): true | string => is(p.tabs === 1, `this window has ${p.tabs} tabs, so a page is there twice`);
+export const sides = (...l: Want[]) => (n: Seen, w: Seen): true | string => { for (const [spot, what, more] of l) { const p = at(n, spot); if (!p) return `nothing fills the part ${spot}: ${tells(n)}`; if (!what.test(p.url || p.app)) return `on the part ${spot} is ${p.url || p.app}`; const m = more?.(p, w) ?? true; if (m !== true) return `${spot}: ${m}`; } return true; };
+export const plays = (p: Pane): true | string => is(p.media.some((m) => !m.paused && m.at > 0) || !!p.wall, 'the video does not play');
+export const paused = (p: Pane): true | string => is(p.media.length > 0 && p.media.every((m) => m.paused), 'the video still plays'), one = (p: Pane): true | string => is(p.tabs === 1, `this window has ${p.tabs} tabs, so a page is there twice`);
 /** The video goes on, or stands, as it did before the step. */
 const asBefore = (p: Pane, w: Seen): true | string => { const on = (x: Pane | undefined): boolean => !!x?.media.some((m) => !m.paused); return is(on(p) === on(w.panes.find((x) => VIDEO.test(x.url))), 'the video did not stay as it was'); };
 const both = (...f: ((p: Pane, w: Seen) => true | string)[]) => (p: Pane, w: Seen): true | string => { for (const g of f) { const r = g(p, w); if (r !== true) return r; } return true; };
