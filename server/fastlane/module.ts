@@ -1,3 +1,4 @@
+import { namesIn, openLike, saveLike } from './sounds.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod';
@@ -37,6 +38,7 @@ const needless = (acts: Act[]): boolean => acts.every((a) => ['volume', 'media',
 const USUAL = ['Google Chrome', 'Microsoft Edge', 'Notepad', 'Calculator', 'WhatsApp', 'Word', 'Excel', 'PowerPoint', 'File Explorer', 'Paint', 'Settings', 'Photos', 'Spotify', 'Microsoft Teams', 'VLC media player'];
 const DOCS = /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv|jpe?g|png|mp4|mp3|epub)$/i;
 /** Names of documents in the usual folders, so "open my resume" needs no search. Names only; nothing is read. */
+const PAPERS = /^(winword|excel|powerpnt|notepad|wordpad|mspaint)(\.exe)?$/i;
 class Files {
   private list: { names: string[]; path: string }[] = []; private at = 0; private busy = false; /** something changed while looking */ private stale = false;
   get(): { names: string[]; path: string }[] { if (!this.busy && Date.now() - this.at > 60_000) void this.scan(); return this.list; }
@@ -94,8 +96,8 @@ export default defineModule({
     // Bounded, ephemeral context. A follow-up must also match the foreground site.
     /** Until when a sentence like "search for ..." belongs to the site that was opened last. Whether that site is still in front is looked at each time. */
     let web: { conversation: string; until: number } | undefined;
-    let wins: Ctx['open'] = [], winsAt = 0; const sides = new Sides(), hand = new PageHand();
-    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}), ...(/^(progman|workerw|shell_traywnd)$/i.test(x.class ?? '') ? { shell: true } : {}) })).filter((x) => x.names.length); };
+    let wins: Ctx['open'] = [], winsAt = 0; /** the document in front, by its name in the title of an Office program, Notepad or Paint */ let papers: string[] = []; /** names from the owner's own sentences, for each conversation, only while Jarvis runs */ const told = new Map<string, string[]>(); const sides = new Sides(), hand = new PageHand();
+    const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); { const f = w.windows.find((x) => x.hwnd === w.front), n = f && PAPERS.test(f.app) ? (/^\W*(.+?)(?:\.\w{2,5})?\*? +[-–—] /.exec(f.title)?.[1] ?? '') : ''; papers = n && !/^(untitled|document ?\d*|book ?\d*|presentation ?\d*)$/i.test(n) ? [n] : []; } wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}), ...(/^(progman|workerw|shell_traywnd)$/i.test(x.class ?? '') ? { shell: true } : {}) })).filter((x) => x.names.length); };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
@@ -136,6 +138,7 @@ export default defineModule({
     };
     const handle = async (o: Asked): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
+      const before = told.get(o.conversationId) ?? []; if (!o.one) { told.delete(o.conversationId); told.set(o.conversationId, [...new Set([...before, ...namesIn(o.text)])].slice(-60)); if (told.size > 50) told.delete(told.keys().next().value!); }
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
       const back = ctx.services.tryGet('improve')?.heard(o.text) ?? ctx.services.tryGet('overlay')?.heard(o.text) ?? ctx.services.tryGet('skills')?.heard(o.text) ?? ctx.services.tryGet('journal')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
@@ -175,7 +178,9 @@ export default defineModule({
       const side = await sides.prepare(o.text, context(), c!); if (side) { drop(); queue = here = undefined; } // one screen, split: sides.ts
       // A file that another program saved a moment ago is not in the list yet: when "open …" finds nothing, the folders are read again before anybody says so.
       if (!queue && !side && !here && /^(?:open|show) |\b(?:kholo|khol do|dikhao)$/.test(o.text.trim().toLowerCase().replace(/^(?:hey )?jarvis,? |[.!?]+$/g, '')) && ((h) => !h || (h.kind === 'do' && h.acts.some((a) => a.do === 'work' && a.what === 'inside')))(instant(o.text, context()))) await files.fresh();
-      const usual: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(o.text, context());
+      // Heard, not typed: a name that exists, or that he said before, wins over one that only sounds like it (sounds.ts).
+      const voice = o.source === 'voice', like = voice && !queue && !side && !here && !instant(o.text, context()) ? openLike(o.text, files.get()) : undefined, first: Hit = queue || side ? null : here ? { kind: 'do', lane: 'instant', acts: [here.act], tag: here.tag } : instant(like ?? o.text, context());
+      const usual: Hit = voice && first?.kind === 'do' ? { ...first, acts: first.acts.map((a) => (a.do === 'saveAs' ? { ...a, name: saveLike(a.name, papers, before) } : a)) } : first;
       // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
       const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
       const known: Hit = wish ? { kind: 'do', lane: 'instant', acts: [wish], tag: 'page' } : usual, mac = queue || known || side ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
