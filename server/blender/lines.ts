@@ -6,7 +6,7 @@
  */
 type V3 = [number, number, number];
 /** Colours by name, as six letters. */
-export const HEX: Record<string, string> = { red: 'E01010', blue: '1040E0', green: '10A020', yellow: 'F0C010', orange: 'F06010', purple: '7020C0', pink: 'F060A0', white: 'F0F0F0', black: '080808', brown: '603010', grey: '808080', 'light blue': '50B0F0', 'dark blue': '081050', 'dark green': '084010', 'dark red': '700808', turquoise: '10B0A0', gold: 'F0B030', silver: 'C0C0C8', skin: 'E0A080', sand: 'D0B070', night: '05081A' };
+export const HEX: Record<string, string> = { red: 'E01010', blue: '1040E0', green: '10A020', yellow: 'F0C010', orange: 'F06010', purple: '7020C0', pink: 'F060A0', white: 'F0F0F0', black: '080808', brown: '603010', grey: '808080', 'light blue': '50B0F0', 'dark blue': '081050', 'dark green': '084010', 'dark red': '700808', turquoise: '10B0A0', gold: 'F0B030', silver: 'C0C0C8', skin: 'E0A080', sand: 'D0B070', night: '05081A', /** Blender's own grey of new things */ clay: 'E7E7E7' };
 /** Kinds of surface: metal, rough, glass, glow. */
 export const SURFACE: Record<string, [metal: number, rough: number, glass: number, glow: number]> = { plain: [0, 0.5, 0, 0], shiny: [0, 0.08, 0, 0], metal: [1, 0.2, 0, 0], rough: [0, 0.95, 0, 0], glass: [0, 0.03, 1, 0], glowing: [0, 0.5, 0, 6] };
 export const SHAPE: Record<string, string> = { cube: 'mesh.primitive_cube_add(size=2)', ball: 'mesh.primitive_uv_sphere_add(segments=48,ring_count=24)', cylinder: 'mesh.primitive_cylinder_add(vertices=48)', cone: 'mesh.primitive_cone_add(vertices=48)', roof: 'mesh.primitive_cone_add(vertices=4)', ring: 'mesh.primitive_torus_add()', monkey: 'mesh.primitive_monkey_add()', plane: 'mesh.primitive_plane_add(size=2)', rock: 'mesh.primitive_ico_sphere_add(subdivisions=2)' };
@@ -18,6 +18,7 @@ const FACE = { extrude: [-50, 50], inset: [0.001, 10], bevel: [0.001, 10], subdi
 export type Line =
   | { t: 'look' }
   /** one new thing, in its place, sized, turned (degrees) and coloured */ | { t: 'add'; shape: string; at: V3; size: V3; turn: V3; colour: string; surface: string; smooth: boolean }
+  /** up to four new things at once, so that a whole snowman does not need nine lines */ | { t: 'several'; things: Extract<Line, { t: 'add' }>[] }
   | { t: 'colour'; colour: string } | { t: 'surface'; surface: string } | { t: 'smooth'; on: boolean }
   | { t: 'show'; as: keyof typeof VIEW } | { t: 'choose'; kind: string; which: 'first' | 'last' }
   | /** at the frame Blender stands on */ { t: 'mark'; what: keyof typeof WHAT } | { t: 'spin'; frames: number; turns: number } | { t: 'frame'; n: number } | { t: 'length'; n: number }
@@ -56,6 +57,7 @@ function body(l: Line): string[] {
   switch (l.t) {
     case 'look': only(l, []); return [];
     case 'add': only(l, ['shape', 'at', 'size', 'turn', 'colour', 'surface', 'smooth']); return [HELP.o, ...DYE, HELP.f, `bpy.ops.${of(SHAPE, l.shape, 'shape')}`, `C.object.location=${v3(l.at, -1000, 1000)}`, `C.object.rotation_euler=${deg(l.turn)}`, `C.object.scale=${v3(l.size, 0.001, 1000)}`, `_c(C.object,${rgba(l.colour)})`, `_f(C.object,${fine(l.surface)})`, polish('C.object', yes(l.smooth))];
+    case 'several': { only(l, ['things']); if (!Array.isArray(l.things) || l.things.length < 1 || l.things.length > 4 || l.things.some((x) => x?.t !== 'add')) throw new Wrong('one to four new things were expected'); const all = l.things.map((x) => body(x)); return [...new Set(all.flatMap((x) => x.slice(0, 6))), ...all.flatMap((x) => x.slice(6))]; } // the first six pieces of "add" are the helpers, the same for each
     case 'colour': only(l, ['colour']); return [...DYE, `[_c(o,${rgba(l.colour)}) for o in ${SEL}]`];
     case 'surface': only(l, ['surface']); return [...FINE, `[_f(o,${fine(l.surface)}) for o in ${SEL}]`];
     case 'smooth': only(l, ['on']); return [`[${polish('o', yes(l.on))} for o in ${MESH}]`];
@@ -118,6 +120,7 @@ export function right(l: Line, s: Scene): true | string {
   switch (l.t) {
     case 'look': return true; case 'picture': return s.picture || 'Blender has no finished picture.';
     case 'add': return (more(0) === 1 && !!act && l.at.every((v, i) => near(act.at[i], v)) && dyed(act, l.colour)) || nope;
+    case 'several': return (more(0) === l.things.length && l.things.every((x) => s.things.some((o) => x.at.every((v, i) => near(o.at[i], v)) && x.size.every((v, i) => near(o.size[i], v)) && dyed(o, x.colour) && fined(o, x.surface)))) || nope;
     case 'colour': return !solid.length ? none : solid.every((o) => dyed(o, l.colour)) || nope; case 'surface': return !solid.length ? none : solid.every((o) => fined(o, l.surface)) || nope;
     case 'smooth': return !mesh ? none : on.every((o) => o.type !== 'MESH' || o.smooth === l.on) || nope;
     case 'show': return s.view === VIEW[l.as] || nope; case 'choose': return (on.length === 1 && act?.chosen && act.name.split('.')[0] === BASE[l.kind]) || `I do not see any ${l.kind} in this scene.`;
@@ -133,7 +136,7 @@ export function right(l: Line, s: Scene): true | string {
 export function told(l: Line): string {
   const at = (v: V3): string => v.map((x) => +x.toFixed(2)).join(', ');
   switch (l.t) {
-    case 'look': return 'look at the scene'; case 'add': return `add a ${l.surface === 'plain' ? '' : `${l.surface} `}${l.colour} ${l.shape} at ${at(l.at)}`; case 'colour': return `colour it ${l.colour}`; case 'surface': return `make it ${l.surface}`; case 'smooth': return l.on ? 'make it smooth' : 'make it flat'; case 'show': return `show it: ${l.as}`; case 'choose': return `choose the ${l.which} ${l.kind}`;
+    case 'look': return 'look at the scene'; case 'add': return `add a ${l.surface === 'plain' ? '' : `${l.surface} `}${l.colour} ${l.shape} at ${at(l.at)}`; case 'several': return l.things.map(told).join('; '); case 'colour': return `colour it ${l.colour}`; case 'surface': return `make it ${l.surface}`; case 'smooth': return l.on ? 'make it smooth' : 'make it flat'; case 'show': return `show it: ${l.as}`; case 'choose': return `choose the ${l.which} ${l.kind}`;
     case 'mark': return `remember its ${l.what} at this moment`; case 'spin': return `turn it ${l.turns} times in ${l.frames} frames`; case 'frame': return `go to frame ${l.n}`; case 'length': return `end the animation at frame ${l.n}`; case 'lamp': return `add a ${l.colour} ${l.kind} light at ${at(l.at)}`; case 'brighter': return `light times ${l.by}`; case 'sky': return `${l.colour} background`; case 'camera': return 'put the camera where it sees everything';
     case 'faces': return `${l.how} the ${l.side} side by ${l.by}`; case 'round': return 'round it off'; case 'mirror': return 'mirror it'; case 'row': return `${l.count} in a row`; case 'thick': return `make it ${l.by} thick`; case 'soft': return `soft edges, ${l.by}`; case 'apply': return 'apply its modifiers'; case 'hole': return 'cut it out of the other one'; case 'join': return 'join them'; case 'body': return l.kind === 'falls' ? 'let it fall' : 'let it stand firm'; case 'picture': return 'make a picture';
   }

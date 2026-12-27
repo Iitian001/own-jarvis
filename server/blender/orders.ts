@@ -5,7 +5,7 @@
 import type { Ctx, Hit } from '../fastlane/grammar.ts';
 import { asSaid } from '../fastlane/text.ts';
 import type { Order } from './seat.ts';
-import { HEX, type Line } from './lines.ts';
+import { HEX, SHAPE, type Line } from './lines.ts';
 import { spell, type Move } from './moves.ts';
 
 export type BlendAct = { do: 'blend'; order: Order };
@@ -21,7 +21,7 @@ const BALL = mesh('ball', 'UV Sphere', 'Sphere'), CUBE = mesh('cube', 'Cube', 'C
 ];
 const NAMES = new Map(THINGS.flatMap(([w, t]) => w.split('|').map((n) => [n, t] as const))), THING = [...NAMES.keys()].sort((a, b) => b.length - a.length).join('|');
 const ALSO: Record<string, string> = { 'sky blue': 'light blue', golden: 'gold', chandi: 'silver', sona: 'gold', read: 'red', gray: 'grey', laal: 'red', lal: 'red', neela: 'blue', nila: 'blue', blew: 'blue', hara: 'green', peela: 'yellow', pila: 'yellow', kaala: 'black', kala: 'black', bhura: 'brown', gulabi: 'pink', safed: 'white', narangi: 'orange', baingani: 'purple', sunehra: 'gold' };
-const COLOUR = [...Object.keys(HEX).filter((c) => !/^(?:skin|sand|night)$/.test(c)), ...Object.keys(ALSO)].sort((a, b) => b.length - a.length).join('|'), colourName = (w: string): string => ALSO[w] ?? w;
+const COLOUR = [...Object.keys(HEX).filter((c) => !/^(?:skin|sand|night|clay)$/.test(c)), ...Object.keys(ALSO)].sort((a, b) => b.length - a.length).join('|'), colourName = (w: string): string => ALSO[w] ?? w;
 const FINE: Record<string, string> = { glass: 'glass', 'of glass': 'glass', 'like glass': 'glass', kaanch: 'glass', glowing: 'glowing', glow: 'glowing', shining: 'glowing', chamakti: 'glowing', shiny: 'shiny', glossy: 'shiny', polished: 'shiny', chamakta: 'shiny', chamakdar: 'shiny', metal: 'metal', metallic: 'metal', 'like metal': 'metal', 'of metal': 'metal', steel: 'metal', rough: 'rough', matte: 'rough', dull: 'rough', matt: 'rough' }, FIN = Object.keys(FINE).sort((a, b) => b.length - a.length).join('|');
 const DIR: Record<string, { axis: 'x' | 'y' | 'z'; sign: 1 | -1; say: string }> = { left: { axis: 'x', sign: -1, say: 'to the left' }, right: { axis: 'x', sign: 1, say: 'to the right' }, up: { axis: 'z', sign: 1, say: 'up' }, down: { axis: 'z', sign: -1, say: 'down' }, forward: { axis: 'y', sign: -1, say: 'to the front' }, back: { axis: 'y', sign: 1, say: 'to the back' } };
 const WAYS: Record<string, keyof typeof DIR> = { left: 'left', 'to the left': 'left', 'to left': 'left', baaye: 'left', baen: 'left', baayi: 'left', right: 'right', 'to the right': 'right', 'to right': 'right', write: 'right', daaye: 'right', daen: 'right', daayi: 'right', up: 'up', upwards: 'up', higher: 'up', upar: 'up', uper: 'up', down: 'down', downwards: 'down', lower: 'down', neeche: 'down', niche: 'down', forward: 'forward', forwards: 'forward', 'to the front': 'forward', aage: 'forward', back: 'back', backwards: 'back', backward: 'back', 'to the back': 'back', peeche: 'back', piche: 'back' };
@@ -55,16 +55,16 @@ const p = (title: string, done: string, ...moves: Move[]): Part => ({ title, don
 
 /** Whole things, one part after the other, so that one sees them grow. Then the camera goes where it sees everything. */
 type Bit = Extract<Line, { t: 'add' }>;
-const bit = (shape: string, colour: string, at: Bit['at'], size: Bit['size'] | number = 1, o: { turn?: Bit['turn']; surface?: string; smooth?: boolean } = {}): Bit => ({ t: 'add', shape, at, size: typeof size === 'number' ? [size, size, size] : size, turn: o.turn ?? [0, 0, 0], colour, surface: o.surface ?? 'plain', smooth: o.smooth ?? /^(?:ball|ring|monkey)$/.test(shape) });
-const tree = (x: number, y: number, s = 1): Bit[] => [bit('cylinder', 'brown', [x, y, 0.5 * s], [0.15 * s, 0.15 * s, 0.5 * s]), bit('cone', 'dark green', [x, y, 1.7 * s], [0.9 * s, 0.9 * s, 0.9 * s]), bit('cone', 'green', [x, y, 2.5 * s], [0.65 * s, 0.65 * s, 0.75 * s])];
+const piece = (shape: string, colour: string, at: Bit['at'], size: Bit['size'] | number = 1, o: { turn?: Bit['turn']; surface?: string; smooth?: boolean } = {}): Bit => ({ t: 'add', shape, at, size: typeof size === 'number' ? [size, size, size] : size, turn: o.turn ?? [0, 0, 0], colour, surface: o.surface ?? 'plain', smooth: o.smooth ?? /^(?:ball|ring|monkey)$/.test(shape) });
+const tree = (x: number, y: number, s = 1): Bit[] => [piece('cylinder', 'brown', [x, y, 0.5 * s], [0.15 * s, 0.15 * s, 0.5 * s]), piece('cone', 'dark green', [x, y, 1.7 * s], [0.9 * s, 0.9 * s, 0.9 * s]), piece('cone', 'green', [x, y, 2.5 * s], [0.65 * s, 0.65 * s, 0.75 * s])];
 export const BUILDS: Record<string, { say: string; bits: Bit[] }> = {
-  snowman: { say: 'a snowman', bits: [bit('ball', 'white', [0, 0, 1.1], 1.2), bit('ball', 'white', [0, 0, 2.7], 0.85), bit('ball', 'white', [0, 0, 3.9], 0.6), bit('cone', 'orange', [0, -0.8, 3.9], [0.12, 0.12, 0.35], { turn: [90, 0, 0] }), bit('ball', 'black', [-0.2, -0.54, 4.08], 0.07), bit('ball', 'black', [0.2, -0.54, 4.08], 0.07), bit('cylinder', 'black', [0, 0, 4.42], [0.7, 0.7, 0.05]), bit('cylinder', 'black', [0, 0, 4.8], [0.42, 0.42, 0.38]), bit('ring', 'red', [0, 0, 3.4], [0.5, 0.5, 0.5])] },
-  table: { say: 'a table with a ball on it', bits: [bit('cube', 'brown', [0, 0, 2], [2, 1.2, 0.1]), ...([[-1.7, -0.9], [1.7, -0.9], [-1.7, 0.9], [1.7, 0.9]] as const).map(([x, y]) => bit('cube', 'brown', [x, y, 1], [0.1, 0.1, 1])), bit('ball', 'red', [0, 0, 2.6], 0.5, { surface: 'shiny' })] },
-  house: { say: 'a small house', bits: [bit('cube', 'yellow', [0, 0, 1], [1.5, 1.2, 1]), bit('roof', 'red', [0, 0, 2.7], [2.2, 1.9, 0.7], { turn: [0, 0, 45] }), bit('cube', 'brown', [0, -1.2, 0.55], [0.3, 0.05, 0.55]), bit('cube', 'light blue', [-0.9, -1.2, 1.2], [0.28, 0.05, 0.28], { surface: 'shiny' }), bit('cube', 'light blue', [0.9, -1.2, 1.2], [0.28, 0.05, 0.28], { surface: 'shiny' }), bit('cube', 'dark red', [0.8, 0.3, 3], [0.18, 0.18, 0.5])] },
+  snowman: { say: 'a snowman', bits: [piece('ball', 'white', [0, 0, 1.1], 1.2), piece('ball', 'white', [0, 0, 2.7], 0.85), piece('ball', 'white', [0, 0, 3.9], 0.6), piece('cone', 'orange', [0, -0.8, 3.9], [0.12, 0.12, 0.35], { turn: [90, 0, 0] }), piece('ball', 'black', [-0.2, -0.54, 4.08], 0.07), piece('ball', 'black', [0.2, -0.54, 4.08], 0.07), piece('cylinder', 'black', [0, 0, 4.42], [0.7, 0.7, 0.05]), piece('cylinder', 'black', [0, 0, 4.8], [0.42, 0.42, 0.38]), piece('ring', 'red', [0, 0, 3.4], [0.5, 0.5, 0.5])] },
+  table: { say: 'a table with a ball on it', bits: [piece('cube', 'brown', [0, 0, 2], [2, 1.2, 0.1]), ...([[-1.7, -0.9], [1.7, -0.9], [-1.7, 0.9], [1.7, 0.9]] as const).map(([x, y]) => piece('cube', 'brown', [x, y, 1], [0.1, 0.1, 1])), piece('ball', 'red', [0, 0, 2.6], 0.5, { surface: 'shiny' })] },
+  house: { say: 'a small house', bits: [piece('cube', 'yellow', [0, 0, 1], [1.5, 1.2, 1]), piece('roof', 'red', [0, 0, 2.7], [2.2, 1.9, 0.7], { turn: [0, 0, 45] }), piece('cube', 'brown', [0, -1.2, 0.55], [0.3, 0.05, 0.55]), piece('cube', 'light blue', [-0.9, -1.2, 1.2], [0.28, 0.05, 0.28], { surface: 'shiny' }), piece('cube', 'light blue', [0.9, -1.2, 1.2], [0.28, 0.05, 0.28], { surface: 'shiny' }), piece('cube', 'dark red', [0.8, 0.3, 3], [0.18, 0.18, 0.5])] },
   tree: { say: 'a tree', bits: tree(0, 0) },
-  rocket: { say: 'a rocket', bits: [bit('cylinder', 'white', [0, 0, 2.5], [0.6, 0.6, 1.5], { surface: 'shiny', smooth: false }), bit('cone', 'red', [0, 0, 4.7], [0.6, 0.6, 0.7], { surface: 'shiny' }), bit('ball', 'light blue', [0, -0.52, 3.2], 0.24, { surface: 'glass' }), ...[0, 120, 240].map((d) => bit('cube', 'red', [+(0.75 * Math.cos((d * Math.PI) / 180)).toFixed(3), +(0.75 * Math.sin((d * Math.PI) / 180)).toFixed(3), 1.2], [0.3, 0.05, 0.45], { turn: [0, 0, d] })), bit('cone', 'orange', [0, 0, 0.45], [0.4, 0.4, 0.55], { turn: [180, 0, 0], surface: 'glowing' })] },
+  rocket: { say: 'a rocket', bits: [piece('cylinder', 'white', [0, 0, 2.5], [0.6, 0.6, 1.5], { surface: 'shiny', smooth: false }), piece('cone', 'red', [0, 0, 4.7], [0.6, 0.6, 0.7], { surface: 'shiny' }), piece('ball', 'light blue', [0, -0.52, 3.2], 0.24, { surface: 'glass' }), ...[0, 120, 240].map((d) => piece('cube', 'red', [+(0.75 * Math.cos((d * Math.PI) / 180)).toFixed(3), +(0.75 * Math.sin((d * Math.PI) / 180)).toFixed(3), 1.2], [0.3, 0.05, 0.45], { turn: [0, 0, d] })), piece('cone', 'orange', [0, 0, 0.45], [0.4, 0.4, 0.55], { turn: [180, 0, 0], surface: 'glowing' })] },
 };
-const build = (b: (typeof BUILDS)[string]): Move[] => [...b.bits.map((x) => line(x)), line({ t: 'camera', from: [0.55, -1, 0.35] })];
+const build = (b: (typeof BUILDS)[string]): Move[] => [...Array.from({ length: Math.ceil(b.bits.length / 3) }, (_, i) => line({ t: 'several', things: b.bits.slice(i * 3, i * 3 + 3) })), line({ t: 'camera', from: [0.55, -1, 0.35] })];
 
 const SIDES: Record<string, string> = { front: 'Front', back: 'Back', behind: 'Back', left: 'Left', 'the left': 'Left', right: 'Right', 'the right': 'Right', side: 'Right', top: 'Top', above: 'Top', bottom: 'Bottom', below: 'Bottom', 'left side': 'Left', 'right side': 'Right', saamne: 'Front', samne: 'Front', peeche: 'Back', upar: 'Top', neeche: 'Bottom' }, SIDE = Object.keys(SIDES).sort((a, b) => b.length - a.length).join('|');
 
@@ -79,7 +79,10 @@ function one(t: string, raw: string): Part | undefined {
   if (R(`(?:(?:add|ad|at|had|and|insert|make|create|put|place|give me|draw)(?: in)?|new) (?:me )?(?:a |an |the |one |another |some |new )*(?:(big|large|huge|small|little|tiny) )?(?:(${COLOUR}) )?(?:(${FIN}) )?(${THING})`) || R(`(?:ek |aur ek |ek aur )?(?:(bada|badi|chhota|chota|chhoti) )?(?:(${COLOUR}) )?(?:(${FIN}) )?(${THING}) (?:banao|bana do|banana|daalo|dalo|daal do|add ${DO}|lagao|laga do|rakho|rakh do)`) || R(`()()()(?:a|an|one|another) (${THING})`)) {
     const x = NAMES.get(m[4]!)!, big = m[1], c = m[2], f = m[3]; if ((c || f) && x.path[1] !== 'Mesh' && x.name !== 'Text') return undefined; const k = !big ? 0 : /^(?:big|large|bad)/.test(big) ? 2 : big === 'huge' ? 4 : big === 'tiny' ? 0.25 : 0.5, floor = x.name === 'Plane' && /^(?:floor|ground|zameen|farsh)$/.test(m[4]!);
     const say = [big && (k > 1 ? 'big' : 'small'), c && colourName(c), f && FINE[f], floor ? 'floor' : x.say].filter(Boolean).join(' '), art = /^[aeiou]/.test(say) ? 'an' : 'a', what = x.name === 'Text' ? 'text' : `${art} ${say}`;
-    return p(`add ${what}`, `I added ${what}.`, add(x), ...(floor && !k ? [tool.size(5, 'make it 5 times as big')] : k ? [tool.size(k * (floor ? 5 : 1), `make it ${show(k * (floor ? 5 : 1))} times as big`)] : []), ...(c ? [paint(colourName(c))] : []), ...(f ? [finish(FINE[f]!)] : []));
+    const hand = [add(x), ...(floor && !k ? [tool.size(5, 'make it 5 times as big')] : k ? [tool.size(k * (floor ? 5 : 1), `make it ${show(k * (floor ? 5 : 1))} times as big`)] : [])], z = (floor ? 5 : 1) * (k || 1), by = (m: Move): Move[] => (m.do === 'line' ? m.hand ?? [] : [m]);
+    // One line for all of it, so that everything shows at once.
+    if (Object.hasOwn(SHAPE, x.say)) return p(`add ${what}`, `I added ${what}.`, line(piece(x.say, c ? colourName(c) : f ? (FINE[f] === 'metal' ? 'silver' : 'white') : 'clay', [0, 0, 0], z, { ...(f ? { surface: FINE[f]! } : {}), ...(c || f ? {} : { smooth: false }) }), ...(f ? [] : c ? [...hand, ...by(paint(colourName(c)))] : hand)));
+    return p(`add ${what}`, `I added ${what}.`, ...hand, ...(c ? [paint(colourName(c))] : []), ...(f ? [finish(FINE[f]!)] : []));
   }
   /* choose */
   if (R(`(?:select|choose|pick|mark|take) (?:everything|all|all of (?:it|them)|every thing)`) || R(`(?:sab|sab kuch|sabko|saare?) (?:select|choose) ${DO}`)) return p('select everything', 'Everything is selected.', menu('Select', 'All'));
@@ -144,6 +147,7 @@ function one(t: string, raw: string): Part | undefined {
   if (R(`(?:(?:render|make|take|create|do|show me)(?: me)? (?:it|this|(?:a |the )?(?:finished |final |rendered )?(?:picture|image|photo|render|rendering|scene))|render)(?: (?:of it|now))?`) || R(`(?:picture|photo|image|render) (?:banao|bana do|nikalo|lo|${DO})`)) return p('make a picture', 'The picture is finished.', line({ t: 'picture' }, { do: 'render' }));
   if (R(`save (?:it|this|the (?:file|scene|project)|everything)? ?(?:as|under(?: the name)?|with the name|called) (.+)`) || R(`(?:isko |ise |ye )?(.+?) (?:naam se|ke naam se|name se) save ${DO}`)) {
     const said = asSaid(raw, m[1]!).replace(/^(?:the name |a )/i, '').replace(/\.blend$/i, '').trim(), name = said.replace(/[^A-Za-z0-9 _-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60); if (!name || name !== said) return undefined; return p(`save it as "${name}"`, `Saved as ${name}.`, { do: 'save', name: `${name}.blend` }); }
+  if (R(`save(?: (?:it|this|the (?:file|scene|project)|everything|my work))?|(?:isko |ise )?save ${DO}`)) return p('save it', 'It is saved.', { do: 'resave' });
   /* gone */
   if (R(`(?:delete|remove|erase|clear) (?:${IT}|the (?:selected )?(?:thing|object)s?)|(?:${IT} )?(?:ko )?(?:delete ${DO}|hatao|hata do|mita do)`)) return { ...p('delete what is selected', 'It is gone. Ctrl+Z brings it back.', named('Object', 'Delete')), ask: { kind: 'delete', why: 'This deletes everything that is selected in Blender now.' } };
   if (R(`(?:delete|remove|erase) (?:the |my )?(${THING})|(${THING}) (?:ko )?(?:delete ${DO}|hatao|hata do)`)) { const x = NAMES.get(m[1] ?? m[2]!)!; return { ...p(`delete the ${x.say}`, `The ${x.say} is gone. Ctrl+Z brings it back.`, pick(x, 'last'), named('Object', 'Delete')), ask: { kind: 'delete', why: `This deletes the ${x.say} in Blender. If there are several, the last one in Blender’s list.` } }; }
@@ -153,6 +157,9 @@ function one(t: string, raw: string): Part | undefined {
 }
 /** To the first frame, then in steps of ten and of one. Blender's own keys. */
 export const frame = (n: number): Move => ({ do: 'keys', keys: ['shift+left', ...Array.from({ length: Math.floor((n - 1) / 10) }, () => 'shift+up'), ...Array.from({ length: (n - 1) % 10 }, () => 'right')], say: `go to frame ${n}`, see: 'nothing' });
+
+/** "Open Blender" when it is not open yet: its start window must not stand in the way of the next order. */
+export const STARTED: Order = { title: 'close its start window', moves: [{ do: 'start' }], done: 'Blender is open.' };
 
 const AND = / (?:and then|and|then|aur phir|aur|phir) /;
 /** Is Blender the window the owner works in, or does the sentence name it while it is open? */

@@ -12,7 +12,10 @@ test('code cannot be smuggled in through any value', () => {
     const x = { ...l, [key]: v } as unknown as Line; let text: string; tried++; try { text = render(x, ID); } catch { continue; }
     // A line that still came out must be made of the same letters as an honest one: only numbers may differ.
     const calm = (s: string): string => s.replace(/-?\d+(\.\d+)?/g, '0'); assert.equal(calm(text), calm(render(l, ID)), `${l.t}.${key} took ${String(JSON.stringify(v))}`); }
-  assert.ok(tried > 1500, String(tried));
+  const many = ALL.find((l) => l.t === 'several') as Extract<Line, { t: 'several' }>, first = many.things[0]!; // also through a value inside a value
+  for (const key of Object.keys(first)) for (const v of BAD) { let text: string; tried++; const x = { t: 'several', things: [{ ...first, [key]: v }, many.things[1]] } as unknown as Line; try { text = render(x, ID); } catch { continue; } assert.equal(text.replace(/-?\d+(\.\d+)?/g, '0'), render(many, ID).replace(/-?\d+(\.\d+)?/g, '0'), key); }
+  for (const things of [[], [{ t: 'picture' }], [{ t: 'several', things: [first] }], [{ ...first, code: 'x' }], Array(5).fill(first)]) assert.throws(() => render({ t: 'several', things } as unknown as Line, ID));
+  assert.ok(tried > 1700, String(tried));
 });
 test('a value nobody asked for, an unknown line, and a wrong number are refused', () => {
   for (const l of ALL) assert.throws(() => render({ ...l, code: 'import os' } as unknown as Line, ID)); for (const t of ['run', '', '__proto__', 'constructor', undefined, 7]) assert.throws(() => render({ t } as unknown as Line, ID)); for (const id of ['', 'x', ID + 'a', "0123456789a'", ID + '\n']) assert.throws(() => render({ t: 'look' }, id));

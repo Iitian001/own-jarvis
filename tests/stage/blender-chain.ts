@@ -34,7 +34,7 @@ export const BLEND: Record<string, Task> = {
   /** The first one: the plain orders. */
   blender: task('Blender by voice', open, moves('move it up 2', [0, 0, 2]), adds('add a ball', /^Sphere/), moves('move it to the right 3', [3, 0, 0]), smooth, paints('colour it red', 'E01010'), sizes('make it twice as big', 2), adds('add a cone', /^Cone/), moves('move it left 3', [-3, 0, 0]), paints('colour it yellow', 'F0C010'), looks('look through the camera', 'CAMERA'), picture(), saves('save it as first try', 'first try')),
   /** For the film: a rocket at night over a planet, built, lit and rendered from spoken orders. All of it is in view of the camera at the end. */
-  blenderscene: task('A rocket at night', open, { say: 'delete the cube', settle: 5000, yes: true, right: (n) => is(!objs(n).some((o) => o.n === 'Cube'), 'the cube is still there') } as Step,
+  blenderscene: task('A rocket at night', open, { say: 'delete the cube', settle: 5000, press: 'Allow once', right: (n) => is(!!scene(n) && !objs(n).some((o) => o.n === 'Cube'), 'the cube is still there') },
     { say: 'build a rocket', settle: 12_000, right: (n, w) => is(objs(n).length === objs(w).length + 7 && has(act(n), 'F06010'), `there were ${objs(w).length} things, now ${objs(n).length}`) },
     { say: 'show it with colours', settle: 8000, right: (n) => is(scene(n)?.view.sh === 'MATERIAL', `shown as ${scene(n)?.view.sh}`) },
     adds('add a big blue ball', /^Sphere/, { hex: '1040E0', size: 2 }), moves('move it to the back 6', [0, 6, 0]), moves('move it to the left 5', [-5, 0, 0]),

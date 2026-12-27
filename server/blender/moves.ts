@@ -13,7 +13,8 @@ export type Move =
   /** Writes down a value at this moment of the animation: the name of the field in the panel, and what to type to find it. */ | { do: 'mark'; name: string }
   /** A colour in the panel on the right, as six letters. */ | { do: 'paint'; name: string; hex: string }
   /** One of the lines in lines.ts, in Blender's own console, with Blender's answer. */ | { do: 'line'; line: Line; /** the same with keys and the pointer, when the clipboard cannot be used */ hand?: Move[] }
-  | { do: 'render' } | { do: 'save'; name: string; /** the owner said yes to writing over the file with this name */ over?: true };
+  /** Right after Blender was started: waits for its first picture and closes its start window with Esc. */ | { do: 'start' }
+  | { do: 'render' } | /** Ctrl+S: the file it already has */ { do: 'resave' } | { do: 'save'; name: string; /** the owner said yes to writing over the file with this name */ over?: true };
 
 /** The key for one letter. Blender gets real keys, not text: letters that only exist as text do not reach it. Signs above the numbers are pressed with Shift, as on an English or Indian keyboard. */
 export const keyOf = (c: string): string | undefined => c === ' ' ? 'space' : c === '.' ? 'period' : c === '-' ? 'minus' : c === ',' ? 'comma' : /[a-z0-9/]/.test(c) ? c : /[A-Z]/.test(c) ? `shift+${c.toLowerCase()}` : /[&()_*]/.test(c) ? `shift+${c}` : undefined;
@@ -37,6 +38,7 @@ export function script(m: Move): { keys: string[][]; click?: true } {
     case 'mark': return { keys: [...panel(m.name), ['i']] };
     case 'paint': return { keys: [...panel(m.name), ...panel('New'), ['enter'], ['enter'], ['enter'], ['ctrl+a', ...spell(m.hex), 'enter']] };
     case 'line': return { keys: [['shift+f4'], ...search(['Console', 'Clear Line']), ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] };
+    case 'start': return { keys: [] }; case 'resave': return { keys: [['ctrl+s']] };
     case 'render': return { keys: [...search(['Render', 'Render Image']), ['home']] };
     case 'save': return { keys: [...search(['File', 'Save As...']), ['ctrl+a', ...spell(m.name), 'enter']], click: true };
   }
@@ -46,7 +48,7 @@ export const BACK: Record<string, string> = { VIEW_3D: 'shift+f5', DOPESHEET_EDI
 /** The move in words, for the question and the log. */
 export function told(m: Move): string {
   switch (m.do) {
-    case 'menu': return m.path.join(' ▸ ') + (m.then ? `: ${m.then.join(' ')}` : ''); case 'tool': case 'keys': return m.say; case 'play': return m.on ? 'play the animation' : 'stop the animation';
+    case 'menu': return m.path.join(' ▸ ') + (m.then ? `: ${m.then.join(' ')}` : ''); case 'tool': case 'keys': return m.say; case 'start': return 'close its start window (Esc)'; case 'resave': return 'save the file it has (Ctrl+S)'; case 'play': return m.on ? 'play the animation' : 'stop the animation';
     case 'pick': return `choose ${m.name}`; case 'field': return `${m.name}: ${m.value}`; case 'mark': return `remember ${m.name} at this moment`; case 'paint': return `${m.name}: #${m.hex}`; case 'render': return 'make a picture'; case 'line': return lineTold(m.line); case 'save': return `save as "${m.name}"`;
   }
 }

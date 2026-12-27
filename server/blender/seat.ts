@@ -61,7 +61,7 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
     const kept = code ? await rig.clip.read() : ''; if (kept === undefined) throw new Refused('now', FULL);
     const seat = new Keys(main, rig, who, wins, judge, mine), hand = new Hand(seat, () => {}, rig.memory);
     try {
-      await hand.ready(o.moves[0]?.do === 'play');
+      await hand.ready(o.moves[0]?.do === 'play' || o.moves[0]?.do === 'start');
       for (const [i, m] of o.moves.entries()) { const t = performance.now(); let ok = false; at = i; seat.allow(lists[i]!); try { await hand.do(m); if (o.moves[i + 1]?.do !== 'line') await hand.shut(); ok = true; } finally { rig.note(run, `Blender: ${told(m)}`, performance.now() - t, ok); } }
       return o.done;
     } catch (e) {

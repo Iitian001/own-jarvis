@@ -72,7 +72,7 @@ export function word(g: Grey, x: number, y: number, w: number, h: number): Word 
 /** How alike the word and the dots at this place are, -1 to 1, for the columns from `a` to `b` of the word. The brightness does not matter: grey letters are the same letters. */
 function like(k: Word, g: Grey, x: number, y: number, a: number, b: number, sign: number): number {
   let n = 0, sa = 0, sb = 0, aa = 0, bb = 0, ab = 0; for (let j = 0; j < k.h; j++) for (let i = a, p = j * k.w + a, q = (y + j) * g.w + x + a; i < b; i++, p++, q++) { const u = k.d[p]!, v = g.d[q]! * sign; n++; sa += u; sb += v; aa += u * u; bb += v * v; ab += u * v; }
-  const va = aa - (sa * sa) / n, vb = bb - (sb * sb) / n; if (va < 1 && vb < n * 40) return 1; return va < 1 || vb < 1 ? 0 : (ab - (sa * sb) / n) / Math.sqrt(va * vb);
+  const va = aa - (sa * sa) / n, vb = bb - (sb * sb) / n; if (va < n * 6 && vb < n * 40) return 1; /* the gap between two words: both are empty but for the noise of the picture */ return va < 1 || vb < 1 ? 0 : (ab - (sa * sb) / n) / Math.sqrt(va * vb);
 }
 /** Looks for a word in a piece of the picture. Only places where all of it fits well enough count, best first. */
 export function find(k: Word, g: Grey, o: { score?: number; weak?: number; dark?: boolean } = {}): Hit[] {

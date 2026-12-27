@@ -79,15 +79,27 @@ export class Hand {
     for (const r of [...(this.sign ? [this.sign] : []), all]) { const g = grey(await this.s.shot(r)), h = find(k, g, { score: 0.85, weak: 0.7, dark: ground(g) > 140 })[0]; if (h) { this.sign = [0, r[1] + h.y - 12, all[2], h.h + 24]; return true; } } return false;
   }
 
+  /** Blender's window comes up empty, then with its start window in the middle. Esc closes that one; with nothing open it does nothing. */
+  private async start(): Promise<void> {
+    const mid: Rect = [Math.round(this.w * 0.3), Math.round(this.h * 0.25), Math.round(this.w * 0.35), Math.round(this.h * 0.45)], top: Rect = [0, 0, Math.round(this.w * 0.5), Math.round(this.h * 0.04)];
+    for (const on = limit(30_000); on(); await this.s.nap(60)) if (lines(grey(await this.s.shot(top)), { strong: 60 }).length) break; // the menus at the top are drawn
+    for (let n = 0; n < 4; n++) { const a = await this.calm(mid, 3000) ?? (await this.s.shot(mid, true)); await this.s.tap(['esc']); for (const on = limit(700); on(); await this.s.nap(30)) if (changed(a, await this.s.shot(mid, true), undefined, 45).share > 0.15) return; }
+  }
+  /** Only a scene that has a file already. Blender shows a star, or "(Unsaved)", in its title until it is written. */
+  private async resave(): Promise<void> {
+    const t = await this.s.title(); if (/^\*? ?\(Unsaved\)|^\*?Blender( \d|$)/.test(t)) throw new Unseen('This scene has no name yet. Say "save it as" and a name.'); await this.s.tap(['ctrl+s']);
+    for (const on = limit(6000); on(); await this.s.nap(80)) if (!(await this.s.title()).startsWith('*')) return; throw new Unseen('I pressed Save, but the title of Blender’s window still says that something is not saved.', true);
+  }
   async do(m: Move): Promise<void> {
     this.note(told(m));
     switch (m.do) {
+      case 'start': return this.start(); case 'resave': return this.resave();
       case 'menu': {
         if (m.when === 'colourless' && this.shown) return; const { before } = await this.menu(m.path, { modal: !!m.then }); if (m.then) await this.s.tap(m.then);
         await this.s.nap(30); if (m.see === 'nothing') { await this.calm(undefined, m.slow ?? 1500); return; } let now = await this.s.shot(undefined, true);
         const diff = (p: Pic): number => changed(before, p, [0, Math.round(this.h * 0.05), this.w / 2, Math.round(this.h * 0.43)], 45).n; let seen = false;
         // Until the search is gone and the step is there: its name in the corner, or (steps without anything to set have no name there) a picture that has come to rest and is another one.
-        for (const on = limit(m.slow ?? 4000); !seen && on(); ) { seen = m.see === 'name' && (await this.named(this.last)); if (seen) break; const n = await this.s.shot(undefined, true); seen = same(now, n) && diff(n) >= 8; now = n; if (!seen) await this.s.nap(30); }
+        for (const on = limit(m.slow ?? 4000); !seen && on(); ) { seen = m.see === 'name' && (await this.named(this.last)) && diff(await this.s.shot(undefined, true)) >= 8 /* the same name can still stand there from the step before */; if (seen) break; const n = await this.s.shot(undefined, true); seen = same(now, n) && diff(n) >= 8; now = n; if (!seen) await this.s.nap(30); }
         if (!seen) throw new Unseen(`I pressed "${m.path.at(-1)}" in Blender, but nothing in its picture changed.`, true); return;
       }
       case 'tool': {

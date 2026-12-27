@@ -13,7 +13,7 @@ import { programs } from './programs.ts';
 import { everyday, newTab } from './everyday.ts';
 import { officeRefuse } from './office.ts';
 import { asSaid, clean, command, pick, type Named } from './text.ts';
-import { blender, type BlendAct } from '../blender/orders.ts';
+import { blender, STARTED, type BlendAct } from '../blender/orders.ts';
 import { inFront, works, type WorkAct } from './works.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
@@ -59,7 +59,8 @@ export const windowNames = (app: string, title: string): string[] => { const e =
 export const STOP = /^\W*(jarvis\W+)?(stop|halt|freeze|abort|cancel|wait|hold on|ruko|ruk jao|bas|no no)\W*(jarvis|now|it|that|this|please|everything)?\W*$/i;
 /** While something runs, a short phrase that contains a stop word also stops. A false stop is cheap. */
 export const STOPPISH = /\b(stop|halt|freeze|abort|ruko|ruk jao)\b/i;
-const one = (acts: Act[], tag: string, lane: 'instant' | 'recipe' = 'instant', say?: string): Hit => ({ kind: 'do', lane, acts, tag, ...(say ? { say } : {}) });
+/** What is started new, and what belongs to it. */ const fresh = (acts: Act[]): Act[] => { const a = acts[0]; return acts.length === 1 && a?.do === 'app' && /^blender( \d[\d.]*)?( lts)?$/i.test(a.name) ? [a, { do: 'blend', order: STARTED }] : acts; };
+const one = (acts: Act[], tag: string, lane: 'instant' | 'recipe' = 'instant', say?: string): Hit => ({ kind: 'do', lane, acts: fresh(acts), tag, ...(say ? { say } : {}) });
 const rec = (r: string, args: Args, send = false): Hit => ({ kind: 'do', lane: 'recipe', acts: [{ do: 'use', recipe: r, args }, ...(send ? [{ do: 'finish' } as Act] : [])], tag: r });
 const NUM: Record<string, number> = { zero: 0, one: 1, two: 2, three: 3, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, half: 50, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, 'one hundred': 100, full: 100, max: 100, maximum: 100 };
 const num = (s: string): number | undefined => (/^\d+$/.test(s) ? +s : NUM[s]);
