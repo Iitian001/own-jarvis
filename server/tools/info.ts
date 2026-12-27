@@ -13,6 +13,12 @@ export async function findPlace(q: string, signal: AbortSignal): Promise<Place> 
   const r = (hint && list.find((x) => [x.admin1, x.country, x.country_code].some((y) => y && (y.toLowerCase() === hint || hint.includes(y.toLowerCase()))))) || list[0]; if (!r) throw new Error(`I could not find a place called "${q}".`);
   return { name: r.name, country: r.country, code: r.country_code, lat: r.latitude, lon: r.longitude, tz: r.timezone };
 }
+let cities: Map<string, string> | undefined;
+/** The time zone of a big city by this machine's own table: no question to the web, so the answer is there at once. Names that stand there twice are left to the web. */
+export function cityZone(place: string): string | undefined {
+  if (!cities) { const n = new Map<string, string[]>(), old: Record<string, string> = { Calcutta: 'kolkata', Saigon: 'ho chi minh city', Rangoon: 'yangon', Katmandu: 'kathmandu' }; for (const z of Intl.supportedValuesOf('timeZone')) { const p = z.split('/'), city = p.at(-1)!; if (p.length < 2 || /^(?:Antarctica|Arctic|Etc)$/.test(p[0]!)) continue; const k = old[city] ?? city.replace(/_/g, ' ').toLowerCase(); n.set(k, [...(n.get(k) ?? []), z]); } n.delete('san juan'); n.delete('santa isabel'); cities = new Map([...n].flatMap(([k, z]) => (z.length === 1 && z[0]!.split('/').length === 2 ? [[k, z[0]!] as const] : []))); }
+  return cities.get(place.trim().toLowerCase());
+}
 export const zone = (ctx: ModuleContext): string => { const t = ctx.settings.get().owner.timezone; try { if (t) { new Intl.DateTimeFormat('en', { timeZone: t }); return t; } } catch { /* use the laptop's */ } return Intl.DateTimeFormat().resolvedOptions().timeZone; };
 
 const SKY: [number[], string][] = [[[0], 'clear'], [[1], 'mostly clear'], [[2], 'partly cloudy'], [[3], 'cloudy'], [[45, 48], 'fog'], [[51, 53, 55, 56, 57], 'drizzle'], [[61, 80], 'light rain'], [[63, 81], 'rain'], [[65, 82], 'heavy rain'], [[66, 67], 'freezing rain'], [[71, 85], 'light snow'], [[73, 77], 'snow'], [[75, 86], 'heavy snow'], [[95], 'thunderstorm'], [[96, 99], 'thunderstorm with hail']];
@@ -93,7 +99,7 @@ export function infoTools(ctx: ModuleContext): void {
   }));
   T.register(defineTool({
     name: 'world_time', title: 'Time in a place', parallel: true, risk: 0, kind: 'read', reversible: true, flow: { egress: true }, target: () => ({ site: 'geocoding-api.open-meteo.com' }), description: 'Date and time now in a town, and the difference to the owner\'s clock.', input: z.object({ place: z.string().min(2).max(80) }), preview: (a) => `Time in ${a.place}`,
-    run: async (a, c) => { const p = await findPlace(a.place, c.signal), now = new Date(), off = (z: string) => Date.parse(now.toLocaleString('en-US', { timeZone: z }) + ' UTC'), h = (off(p.tz) - off(zone(ctx))) / 3600e3; return `${p.name}, ${p.country}: ${now.toLocaleString('en-GB', { timeZone: p.tz, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} (${h === 0 ? 'same time as here' : `${Math.abs(Math.round(h * 100) / 100)} hours ${h > 0 ? 'ahead' : 'behind'}`})`; },
+    run: async (a, c) => { const known = cityZone(a.place), p = known ? { name: a.place.trim().replace(/(^|\s)\p{L}/gu, (x) => x.toUpperCase()), tz: known, country: undefined } : await findPlace(a.place, c.signal), now = new Date(), off = (z: string) => Date.parse(now.toLocaleString('en-US', { timeZone: z }) + ' UTC'), h = (off(p.tz) - off(zone(ctx))) / 3600e3; return `${[p.name, p.country].filter(Boolean).join(', ')}: ${now.toLocaleString('en-GB', { timeZone: p.tz, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} (${h === 0 ? 'same time as here' : `${Math.abs(Math.round(h * 100) / 100)} hours ${h > 0 ? 'ahead' : 'behind'}`})`; },
   }));
   T.register(defineTool({
     name: 'calculate', title: 'Calculate', core: true, parallel: true, risk: 0, kind: 'read', reversible: true, description: 'Exact arithmetic: + - * / ^ %, brackets, sqrt, round, sin, cos, tan, log, ln, abs, min, max, pi, e. "20% of 80" works too.', input: z.object({ expression: z.string().min(1).max(500) }), preview: (a) => a.expression, run: async (a) => `${a.expression} = ${calculate(a.expression)}`,

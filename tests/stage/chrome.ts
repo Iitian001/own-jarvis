@@ -57,19 +57,27 @@ export class Chrome {
   }
   private async join(): Promise<void> {
     const d = (this.dt = await DevTools.to(this.profile));
-    d.on = (m, x) => {
-      if (m === 'Target.targetCreated' || m === 'Target.targetInfoChanged') void this.seen(d, x.targetInfo as Any); else if (m === 'Target.targetDestroyed') this.tabs = this.tabs.filter((t) => t.id !== x.targetId);
+    d.on = (m, x, sess) => {
+      if (m === 'Fetch.requestPaused') this.request(d, x, sess); else if (m === 'Target.targetCreated' || m === 'Target.targetInfoChanged') void this.seen(d, x.targetInfo as Any); else if (m === 'Target.targetDestroyed') this.tabs = this.tabs.filter((t) => t.id !== x.targetId);
       else if (m === 'Page.javascriptDialogOpening') this.asking = String(x.message ?? ''); else if (m === 'Page.javascriptDialogClosed') this.asking = undefined;
     };
     await d.ask('Target.setDiscoverTargets', { discover: true });
   }
   /** A question of the page itself ("Leave site?") is open. */ asking?: string;
+  /** A lock on this browser, below everything Jarvis does: which requests never leave it, and a practice page that is answered here. `kept`: what was asked for and held back; `posts`: every request that carries something away. */
+  private rule?: (r: { url: string; method: string }) => 'no' | { html: string } | undefined; readonly kept: string[] = []; readonly posts: string[] = [];
+  lock(rule: NonNullable<Chrome['rule']>): void { this.rule = rule; for (const t of this.tabs) void this.locked(t); }
+  private async locked(t: Tab): Promise<void> { if (!this.rule || !this.dt) return; await this.dt.ask('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, t.session); const r = this.rule({ url: t.url, method: 'GET' }); if (r && r !== 'no') void this.dt.ask('Page.navigate', { url: t.url }, t.session); /* its first request was faster than the lock */ }
+  private request(d: DevTools, x: Any, session?: string): void {
+    const q = x.request as Any, r = this.rule?.({ url: q.url as string, method: q.method as string }), id = { requestId: x.requestId as string }; if (!/^(GET|HEAD|OPTIONS)$/.test(q.method as string)) this.posts.push(`${q.method as string} ${q.url as string}`);
+    if (r === 'no') { this.kept.push(`${q.method as string} ${q.url as string}`); void d.ask('Fetch.failRequest', { ...id, errorReason: 'BlockedByClient' }, session); } else if (r) void d.ask('Fetch.fulfillRequest', { ...id, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html; charset=utf-8' }], body: Buffer.from(r.html).toString('base64') }, session); else void d.ask('Fetch.continueRequest', id, session);
+  }
   private known = new Set<string>();
   private async seen(d: DevTools, i: Any): Promise<void> {
     if (i.type !== 'page' || /^devtools:/.test(i.url as string)) return; const old = this.tabs.find((t) => t.id === i.targetId); if (old) { old.title = i.title as string; old.url = i.url as string; return; }
     if (this.known.has(i.targetId as string)) return; this.known.add(i.targetId as string); const s = await d.ask('Target.attachToTarget', { targetId: i.targetId, flatten: true }); if (!s) { this.known.delete(i.targetId as string); return; }
     const session = s.sessionId as string, t: Tab = { id: i.targetId as string, no: ++Chrome.next, session, title: i.title as string, url: i.url as string, opened: ++this.n }; this.tabs.push(t); this.tabs.sort((a, b) => a.opened - b.opened);
-    void d.ask('Page.enable', {}, session); void d.ask('Accessibility.enable', {}, session); t.window = (await d.ask('Browser.getWindowForTarget', { targetId: t.id }))?.windowId as number | undefined;
+    void d.ask('Page.enable', {}, session); void d.ask('Accessibility.enable', {}, session); void this.locked(t); t.window = (await d.ask('Browser.getWindowForTarget', { targetId: t.id }))?.windowId as number | undefined;
   }
   /** The number of a control: the same for as long as it lives in its page. */
   private no(key: string): number { let n = this.ids.get(key); if (!n) { n = ++Chrome.next; this.ids.set(key, n); if (this.ids.size > 60_000) this.ids.clear(); } return n; }

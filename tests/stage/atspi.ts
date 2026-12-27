@@ -64,19 +64,24 @@ export class Desk {
   linux(s: string): string { return s.startsWith(this.home.win) ? this.home.real + s.slice(this.home.win.length).replaceAll('\\', '/') : s; }
   /** May this file or folder be opened? As `judge` in routes.rs: a paper or a folder with a ticket, anything else always with a yes. */
   place(t: string): { must?: string } | undefined { if (!/^[a-z]:[\\/][^:*?"<>|]+$/i.test(t)) return undefined; const f = this.real(t), dir = !!f && /[\\/]$/.test(t) && fs.existsSync(f) && fs.statSync(f).isDirectory(); return PAPERS.test(t) || dir ? {} : { must: 'may start a program' }; }
+  /** Shows a file or folder in the program for it. false: there is none. */
+  shows(f: string): boolean { const dir = fs.existsSync(f) && fs.statSync(f).isDirectory(), k = dir ? KINDS.find((k) => k.start === 'File Explorer')! : KINDS.find((k) => k.files?.test(f)); if (k) this.start(k, f); return !!k; }
   /** Opens a file or folder of the owner in the program for it. */
-  opens(p: string): void { const f = this.real(p)!, dir = fs.statSync(f).isDirectory(), k = dir ? KINDS.find((k) => k.start === 'File Explorer')! : KINDS.find((k) => k.files?.test(f)); if (!k) throw new Error('no program for it'); this.start(k, f); }
+  opens(p: string): void { if (!this.shows(this.real(p)!)) throw new Error('no program for it'); }
 
   private kind(w: XWin): Kind | undefined { const k = KINDS.find((k) => k.x.test(w.class)) ?? (w.of ? this.of.get(w.of) : undefined) ?? [...this.of].find(([id]) => id === w.id)?.[1]; if (k) this.of.set(w.id, k); return k ?? (/^soffice$|^libreoffice/i.test(w.class) ? this.last : undefined); }
-  private last?: Kind;
+  private last?: Kind; private titles = new Map<number, string>();
   private ask(m: object, ms = 6000): Promise<Raw | undefined> { return new Promise((ok) => { const n = ++this.n, t = setTimeout(() => { this.waits.delete(n); ok(undefined); }, ms); this.waits.set(n, (r) => { clearTimeout(t); ok(r); }); this.reader!.stdin!.write(JSON.stringify({ ...m, n }) + '\n'); }); }
   /** Everything in one window, in the words of Windows. */
   async read(w: XWin): Promise<{ ctls: Ctl[]; title?: string; class?: string }> {
-    const k = this.kind(w); if (!k) return { ctls: [] }; this.last = k; const office = k.cmd[0] === 'soffice', r = await this.ask({ pid: w.pid, title: w.title, rect: w.rect, letters: office }), l = r?.ctls ?? []; let title: string | undefined, cls: string | undefined; if (!r) return { ctls: [] };
+    const k = this.kind(w); if (!k) return { ctls: [] }; this.last = k; if (!w.of) this.titles.set(w.id, w.title); const office = k.cmd[0] === 'soffice', r = await this.ask({ pid: w.pid, title: w.title, rect: w.rect, letters: office }), l = r?.ctls ?? []; let title: string | undefined, cls: string | undefined; if (!r) return { ctls: [] };
     const aids = AIDS[k.app] ?? {}, size = Number(/[\d.]+/.exec(r.letters?.size ?? '')?.[0] ?? NaN);
     for (const c of l) {
       if (c.aid === 'letters') { const v = this.wrote?.id === c.id ? this.wrote.text : c.name === 'Font Size' && size ? String(size) : c.name === 'Font Name' ? r.letters?.['family-name'] ?? '' : c.name === 'Name Box' ? r.cell?.name ?? '' : c.name === 'Formula Bar' ? r.cell?.formula ?? '' : ''; c.full = c.value = v; c.aid = ''; if (c.name === 'Formula Bar') { c.role = 'edit'; c.expand = false; c.state = ''; } }
       if (aids[c.name]) c.aid = aids[c.name]!; if (c.aid === 'paint') { c.name = await this.paint(c); c.aid = ''; c.role = 'item'; } if (c.full.includes(this.home.real)) { c.full = this.windows(c.full); c.value = c.full.slice(0, 200); } if (c.name.includes(this.home.real)) c.name = this.windows(c.name);
+    }
+    if (k.app === 'explorer.exe' && /^(Create New Folder|Rename "|New Folder)/.test(w.title)) { // Explorer lets the name be written in the list itself; Thunar opens a small window for it
+      const m = [...this.titles].findLast(([id]) => id === w.of)?.[1].replace(/ - Thunar$/, ' - File Explorer'), e = l.find((c) => c.role === 'edit'); if (e) { e.name = 'Name'; return { ctls: [e], title: m ?? 'File Explorer', class: k.class }; }
     }
     if (w.of || /dialog/i.test(w.type ?? '')) { // a window that belongs to another one: a dialog
       cls = '#32770'; const field = l.find((c) => c.role === 'edit' && /^(name|file name):?$/i.test(c.name)), over = l.some((c) => c.role === 'text' && /already exists/i.test(c.name)) && l.find((c) => c.role === 'button' && /^_?(replace|overwrite|yes)!?$/i.test(c.name));

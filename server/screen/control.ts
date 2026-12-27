@@ -324,13 +324,13 @@ export class ScreenControl {
       if (many) throw new Replan(`More than one "${asked}" is here${many.length > 1 ? `: ${many.slice(0, 4).join(', ')}` : ''}. Use its ref.`); if (Date.now() > end) throw new Replan(`I cannot find "${asked}" on the screen.`);
     }
   }
-  async look(lane: Lane, o: { picture?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
+  async look(lane: Lane, o: { picture?: boolean; /** words only: a page that is still loading looks empty, and a picture of that costs time for nothing */ bare?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
     const blocked = lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && offLimits({ ...w, program: w as Program }));
     if (o.picture && blocked) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
     if (lane === 'desktop' && this.opening) await this.arrived(o.signal, Math.min(2500, this.openWaitMs)); // still not there: then the look shows what is
     else if (lane === 'desktop' && this.late) { const late = this.late; this.late = undefined; if (Date.now() - late.at < this.openWaitMs) { this.opening = late; await this.arrived(o.signal, 0); } }
     if (blocked) { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (f && offLimits({ ...f, program: f as Program })) throw new Refused('block', `${f.app} is off limits.`); } // said before its controls are read: nothing of it is needed, and reading can take seconds
-    const l = await this.driver(lane).look({ ...o, picturesOk: !blocked }); if (lane === 'desktop' && offLimits(l)) throw new Refused('block', `${l.app} is off limits.`); this.labels(o.run, l); if (o.run) this.stale.delete(o.run);
+    const l = await this.driver(lane).look({ ...o, picturesOk: !blocked && !o.bare }); if (lane === 'desktop' && offLimits(l)) throw new Refused('block', `${l.app} is off limits.`); this.labels(o.run, l); if (o.run) this.stale.delete(o.run);
     if (l.jpeg) this.x.ws.broadcastBinary(3, l.epoch, Buffer.from(l.jpeg.data, 'base64'));
     return l;
   }

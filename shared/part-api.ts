@@ -181,6 +181,7 @@ export type PartApi = {
   'POST /api/screen/trust': { body: { key: string }; reply: { ok: boolean } };
   'POST /api/screen/distrust': { body: { key: string }; reply: { ok: boolean } };
   /** Services with a web version, and whether the owner wants the program or the web version. auto: the program when it is installed. */
+  'GET /api/pick': { reply: { way: 'off' | 'words' | 'jev' | 'local'; port: number; answers: boolean; resting: boolean; asked: number; picked: number; slow: number; lastMs?: number; medianMs?: number } };
   'GET /api/web-versions': { reply: { sites: { id: string; name: string; how: 'auto' | 'app' | 'web'; installed: boolean }[] } };
   'GET /api/own-names': { reply: { names: { key: string; name: string; what: string }[] } };
   'PUT /api/own-names': { body: { name: string; what: string }; reply: { ok: boolean; why?: string } };

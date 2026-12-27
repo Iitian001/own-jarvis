@@ -2,9 +2,11 @@
  * The instant lane: whole-sentence rules, no model. A rule must explain EVERY word, otherwise the sentence goes on to the model.
  * English plus common Hinglish word order ("YouTube kholo", "volume kam karo").
  */
+import type { PageAct } from './page-words.ts';
 import type { Step } from '../screen/types.ts';
 import type { Args } from './recipes.ts';
 import { BROWSERS } from '../screen/types.ts';
+import { translate } from './translate.ts';
 import { address, asked, choose, flat, isApp, searchUrl, siteNamed, SITES, type Choice } from './sites.ts';
 import { ANY_SONG, hostOf, keyOf, naming, type Own } from './names.ts';
 import { programs } from './programs.ts';
@@ -14,7 +16,7 @@ import { asSaid, clean, command, pick, type Named } from './text.ts';
 import { works, type WorkAct } from './works.ts';
 
 /** What the instant lane may do. Screen steps go through the screen gate; volume, media and timer are ordinary tools. */
-export type Act = Step | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
+export type Act = Step | PageAct | { do: 'use'; recipe: string; args: Args } | { do: 'finish' } | { do: 'volume'; level?: number; by?: number; mute?: boolean } | { do: 'media'; what: 'play' | 'pause' | 'toggle' | 'next' | 'prev' } | { do: 'front'; app: string; name: string } | /** two numbers and one sign, worked out in the Calculator */ { do: 'sum'; a: string; op: '+' | '-' | '*' | '/'; b: string }
   | /** the web version of a service: its open tab, or its page; with q its search page */ { do: 'site'; id: string; q?: string } | { do: 'closeSite'; id: string } | /** the browser's own empty tab, when it is in front */ { do: 'closeEmpty' } | /** starts the first real video of the YouTube results that were just opened */ { do: 'play'; q: string }
   | /** writes to the chat with exactly this name and asks before sending */ { do: 'chat'; service: ChatService; name: string; text: string } | /** the owner's standing choice, only from their own words */ { do: 'prefer'; id: string; how: Choice | 'auto' }
   | /** the document in front: save it, or save it under this name */ { do: 'save' } | /** Notepad was just started: in Windows 11 it shows the last file again, and new words do not belong in there */ { do: 'blank' } | { do: 'saveAs'; name: string; folder?: string } | /** one of the usual folders */ { do: 'folder'; name: string } | /** in the folder window in front */ { do: 'newFolder' | 'rename'; name: string } | /** one of Jarvis's own tools, through the gate like every other */ { do: 'tool'; name: 'make_folder' | 'move_file' | 'set_brightness' | 'lock_laptop'; input: Record<string, unknown> } | { do: 'brightness'; by: number }
@@ -198,7 +200,10 @@ function single(t: string, raw: string, x: Ctx): Hit {
   const f = seek(t, raw, x); if (f !== undefined) return f;
   const always = choice(t); if (always) return always;
   if (!OPEN_END.test(t) && R(/^google (.+)$/)) return JOIN.test(m[1]!) ? null : rec('web.search', { q: m[1]! });
-  if (R(/^(?:directions|navigate|route|rasta) (?:to )?(.+?)(?: from (.+))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]!, ...(m[2] ? { from: m[2] } : {}) });
+  // "directions from Paris to Brussels" and "Pune se Mumbai ka rasta": where from comes first, and is no part of the place to go to.
+  if (R(/^(?:(?:show|give|get|find) (?:me )?)?(?:the )?(?:directions|navigate|route|way|rasta) from (.+?) to (.+)$/) || R(/^(.+?) se (.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[2]!, from: m[1]! });
+  if (R(/^(.+?) (?:tak )?ka (?:rasta|route|raasta)(?: (?:dikhao|dikha do|batao|bata do|kholo))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]! });
+  if (R(/^(?:(?:show|give|get|find) (?:me )?(?:the )?)?(?:directions|navigate|route|rasta) (?:to )?(.+?)(?: from (.+))?$/)) return JOIN.test(t) ? null : rec('maps.route', { to: m[1]!, ...(m[2] ? { from: m[2] } : {}) });
   if (R(/^(?:click|press|tap)(?: on)? (?:the )?(enter|escape|tab)(?: key)?$/)) return one([{ do: 'keys', chord: m[1]! }], 'key');
   if (R(/^(?:click|press|tap|select)(?: on)? (.+)$/)) return JOIN.test(m[1]!) || / and /.test(m[1]!) ? null : one([{ do: 'press', at: { name: m[1]!.replace(/^the /, '').replace(/ (button|link|tab|icon|menu|option)$/, '') } }], 'click');
   if (R(/^type (.+) in(?:to)? (?:the )?(?:cell |field |box )?(.+?)(?: field| box)?$/) && !JOIN.test(t)) { const i = raw.toLowerCase().indexOf('type ') + 5; return one([{ do: 'type', into: { name: m[2]! }, text: raw.slice(i, i + m[1]!.length) }], 'type'); }
@@ -240,6 +245,7 @@ export function instant(raw: string, x: Ctx): Hit {
   if (STOP.test(raw.trim())) return { kind: 'stop' };
   const bare = /^\W*(?:(?:hey|ok|okay|hi)\W+)?jarvis\W+(.+?)\W*$/i.exec(raw)?.[1]; if (bare && siteNamed(bare, true)) return service(clean(bare), x); // "Jarvis, YouTube"
   if (raw.length < 300) { const n = naming(raw, { apps: x.apps, own: x.own, names: appNames }); if (n) return n; } // only as a whole sentence, never as a part of one
+  const other = raw.length < 600 && translate(command(raw), raw.trim()); if (other) return other; // before the questions: "how do you say … in Hindi" is one
   const t = command(raw), full = clean(clean(raw).replace(/^((hey|ok|okay|hi) )?jarvis /, '').replace(/^(please|can you|could you) /, '')); if (!t || t.length > 300 || notPlan(t)) return null;
   // The exact words first ("click buy now"), then without polite endings ("open chrome please").
   const h = single(t, raw.trim(), x) ?? (full !== t ? single(full, raw.trim(), x) : null); if (h) return h;

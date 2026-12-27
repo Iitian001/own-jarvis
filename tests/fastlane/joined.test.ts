@@ -74,3 +74,10 @@ test('everyday Hinglish and two windows of one program', async () => {
   const two = [win('9', 'chrome.exe', 'Jarvis - Google Chrome', true), win('1', 'chrome.exe', 'News - Google Chrome'), win('2', 'chrome.exe', 'Mail - Google Chrome')]; for (const s of ['close chrome', 'chrome band karo']) { const h = instant(s, x(two)); assert.ok(h?.kind === 'do', s + JSON.stringify(h)); assert.deepEqual(h.acts, [{ do: 'window', what: 'close', windowId: '1' }]); assert.match(h.say ?? '', /front.*still open/); }
   for (const s of ['open my resume', 'mera resume kholo', 'open resume']) assert.deepEqual(acts(s), [{ do: 'path', path: 'C:\\d\\My Resume.pdf' }], s);
 });
+
+test('one full look and one glance at the title are enough for a page that is there; another title means another look', async () => {
+  const signal = new AbortController().signal; let looks = 0, title = 'Page';
+  const c = { pageWaitMs: 2500, look: async () => { looks++; return { ...at('https://new.example/'), windowId: '7', title } }, desktop: { windows: async () => ({ front: 7, windows: [{ hwnd: 7, title: looks < 2 ? 'Still coming' : title, app: 'chrome.exe' }] }) } } as unknown as ScreenControl;
+  assert.equal(await loaded(c, 'https://new.example/', signal, 'desktop', 'https://old.example/'), undefined); assert.equal(looks, 2, 'the title had changed after the first look'); assert.equal(await loaded(c, 'https://new.example/', signal, 'desktop', 'https://old.example/'), undefined); assert.equal(looks, 3, 'now one look was enough');
+  title = 'Error 404'; const bad = { ...c, look: async () => ({ ...at('https://new.example/', ['Not found']), windowId: '7', title }) } as unknown as ScreenControl; await assert.rejects(loaded(bad, 'https://new.example/', signal, 'desktop', 'https://old.example/'), /no page there/);
+});
