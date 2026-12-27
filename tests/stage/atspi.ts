@@ -79,6 +79,13 @@ export class Desk {
     // GTK looks at a name for a moment before Save can be pressed; on Windows it always can. So the window is read again until it can.
     for (const end = Date.now() + 600; ; await new Promise((ok) => setTimeout(ok, 25))) { const r = await this.once(w, deep); if (r.title !== 'Save as' || Date.now() > end || !r.ctls.some((c) => c.name === 'File name:' && c.full) || !r.ctls.some((c) => c.role === 'button' && c.name === 'Save' && !c.enabled)) return r; }
   }
+  /** One control of the last reading as it is now. undefined: it is gone or another one now, so the whole window has to be read. */
+  async again(w: XWin, c: Ctl): Promise<Ctl | undefined> {
+    const n = (await this.ask({ pid: w.pid, one: c.id }, 1500)) as unknown as (Ctl & { cell?: boolean }) | undefined; if (!n || n.id !== c.id || n.off) return undefined; const own = n.aid === 'letters', full = own ? (this.wrote?.id === c.id ? this.wrote.text : c.full) : n.full.includes(this.home.real) ? this.windows(n.full) : n.full;
+    return { ...c, full, value: own || full !== n.full || n.cell ? full.replace(/\s+/g, ' ').slice(0, 200) : n.value, ...(own ? {} : { state: n.state }), focus: this.wrote ? this.wrote.id === c.id : n.focus, ...(n.cell ? {} : { enabled: n.enabled, box: n.box }) };
+  }
+  /** The box that is being written in, when LibreOffice does not tell it. */
+  get writing(): number | undefined { return this.wrote?.id; }
   private async once(w: XWin, deep: boolean): Promise<{ ctls: Ctl[]; title?: string; class?: string; looks?: [number, boolean][] }> {
     const k = this.kind(w); if (!k) return { ctls: [] }; this.last = k; if (!w.of) this.titles.set(w.id, w.title); const office = k.cmd[0] === 'soffice', r = await this.ask({ pid: w.pid, title: w.title, rect: w.rect, deep }), l = r?.ctls ?? []; let title: string | undefined, cls: string | undefined; if (!r) return { ctls: [] };
     const aids = AIDS[k.app] ?? {}, called = CALLED[k.app] ?? {}, size = Number(/[\d.]+/.exec(r.letters?.size ?? '')?.[0] ?? NaN);
@@ -91,6 +98,8 @@ export class Desk {
       const m = [...this.titles].findLast(([id]) => id === w.of)?.[1].replace(/ - Thunar$/, ' - File Explorer'), e = l.find((c) => c.role === 'edit'); if (e) { e.name = 'Name'; return { ctls: [...(this.lists.get(w.of!) ?? []).map((c) => ({ ...c, focus: false })), e], title: m ?? 'File Explorer', class: k.class }; }
     }
     if (this.wrote && l.some((c) => c.id === this.wrote!.id)) for (const c of l) c.focus = c.id === this.wrote.id; // the boxes of LibreOffice's tool bars do not tell that the cursor is in them
+    // Here a letter and a button can both say that they have the cursor. Windows has always exactly one: the one that takes the keys, and that is the button.
+    const on = l.filter((c) => c.focus); if (on.length > 1) { const keep = on.findLast((c) => c.role !== 'document') ?? on.at(-1)!; for (const c of on) c.focus = c === keep; }
     // A list or number box without a name is called after the words above or before it, as Windows does with old windows.
     for (const c of l) if ((c.role === 'combo' && c.name === c.full || (c.role === 'spinner' || c.role === 'slider') && !c.name) && c.full) { const [x, y] = c.box, near = l.filter((t) => t.role === 'text' && t.name && (Math.abs(t.box[0] - x) < 40 && y - t.box[1] > 0 && y - t.box[1] < 45 || Math.abs(t.box[1] - y) < 14 && x > t.box[0] && x - t.box[0] - t.box[2] < 60)).sort((a, z) => Math.hypot(a.box[0] - x, a.box[1] - y) - Math.hypot(z.box[0] - x, z.box[1] - y))[0]; if (near) c.name = near.name; }
     if (k.app === 'explorer.exe' && !w.of) for (const c of l) if (c.role === 'edit' && !c.name) c.name = 'Address Bar';

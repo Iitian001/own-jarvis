@@ -108,3 +108,6 @@ test('the ear leaves the commas out: "open paint draw a house and color it red" 
   assert.equal(acts(at(PAD), 'open paint draw a house and color it red'), acts(at(PAD), 'open paint, draw a house and color it red')); assert.equal(acts(at(XL), 'sort it by price add up the total and make a chart'), 'order,by:price | sum | graph');
   assert.equal(acts(at(PAD), 'open the letter about how to draw a house'), 'model'); assert.ok(!/draw/.test(acts(at(PAD), 'search how to draw a house')));
 });
+test('bold that was lost before the figure was written is never called done', async () => {
+  let page!: Ctl; await on(false, (d) => { book(d, [...FOOD, ['Total', '185']]); const [p, bold] = letter(d) as [Ctl, Ctl]; page = p; let v = p.value; Object.defineProperty(p, 'value', { get: () => v, set: (x: string) => { v = x; bold.state = 'off'; } }); }, async (r) => { const a = await r.say('copy the total into the letter and make it bold'); assert.ok(!a.ok, a.say); assert.match(a.say, /185 is in the letter, but it is not bold/); assert.match(page.value!, /the costs are 185$/); });
+});
