@@ -16,7 +16,7 @@ import { OfficeHand } from '../office/hand.ts';
 import { closeOfficeLink } from '../office/link.ts';
 import { Places } from '../tools/places.ts';
 import { Direct } from './direct.ts';
-import { orders, takesBack } from './orders.ts';
+import { corrected, orders, takesBack } from './orders.ts';
 import { PAPER } from './programs.ts';
 import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Act, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
@@ -28,12 +28,24 @@ import { onSite, isApp, siteById, SITES, type Choice } from './sites.ts';
 import { followUp, nthThen, runWebTasks, shutsTab, webTasks } from './web-tasks.ts';
 import { split, splits } from './split.ts';
 import { pageWords } from './page-words.ts';
-import { command } from './text.ts';
+import { command, unhummed } from './text.ts';
 
 /** Sentences that open a program. They wait a moment for the list of programs right after a start. */
 const OPENS = /\b(open|launch|start|run|bring|fire|take me to|switch|go to|show|create|put|copy|paste|likho|calculator|calc|kholo|kholna|khol do|chalu karo|dikhao)\b/, LIST_WAIT = 4000;
 /** These need no hands. */
 type Asked = { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal; /** a piece of a longer sentence, not cut again */ one?: true };
+/** An order that may begin at the first short quiet, before it is sure that the owner is through: it only brings something to the front, so doing it for nothing or twice changes no letter, no table and no file. Everything that writes, marks, sorts, saves, closes, moves or sends waits: "make it bold" may go on with "and red", "sort it" with "by price", "put 40 in B2" with "0". And nothing whose name could go on: "trip prices" while there is a "trip prices last year", "Paint" while there is a "Paint 3D". */
+const closed = (a: Act, x: Ctx): boolean => { const only = (names: string[], all: string[][]): boolean => names.length > 0 && names.map((n) => n.toLowerCase()).every((n) => !all.some((l) => l.some((y) => y.toLowerCase().startsWith(`${n} `)) && !l.some((y) => y.toLowerCase() === n))); switch (a.do) {
+  case 'app': return only(appNames(a.name), x.apps.map(appNames)); case 'front': return only([a.name], [...x.open.map((w) => w.names), ...x.apps.map(appNames)]); case 'folder': return true;
+  case 'focus': { const w = x.open.find((w) => w.hwnd === a.windowId); return !!w && only(w.names, [...x.open.map((y) => y.names), ...x.apps.map(appNames)]); }
+  case 'path': { const bare = (y: string): string => y.replace(/\.\w{1,5}$/, ''), f = x.files.find((f) => f.path === a.path); return !!f && only(f.names.map(bare), x.files.filter((y) => y !== f).map((y) => y.names.map(bare))) && x.files.filter((y) => y.names.some((n) => f.names.some((m) => bare(n).toLowerCase() === bare(m).toLowerCase()))).length === 1; }
+  case 'office': return a.act === 'goto';
+  default: return false;
+} };
+/** Orders without words to be written: what a rule knows of them is all of it. */
+const KNOWN = new Set<Act['do']>(['app', 'front', 'focus', 'folder', 'path', 'office', 'work', 'save', 'saveAs', 'keys', 'volume', 'media', 'player', 'scroll', 'window']), FREE_END = /\b(?:type|write|likho|say|saying)\b(?!.*\bsave (?:it|this|that)\b)/i;
+/** What closes, deletes, sends or confirms waits for the normal end of the sentence. Only these keys count as harmless; every other one waits. */
+const GONE = /\b(?:close|shut|quit|exit|end|kill|delete|remove|erase|clear|empty|discard|cut|send|submit|pay|buy|enter|band|hatao|hata|mitao|mita|bhejo|bhej)\b/i, CALM = /^ctrl\+(?:z|y|b|i|u|a|home|end)$/i, /** "... at the end", "... under it": the words that are written are over, too. */ ENDED = /\b(?:(?:at|to) the (?:very )?(?:end|bottom)|(?:under|below) (?:it|that|this)|underneath)[.!]*$/i, hurries = (a: Act): boolean => KNOWN.has(a.do) && !(a.do === 'office' && a.act === 'type') && !(a.do === 'window' && a.what === 'close') && !(a.do === 'keys' && !CALM.test(a.chord));
 /** Does this order bring another page? Then the next one waits for it. */
 const moves = (s: string): boolean => /^(?:open|go to|search|find|click|press|show|play)\b|\b(?:kholo|khol do|search karo|dabao)$/i.test(s.trim());
 const needless = (acts: Act[]): boolean => acts.every((a) => ['volume', 'media', 'prefer', 'tool', 'brightness', 'name', 'unname', 'tell'].includes(a.do));
@@ -101,6 +113,7 @@ export default defineModule({
     let web: { conversation: string; until: number } | undefined;
     let wins: Ctx['open'] = [], winsAt = 0; /** the document in front, by its name in the title of an Office program, Notepad or Paint */ let papers: string[] = []; /** names from the owner's own sentences, for each conversation, only while Jarvis runs */ const told = new Map<string, string[]>(); const sides = new Sides(), hand = new PageHand();
     const windows = async (): Promise<void> => { const c = ready(); if (!c) { wins = []; return; } const w = await c.desktop.windows().catch(() => null); if (!w) return; winsAt = Date.now(); { const f = w.windows.find((x) => x.hwnd === w.front), n = f && PAPERS.test(f.app) ? (/^\W*(.+?)(?:\.\w{2,5})?\*? +[-–—] /.exec(f.title)?.[1] ?? '') : ''; papers = n && !/^(untitled|document ?\d*|book ?\d*|presentation ?\d*)$/i.test(n) ? [n] : []; } wins = w.windows.filter((x) => !OWN_APP.test(x.app)).sort((a, b) => Number(isOwnPage(a)) - Number(isOwnPage(b)) || Number(b.hwnd === w.front) - Number(a.hwnd === w.front)).map((x) => ({ hwnd: String(x.hwnd), app: x.app, names: windowNames(x.app, x.title), ...(isOwnPage(x) ? { mine: true } : {}), ...(/^(progman|workerw|shell_traywnd)$/i.test(x.class ?? '') ? { shell: true } : {}) })).filter((x) => x.names.length); office.warm(wins.map((x) => x.app)); };
+    /** two files with one name, in different folders */ const twins = (p: string): boolean => { const n = path.win32.basename(p.replaceAll('/', '\\')).toLowerCase(); return files.get().filter((f) => path.win32.basename(f.path.replaceAll('/', '\\')).toLowerCase() === n).length > 1; };
     const context = (): Ctx => ({ apps: (control()?.desktop.knownApps ?? []).map((a) => a.name), open: wins, people: (n) => people(ctx, n), files: files.get(), prefer, own: names.all() });
     const facts = (): string => `NOW: ${new Date().toString().slice(0, 21)}\nOPEN PROGRAMS (front first): ${[...new Set(wins.map((w) => w.app.replace(/\.exe$/i, '')))].join(', ') || 'none'}${names.all().length ? `\nTHE OWNER'S OWN NAMES (open one with: app NAME): ${names.all().slice(0, 40).map((o) => o.name).join(', ')}` : ''}`;
     const drop = (): void => { spec?.ctl.abort(new Stopped('not needed')); spec = undefined; };
@@ -126,9 +139,11 @@ export default defineModule({
     const handsOnly = (text: string, key: string): boolean => { if (notPlan(key)) return false; const x = context(), h = instant(text, x.apps.length ? x : { ...x, apps: USUAL }); return h?.kind === 'do' ? !needless(h.acts) && !(h.tag === 'click' && /^select /.test(key)) : h?.kind === 'which' || !!macros.match(text); };
     const simple = new Direct(ctx, () => { const f = wins.find((w) => !w.mine); return !!f && PAPER.test(f.app); });
     /** Several orders in one breath, each as if he had said it alone: its own checks, its own question. The first that does not work ends it, and he hears how far it went. */
+    /** The program in front has no pages, so nothing goes away there. One that is not known here may have some. */
+    const pageless = async (): Promise<boolean> => { const w = await control()?.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); return !!f && /^(?:excel|winword|powerpnt|notepad|wordpad|mspaint|explorer|calculatorapp)(?:\.exe)?$/i.test(f.app); };
     const inTurn = async (l: string[], o: Asked, ms: () => number): Promise<FastResult> => {
       const said: string[] = []; let labels: Labels | undefined; for (const [i, text] of l.entries()) {
-        const was = await eyes(o.signal), r = await handle({ ...o, text, one: true }); o.signal.throwIfAborted(); if (r.handled && r.labels) labels = r.labels; if (r.handled && r.ok) { if (r.say) said.push(r.say); if (i < l.length - 1 && moves(text)) await arrived(was, l[i + 1]!, o.signal, leads(text)); continue; }
+        const goes = i < l.length - 1 && moves(text) && !(await pageless()), was = goes ? await eyes(o.signal) : undefined /* only a page that goes away has to be known */, r = await handle({ ...o, text, one: true }); o.signal.throwIfAborted(); if (r.handled && r.labels) labels = r.labels; if (r.handled && r.ok) { if (r.say) said.push(r.say); if (goes) await arrived(was, l[i + 1]!, o.signal, leads(text)); continue; }
         const why = r.handled ? r.say ?? 'That did not work.' : `I did not understand "${text}".`; return { handled: true, lane: 'instant', ok: false, ms: ms(), ...(r.handled && r.why ? { why: r.why } : {}), ...(labels ? { labels } : {}), say: i ? `I did the first ${i === 1 ? 'one' : i} of ${l.length}. ${why}` : why };
       } return { handled: true, lane: 'instant', ok: true, ms: ms(), ...(said.length ? { say: said.at(-1)!, ...(labels ? { labels } : {}) } : {}) };
     };
@@ -141,7 +156,9 @@ export default defineModule({
       if (!was?.url && !BROWSERS.test(was?.app ?? '')) return; if (/^(?:on|in|at) the /i.test(next)) return; let n = -1, calm = 0, moved = false; const t0 = Date.now();
       while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; if (!l.url && !BROWSERS.test(l.app) && l.windowId !== was!.windowId) return; /* a program came, not a page: a small one like Notepad never has as many buttons as a page */ moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; if (moved && k > 25 && !COUNTS.test(next)) return; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
     };
+    /** The order that was done last, for "no, I meant 1300". */ let last: { conversation: string; act: Act; until: number; /** what stood there before it was put right, as an order: "undo that" brings exactly this back */ was?: string } | undefined;
     const handle = async (o: Asked): Promise<FastResult> => {
+      if (!/\b(?:type|write|likho|say|saying|message|mail|note)\b/i.test(o.text)) o = { ...o, text: unhummed(o.text) };
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
       const before = told.get(o.conversationId) ?? []; if (!o.one) { told.delete(o.conversationId); told.set(o.conversationId, [...new Set([...before, ...namesIn(o.text)])].slice(-60)); if (told.size > 50) told.delete(told.keys().next().value!); }
       const c = control();
@@ -151,6 +168,11 @@ export default defineModule({
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
       const film = await ctx.services.tryGet('video')?.heard(o); if (film) { drop(); return { handled: true, lane: 'recipe', say: film.say, ok: film.ok, long: true, ...(film.why ? { why: film.why } : {}), ms: ms() }; }
+      if (!o.one && !ctx.safety.state.halted && last?.conversation === o.conversationId && Date.now() < last.until && ready()) {
+        const back = last.was && instant(o.text, context()), was = last.was; if (was && back && back.kind === 'do' && back.acts.length === 1 && back.acts[0]!.do === 'keys' && back.acts[0]!.chord === 'ctrl+z' && (await c!.untouched())) { drop(); return inTurn(['undo that', was], o, ms); }
+        const fix = corrected(o.text, last.act, context()); if (fix) { drop(); await windows(); const undo = fix.undo && /^excel/i.test(wins.find((w) => !w.mine)?.app ?? '') && (await c!.untouched()); const old = last.act, r = await inTurn([...(undo ? ['undo that'] : []), fix.text], o, ms); if (undo && r.handled && r.ok && last && old.do === 'office' && old.act === 'cell') last.was = `put ${old.text} in ${old.cell} in Excel`; return r; } // something of the owner came in between: then nothing is taken back, and writing over a full cell asks as always
+      }
+      if (!o.one) last = undefined; // an order came in between, also one that was not understood: "no, 35" is about that one, and never puts an older one right
       if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }
       // "Open A, search for B, open the third picture and download it as C": every piece is an order a rule knows.
@@ -202,7 +224,7 @@ export default defineModule({
       const work = async (signal: AbortSignal): Promise<void> => {
         /** An address that was heard, not typed: said back before it is opened. */
         const heardRight = async (host: string): Promise<void> => { if (o.source === 'voice') await ctx.gate.execute({ tool: 'voice_address', kind: 'unclear', risk: 1, reversible: true, free: true, args: { host }, preview: `I heard “${host}”. Open this address?` }, { runId: run.id, origin: run.origin, labels: run.labels, signal }, () => {}); };
-        const makeJob = (quiet = false) => new Job({ control: c!, office, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
+        const makeJob = (quiet = false) => new Job({ control: c!, office, twins, brain, onPage: { hand, conversation: o.conversationId }, people: (n) => people(ctx, n), tool: (n, i, said) => (quiet && n === 'media' ? Promise.resolve({ ok: true, text: '' }) : tool(run, n, i, said)), folder, dir, prefer, choose, own }, { run, text: o.text, signal });
         if (side) { const r = await side({ control: c!, who: { run, by: 'owner', ownerText: o.text, signal }, context: context(), job: makeJob, heard: heardRight }); say = r.say; saw = !!r.saw; why = r.why; incomplete = !r.ok; go = r.go; return; }
         if (queue) {
           incomplete = !await runWebTasks(queue, signal, async task => {
@@ -238,12 +260,13 @@ export default defineModule({
       }
       if (hit?.kind === 'do' && ['save', 'folder'].includes(hit.tag)) void files.scan(); // so the new name is known at once
       winsAt = 0; // our own step may have changed the windows
+      last = ok && hit?.kind === 'do' && hit.acts.length === 1 ? { conversation: o.conversationId, act: hit.acts[0]!, until: Date.now() + 90_000 } : undefined;
       if (ok && go) { if (go.web) web = { conversation: o.conversationId, until: Date.now() + 90_000 }; run.finish('done'); return handle({ ...o, text: go.words }); } // the side is in front: the rest of the sentence is about that window
       run.finish(ok ? 'done' : run.signal.aborted ? 'stopped' : 'failed', say); if (pass) return mixed ? apart() : no;
       c!.time(side ? 'split' : queue ? 'web.tasks' : hit?.kind === 'do' ? hit.tag : lane === 'macro' ? 'macro' : 'plan', lane, performance.now() - t0, ok); return { handled: true, lane, ok, ms: ms(), ...(why ? { why } : {}), ...(say ? { say, ...(saw ? { labels: run.labels } : {}) } : {}) };
     };
 
-    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, office, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
+    lanes.set(ctx.db, { context: async (fresh) => { if (fresh || Date.now() - winsAt > 400) await windows(); return context(); }, job: (run, text, signal) => new Job({ control: control()!, office, twins, people: (n) => people(ctx, n), tool: (n, i) => tool(run, n, i), folder, dir, prefer, choose, own }, { run, text, signal }) });
     const working = new Map<string, number>();
     ctx.services.provide('fastlane', {
       async tryHandle(o) { working.set(o.conversationId, (working.get(o.conversationId) ?? 0) + 1); try { return await handle(o); } finally { const n = working.get(o.conversationId)! - 1; if (n) working.set(o.conversationId, n); else working.delete(o.conversationId); } },
@@ -251,6 +274,9 @@ export default defineModule({
       goesOn(text, id) {
         const key = command(text); if (!working.has(id) || !key || !ready() || STOP.test(text.trim()) || STOP.test(key) || STOPPISH.test(text) || takesBack(text) || notPlan(key)) return undefined; const x = context(), h = instant(text, x);
         if (h?.kind === 'do' && needless(h.acts)) return 'now'; return h?.kind === 'do' || split(text, x) || webTasks(text)?.length || orders(text, x) || pageWords(text)?.sure ? 'after' : undefined;
+      },
+      whole(text) {
+        const key = command(text); if (!key || !ready() || takesBack(text) || notPlan(key) || ctx.services.tryGet('video')?.knows(text)) return undefined; const x = context(), h = instant(text, x); if (h?.kind !== 'do' || !h.acts.length) return !h && orders(text, x) && !FREE_END.test(text) && !GONE.test(text) ? 'soon' : undefined; return h.acts.every((a) => closed(a, x)) ? 'now' : h.acts.every((a) => hurries(a) || (ENDED.test(text.trim()) && (a.do === 'type' || a.do === 'keys' || (a.do === 'office' && a.act === 'type')))) ? 'soon' : undefined;
       },
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
       preview(partial) {

@@ -111,6 +111,8 @@ export interface FastLaneService {
   tryHandle(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<FastResult>;
   /** Words so far while the owner is still speaking: prepare, never act. */
   preview?(partial: string): void;
+  /** Is this a complete order that a rule knows? 'now': it only brings something to the front, so the voice may begin at the first short quiet. 'soon': the voice waits for a full second of quiet, and no longer than that when the melody sounds as if more were coming. */
+  whole?(text: string): 'now' | 'soon' | undefined;
   /** An order that comes while another one of this chat is still at work on the screen. 'now': it needs neither mouse nor window and runs beside it. 'after': it is done when the other one is through. Undefined: it takes the place of the other one, as "stop", "no" and a question do. */
   goesOn?(text: string, conversationId: string): 'now' | 'after' | undefined;
   /** Is an order of this chat at work on the screen now? */
@@ -158,6 +160,8 @@ export interface MediaService {
 }
 /** server/video: editing and making videos */
 export interface VideoService {
+  /** Would these words be an order for a video? "Make my latest video square" may go on with "and take the pauses out", so the voice waits for the normal end of the sentence. */
+  knows(text: string): boolean;
   /** "Cut the first 5 seconds of my latest video", understood without a model, and done before it answers. Undefined = about something else, or not clear enough. */
   heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string; /** why not, for the journal */ why?: 'refused' | 'stopped' | 'no' } | undefined>;
 }

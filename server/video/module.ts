@@ -75,6 +75,7 @@ export const videoModule = (fake: Fake = {}) => defineModule({
     }));
 
     ctx.services.provide('video', {
+      knows: (text) => !!hear(text, true),
       async heard(o) {
         const w = hear(o.text, !!recent(o.conversationId)); if (!w || ctx.safety.state.halted) return undefined; const r = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 1 }), signal = r.signal;
         const end = (ok: boolean, say: string, why?: Heard['why']): Heard => { r.finish(ok ? 'done' : signal.aborted ? 'stopped' : 'failed', say); return { ok, say, ...(why ? { why } : {}) }; };

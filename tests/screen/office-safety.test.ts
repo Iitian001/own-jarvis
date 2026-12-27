@@ -27,7 +27,7 @@ function excel(d: FakeDesk, sheets: Record<string, Record<string, string>>, late
 /** Word. `hidden`: the list shows no text; only a full reading does. `mute`: not even that. */
 function word(d: FakeDesk, text: string, how: 'shown' | 'hidden' | 'mute' = 'shown') {
   const doc: Ctl = { ...d.edit('Document', text), role: 'document', aid: 'Document' }, w = d.win('winword.exe', 'Letter - Word', [doc]); w.focus = doc.id; const real = d.ask.bind(d);
-  if (how !== 'shown') d.ask = async (op, m) => { const a = await real(op, m); if (op === 'list') for (const i of a.items ?? []) if (i[1] === 'document') i[3] = ''; if (op === 'fact' && a.item?.[1] === 'document') a.item[3] = ''; if (op === 'fact' && a.fields && (how === 'mute' || !m?.fresh)) a.fields = a.fields.filter((y: string[]) => y[0] !== 'Document'); return a; };
+  if (how !== 'shown') d.ask = async (op, m) => { const a = await real(op, m); if (op === 'text' && how === 'mute') return { text: '' }; /* what the helper says of a text it cannot read */ if (op === 'list') for (const i of a.items ?? []) if (i[1] === 'document') i[3] = ''; if (op === 'fact' && a.item?.[1] === 'document') a.item[3] = ''; if (op === 'fact' && a.fields && (how === 'mute' || !m?.fresh)) a.fields = a.fields.filter((y: string[]) => y[0] !== 'Document'); return a; };
   return doc;
 }
 

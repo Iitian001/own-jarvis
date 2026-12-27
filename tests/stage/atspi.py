@@ -5,16 +5,36 @@ import json, sys, time, warnings
 warnings.filterwarnings('ignore')
 import gi
 gi.require_version('Atspi', '2.0')
-from gi.repository import Atspi
+from gi.repository import Atspi, GLib
 
 Atspi.init(); Atspi.set_timeout(1500, 4000); S = Atspi.StateType
 ROLE = {'push button': 'button', 'toggle button': 'button', 'check box': 'checkbox', 'radio button': 'radio', 'combo box': 'combo', 'text': 'edit', 'entry': 'edit', 'password text': 'edit', 'spin button': 'spinner', 'label': 'text', 'menu': 'menuitem', 'menu item': 'menuitem', 'check menu item': 'menuitem', 'radio menu item': 'menuitem', 'menu bar': 'menubar', 'page tab': 'tab', 'page tab list': 'tabs', 'list': 'list', 'list box': 'list', 'list item': 'item', 'icon': 'item', 'tree item': 'treeitem', 'tree': 'tree', 'tree table': 'list', 'table': 'list', 'slider': 'slider', 'status bar': 'status', 'tool bar': 'toolbar', 'link': 'link', 'image': 'image', 'progress bar': 'progress', 'document text': 'document', 'document frame': 'document', 'table column header': 'header', 'column header': 'header'}
 # the ones Windows has as plain holders: they are looked through, not listed (`useful` in eyes.rs)
 HOLDERS = {'panel', 'filler', 'scroll pane', 'viewport', 'split pane', 'root pane', 'frame', 'window', 'dialog', 'alert', 'application', 'section', 'separator', 'scroll bar', 'layered pane', 'internal frame', 'unknown', 'ruler', 'directory pane', 'info bar', 'popup menu', 'grouping', 'embedded', 'file chooser', 'color chooser', 'option pane', 'glass pane', 'drawing area', 'canvas', 'paragraph', 'tool tip'}
 ids = {}; apps = {}; here = {}
+grid = {} # the sheet that was read last: its table, and the rows and columns on show
 came = {} # how every control of the last reading was come to, to ask for one of them again
 
 
+moved = set() # the programs that told of a change since they were read last. The real helper listens to the same kind of news and keeps its list until some come (`changed` in eyes.rs)
+def news(e):
+    try: moved.add(e.source.app.bus_name)
+    except Exception: moved.add('')
+ear = Atspi.EventListener.new(news); hears = all([ear.register(x) for x in ('object:children-changed', 'object:state-changed', 'object:text-changed', 'object:property-change', 'object:bounds-changed', 'object:visible-data-changed', 'object:selection-changed', 'object:active-descendant-changed', 'object:model-changed', 'window')])
+
+
+def listen():
+    c = GLib.MainContext.default()
+    for _ in range(5000):
+        if not c.iteration(False): break
+
+
+def still(m):
+    """Did nothing change in this program since it was read last? Only a program that is known to tell of its changes can say so."""
+    a = apps.get(m['pid']); listen(); bus = a.app.bus_name if a and a.app else ''; return bool(hears and bus and '' not in moved and bus in told and bus not in moved)
+
+
+told = set() # the programs that told of a change at least once: from one that never does, silence means nothing
 def key(a):
     k = (a.app.bus_name if a.app else '', a.path); i = ids.get(k)
     if i is None: i = ids[k] = 700_000_000 + len(ids)
@@ -113,6 +133,7 @@ class Window:
             e = edge(r, c0)
             if not e: break
             lines.append((r, e))
+        grid.update(t=t, path=a.path, rows=[r for r, _ in lines], cols=[k for k, _ in cols], area=clip, edges=(dict(lines), dict(cols)))
         # What is marked is asked once for the whole sheet: with three questions for each of 300 cells a reading took a quarter of a second. The cells are never kept, the program throws them away.
         on = set(); plain = None; pick = a.get_selection_iface()
         if pick:
@@ -264,11 +285,25 @@ def again(m):
     c = next((c for c in q.out if c['id'] == m['one']), None); return c if c and c['role'] == role and c['name'] == name else None
 
 
+def cursor(m):
+    """The cell of the last sheet that has the cursor now. The real helper asks Windows for the one thing with the cursor (`focused` in eyes.rs) and lists no window for it; here it is looked for from its last place outwards."""
+    if not grid: return None
+    t, was = grid['t'], here.get(grid['path'], (0, 0)); lines, cols = grid['edges']
+    for r, k in sorted(((r, k) for r in grid['rows'] for k in grid['cols']), key=lambda p: abs(p[0] - was[0]) + abs(p[1] - was[1])):
+        c = t.get_accessible_at(r, k); s = c and c.get_state_set()
+        if s and s.contains(S.FOCUSED):
+            here[grid['path']] = (r, k); q = Window(m['pid'], [0, 0, 0, 0]); n, z = '', k + 1
+            while z: z, x = divmod(z - 1, 26); n = chr(65 + x) + n
+            n = f'{n}{r + 1}'; i = q.add(c, 'item', n, q.cut([cols[k][0], lines[r][1], cols[k][2], lines[r][3]], grid['area']), s, full=whole(c, 400), hasValue=True, readonly=True, select=True, press=True, state='selected', aid=n, focus=True); i['id'] = 690_000_000 + r * 1000 + k; came[i['id']] = ((None, t, r, k), 'item', n); return i
+    return None
+
+
 def read(m):
-    came.clear()
+    came.clear(); grid.clear()
     a = app(m['pid']); x, y, w, h = m['rect']; q = Window(m['pid'], m['rect'])
     if not a: return dict(ctls=[], found=False)
     if m.get('deep'): q.looks = []
+    listen(); told.update(moved); moved.discard(a.app.bus_name if a.app else ''); moved.discard('')
     q.office = 'office' in (a.get_name() or '').lower()
     tops = [t for t in (a.get_child_at_index(i) for i in range(min(60, a.get_child_count()))) if t]; frame = None; pops = []
     for t in tops:
@@ -291,6 +326,6 @@ for line in sys.stdin:
     except ValueError: continue
     t = time.time(); r = {}
     for _ in range(2):
-        try: r = dict(ok=again(m) if 'one' in m else read(m)); break
+        try: r = dict(ok=again(m) if 'one' in m else cursor(m) if 'cursor' in m else still(m) if 'still' in m else read(m)); break
         except Exception as e: r = dict(err=type(e).__name__); time.sleep(0.02)  # a control went away while it was read: once more
     r['n'] = m.get('n'); r['ms'] = round((time.time() - t) * 1000); sys.stdout.write(json.dumps(r) + '\n'); sys.stdout.flush()
