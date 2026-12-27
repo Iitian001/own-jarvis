@@ -35,7 +35,8 @@ export function lastTotal(f: SheetFacts): { r: number; c: number } {
 const STATS = { total: 'sum', average: 'average', largest: 'max', smallest: 'min' } as const;
 
 /** The orders of one sentence, one after the other, each knowing what the ones before it will have done. Undefined at an order that is not for here: the keys go on from there. */
-export function sheetParts(f: SheetFacts, acts: Work[]): Part[] {
+export function sheetParts(now: SheetFacts, acts: Work[]): Part[] {
+  const f = { ...now }; // goes along with what the orders before will have changed
   const out: Part[] = []; let t: TableFacts | undefined, last: Column | undefined; const the = (name?: string): TableFacts => (t ??= table(f, name));
   /** The column of numbers that is meant: the one that was named, the only one, or the one this sentence was just about. */
   const figures = (t: TableFacts, of?: string): Column => {
@@ -82,10 +83,10 @@ export function sheetParts(f: SheetFacts, acts: Work[]): Part[] {
       }
       case 'filter': case 'rule': {
         const t = the(o.of), text = typeof o.value === 'string', c = o.of && (text || o.test === 'is' || o.test === 'not') ? named(t, o.of) : figures(t, o.of), words: Record<Test, string> = { over: 'over', under: 'under', atleast: 'at least', atmost: 'at most', is: 'exactly', not: 'not' }, test = `${c.name || 'the numbers'} ${words[o.test]} ${value(o.value)}`; last = c.kind === 'number' ? c : last;
-        if (o.what === 'filter') { if (!t.head) throw new Unsure('This table has no names over its columns, so Excel cannot filter it.'); return { ops: [{ op: 'filter', area: [t.head, t.left, t.to, t.right], by: c.c, test: o.test, value: o.value }], will: `show only the rows with ${test}`, done: (r) => (r[0]!.rows ? `${String(r[0]!.rows)} of ${String(r[0]!.of)} rows are shown: ${test}` : `no row has ${test}, so all are hidden now. Say show all rows to bring them back`) }; }
+        if (o.what === 'filter') { if (!t.head) throw new Unsure('This table has no names over its columns, so Excel cannot filter it.'); f.filtered = true; return { ops: [{ op: 'filter', area: [t.head, t.left, t.to, t.right], by: c.c, test: o.test, value: o.value }], will: `show only the rows with ${test}`, done: (r) => (r[0]!.rows ? `${String(r[0]!.rows)} of ${String(r[0]!.of)} rows are shown: ${test}` : `no row has ${test}, so all are hidden now. Say show all rows to bring them back`) }; }
         const [fill, colour] = GROUNDS[o.colour] ?? (() => { throw new Unsure(`I cannot colour cells ${o.colour} so that they can still be read.`); })(); return { ops: [{ op: 'rule', area: [t.from, c.c, t.to, c.c], test: o.test, value: o.value, fill, colour }], will: `colour ${test} ${o.colour}`, done: (r) => `${String(r[0]!.hits)} ${r[0]!.hits === 1 ? 'cell is' : 'cells are'} ${o.colour}: ${test}` };
       }
-      case 'showall': return { ops: [{ op: 'showall' }], will: 'show all rows', done: () => 'all rows are shown' };
+      case 'showall': f.filtered = false; return { ops: [{ op: 'showall' }], will: 'show all rows', done: () => 'all rows are shown' };
       case 'freeze': { const t = o.on ? the() : undefined; if (t && !t.head) throw new Unsure('This table has no names over its columns.'); return { ops: [{ op: 'freeze', row: t?.head ?? 0 }], will: o.on ? 'keep the header in place' : 'let the header go', done: () => (o.on ? 'the header stays in place' : 'nothing is held in place any more') }; }
       case 'page': return { ops: [{ op: 'page', ...(o.name ? { name: o.name } : {}) }], will: `add a new sheet${o.name ? ` called ${o.name}` : ''}`, done: (r) => `the new sheet is called ${String(r[0]!.name)}` };
       case 'tell': {

@@ -41,7 +41,7 @@ const sweep = (): void => { try { for (const f of fs.readdirSync(TRAY)) if (CHAR
 /** The file as the script takes it: a drive, folders with \ between them, a name. A place in another form (a share of a network) is none for the direct way, so the keys do it; the script checks once more, and its no is the last word. */
 export function place(dir: string, name: string, end: string): string | undefined { const f = path.win32.join(dir, `${name}${name.toLowerCase().endsWith(end) ? '' : end}`); return f.length <= 240 && /^[A-Za-z]:\\[^:*?"<>|/\n\t]+$/.test(f) && !/[. ](?:\\|$)/.test(f) ? f : undefined; }
 /** What was heard begins a letter or a sentence with a small letter now and then. Only a plain word gets its capital: no address, no "iPhone". */
-export const begin = (text: string, tail: string): string => (/(?:^|[.!?\n])\s*$/.test(tail) && /^\p{Ll}+(?=[\s,.!?]|$)/u.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text);
+export const begin = (text: string, tail: string): string => (/(?:^|[.!?\n])\s*$/.test(tail) && /^\p{Ll}+(?=\s|[,.!?](?:\s|$)|$)/u.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text);
 
 export class OfficeHand {
   private ctx: ModuleContext; private link: () => OfficeLink | undefined; private deaf = 0; /** a question it has not answered yet */ private late = false; /** newest last */ private done: Done[] = []; private mine = new Set<string>();

@@ -151,7 +151,7 @@ export class Job {
     let skip = 0, told: string | undefined;
     for (const [index, act] of acts.entries()) {
       this.signal.throwIfAborted(); if (skip) { skip--; continue; }
-      if (this.d.office && !this.doubt && this.lane === 'desktop') { const r = await this.d.office.direct({ control: this.d.control, run: this.run, signal: this.signal, focus: (id) => this.step({ do: 'focus', windowId: id }, 'owner'), folder: (n) => this.d.folder?.(n), tool: (n, i) => this.d.tool(n, i) }, acts.slice(index)); if (r.n) { skip = r.n - 1; this.filled = []; this.page = undefined; const more = r.say?.replace(/^Done\. /, ''); told = told && more && !told.includes(more) ? `${told} ${more}` : told ?? r.say; this.saidBack = told; continue; } }
+      if (this.d.office && !this.doubt && this.lane === 'desktop') { const r = await this.d.office.direct({ control: this.d.control, run: this.run, signal: this.signal, focus: (id) => this.step({ do: 'focus', windowId: id }, 'owner'), folder: (n) => this.d.folder?.(n), tool: (n, i) => this.d.tool(n, i) }, acts.slice(index)).catch((e: unknown) => { if (told && e instanceof Unsure) throw new Unsure(`${told.replace(/^Done\. /, '')} ${e.message}`); throw e; }); /* what is done already is said too */ if (r.n) { skip = r.n - 1; this.filled = []; this.page = undefined; const more = r.say?.replace(/^Done\. /, ''); told = told && more && !told.includes(more) ? `${told} ${more}` : told ?? r.say; this.saidBack = told; continue; } }
       const next = acts[index + 1];
       if (act.do === 'use' && (!next || (act.recipe === 'youtube.search' && next.do === 'play'))) {
         await this.use(act.recipe, act.args, 'owner');

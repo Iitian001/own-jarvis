@@ -67,3 +67,12 @@ test('a place to save: one form of path, whatever the folder came in; one that i
 test('a letter begins with a capital letter, a sentence too; nothing else is changed', () => {
   assert.equal(begin('dear Ravi', ''), 'Dear Ravi'); assert.equal(begin('see you', 'It costs 5. '), 'See you'); assert.equal(begin('see you', 'It costs'), 'see you'); for (const s of ['iPhone', 'www.x.in', 'sam@x.in', '5 eggs', 'Dear', 'नमस्ते']) assert.equal(begin(s, ''), s);
 });
+test('an order that cannot follow the one before it is named before anything is done', async () => {
+  const l = office(sheet(), (ops) => ({ did: ops.map((_o, i) => ({ text: '960', undo: i + 1, name: 'July', rows: 3, of: 5 })) }));
+  await excel(l, async (r) => {
+    for (const [s, why] of [['show only rows where price is over 50 and sort it by price', /hidden by a filter/], ['make the header blue and sort it by weight', /no column called "weight"/]] as const) { const a = await r.say(s); assert.equal(a.ok, false, `${s}: ${a.say}`); assert.match(a.say, why); assert.deepEqual(kinds(l), [], s); }
+    const a = await r.say('make the header blue, freeze the header and colour everything over 100 red'); assert.equal(a.ok, true, a.say); assert.deepEqual(kinds(l), [['dress', 'freeze', 'rule']]);
+    // On another sheet everything is looked at anew; what is done is said with what is not.
+    l.asked.length = 0; const b = await r.say('add a new sheet called July and sort it by weight'); assert.equal(b.ok, false); assert.match(b.say, /^The new sheet is called July\. I see no column called "weight"/); assert.deepEqual(kinds(l), [['page']]);
+  });
+});

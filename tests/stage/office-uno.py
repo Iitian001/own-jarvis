@@ -546,7 +546,8 @@ def pp_picture(x, o):
     def go():
         g = ctx.ServiceManager.createInstanceWithContext('com.sun.star.graphic.GraphicProvider', ctx).queryGraphic((pv('URL', uno.systemPathToFileUrl(f)),)); s = x.doc.createInstance('com.sun.star.drawing.GraphicObjectShape'); s.Graphic = g; p.add(s); z = g.SizePixel; k = min(w / z.Width, h / z.Height); s.setSize(Size(int(z.Width * k), int(z.Height * k))); s.setPosition(Point(left + (w - int(z.Width * k)) // 2, top))
         if o.get('about') is not None: s.Description = text(o['about'], 200)
-    return change(x, 'Picture', go, pp_state(x, p))
+    n = p.Count # LibreOffice does not write a picture into its list of steps, so it is taken away by hand
+    return change(x, 'Picture', go, lambda: seal([(h.ShapeType, pp_text(h)) for h in shapes(p)]), listed=False, back=lambda: p.remove(p.getByIndex(n)))
 def pp_notes(x, o):
     p = x.doc.DrawPages.getByIndex(pp_at(x) - 1); h = next((q for q in shapes(p.NotesPage) if q.ShapeType == 'com.sun.star.presentation.NotesShape'), None); t = text(o.get('text'), 4000)
     if h is None: raise Stop('cannot', 'This slide has no place for notes.')
