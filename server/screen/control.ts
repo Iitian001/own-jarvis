@@ -244,9 +244,11 @@ export class ScreenControl {
     });
   }
 
-  /** Private windows Jarvis opened itself. */ private masked = new Set<number>();
+  /** Private windows Jarvis opened itself or saw in front. */ private masked = new Set<number>();
   /** Is the browser window in front a private one? What the owner opens from there stays there: a page must never land in the ordinary window, with its history and its accounts, unasked. */
-  async hidden(signal: AbortSignal): Promise<boolean> { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (!f || !BROWSERS.test(f.app)) return false; if (this.masked.has(f.hwnd)) return true; const s = await this.glance(signal, 700); return s?.hwnd === f.hwnd && !!s.hidden; }
+  async hidden(signal: AbortSignal): Promise<boolean> { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); for (const h of this.masked) if (!w.windows.some((x) => x.hwnd === h)) this.masked.delete(h); /* Windows gives a number out again */ if (!f || !BROWSERS.test(f.app)) return false; if (this.masked.has(f.hwnd)) return true; const s = await this.glance(signal, 700); if (s?.hwnd !== f.hwnd || !s.hidden) return false; this.masked.add(f.hwnd); return true; }
+  /** Known to be a private window: Jarvis opened it, or saw it in front. */
+  veiled(hwnd: number): boolean { return this.masked.has(hwnd); }
   /** A new private window of the browser: the one in front, or the one used last. False: no browser is open. */
   async mask(who: Who): Promise<boolean> {
     const { signal } = who, d = this.desktop, w = await d.windows(), b = w.windows.find((x) => x.hwnd === w.front && BROWSERS.test(x.app)) ?? w.windows.find((x) => BROWSERS.test(x.app) && !x.admin && !isOwnPage(x)); if (!b) return false;
@@ -439,7 +441,7 @@ export class ScreenControl {
     if (this.stale.has(run)) { if (['press', 'type', 'keys', 'drag'].includes(s.do)) throw new Replan('Other work used the screen in between, so I look again first.'); this.stale.delete(run); }
     if (lane === 'desktop' && ['press', 'type', 'keys', 'scroll', 'window', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); }
     const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run, ...(who.easel ? { easel: who.easel } : {}) };
-    const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await this.known(s, lane, signal, fresh)); policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
+    const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await this.known(s, lane, signal, fresh)); policy.marked = this.sel(f); policy.veiled = who.by === 'owner' && this.masked.has(Number(f.ticket.windowId)); this.whose(policy, await this.sheet(s, f, run, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
     let f = await fact().catch((e: unknown) => { this.cover = undefined; throw e; });
     // An editor Jarvis fetched still shows what was there before. Its first letter goes into a document that is Jarvis's own or new and empty, or nowhere. Asked again with the newest fact, at the last moment.
     if (this.owes(s, f, run, policy.paper)) { const ref = await this.blank(who).catch((e: unknown) => { this.cover = undefined; throw e; }); this.came = Date.now(); if (s.do === 'type' && s.into) { if (ref) s.into = { ref }; } else await this.cursor(who); f = await fact(); if (this.owes(s, f, run, policy.paper)) throw new Refused('now', NO_PAPER(f.app)); }
@@ -452,8 +454,8 @@ export class ScreenControl {
       if (lane === 'desktop' && f.ticket.box && ['press', 'type', 'keys', 'drag'].includes(s.do)) this.x.bus.emit({ type: 'screen.target', rect: f.ticket.box as [number, number, number, number], what: describe(s, f) });
       await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
-        if (lane === 'desktop' && s.do === 'open' && /^https?:/i.test(s.url) && (await this.hidden(signal))) { // inside the private window: this tab, or a new one there. Never the ordinary window
-          let done = !!(s.here && s.built) && (await this.desktop.over(s.url, signal)); if (!done) { await this.desktop.tabs(signal); done = await this.desktop.over(s.url, signal, true); }
+        if (lane === 'desktop' && s.do === 'open' && /^https?:/i.test(s.url) && ((await this.hidden(signal)) || s.veiled)) { // inside the private window: this tab, or a new one there. Never the ordinary window
+          const veil = await this.hidden(signal); let done = veil && !!(s.here && s.built) && (await this.desktop.over(s.url, signal)); if (!done && veil) { await this.desktop.tabs(signal); done = await this.desktop.over(s.url, signal, true); }
           if (!done) throw new Refused('now', 'I could not open that page in the private window, and I did not open it in your ordinary one.'); this.opening = this.late = undefined; this.came = Date.now(); this.kept = false; handed = true; return;
         }
         if (lane === 'desktop' && s.do === 'open' && s.here && s.built) { const did = this.searched.get(run) ?? new Set<string>(), h = host(s.url), again = did.has(h); if (new URL(s.url).search) this.searched.set(run, did.add(h)); // two searches in one sentence: both results stay

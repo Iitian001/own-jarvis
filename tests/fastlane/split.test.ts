@@ -78,13 +78,51 @@ test('one window fills the screen: it goes to the other half, that is said, and 
   await sure(r, 'only the left one'); assert.deepEqual(r.b.w.rect, [0, 0, 1600, 900]); await sure(r, 'show both again'); assert.equal(r.at(...L), r.b.w); assert.equal(r.url(...R), 'https://en.wikipedia.org/'); assert.doesNotMatch(await sure(r, 'open GitHub on the right'), LINE);
 }));
 test('the same for a corner and for a program', () => run(async (r) => { r.b.w.rect = [0, 0, 1600, 900]; assert.match(await sure(r, 'open calculator on the top right'), LINE); assert.deepEqual(r.b.w.rect, [0, 0, 800, 900]); assert.match(r.at(1200, 200)!.title, /Calculator/); }));
-test('it stays where it is: two windows fill the screen, it fills only a part, it is off limits or runs with higher rights, it is the one that was named, or nothing was opened', async () => {
+test('it stays where it is: it fills only a part, it is off limits or runs with higher rights, it is the one that was named, or nothing was opened', async () => {
   const big = [0, 0, 1600, 900] as [number, number, number, number];
-  await run(async (r) => { r.b.w.rect = [...big]; const n = r.d.win('winword.exe', 'Letter - Word', [], { rect: [...big] }); assert.doesNotMatch(await sure(r, 'open calculator on the right'), LINE); assert.deepEqual([r.b.w.rect, n.rect], [big, big]); });
   await run(async (r) => { const w = [...r.b.w.rect!]; assert.doesNotMatch(await sure(r, 'open calculator on the right'), LINE); assert.deepEqual(r.b.w.rect, w); });
   for (const [app, more] of [['keepass.exe', {}], ['mmc.exe', { admin: true }]] as const) await run(async (r) => { const n = r.d.win(app, 'Some program', [], { rect: [...big], ...more }); assert.doesNotMatch(await sure(r, 'open calculator on the right'), LINE, app); assert.deepEqual(n.rect, big, app); });
   await run(async (r) => { r.b.add('https://github.com/', 'GitHub'); r.b.w.rect = [...big]; assert.doesNotMatch(await sure(r, 'open github on the right'), LINE); assert.equal(r.at(...R), r.b.w); });
   await run(async (r) => { r.b.w.rect = [...big]; const x = await r.say('open my homework folder on the right'); assert.ok(!x.handled || !x.ok); assert.deepEqual(r.b.w.rect, big); });
+});
+test('several windows fill the screen: the one in front makes room, the ones behind stay', async () => {
+  const big = [0, 0, 1600, 900] as [number, number, number, number], pile = (r: SplitRig) => { r.b.w.rect = [...big]; const n = r.d.win('winword.exe', 'Letter - Word', [], { rect: [...big] }), m = r.d.win('acrobat.exe', 'Bill.pdf', [], { rect: [...big] }); return { n, m }; };
+  await run(async (r) => { const { n, m } = pile(r); assert.match(await sure(r, 'open calculator on the right'), LINE); assert.deepEqual([m.rect, n.rect, r.b.w.rect], [[0, 0, 800, 900], big, big]); assert.equal(r.at(...L), m); assert.match(r.at(...R)!.title, /Calculator/); });
+  await run(async (r) => { const { n, m } = pile(r); r.d.wins = [r.b.w, m, n, ...r.d.wins.filter((x) => ![r.b.w, m, n].includes(x))]; assert.match(await sure(r, 'open Wikipedia on the left'), /on the right now/); assert.equal(r.at(...R), r.b.w); assert.equal(r.url(...L), 'https://en.wikipedia.org/'); assert.deepEqual([m.rect, n.rect], [big, big]); });
+  // The one in front may not be moved, or is the one that was named: then no other one is moved in its place. A small window on top changes nothing.
+  for (const [app, more] of [['keepass.exe', {}], ['mmc.exe', { admin: true }]] as const) await run(async (r) => { const { n, m } = pile(r), x = r.d.win(app, 'Some program', [], { rect: [...big], ...more }); assert.doesNotMatch(await sure(r, 'open calculator on the right'), LINE, app); assert.deepEqual([x.rect, m.rect, n.rect, r.b.w.rect], [big, big, big, big], app); });
+  await run(async (r) => { const { n, m } = pile(r); r.b.add('https://github.com/', 'GitHub'); r.d.wins = [r.b.w, ...r.d.wins.filter((x) => x !== r.b.w)]; assert.doesNotMatch(await sure(r, 'open github on the right'), LINE); assert.equal(r.at(...R), r.b.w); assert.deepEqual([m.rect, n.rect], [big, big]); });
+  await run(async (r) => { const { n, m } = pile(r); r.d.win('mspaint.exe', 'Untitled - Paint', [], { rect: [500, 200, 400, 300] }); await sure(r, 'open calculator on the right'); assert.deepEqual([m.rect, n.rect], [[0, 0, 800, 900], big]); });
+});
+
+/** The ordinary windows: how many there are, and everything that is open in them. */
+const plain = (r: SplitRig): string => JSON.stringify(r.browsers.filter((b) => !b.masked).map((b) => b.tabs.map((t) => t.url))), secret = (r: SplitRig, at: readonly [number, number]): boolean => !!r.browser(r.at(...at)!)?.masked;
+/** The owner's own private window with one page in it, in front. Jarvis did not open it. */
+const veiled = (r: SplitRig, url = 'https://news.example/', name = 'News'): SplitRig['browsers'][number] => { r.d.web!.key!('ctrl+shift+n'); const b = r.browsers.at(-1)!; b.tabs = []; b.add(url, name); return b; };
+test('from a private window every new side is private, and no tab of the ordinary one is fetched', async () => {
+  await run(async (r) => { r.b.add('https://github.com/', 'GitHub'); const v = veiled(r), was = plain(r), rect = [...r.b.w.rect!]; v.w.rect = [0, 0, 1600, 900];
+    assert.match(await sure(r, 'open github on the right'), LINE); assert.equal(r.url(...R), 'https://github.com/'); assert.ok(secret(r, R)); assert.equal(r.at(...L), v.w); assert.equal(plain(r), was); assert.deepEqual(r.b.w.rect, rect); assert.equal(v.tabs.length, 1); assert.equal(r.browser(r.at(...R)).tabs.length, 1, 'no empty tab'); });
+  await run(async (r) => { await sure(r, 'open incognito'); const was = plain(r); await sure(r, 'play lofi on the left and open Wikipedia on the right'); assert.match(r.url(...L)!, /youtube\.com\/watch/); assert.equal(r.url(...R), 'https://en.wikipedia.org/'); assert.ok(secret(r, L) && secret(r, R)); assert.notEqual(r.at(...L), r.at(...R)); assert.equal(plain(r), was);
+    await sure(r, 'on the right search for black holes'); await sure(r, 'on the right open github'); assert.equal(r.url(...R), 'https://github.com/'); assert.ok(secret(r, R)); await sure(r, 'add bbc.com bottom right'); assert.match(r.url(1200, 700)!, /bbc\.com/); assert.ok(secret(r, [1200, 700])); assert.equal(plain(r), was); });
+  await run(async (r) => { veiled(r); const was = plain(r); await sure(r, 'open youtube, wikipedia, github and calculator in four corners'); assert.ok(([[300, 200], [1200, 200], [300, 700]] as const).every((p) => secret(r, p))); assert.match(r.at(1200, 700)!.title, /Calculator/); assert.equal(plain(r), was); });
+});
+test('the private window that shows the named site takes the side itself', () => run(async (r) => { const v = veiled(r, 'https://github.com/', 'GitHub'), was = plain(r); await sure(r, 'open github on the left and Wikipedia on the right'); assert.equal(r.at(...L), v.w); assert.ok(secret(r, R)); assert.equal(plain(r), was); }));
+test('an ordinary side from before is not used for a new page from a private window, but what is said about that side stays there', () => run(async (r) => {
+  await sure(r, 'open Wikipedia on the left and GitHub on the right'); const old = r.at(...R)!; veiled(r); const was = plain(r); await sure(r, 'open bbc.com on the right'); assert.match(r.url(...R)!, /bbc\.com/); assert.ok(secret(r, R)); assert.equal(plain(r), was); assert.equal(old.url, 'https://github.com/');
+  await sure(r, 'on the left search for black holes'); assert.match(r.url(...L)!, /wikipedia\.org\/w\/index\.php\?search=black%20holes/); assert.ok(!secret(r, L));
+}));
+test('no private window can be opened, or it is not in front at the last moment: said, and nothing is opened in the ordinary one', async () => {
+  await run(async (r) => { veiled(r); const was = plain(r), key = r.d.web!.key!; r.c.openWaitMs = 300; r.d.web!.key = (k) => (k === 'ctrl+shift+n' ? true : key(k)); const x = await r.say('open Wikipedia on the right'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say!, /private window did not open.*nothing .*ordinary/i); assert.equal(plain(r), was); assert.equal(r.browsers.length, 2); });
+  await run(async (r) => { const v = veiled(r), was = plain(r), who = { run: r.ctx.runs.create({ origin: 'owner', conversationId: 'c', ownerText: 'open bbc.com' }), ownerText: 'open bbc.com', by: 'owner' as By, signal: new AbortController().signal }; r.d.wins = [r.b.w, v.w, ...r.d.wins.filter((x) => x !== r.b.w && x !== v.w)]; await assert.rejects(r.c.act({ do: 'open', url: 'https://www.bbc.com/', built: true, veiled: true }, 'desktop', who), /did not open it in your ordinary one/); assert.equal(plain(r), was); });
+});
+test('"in incognito" in the sentence itself: all its pages are private, and the ordinary window stays as it is', async () => {
+  for (const s of ['open youtube on the left and wikipedia on the right in incognito', 'open youtube in incognito on the left and wikipedia on the right', 'incognito me youtube left me aur wikipedia right me kholo', 'open youtube and wikipedia side by side in a private window']) await run(async (r) => { const was = plain(r); await sure(r, s); assert.match(r.url(...L)!, /youtube/, s); assert.match(r.url(...R)!, /wikipedia/, s); assert.ok(secret(r, L) && secret(r, R), s); assert.equal(plain(r), was, s); });
+  await run(async (r) => { await sure(r, 'open wikipedia on the left and github on the right in incognito'); assert.ok(secret(r, L) && secret(r, R)); assert.equal(plain(r), '[["about:newtab"]]', 'the browser had to be started first, and nothing was opened there'); }, false);
+  await run(async (r) => { const was = plain(r); await sure(r, 'open github on the right in incognito'); assert.equal(r.url(...R), 'https://github.com/'); assert.ok(secret(r, R)); assert.equal(plain(r), was); });
+});
+test('review: a further private window from a private one passes only for the owner', () => {
+  const level = (by: By, veiled?: boolean): string => review({ do: 'keys', chord: 'ctrl+shift+n' }, { ...nothing('desktop', 'chrome.exe', 'New Tab - Google Chrome'), opaque: false }, { ownerText: 'open wikipedia on the right', by, ownPort: 1, ...(veiled ? { veiled } : {}) }).level;
+  assert.equal(level('owner', true), 'go'); assert.notEqual(level('owner'), 'go'); for (const by of ['model', 'macro'] as By[]) assert.notEqual(level(by, true), 'go');
 });
 test('quick, but not blind: the right address with an error on the page is not called open', () => run(async (r) => {
   await sure(r, 'open Wikipedia on the left and GitHub on the right'); const x = await r.say('on the right search for denied'); assert.match(r.url(...R)!, /github\.com\/search\?q=denied/); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.match(x.say!, /^Not finished: github\.com did not open: the site does not let me in/);
