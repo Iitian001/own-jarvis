@@ -50,7 +50,7 @@ export async function loaded(c: ScreenControl, url: string, signal: AbortSignal,
   for (; Date.now() - t0 < ms; await sleep(90, signal)) {
     const now = await title(); if (now && named(now, host)) return undefined;
     // Still the old title, or only an address: the page is on its way. Reading a half loaded page takes up to a second, in which nobody would see that it has come. So the title is watched first, for a moment.
-    if (now !== undefined && Date.now() - t0 < (now === null ? 700 : NO_PAGE.test(now) ? 1800 : 0)) { await sleep(20, signal); continue; }
+    if (now !== undefined && Date.now() - t0 < ms * (now === null ? 0.08 : NO_PAGE.test(now) ? 0.2 : 0)) { await sleep(20, signal); continue; }
     const seenIt = new AbortController(), limit = AbortSignal.any([signal, seenIt.signal, AbortSignal.timeout(Math.max(1, ms - (Date.now() - t0)))]); // a window that cannot be read holds one look up for seconds: on the laptop this sentence came after 16 s
     let by = false; const watch = now === undefined ? undefined : (async () => { while (!limit.aborted) { await sleep(60, limit); const t = await title(); if (t && named(t, host)) { by = true; seenIt.abort(); } } })().catch(() => undefined); // the title may prove it while the page is still being read
     const l = await c.look(lane, { signal: limit, bare: true }).catch((e: unknown) => { blind = e instanceof Replan && /^I cannot read this window/.test(e.message); if (e instanceof Replan || (e instanceof Refused && !signal.aborted) || (limit.aborted && !signal.aborted)) return undefined; throw e; }); seenIt.abort(); await watch; if (by) return undefined; if (l) blind = false;
