@@ -4,7 +4,7 @@
  */
 import { changed, changes, colour, cut, entry, find,  grab, grey, ground, groups, lines, opened, word, type Hit, type Rect, type Word } from './eyes.ts';
 import type { Pic } from './jpeg.ts';
-import { right, type Line, type Scene } from './lines.ts';
+import { BYHAND, right, type Line, type Scene } from './lines.ts';
 import { BACK, spell, told, typed, type Move } from './moves.ts';
 
 /** What the hand may use. `seat.ts` makes one for one order and one window, and lets through only the keys of that order. All places count from the corner of the window. */
@@ -42,11 +42,11 @@ export class Hand {
   private strips(): Rect[] { const e = (v: number): number => Math.round(v / 2) * 2, y = e(this.h * 0.96); return [[0, y, e(this.w * 0.75), e(this.h - y - 1)], [0, e(this.h * 0.07), e(this.w * 0.5), e(this.h * 0.04)]]; }
 
   /** Blender is there, no start picture, no open menu and no half-done tool holds the keys, and the pointer is over the 3D view. */
-  async ready(playing = false): Promise<void> {
+  async ready(playing = false, /** the first step is a line: the pointer goes to its place at once */ line = false): Promise<void> {
     if (!/ - Blender( \d|$)/.test(await this.s.title()) && !/^Blender/.test(await this.s.title())) throw new Unseen('Blender is not ready yet.');
-    await this.aim(this.view); if (!playing) await this.s.tap(['esc']);
+    await this.aim(line ? this.strip : this.view, line ? 5 : 60); if (!playing) await this.s.tap(['esc']);
   }
-  private async aim(p: [number, number]): Promise<void> { if (this.under?.[0] === p[0] && this.under[1] === p[1]) return; await this.s.point(...p); this.under = p; await this.s.nap(60); }
+  private async aim(p: [number, number], ms = 60): Promise<void> { if (this.under?.[0] === p[0] && this.under[1] === p[1]) return; await this.s.point(...p); this.under = p; await this.s.nap(ms); }
 
   /** Opens the search under the pointer and types the name. Gives back only when the marked entry is exactly the one that was meant; Enter is not pressed yet. */
   async seek(path: string[], at: [number, number] = this.view): Promise<Pic> {
@@ -109,7 +109,7 @@ export class Hand {
         for (const on = limit(1500); on(); await this.s.nap(25)) if (changed(all, await this.s.shot(undefined, true), [0, Math.round(this.h * 0.05), this.w / 2, Math.round(this.h * 0.45)], 45).n >= 8) return; throw new Unseen(`I tried to ${m.say}, but nothing in Blender’s picture changed.`, true);
       }
       case 'keys': { const a = await this.s.shot(undefined, true); for (let i = 0; i < m.keys.length; i += 40) await this.s.tap(m.keys.slice(i, i + 40)); if (m.see === 'nothing') return; let now = await this.s.shot(undefined, true); for (const end = Date.now() + 2000; changed(a, now, undefined, 45).n < 8; now = await this.s.shot(undefined, true)) { if (Date.now() > end) throw new Unseen(m.none ?? 'I pressed the keys, but nothing in Blender’s picture changed.', true); await this.s.nap(60); } return; }
-      case 'line': return this.line(m.line);
+      case 'line': return m.line.t === 'picture' ? this.picture(m.line) : this.line(m.line, m.hand);
       case 'play': return this.play(m.on);
       case 'field': return this.field(m.name, m.value);
       case 'paint': return this.paint(m.name, m.hex);
@@ -123,18 +123,25 @@ export class Hand {
   private console?: { was?: string; /** seen to be open; nothing is pasted before that */ open: boolean }; /** what Blender said last */ scene?: Scene;
   /** Turns the strip into the console, and makes sure of it before anything is pasted. The first time Blender itself has to say so: its search, with the pointer over the strip, must show "Console ▸ Clear Line", which exists nowhere else; pressing it also empties the line. From then on the words in the head of the console are known, and one look at them is enough. */
   private async openConsole(): Promise<void> {
-    const h2 = (v: number): number => Math.round(v / 2) * 2, head: Rect = [0, h2(this.h * 0.895), h2(this.w * 0.17), h2(this.h * 0.035)]; await this.aim(this.strip); const a = await this.s.shot(head); this.console = { open: false }; await this.s.tap(['shift+f4']);
+    const h2 = (v: number): number => Math.round(v / 2) * 2, head: Rect = [0, h2(this.h * 0.895), h2(this.w * 0.17), h2(this.h * 0.035)]; await this.aim(this.strip, 5); const a = await this.s.shot(head); this.console = { open: false }; await this.s.tap(['shift+f4']);
     const known = this.memory.get('console'); let now = a; for (const on = limit(900); on(); await this.s.nap(15)) { const n = await this.s.shot(head); if (known && changed(known.p, n, undefined, 90).n <= 3 && changed(a, n, undefined, 40).n > 30) { this.console.open = true; return; } if (!known && same(now, n) && changed(a, n, undefined, 40).n > 30) break; now = n; }
-    this.memory.delete('console'); await this.menu(['Console', 'Clear Line'], { at: this.strip }); this.console.open = true; await this.aim(this.strip);
+    this.memory.delete('console'); await this.menu(['Console', 'Clear Line'], { at: this.strip }); this.console.open = true; await this.aim(this.strip, 5);
     let p = await this.s.shot(head); for (const on = limit(1200); on(); ) { await this.s.nap(40); const n = await this.s.shot(head); if (same(p, n)) break; p = n; } if (changed(a, p, undefined, 40).n > 30 && lines(grey(p), { strong: 60 }).length) this.memory.set('console', { at: this.strip, r: head, p });
   }
-  private async line(l: Line): Promise<void> {
-    if (!this.console?.open) await this.openConsole(); if (!this.console?.open) throw new Unseen('Blender’s console did not open.'); await this.aim(this.strip);
-    const ask = await this.s.paste(l); let s: Scene | undefined; for (const on = limit(l.t === 'picture' ? 300_000 : 15_000, 20); !s && on(); ) { await this.s.nap(l.t === 'picture' ? 80 : 12); s = await ask(); }
-    if (!s) throw new Unseen('Blender’s console did not answer, so I do not know whether it worked.', true); this.scene = s; this.console!.was ??= s.was; const ok = right(l, s); if (ok !== true) throw new Unseen(ok, true); this.shown = s.view !== 'SOLID';
+  /** The console only watches. Then F12, over the 3D view, starts the picture. Nothing is said before Blender itself has seen the picture begin and end. */
+  private async picture(l: Line): Promise<void> {
+    await this.line({ t: 'look' }); const ask = await this.s.paste(l); let s: Scene | undefined; for (const on = limit(15_000, 20); !s && on(); await this.s.nap(12)) s = await ask(); if (!s) throw new Unseen('Blender’s console did not answer, so I do not know whether it works.', true);
+    await this.shut(); await this.aim(this.view); await this.s.tap(['f12']); const win = await this.s.other(/^Blender Render$/, 4000); s = undefined;
+    for (const on = limit(win ? 600_000 : 6000); !s?.picture && on(); await this.s.nap(40)) s = await ask(); if (!s?.picture && !win) return this.render(); /* F12 is another key in this Blender: then by its name */ if (!s?.picture) throw new Unseen('Blender is still working on the picture.', true); this.scene = s;
+    if (win) { this.under = undefined; await this.aim([Math.round(this.w * 0.5), Math.round(this.h * 0.55)]); await this.s.tap(['home']); await this.s.nap(60); }
+  }
+  private async line(l: Line, hand?: Move[]): Promise<void> {
+    if (!this.console?.open) await this.openConsole(); if (!this.console?.open) throw new Unseen('Blender’s console did not open.'); await this.aim(this.strip, 5);
+    const ask = await this.s.paste(l); let s: Scene | undefined; for (const on = limit(15_000, 20); !s && on(); ) { await this.s.nap(12); s = await ask(); }
+    if (!s) throw new Unseen('Blender’s console did not answer, so I do not know whether it worked.', true); this.scene = s; this.console!.was ??= s.was; const ok = right(l, s); if (ok === BYHAND && hand) { await this.shut(); await this.aim(this.view); for (const h of hand) await this.do(h); return; } if (ok !== true) throw new Unseen(ok, true); this.shown = s.view !== 'SOLID';
   }
   /** The strip becomes again what it was. */
-  async shut(): Promise<void> { const c = this.console; if (!c) return; this.console = undefined; if (!c.open) { await this.aim(this.strip); await this.s.tap([BACK['DOPESHEET_EDITOR']!]); await this.aim(this.view); return; } /* never seen as the console: nothing is pasted, the strip gets its usual timeline */ if (!c.was) { const ask = await this.s.paste({ t: 'look' }); for (const on = limit(1500, 20); !c.was && on(); await this.s.nap(12)) c.was = (await ask())?.was; } const k = BACK[c.was ?? '']; if (!k) return; await this.aim(this.strip); await this.s.tap([k]); await this.s.nap(30); await this.aim(this.view); }
+  async shut(): Promise<void> { const c = this.console; if (!c) return; this.console = undefined; if (!c.open) { await this.aim(this.strip, 5); await this.s.tap([BACK['DOPESHEET_EDITOR']!]); await this.aim(this.view); return; } /* never seen as the console: nothing is pasted, the strip gets its usual timeline */ if (!c.was) { const ask = await this.s.paste({ t: 'look' }); for (const on = limit(1500, 20); !c.was && on(); await this.s.nap(12)) c.was = (await ask())?.was; } const k = BACK[c.was ?? '']; if (!k) return; await this.aim(this.strip, 5); await this.s.tap([k]); await this.s.nap(5); }
 
   /** Does something move by itself? */
   async moving(): Promise<boolean> { const a = await this.s.shot(undefined, true); for (let i = 0; i < 4; i++) { await this.s.nap(120); if (changed(a, await this.s.shot(undefined, true), undefined, 60).n > 12) return true; } return false; }
@@ -251,8 +258,8 @@ export class Hand {
   private async save(name: string, over = false): Promise<void> {
     await this.menu(['File', 'Save As...']); if (!(await this.s.other(/^Blender File View$/, 6000))) throw new Unseen('Blender’s window for saving did not come.'); this.under = undefined;
     try {
-      await this.calm(undefined, 3000); const f = nameField(await this.s.shot()); if (!f) throw new Unseen('I do not find the field for the name.'); await this.aim(f); await this.s.nap(120); const a = await this.s.shot([f[0] - 60, f[1] - 10, 200, 20]); await this.s.click(...f); await this.s.nap(200);
-      if (changed(a, await this.s.shot([f[0] - 60, f[1] - 10, 200, 20]), undefined, 30).n < 15) throw new Unseen('The field for the name did not open.'); await this.s.tap(['ctrl+a', ...spell(name), 'enter']); await this.s.nap(350);
+      let f: [number, number] | undefined; for (const on = limit(10_000); !f && on(); await this.s.nap(40)) { const q = nameField(await this.s.shot()); if (q) { await this.calm(undefined, 1500, 40); f = nameField(await this.s.shot()) ?? q; } } /* the window comes up empty and grey first */ if (!f) throw new Unseen('I do not find the field for the name.'); await this.aim(f); await this.s.nap(120); const a = await this.s.shot([f[0] - 60, f[1] - 10, 200, 20]); let open = false; for (let n = 0; n < 2 && !open; n++) { await this.s.click(...f); for (const on = limit(600); !open && on(); await this.s.nap(30)) open = changed(a, await this.s.shot([f[0] - 60, f[1] - 10, 200, 20]), undefined, 30).n >= 15; }
+      if (!open) throw new Unseen('The field for the name did not open.'); await this.s.tap(['ctrl+a', ...spell(name), 'enter']); await this.s.nap(350);
       const q = await this.s.shot([f[0], f[1] - 6, Math.round(this.w * 0.3), 12]), [R, G, B] = colour(q, q.w - 4, 6); if (!over && R > 90 && R > G * 1.8 && R > B * 1.8) { await this.s.tap(['esc']); throw new Taken(name); }
     } catch (e) { if (!(e instanceof Taken)) await this.s.tap(['esc']).catch(() => {}); await this.s.home().catch(() => {}); throw e; }
     await this.s.tap(['enter']); await this.s.home(); this.under = undefined; const want = name.replace(/\.blend$/i, '').toLowerCase(); for (const end = Date.now() + 8000; ; ) { const t = (await this.s.title()).toLowerCase(); if (!t.startsWith('*') && t.includes(want)) return; if (Date.now() > end) throw new Unseen('I pressed Save, but the title of Blender’s window does not show the new name.', true); await this.s.nap(120); }

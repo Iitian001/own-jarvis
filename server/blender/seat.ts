@@ -55,20 +55,20 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
     tool: 'blender', args: { order: o.title, moves: o.moves }, risk: risky || o.ask || code ? 2 : plain ? 1 : 2, kind: o.ask?.kind ?? (raw ? 'shell' : risky || code ? 'unclear' : plain ? 'local' : 'unclear'), reversible: !risky && !raw, ...(!risky && !o.ask && !raw ? { free: true as const } : {}),
     preview: [`Blender: ${o.title}`, ...(o.ask ? [o.ask.why] : []), 'These keys, and no others:', ...keys, 'Only in this window of Blender, and only this once. Esc twice stops it.'].join('\n'), steps: o.moves.map((m) => ({ text: told(m) })), binding: JSON.stringify([main.hwnd, main.path ?? '', o.title, lists.map((l) => [l.keys, !!l.click])]),
   });
-  let used = false, at = 0;
+  let used = false, at = 0; const asks = rig.gate.decide(action(), run.labels, undefined, run.origin).do !== 'run';
   try { return await rig.gate.execute(action(), ctx, async () => {
     if (used) throw new Refused('block', 'This yes was used already.'); used = true; await fetch();
     const kept = code ? await rig.clip.read() : ''; if (kept === undefined) throw new Refused('now', FULL);
     const seat = new Keys(main, rig, who, wins, judge, mine), hand = new Hand(seat, () => {}, rig.memory);
     try {
-      await hand.ready(o.moves[0]?.do === 'play' || o.moves[0]?.do === 'start');
+      await hand.ready(o.moves[0]?.do === 'play' || o.moves[0]?.do === 'start', o.moves[0]?.do === 'line');
       for (const [i, m] of o.moves.entries()) { const t = performance.now(); let ok = false; at = i; seat.allow(lists[i]!); try { await hand.do(m); if (o.moves[i + 1]?.do !== 'line') await hand.shut(); ok = true; } finally { rig.note(run, `Blender: ${told(m)}`, performance.now() - t, ok); } }
       return o.done;
     } catch (e) {
       await seat.back().catch(() => {}); if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
       if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: [['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] }); await hand.shut().catch(() => {}); throw new Refused('now', e.message); } throw e;
     } finally { if (code) await seat.putBack(kept).catch(() => {}); }
-  }, { title: `${o.title[0]!.toUpperCase()}${o.title.slice(1)} in Blender?`, ttlMs: rig.ttlMs, recheck: async () => { await rig.quiet(signal); await fetch(); const now = (await wins()).windows.find((x) => x.hwnd === main.hwnd); if (!now || !isBlender(now)) throw new Replan('That window of Blender is gone.'); return action(); } }); } catch (e) {
+  }, { title: `${o.title[0]!.toUpperCase()}${o.title.slice(1)} in Blender?`, ttlMs: rig.ttlMs, recheck: async () => { if (asks) await rig.quiet(signal); /* only after a question: the owner's hand was just on the mouse. Before every key their hands are looked at anyway */ await fetch(); const now = (await wins()).windows.find((x) => x.hwnd === main.hwnd); if (!now || !isBlender(now)) throw new Replan('That window of Blender is gone.'); return action(); } }); } catch (e) {
     // A file with that name is there. Writing over it is a question of its own, never part of another order.
     if (!(e instanceof Taken) || o.ask) throw e; const m = o.moves[at]!, rest = o.moves.slice(at + 1); if (m.do !== 'save') throw e;
     await drive({ title: `write over the file "${e.file}"`, moves: [{ ...m, over: true }], done: o.done, ask: { kind: 'delete', why: `There is already a file called "${e.file}". What is in it now will be lost.` } }, who, rig); return rest.length ? drive({ ...o, moves: rest }, who, rig) : o.done;
@@ -118,7 +118,7 @@ class Keys implements Seat {
   async putBack(kept: string): Promise<void> { if (!this.mark) return; const now = await this.rig.clip.read(); if (now !== undefined && (now === '' || now.includes(this.mark))) await this.rig.clip.write(kept); }
   async title(): Promise<string> { return (await this.wins()).windows.find((x) => x.hwnd === this.at.hwnd)?.title ?? (await this.wins()).windows.find((x) => x.hwnd === this.main.hwnd)?.title ?? ''; }
   async other(name: RegExp, ms: number): Promise<boolean> {
-    for (const end = Date.now() + ms; Date.now() < end; await this.nap(60)) { const w = await this.wins(), x = w.windows.find((x) => x.hwnd !== this.main.hwnd && isBlender(x) && x.pid === this.main.pid && name.test(x.title)); if (x) { if (w.front !== x.hwnd) await this.rig.desktop.raise(x.hwnd, this.who.signal); this.at = x; this.half = false; await this.front(); return true; } } return false;
+    for (const end = Date.now() + ms; Date.now() < end; await this.nap(60)) { const w = await this.wins(), x = w.windows.find((x) => x.hwnd !== this.main.hwnd && isBlender(x) && x.pid === this.main.pid && name.test(x.title)); if (x) { if (w.front !== x.hwnd) await this.rig.desktop.raise(x.hwnd, this.who.signal); this.at = x; this.half = false; await this.front(); for (let was = '', n = 0; n < 10 && was !== String(this.at.rect); n++) { was = String(this.at.rect); await this.nap(70); await this.front(); } /* a new window is still being put in its place */ return true; } } return false;
   }
   async home(): Promise<void> { this.at = this.main; const w = await this.wins(); if (w.front !== this.main.hwnd) for (const end = Date.now() + 1500; Date.now() < end; await this.nap(50)) if ((await this.wins()).front === this.main.hwnd) return; }
 }

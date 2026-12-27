@@ -37,7 +37,7 @@ export function script(m: Move): { keys: string[][]; click?: true } {
     case 'field': return { keys: [...panel(m.name), ['ctrl+a', ...spell(m.value), 'enter']] };
     case 'mark': return { keys: [...panel(m.name), ['i']] };
     case 'paint': return { keys: [...panel(m.name), ...panel('New'), ['enter'], ['enter'], ['enter'], ['ctrl+a', ...spell(m.hex), 'enter']] };
-    case 'line': return { keys: [['shift+f4'], ...search(['Console', 'Clear Line']), ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] };
+    case 'line': return { keys: [['shift+f4'], ...search(['Console', 'Clear Line']), ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k]), ...(m.line.t === 'picture' ? [['f12'], ['home'], ...search(['Render', 'Render Image'])] : []), ...(m.hand ?? []).flatMap((h) => script(h).keys)], ...((m.hand ?? []).some((h) => script(h).click) ? { click: true as const } : {}) };
     case 'start': return { keys: [] }; case 'resave': return { keys: [['ctrl+s']] };
     case 'render': return { keys: [...search(['Render', 'Render Image']), ['home']] };
     case 'save': return { keys: [...search(['File', 'Save As...']), ['ctrl+a', ...spell(m.name), 'enter']], click: true };

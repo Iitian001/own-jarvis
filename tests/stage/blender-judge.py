@@ -39,6 +39,16 @@ def thing(o, on):
     return d
 
 
+def fill(s):
+    """How much of the camera's picture the things fill (0 to 1 each way), and whether all of them are inside."""
+    from bpy_extras.object_utils import world_to_camera_view
+    from mathutils import Vector
+    c = s.camera; l = [world_to_camera_view(s, c, o.matrix_world @ Vector(v)) for o in s.objects if o.type == 'MESH' and max(o.dimensions) < 25 for v in o.bound_box] if c else []
+    if not l: return None
+    x, y = [p.x for p in l], [p.y for p in l]
+    return dict(w=round(max(x) - min(x), 2), h=round(max(y) - min(y), 2), all=min(x) >= 0 and max(x) <= 1 and min(y) >= 0 and max(y) <= 1)
+
+
 def look():
     try:
         s = bpy.context.scene; wm = bpy.context.window_manager; w = wm.windows[0]; on = w.view_layer.objects.active
@@ -49,7 +59,7 @@ def look():
         rr = bpy.data.images.get('Render Result')
         d = dict(file=bpy.data.filepath, dirty=bpy.data.is_dirty, mode=on.mode if on else 'OBJECT', frame=s.frame_current, start=s.frame_start, end=s.frame_end, playing=w.screen.is_animation_playing, work=w.workspace.name, engine=s.render.engine, bg=bg,
                  windows=len(wm.windows), modal=[o.bl_idname for x in wm.windows for o in getattr(x, 'modal_operators', [])], last=[o.bl_idname for o in wm.operators][-4:], rendered=bool(rr and rr.has_data),
-                 obj=[thing(o, on) for o in s.objects])
+                 obj=[thing(o, on) for o in s.objects], fill=fill(s))
         for a in w.screen.areas:
             if a.type == 'VIEW_3D':
                 v = a.spaces[0].region_3d; d['view'] = dict(p=v.view_perspective, sh=a.spaces[0].shading.type, turn=R(v.view_rotation)); break

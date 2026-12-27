@@ -14,7 +14,7 @@ test('code cannot be smuggled in through any value', () => {
     const calm = (s: string): string => s.replace(/-?\d+(\.\d+)?/g, '0'); assert.equal(calm(text), calm(render(l, ID)), `${l.t}.${key} took ${String(JSON.stringify(v))}`); }
   const many = ALL.find((l) => l.t === 'several') as Extract<Line, { t: 'several' }>, first = many.things[0]!; // also through a value inside a value
   for (const key of Object.keys(first)) for (const v of BAD) { let text: string; tried++; const x = { t: 'several', things: [{ ...first, [key]: v }, many.things[1]] } as unknown as Line; try { text = render(x, ID); } catch { continue; } assert.equal(text.replace(/-?\d+(\.\d+)?/g, '0'), render(many, ID).replace(/-?\d+(\.\d+)?/g, '0'), key); }
-  for (const things of [[], [{ t: 'picture' }], [{ t: 'several', things: [first] }], [{ ...first, code: 'x' }], Array(5).fill(first)]) assert.throws(() => render({ t: 'several', things } as unknown as Line, ID));
+  for (const things of [[], [{ t: 'picture', quick: false }], [{ t: 'several', things: [first] }], [{ ...first, code: 'x' }], Array(5).fill(first)]) assert.throws(() => render({ t: 'several', things } as unknown as Line, ID));
   assert.ok(tried > 1700, String(tried));
 });
 test('a value nobody asked for, an unknown line, and a wrong number are refused', () => {
@@ -29,5 +29,5 @@ test('no line touches files, the network, the system or the settings, and none d
 test('only the answer to this very line counts, and a name in it is only a name', () => {
   const z = '0.0000', thing = (name: string, c: string[]): string => [Buffer.from(name).toString('hex'), 'MESH', 1, 1, z, z, z, z, z, z, 1, 1, 1, ...c, 1, 0, 0, '-'].join(','), say = (id: string, t: string): string => ['JV1', id, '', '1', 'OBJECT', '1', '250', '-', 'SOLID', 'PERSP', '1,6,0,0', '1,6,0,0', '0,0,0', '0', t].join('|');
   const s = answer(say(ID, thing("x|JV1;,'); import os", ['0.7454', '0.0052', '0.0052', '0', '0.5'])), ID)!; assert.equal(s.things[0]!.name, "x|JV1;,'); import os"); assert.equal(right({ t: 'colour', colour: 'red' }, s), true); assert.notEqual(right({ t: 'colour', colour: 'blue' }, s), true);
-  assert.equal(answer(say('ffffffffffff', ''), ID), undefined); for (const t of [undefined, '', 'red', say(ID, 'zz'), say(ID, '') + '|x', render({ t: 'look' }, ID)]) assert.equal(answer(t, ID), undefined); assert.notEqual(right({ t: 'faces', side: 'top', how: 'extrude', by: 1 }, s), true, 'nothing became different'); assert.notEqual(right({ t: 'picture' }, s), true);
+  assert.equal(answer(say('ffffffffffff', ''), ID), undefined); for (const t of [undefined, '', 'red', say(ID, 'zz'), say(ID, '') + '|x', render({ t: 'look' }, ID)]) assert.equal(answer(t, ID), undefined); assert.notEqual(right({ t: 'faces', side: 'top', how: 'extrude', by: 1 }, s), true, 'nothing became different'); assert.notEqual(right({ t: 'picture', quick: false }, s), true);
 });

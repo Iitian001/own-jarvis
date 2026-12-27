@@ -51,7 +51,7 @@ test('only the owner’s own sentence can start it, never the model or a page', 
 });
 test('another program gets nothing: one that only calls itself Blender, or one that comes in front', async () => {
   await on(true, async ({ d, say }) => { assert.ok(!(await say('add a cube')).ok); assert.deepEqual(d.keys, []); }, new PretendBlender('(Unsaved) - Blender 5.0', 'C:\\Users\\x\\Downloads\\other.exe'));
-  await on(true, async ({ d, say }) => { d.before = (k, n) => { if (k === 'g' && n) { d.win('notepad.exe', 'Untitled - Notepad'); } }; const r = await say('move it up 2'); assert.ok(!r.ok); assert.match(r.say, /Another window/); assert.deepEqual(d.things[0]!.at, [0, 0, 0]); assert.ok(!d.keys.includes('enter')); });
+  await on(true, async ({ d, say }) => { d.paper = 'PICTURE'; d.before = (k, n) => { if (k === 'g' && n) { d.win('notepad.exe', 'Untitled - Notepad'); } }; const r = await say('move it up 2'); assert.ok(!r.ok); assert.match(r.say, /Another window/); assert.deepEqual(d.things[0]!.at, [0, 0, 0]); assert.ok(!d.keys.includes('enter')); });
 });
 test('the owner’s mouse, Esc twice and Stop end it in the middle, and the half-done move is not finished', async () => {
   await on(true, async ({ d, say }) => { d.paper = 'PICTURE'; d.before = (k) => { if (k === 'z') d.touch(); }; assert.ok(!(await say('move it up 2')).ok); assert.deepEqual(d.things[0]!.at, [0, 0, 0]); });
@@ -75,6 +75,13 @@ test('a line in Blender’s console: our own text, checked by Blender’s answer
     const n = d.keys.length; await order(dye); assert.deepEqual(d.keys.slice(n), ['shift+f4', 'shift+enter', 'ctrl+v', 'enter', 'shift+f12'], 'the second time the head of the console is known'); });
   await on(false, async ({ d, order, few }) => { few(true); d.mute = true; d.paper = 'mine'; await assert.rejects(order(dye), /did not answer/); assert.equal(d.paper, 'mine'); });
   await on(false, async ({ d, order, few }) => { few(true); d.before = (k) => { if (k === 'ctrl+v') d.touch(); }; d.paper = 'mine'; await assert.rejects(order(dye)); assert.equal(d.paper, 'mine', 'the owner came in the middle'); });
+});
+test('another window comes in front in the middle of a line: nothing is pasted there', async () => {
+  await on(false, async ({ d, order, few }) => { few(true); d.paper = 'mine'; d.before = (k) => { if (k === 'shift+f4') d.win('notepad.exe', 'Untitled - Notepad'); }; await assert.rejects(order(dye), /Another window|did not/); assert.ok(!d.keys.includes('ctrl+v')); assert.deepEqual(d.ran, []); assert.equal(d.paper, 'mine'); });
+});
+test('moving, sizing and turning as a line is proved by numbers; what a line cannot do goes on by hand', async () => {
+  await on(false, async ({ d, say, few }) => { few(true); let r = await say('move it up 2'); assert.ok(r.ok, r.say); r = await say('make it twice as big'); assert.ok(r.ok, r.say); assert.deepEqual([d.things[0]!.at, d.things[0]!.size, d.ran.length], [[0, 0, 2], 2, 2]); assert.ok(!d.keys.includes('g')); });
+  await on(false, async ({ d, say, few }) => { few(true); d.hangs = true; const r = await say('move it up 2'); assert.ok(r.ok, r.say); assert.deepEqual(d.things[0]!.at, [0, 0, 2]); assert.ok(d.keys.includes('g'), 'by hand'); });
 });
 test('a new thing with its colour is one line, and all of it is checked', async () => {
   await on(false, async ({ d, say, asked, few }) => { few(true); const r = await say('add a big red ball'); assert.ok(r.ok, r.say); assert.equal(d.ran.length, 1); assert.deepEqual(d.things.at(-1), { kind: 'Sphere', at: [0, 0, 0], size: 2, smooth: true, colour: ['0.7454', '0.0052', '0.0052'] }); assert.equal(asked.length, 0); });

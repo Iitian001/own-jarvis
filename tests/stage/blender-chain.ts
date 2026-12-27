@@ -28,20 +28,37 @@ export const looks = (say: string, p: string): Step => ({ say, settle: 4000, rig
 export const picture = (say = 'render it'): Step => ({ say, settle: 60_000, right: (n) => is(scene(n)?.rendered === true, 'there is no finished picture') });
 export const saves = (say: string, name: string): Step => ({ say, settle: 6000, right: (n) => { const f = scene(n)?.file ?? ''; return is(path.basename(f) === `${name}.blend` && !scene(n)!.dirty && fs.existsSync(f) && fs.readFileSync(f).subarray(0, 4).length === 4, `the file is "${f}"`); } });
 
+const mods = (o?: Obj): string[] => (o?.mods ?? []).map((m) => String((m as unknown as string[])[0])), verts = (o?: Obj): number => (o as unknown as { verts?: number })?.verts ?? 0;
+/** Judged by several facts at once: each is a sentence that must be true of the scene. */
+const facts = (say: string, f: (n: Seen, w: Seen) => [string, boolean][], more: Partial<Step> = {}): Step => ({ say, settle: 8000, ...more, right: (n, w) => { const no = f(n, w).filter(([, ok]) => !ok).map(([t]) => t); return is(!no.length, `not so: ${no.join('; ')} (${tell(act(n))})`); } });
+const count = (n: Seen, w: Seen, by: number): [string, boolean] => [`${by} more things (there were ${objs(w).length}, now ${objs(n).length})`, objs(n).length === objs(w).length + by];
+/** The things fill 65 to 92 percent of the picture one way, nothing is cut off, and the camera really went somewhere. */
+const framed = (say: string): Step => facts(say, (n, w) => { const f = (scene(n) as unknown as { fill?: { w: number; h: number; all: boolean } })?.fill, c = (x: Seen): string => JSON.stringify(objs(x).find((o) => o.t === 'CAMERA')?.at); return [['through the camera', scene(n)?.view.p === 'CAMERA'], ['the camera moved', c(n) !== c(w)], ['everything is inside', !!f?.all], [`it fills the picture (${f?.w} by ${f?.h})`, !!f && Math.max(f.w, f.h) >= 0.65 && Math.max(f.w, f.h) <= 0.92]]; });
 const setup = (s: Stage): void => { s.extra = () => ({ blend: s.scene() }); };
 const task = (what: string, ...steps: Step[]): Task => ({ what, setup, steps });
 export const BLEND: Record<string, Task> = {
   /** The first one: the plain orders. */
   blender: task('Blender by voice', open, moves('move it up 2', [0, 0, 2]), adds('add a ball', /^Sphere/), moves('move it to the right 3', [3, 0, 0]), smooth, paints('colour it red', 'E01010'), sizes('make it twice as big', 2), adds('add a cone', /^Cone/), moves('move it left 3', [-3, 0, 0]), paints('colour it yellow', 'F0C010'), looks('look through the camera', 'CAMERA'), picture(), saves('save it as first try', 'first try')),
-  /** For the film: a rocket at night over a planet, built, lit and rendered from spoken orders. All of it is in view of the camera at the end. */
-  blenderscene: task('A rocket at night', open, { say: 'delete the cube', settle: 5000, press: 'Allow once', right: (n) => is(!!scene(n) && !objs(n).some((o) => o.n === 'Cube'), 'the cube is still there') },
-    { say: 'build a rocket', settle: 12_000, right: (n, w) => is(objs(n).length === objs(w).length + 7 && has(act(n), 'F06010'), `there were ${objs(w).length} things, now ${objs(n).length}`) },
-    { say: 'show it with colours', settle: 8000, right: (n) => is(scene(n)?.view.sh === 'MATERIAL', `shown as ${scene(n)?.view.sh}`) },
-    adds('add a big blue ball', /^Sphere/, { hex: '1040E0', size: 2 }), moves('move it to the back 6', [0, 6, 0]), moves('move it to the left 5', [-5, 0, 0]),
-    adds('add a yellow donut', /^Torus/, { hex: 'F0C010' }), sizes('make it twice as big', 2), moves('move it down 1', [0, 0, -1]),
-    { say: 'make it metal', settle: 3000, right: (n) => is(act(n)?.mat?.metal === 1, tell(act(n))) },
-    { say: 'make the background dark blue', settle: 3000, right: (n) => is(lin('081050').every((v, i) => near(v, (scene(n) as unknown as { bg: number[] }).bg[i]!, 0.02)), `the background is ${JSON.stringify((scene(n) as unknown as { bg: number[] }).bg)}`) },
-    { say: 'make the light much brighter', settle: 3000, right: (n, w) => { const e = (x: Seen): number => Number((objs(x).find((o) => o.t === 'LIGHT') as unknown as { light: [string, number] } | undefined)?.light[1] ?? 0); return is(e(n) > e(w) * 1.5, `the light went from ${e(w)} to ${e(n)}`); } },
-    looks('point the camera at everything', 'CAMERA'), picture(), saves('save it as rocket', 'rocket')),
+  /** For the film: a rocket and a planet between the stars, seen through the camera, flown around, rendered. */
+  blenderscene: task('A rocket between the stars', open, { say: 'delete the cube', settle: 5000, press: 'Allow once', right: (n) => is(!!scene(n) && !objs(n).some((o) => o.n === 'Cube'), 'the cube is still there') },
+    { say: 'show it with colours', settle: 12_000, right: (n) => is(scene(n)?.view.sh === 'MATERIAL', `shown as ${scene(n)?.view.sh}`) },
+    facts('build a rocket', (n, w) => [count(n, w, 7), ['orange fire', has(act(n), 'F06010')]], { settle: 12_000 }), facts('build a planet with a ring', (n, w) => [count(n, w, 2), ['a golden ring', has(act(n), 'F0B030')], ['metal', act(n)?.mat?.metal === 1]]),
+    facts('make the background dark blue', (n) => [['a dark blue sky', lin('081050').every((v, i) => near(v, (scene(n) as unknown as { bg: number[] }).bg[i]!, 0.02))]]), facts('add stars', (n, w) => [count(n, w, 1), ['stars', objs(n).some((o) => /^Stars/.test(o.n))]]),
+    facts('make the light brighter', (n, w) => { const e = (x: Seen): number => Number((objs(x).find((o) => o.t === 'LIGHT') as unknown as { light: [string, number] } | undefined)?.light[1] ?? 0); return [['much more light', e(n) > e(w) * 1.7]]; }),
+    adds('add a red ball', /^Sphere/, { hex: 'E01010' }), moves('move it to the left 4', [-4, 0, 0]), facts('make it glowing', (n) => [['it glows', (act(n)?.mat?.glowing ?? 0) > 1]]), framed('point the camera at everything'),
+    facts('let the camera fly around it', (n) => [['the camera moves', !!objs(n).find((o) => o.t === 'CAMERA')?.keys]]), { say: 'play it', settle: 6000, right: (n) => is(scene(n)?.playing === true, 'it does not play') }, { say: 'stop the animation', settle: 4000, right: (n) => is(scene(n)?.playing === false, 'it still plays') },
+    saves('save it as rocket', 'rocket'), picture('render a quick picture')),
+  /** Harder and harder: each level has more in one sentence. */
+  blenderhard: task('Blender, harder and harder', open,
+    facts('add a red ball and move it up 3', (n, w) => [count(n, w, 1), ['a red ball', has(act(n), 'E01010')], ['3 up', near(act(n)?.at[2] ?? 0, 3)]]),
+    facts('make it twice as big and make it metal and move it left 4', (n, w) => { const b = objs(w).find((x) => x.n === act(n)?.n); return [['twice as big', near(act(n)?.size[0] ?? 0, (b?.size[0] ?? 0) * 2)], ['metal', act(n)?.mat?.metal === 1], ['4 to the left', near(act(n)?.at[0] ?? 0, -4)], ['still red', has(act(n), 'E01010')]]; }),
+    facts('select the cube and extrude the top by 2 and bevel it', (n, w) => { const c = objs(n).find((o) => o.n === 'Cube'), b = objs(w).find((o) => o.n === 'Cube'); return [['the cube is chosen', act(n)?.n === 'Cube'], ['it is higher', ((c as unknown as { dim: number[] })?.dim[2] ?? 0) > 3.5], ['it has soft edges', verts(c) > verts(b) + 20]]; }),
+    facts('colour it gold and make it smooth and copy it to the right', (n, w) => [count(n, w, 1), ['gold', has(act(n), 'F0B030')], ['smooth', act(n)?.smooth === true]]),
+    facts('ek neela gola banao aur isko upar 5 karo aur bada karo', (n, w) => [count(n, w, 1), ['blue', has(act(n), '1040E0')], ['5 up', near(act(n)?.at[2] ?? 0, 5)], ['bigger', (act(n)?.size[0] ?? 0) > 1.2]], { typed: true }),
+    facts('make a row of five and make it spin', (n) => [['five in a row', mods(act(n)).includes('ARRAY')], ['it turns', !!act(n)?.keys]]),
+    facts('build a snowman', (n, w) => [count(n, w, 9), ['the scarf is red', has(act(n), 'E01010')], ['seen through the camera', scene(n)?.view.p === 'CAMERA']], { settle: 12_000 }),
+    facts('undo', (n, w) => [['the camera is where it was', JSON.stringify(objs(n).find((o) => o.t === 'CAMERA')?.at) !== JSON.stringify(objs(w).find((o) => o.t === 'CAMERA')?.at)], count(n, w, 0)]),
+    facts('build a small house and make the background light blue and make the light much brighter', (n, w) => [count(n, w, 6), ['light blue sky', lin('50B0F0').every((v, i) => near(v, (scene(n) as unknown as { bg: number[] }).bg[i]!, 0.02))]], { settle: 15_000 }),
+    picture('make a picture'), saves('save it as hard one', 'hard one')),
   blenderhindi: task('Blender in Hinglish', ...[open, adds('ek gola banao', /^Sphere/), moves('isko upar 2 karo', [0, 0, 2]), paints('isko laal karo', 'E01010'), adds('ek cube banao', /^Cube/), moves('daaye 3 le jao', [3, 0, 0]), sizes('isko bada karo', 1.5), looks('camera se dekho', 'CAMERA')].map((x) => ({ ...x, typed: true as const }))),
 };
