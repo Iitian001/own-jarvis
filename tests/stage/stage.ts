@@ -52,7 +52,7 @@ async function desk(home: string, files: string): Promise<{ url: string; close()
   }); await new Promise<void>((ok) => { s.listen(0, '127.0.0.1', ok); }); const a = s.address() as { port: number }; return { url: `http://127.0.0.1:${a.port}/`, close: () => { s.closeAllConnections(); s.close(); } };
 }
 
-export type StageOptions = { /** folder with the voice files */ models: string; /** the built page */ page: string; /** where lines of the owner are kept */ voices: string; hearing?: string; /** the made voice of the owner */ voice?: string; /** the whole screen; Jarvis's window takes the last 440 of its width */ size?: readonly [number, number]; /** real desktop programs (atspi.ts) in place of the small editor */ programs?: boolean };
+export type StageOptions = { /** folder with the voice files */ models: string; /** the built page */ page: string; /** where lines of the owner are kept */ voices: string; hearing?: string; /** the made voice of the owner */ voice?: string; /** the whole screen; Jarvis's window takes what is right of the 1600 of the desktop */ size?: readonly [number, number]; /** real desktop programs (atspi.ts) in place of the small editor */ programs?: boolean };
 export class Stage {
   readonly work: string; readonly screen: Screen; readonly sound: Sound; readonly owner: Owner; readonly hands: StageHands; readonly browser: Chrome; readonly events: PageEvent[] = []; private truth: Truth; private note: Truth; private files: string; private ends: (() => unknown)[] = []; private progs: Program[]; private api!: Awaited<ReturnType<typeof pairedPage>>['api']; private jarvis: Chrome; private real?: Desk;
   private constructor(work: string, screen: Screen, sound: Sound, o: StageOptions, desk: { url: string }, files: string, real?: Desk) {
@@ -63,7 +63,7 @@ export class Stage {
     this.hands = new StageHands(screen, this.progs, sound, { real: path.dirname(files), win: HOME }); this.truth = new Truth(this.browser); this.note = new Truth(editor);
   }
   static async open(o: StageOptions): Promise<Stage> {
-    const work = tempDir(), screen = await Screen.open(work, o.size, 440, o.programs ? FULL : undefined); let s: Stage | undefined;
+    const work = tempDir(), screen = await Screen.open(work, o.size, o.size ? o.size[0] - 1600 : 440 /* a Chromium window is never narrower than about 480 */, o.programs ? FULL : undefined); let s: Stage | undefined;
     try {
       const sound = await Sound.open(screen, path.join(work, 'sound')), home = path.join(work, 'home'), files = path.join(home, 'Documents'); for (const f of ['Desktop', 'Documents', 'Downloads', 'Pictures']) fs.mkdirSync(path.join(home, f), { recursive: true }); const d = await desk(home, files); const real = o.programs ? await Desk.open(screen, work, { real: home, win: HOME }) : undefined; s = new Stage(work, screen, sound, o, d, files, real); s.ends.push(() => { d.close(); real?.close(); });
       const was = process.env.HOME; process.env.HOME = home; if (o.programs) s.ends.push(asWindows(work, home)); s.ends.push(() => { if (was === undefined) delete process.env.HOME; else process.env.HOME = was; }); // Jarvis finds the owner's folders there, and never those of this machine

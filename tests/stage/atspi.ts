@@ -58,7 +58,7 @@ export class Desk {
   private run(cmd: string, args: string[]): void { this.x.run('unshare', [...AS, cmd, ...args], this.env); }
   private start(k: Kind, file?: string): void { this.run(k.cmd[0]!, [...k.cmd.slice(1), ...(file ? [file] : k.cmd[0] === 'thunar' ? [this.home.real] : [])]); }
   /** A place as Windows writes it, as the one it really is; undefined: not in the owner's home. */
-  real(p: string): string | undefined { const h = this.home; if (p === h.win || p.toLowerCase().startsWith(h.win.toLowerCase() + '\\')) p = h.real + p.slice(h.win.length).replaceAll('\\', '/'); const r = path.resolve(p); return r === h.real || r.startsWith(h.real + path.sep) ? r : undefined; }
+  real(p: string): string | undefined { const h = this.home; if (p === h.win || /^[\\/]/.test(p.slice(h.win.length)) && p.toLowerCase().startsWith(h.win.toLowerCase())) p = h.real + p.slice(h.win.length).replaceAll('\\', '/'); const r = path.resolve(p); return r === h.real || r.startsWith(h.real + path.sep) ? r : undefined; }
   windows(s: string): string { return s.replaceAll(this.home.real, this.home.win).replace(/^C:\\Users\\Sam\/.*$/, (p) => p.replaceAll('/', '\\').replace(/\\$/, '')); }
   /** What is typed: a place is written as this machine knows it. */
   linux(s: string): string { return s.startsWith(this.home.win) ? this.home.real + s.slice(this.home.win.length).replaceAll('\\', '/') : s; }
