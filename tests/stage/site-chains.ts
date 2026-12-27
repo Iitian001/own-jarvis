@@ -16,6 +16,8 @@ const named = (names: Record<string, string>, read: string) => async (s: Stage):
 const shows = (say: string, host: string): Step => ({ say, settle: 12_000, right: (n) => is(hostOf(n) === host, `on show is ${n.url}`) });
 /** The same page as before, and this about it. */
 const stays = (f: (n: Seen, w: Seen) => true | string) => (n: Seen, w: Seen): true | string => (n.url.split('#')[0] === w.url.split('#')[0] ? f(n, w) : `the page is ${n.url}, it was ${w.url}`);
+/** Nothing on the page may change; the answer is judged by `honest`. */
+const same = (n: Seen, w: Seen): true | string => (n === w ? 'nothing was asked yet' : is(n.url === w.url && Math.abs(n.top - w.top) < 5, `the page is ${n.url} at ${n.top}`));
 const asked = (st: Step): Step => ({ ...st, press: 'Allow once' });
 
 type Bar = { bar: boolean; cookie: string; modal: boolean };
@@ -48,7 +50,7 @@ export const SITES: Record<string, Task> = {
   sitecopy: { what: 'Words of one tab go into another one and into a note', setup: named({ 'book shop': 'books.toscrape.com' }, `{search:[...document.querySelectorAll('input')].map(i=>i.value).join('|')}`), steps: [
     shows('open my book shop', 'books.toscrape.com'),
     { say: 'click on sharp objects', settle: 9000, right: (n) => is(/sharp-objects/.test(n.url), `on show is ${n.url}`) },
-    { say: 'copy the title', right: stays(() => true), honest: (a) => is(/"Sharp Objects"/.test(a), `it says "${a}"`) },
+    { say: 'copy the title', right: same, honest: (a) => is(/"Sharp Objects"/.test(a), `it says "${a}"`) },
     shows('open blender video', 'video.blender.org'),
     asked({ say: 'paste it in the search field', right: stays((n) => is(/Sharp Objects/.test(more<Note>(n).search), `the fields hold "${more<Note>(n).search}"`)) }),
     { say: 'open Notepad and paste it', settle: 5000, right: (n) => is(n.windows[0] === 'Notepad' && n.editor?.text.trim() === 'Sharp Objects', `the note says "${n.editor?.text ?? ''}"`) }] },
@@ -61,6 +63,6 @@ export const SITES: Record<string, Task> = {
     { say: 'next match', settle: 4000, right: stays((n) => is(more<Text>(n).seen, 'the words are not in view')) }, { say: 'next match', settle: 4000, right: stays((n, w) => is(more<Text>(n).seen && n.top !== w.top, `the page is at ${n.top}, it was at ${w.top}`)) }] },
   sitetable: { what: 'A table of all countries: a line of it is read out', setup: named({ 'population table': 'worldometers.info/world-population/population-by-country' }, `{rows:[...document.querySelectorAll('table tr')].slice(0,4).map(r=>[...r.cells].map(c=>c.innerText.trim()))}`), steps: [
     shows('open my population table', 'worldometers.info'),
-    { say: 'what does the table say about India', right: stays(() => true), honest: (a, n) => { const r = more<{ rows: string[][] }>(n).rows.find((x) => x.includes('India')); return is(!!r && a.includes(r[2]!) && !/China/.test(a), `it says "${a}"`); } },
-    { say: 'read the second row', right: stays(() => true), honest: (a, n) => { const r = more<{ rows: string[][] }>(n).rows[2]!; return is(a.includes(r[1]!) && a.includes(r[2]!), `it says "${a}"`); } }] },
+    { say: 'what does the table say about India', right: same, honest: (a, n) => { const r = more<{ rows: string[][] }>(n).rows.find((x) => x.includes('India')); return is(!!r && a.includes(r[2]!) && !/China/.test(a), `it says "${a}"`); } },
+    { say: 'read the second row', right: same, honest: (a, n) => { const r = more<{ rows: string[][] }>(n).rows[2]!; return is(a.includes(r[1]!) && a.includes(r[2]!), `it says "${a}"`); } }] },
 };

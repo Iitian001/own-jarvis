@@ -64,7 +64,7 @@ export async function copy(r: Reach, s: Spot, mark: () => Promise<string>, quiet
 /* ---------- drag one thing onto another ---------- */
 export async function drag(r: Reach, a: { from: Control; to?: Control; dir?: string; far?: number }, l: Look): Promise<string | undefined> {
   const sum = (x: Look): string => shown(x).map((c) => `${c.ref} ${c.name} ${Math.round(box(c)[0] / 6)} ${Math.round(box(c)[1] / 6)}`).join('|'), was = sum(l), [x, y] = [cx(a.from), cy(a.from)], n = a.far ?? 160, d = { left: [-n, 0], right: [n, 0], up: [0, -n], down: [0, n] }[a.dir ?? 'right']!;
-  await r.step({ do: 'drag', from: { ref: a.from.ref }, to: a.to ? { ref: a.to.ref } : { x: x + d[0]!, y: y + d[1]! }, ms: 600 }); for (const end = Date.now() + 1200; Date.now() < end; await sleep(60, r.signal)) if (sum(await r.look()) !== was) return undefined; throw new Unsure('Not finished: I dragged it, but nothing on the page changed.');
+  await r.step({ do: 'drag', from: { ref: a.from.ref }, to: a.to ? { ref: a.to.ref } : { x: x + d[0]!, y: y + d[1]! }, ms: 400 }); for (const end = Date.now() + 1200; Date.now() < end; await sleep(60, r.signal)) if (sum(await r.look()) !== was) return undefined; throw new Unsure('Not finished: I dragged it, but nothing on the page changed.');
 }
 
 /* ---------- words on this page, with the browser's own search ---------- */

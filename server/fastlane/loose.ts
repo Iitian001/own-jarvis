@@ -28,6 +28,7 @@ const LINES: [RegExp, string | ((...m: string[]) => string)][] = [
   [re(`cookies?(?: wala| wali| ka| ki)?(?: banner| message| window| popup| notice)? (?:hatao|hata ?do|band ${DO}|close ${DO})|cookies?(?: ko)? (?:reject|decline|mana) ${DO}`), 'close the cookie banner'], [re('(close|dismiss|remove) (?:the |this |that )?(?:pulp|pup|pope|popped|pub|bob|poppa) ?up'), '$1 the pop up'],
   [re(`(.+? (?:download|save) ${DO})(?: aur| or)? (?:iska |uska )?naam (?:rakho|rakh ?do|rakhna|do|dedo) (.+)`), '$1 naam $2'], [re(`(?:email|e-mail|mail) (?:wale|wala) (?:box|field|khane) (?:${TH}) (?:likho|likh do|daalo|dalo|type karo) (.+)`), 'email me $1 likho'],
   [re(`(.+?) (?:wale|wala|wali) (?:box|field|khane) (?:${TH}) (?:likho|likh do|daalo|dalo|type karo) (.+)`), '$1 me $2 likho'], [re(`(.+?) (?:ke|k) his+a+b (?:se|say) (?:sort|arrange) ${DO}`), 'sort it by $1'],
+  [re('(?:antic|auntick|un tick|on tick|and tick) (.+)'), 'untick $1'],
   // places, programs, corners
   [re('(?:search|find|look)(?: up)? (?:in|on) google(?: for)? (.+)'), 'google $1'], [re(`(?:search|find) ${DO} google ${TH} (.+)|google (?:pe|par|pr|mein|me) (?:(?:search ${DO}|dhundo|dhoondo|dhund ?do|khojo) )?(.+ .+?)(?: (?:search ${DO}|dhundo|dhoondo|dhund ?do|khojo))?`), (_, a, b) => `google ${a ?? b}`],
   [re(`(.+?) se (.+?) (?:tak )?kitn[ai] (?:door|dur) hai(?: (?:rasta|route) (?:dikhao|dikha ?do|batao))?`), 'directions from $1 to $2'],

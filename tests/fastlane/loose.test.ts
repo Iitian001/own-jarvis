@@ -29,7 +29,7 @@ test('loose sentences mean what they say', () => {
     ['side do:on,place:left,words:scroll down karo', 'left wale me scroll down karo'], ['side do:start,parts:place:left,words:youtube,place:right,words:notepad', 'left side youtube right side notepad laga do'],
     ['page popup true', 'cookie wala hatao', 'cookies ko reject karo'], ['page popup', 'popup hata do yaar', 'close the pulp up'], ['page save 3 picture sunset', 'teesri photo ko download karo naam rakho sunset'], ['page save 4 picture river', 'download the forth picture and name it as river'], ['page fill email sam@example.com', 'email wala box me likho sam@example.com'], ['page choose price sort', 'price ke hisab se sort kar do'],
   ] as const) assert.deepEqual(said.map((s) => `${s} -> ${means(s)}`), said.map((s) => `${s} -> ${want}`));
-  assert.equal(loosen('ye tab band kar do'), 'close the tab'); assert.equal(loosen('nayi tab me youtube kholo'), 'open a new tab and open youtube');
+  assert.equal(loosen('ye tab band kar do'), 'close the tab'); assert.equal(loosen('Antic hammer'), 'untick hammer'); assert.equal(loosen('nayi tab me youtube kholo'), 'open a new tab and open youtube');
 });
 test('an address the ear has joined with "open" is opened; one that begins with that word stays', () => {
   assert.equal(loosen('opengov.uk'), 'open gov.uk'); assert.equal(loosen('Hey Jarvis, opengov.uk.'), 'Hey Jarvis, open gov.uk'); for (const s of ['openai.com', 'openstreetmap.org', 'open bbc.com']) assert.equal(loosen(s), s);

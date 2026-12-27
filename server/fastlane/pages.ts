@@ -30,9 +30,11 @@ export function sorry(l: Look): string | undefined {
 }
 /** Titles that may be a page about a failure, or a check for robots: such a page is looked at with care. */
 const DOUBT = /error|denied|forbidden|not found|unavailable|too many|blocked|captcha|are you|human|moment|attention|verify|privacy|security|problem|can[’']t|cannot|unsafe|warning|offline|sign ?in|log ?in|\b[45]\d\d\b/i;
+/** Many sites write their name in words: "Free Stock Photos | ISO Republic" is isorepublic.com. Whole words next to each other, nothing left over. */
+const spelt = (title: string, brand: string): boolean => { const w = title.toLowerCase().split(/[^\p{L}\p{N}.]+/u).filter(Boolean), b = brand.toLowerCase().replaceAll('-', ''); return b.length > 5 && w.some((_, i) => { let s = ''; for (let j = i; j < w.length && s.length < b.length; j++) s += w[j]; return s === b; }); };
 /** The title of a window that can only come from a page of this site that is there: "relaxing piano - YouTube". Not the bare address a browser shows while it loads or when it failed, and no title of an error. Reading a big page while it loads takes a second; this takes nothing. */
 export function named(title: string, host: string): boolean {
-  const brand = host.replace(/^www\./, '').split('.').at(-2) ?? '', t = title.replace(/ [-–—] [^-–—]*$/, ''); if (brand.length < 4 || !new RegExp(`(^|[^\\p{L}\\p{N}.])${brand}($|[^\\p{L}\\p{N}.])`, 'iu').test(t)) return false;
+  const brand = host.replace(/^www\./, '').split('.').at(-2) ?? '', t = title.replace(/ [-–—] [^-–—]*$/, ''); if (brand.length < 4 || (!new RegExp(`(^|[^\\p{L}\\p{N}.])${brand}($|[^\\p{L}\\p{N}.])`, 'iu').test(t) && !spelt(t, brand))) return false;
   return !/[\w-]+\.[a-z]{2,}([/:?]|$| )/i.test(t) && !DOUBT.test(t) && !/\brobot/i.test(t);
 }
 /** The title of a browser window that has no page with a name yet. */

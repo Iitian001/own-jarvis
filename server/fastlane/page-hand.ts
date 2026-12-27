@@ -179,17 +179,21 @@ export class PageHand {
   }
   /** A closed list goes to the entry whose letters are typed. What it shows afterwards decides; if that is another entry, the old one is put back the same way. */
   private async byLetters(r: Reach, c: Control, name: string): Promise<boolean> {
-    const now = async (): Promise<string> => even((await r.look()).controls.find((x) => x.ref === c.ref)?.value ?? '').toLowerCase(), want = even(name).toLowerCase(), was = c.value ?? '', fits = (v: string): boolean => v === want || v.startsWith(`${want} `);
-    await r.step({ do: 'type', text: name }); for (const end = Date.now() + 900; Date.now() < end; await sleep(50, r.signal)) if (fits(await now())) return true; if ((await now()) !== even(was).toLowerCase() && was) await r.step({ do: 'type', text: was }).catch(() => {}); return false;
+    const now = async (): Promise<string> => even((await r.look()).controls.find((x) => x.ref === c.ref)?.value ?? '').toLowerCase(), want = even(name).toLowerCase(), was = c.value ?? '', fits = (v: string): boolean => v === want || v.startsWith(`${want} `) || choice(v, name);
+    await r.step({ do: 'type', text: name }); for (const end = Date.now() + 900; Date.now() < end; await sleep(50, r.signal)) if (fits(await now())) return true;
+    // "Price low to high" stands there as "Price (Low - High)": its first word leads near it, and from there it is one entry after the other, until the list ends.
+    const word = want.split(' ')[0]!; if (want.includes(' ')) for (let v = await now(), n = 0; n < 12 && (v.startsWith(word) || n === 0); n++) { await r.step({ do: 'keys', chord: 'down' }); let x = await now(); for (const end = Date.now() + 250; x === v && Date.now() < end; await sleep(40, r.signal)) x = await now(); if (fits(x)) return true; if (x === v) break; v = x; }
+    if (!was && (await now())) await r.step({ do: 'keys', chord: 'home' }).catch(() => {}); if ((await now()) !== even(was).toLowerCase() && was) await r.step({ do: 'type', text: was }).catch(() => {}); return false;
   }
   /** Entries that can be chosen and are on show now. */
   private options(l: Look, s: Spot): Control[] {
     const all = page(l).all.filter((c) => /^(item|menuitem|radio|treeitem|option)$/.test(roleOf(c)) && c.name.trim() && c.box![2]! > 1); if (s.nth !== undefined) { const c = reading(all).at(s.nth > 0 ? s.nth - 1 : s.nth); return c ? [c] : []; }
+    const same = all.filter((c) => choice(c.name, s.name ?? '')); if (same.length === 1) return same;
     const m = pick(s.name ?? '', all.map((c) => ({ names: [c.name], c }))); if (m.kind === 'one') return [m.item.c]; if (m.kind === 'many') return m.items.map((x) => x.c); const w = (s.name ?? '').toLowerCase().split(' '), part = all.filter((c) => { const x = c.name.toLowerCase().split(/[^\p{L}\p{N}]+/u); return w.every((y) => x.includes(y)); }); return part.length ? part : [];
   }
   private async fromList(r: Reach, c: Control, s: Spot): Promise<boolean> {
     this.last = { ref: c.ref, name: c.name }; if (!/\bopen\b/.test(stateOf(c))) await r.step({ do: 'press', at: { ref: c.ref } });
-    const plain = s.name && s.nth === undefined && !/edit/.test(c.role) && !!c.value; // a list of the system, which many browsers draw outside of the page
+    const plain = s.name && s.nth === undefined && !/edit/.test(c.role); // a list of the system, which many browsers draw outside of the page
     for (const end = Date.now() + (plain ? 450 : 1000); ; await sleep(60, r.signal)) { const l = await r.look(), o = this.options(l, s); if (o.length) { r.mark(l); if (o.length > 1) { const near = o.map((x) => x.name.trim()); if (new Set(near).size > 1) throw new Many(said(s), near.map((n) => n)); } await r.step({ do: 'press', at: { ref: o[0]!.ref } }); return true; } if (Date.now() > end) { await r.step({ do: 'keys', chord: 'esc' }); return plain ? this.byLetters(r, c, s.name!) : false; } }
   }
 }
@@ -198,6 +202,11 @@ const isMail = (c: Control, l: Look): boolean => /e-?mail/i.test(`${c.name} ${c.
 const FURTHER = /^(fill|tick|slide)$/;
 /** Did every answer end where the next name began? A comma or "and" inside a short answer means that a name was not on the screen. */
 const clean = (cut: ReturnType<typeof cutForm>): boolean => !cut.lost.length && cut.items.every((i) => i.how === 'tick' || /message|comment|note|feedback|request|description|remark|address/i.test(i.c.name) || (!/[,;]|\b(?:and|aur|tick)\b/i.test(i.text) && i.text.split(' ').length < 7));
+/** Does this entry mean what was said? The same words in the same order, without those that only join: "Price (Low - High)" is "price low to high", and "cheapest first" too. */
+const choice = (entry: string, said: string): boolean => {
+  const w = (s: string): string => s.toLowerCase().replace(/\b(?:the )?(?:cheapest|lowest(?: price)?|sasta)(?: first| pehle)?\b/g, 'price low high').replace(/\b(?:the )?(?:most expensive|highest(?: price)?|mehnga)(?: first| pehle)?\b/g, 'price high low').split(/[^\p{L}\p{N}]+/u).filter((x) => x && !/^(?:to|by|the|first|from|of|and|in|order|se|tak|sort)$/.test(x)).join(' '), a = w(said);
+  return !!a && w(entry) === a;
+};
 const NUMBER = /^spinner$/, ticked = (c: Control): boolean => /\b(on|selected)\b/.test(stateOf(c));
 /** What the ear writes for a number that stands alone. */
 const SOUNDS: Record<string, string> = { for: 'four', fore: 'four', to: 'two', too: 'two', won: 'one', ate: 'eight', tree: 'three', ek: 'one', do: 'two', teen: 'three', char: 'four', chaar: 'four', paanch: 'five' };

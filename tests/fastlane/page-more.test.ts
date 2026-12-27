@@ -17,7 +17,7 @@ test('the words', () => {
   for (const s of ['close the cookie banner', 'close the cookies', 'reject the cookies', 'decline all cookies', 'cookies hatao', 'cookie banner band karo']) assert.deepEqual(w(s), { act: 'popup', cookies: true }, s); for (const s of ['close the pop up', 'close this popup', 'popup band karo']) assert.deepEqual(w(s), { act: 'popup' }, s); assert.deepEqual(w('accept the cookies'), {});
   for (const s of ['find weather on this page', 'search this page for weather', 'search for weather on this page', 'is page me weather dhundo']) assert.deepEqual(w(s), { act: 'seek', text: 'weather' }, s); assert.deepEqual(w('next match'), { act: 'seek', go: 1 }); assert.deepEqual(w('previous match'), { act: 'seek', go: -1 }); assert.deepEqual(w('search for weather on this site'), { act: 'find', text: 'weather' });
   assert.deepEqual(w('read the table'), { act: 'read' }); assert.deepEqual(w('read the second row'), { act: 'read', nth: 2 }); assert.deepEqual(w('what does the table say about India'), { act: 'read', about: 'India' }); assert.deepEqual(w('table padho'), { act: 'read' }); assert.deepEqual(w('read my mail'), {}); assert.deepEqual(w('book a table'), {});
-  assert.deepEqual(w('copy the price'), { act: 'copy', what: { name: 'price' } }); assert.deepEqual(w('paste it in the search box'), { act: 'paste', into: { name: 'search', kind: 'field' } }); assert.deepEqual(w('drag the red card onto the basket'), { act: 'drag', what: { name: 'red card' }, to: { name: 'basket' } });
+  for (const s of ['copy the title', 'copy the heading', 'title copy karo', 'copy the title of this page']) assert.deepEqual(w(s), { act: 'copy', what: { name: 'title' } }, s); assert.deepEqual(w('copy the price'), { act: 'copy', what: { name: 'price' } }); assert.deepEqual(w('paste it in the search box'), { act: 'paste', into: { name: 'search', kind: 'field' } }); assert.deepEqual(w('drag the red card onto the basket'), { act: 'drag', what: { name: 'red card' }, to: { name: 'basket' } });
 });
 test('a window over the page: the button that says no or closes, never one that agrees', () => {
   const text = c('text', 'We use cookies to make this site better', 100, 700, 600, 40), other = c('button', 'Close', 1400, 120);
@@ -54,7 +54,7 @@ test('the banner is closed and gone; one that stays is told; only "accept" is le
   open = true; await assert.rejects(hand(() => look(text, yes, no), () => {})('close the cookie banner'), /still there/); await assert.rejects(hand(() => look(text, yes), () => assert.fail('nothing is pressed'))('close the cookie banner'), /yours to press/);
 });
 test('drag: from the middle of one thing to the other; a page on which nothing changes is told', async () => {
-  const a = c('text', 'Red card', 100, 200), b = c('text', 'Basket', 600, 400); let moved = false; const did: Step[] = []; const view = () => look(moved ? { ...a, box: [600, 410, 100, 24] } : a, b); await hand(view, (s) => { did.push(s); moved = true; })('drag the red card box onto the basket box'); assert.deepEqual(did, [{ do: 'drag', from: { ref: a.ref }, to: { ref: b.ref }, ms: 600 }]);
+  const a = c('text', 'Red card', 100, 200), b = c('text', 'Basket', 600, 400); let moved = false; const did: Step[] = []; const view = () => look(moved ? { ...a, box: [600, 410, 100, 24] } : a, b); await hand(view, (s) => { did.push(s); moved = true; })('drag the red card box onto the basket box'); assert.deepEqual(did, [{ do: 'drag', from: { ref: a.ref }, to: { ref: b.ref }, ms: 400 }]);
   await assert.rejects(hand(() => look(a, b), () => {})('drag the red card onto the basket'), /nothing on the page changed/);
 });
 test("find on this page: the browser's own field, how many there are, the next one; a field of the page that calls itself Find is not it", async () => {
@@ -74,4 +74,10 @@ test('a date is written the way the field shows it, and as it was said when noth
 });
 test('a "Close" that is only words on the page counts when there is no button, and never for a cookie bar', () => {
   assert.equal(closer(look(c('text', 'THIS IS AN AD', 500, 300, 200), c('text', 'Close', 600, 500)))?.name, 'Close'); assert.equal(closer(look(c('text', 'We use cookies here', 500, 300, 200), c('text', 'Close', 600, 320)), true), undefined);
+});
+test('a list of the system that shows its entries nowhere: "price low to high" is found as "Price (Low - High)", also as "cheapest first"; what it does not have is told and put back', async () => {
+  const L = ['', 'Name (A - Z)', 'Price (High - Low)', 'Price (Low - High)', 'Rating'], c0 = c('combo', 'sort', 100, 100); let at = 0; const view = () => look({ ...c0, ...(L[at] ? { value: L[at]! } : {}) });
+  const say = hand(view, (s) => { if (s.do === 'type') { for (let n = 1; n <= s.text.length; n++) { const i = L.findIndex((x) => x && x.toLowerCase().startsWith(s.text.slice(0, n).toLowerCase())); if (i < 0) break; at = i; } } else if (s.do === 'keys' && s.chord === 'down') at = Math.min(L.length - 1, at + 1); else if (s.do === 'keys' && s.chord === 'home') at = 0; });
+  await say('sort it by price low to high'); assert.equal(L[at], 'Price (Low - High)'); await say('sort by price high to low'); assert.equal(L[at], 'Price (High - Low)'); await say('sort it by cheapest first'); assert.equal(L[at], 'Price (Low - High)');
+  at = 0; await assert.rejects(say('sort it by price of steel'), /do not see/); assert.equal(at, 0); at = 1; await assert.rejects(say('sort it by price of steel'), /do not see/); assert.equal(L[at], 'Name (A - Z)');
 });
