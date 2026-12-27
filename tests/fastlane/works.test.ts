@@ -173,3 +173,6 @@ test("Word's own page for saving is closed first and the window of Windows is us
 test('underline in the Word of today is a gallery with its own id', async () => {
   await on(true, (d) => { const c: Ctl = { ...d.edit('Page 1 content', 'Garden party'), role: 'document' }, u = d.btn('Underline', () => { u.state = 'on'; }, 'button', undefined, 'UnderlineGallery'); u.state = 'off'; u.name = 'Unterstrichen'; d.win('winword.exe', 'Document1 - Word', [c, u]).focus = c.id; }, async (r) => { const a = await r.say('make the title underlined'); assert.ok(a.ok, a.say); });
 });
+test('Paint was opened a moment ago: its window is there before its sheet, and the drawing waits for it', async () => {
+  let late!: Ctl; await on(false, (d) => { paint(d); const w = d.front!, i = w.ctl.findIndex((c) => c.name === 'Canvas'); late = w.ctl.splice(i, 1)[0]!; setTimeout(() => w.ctl.push(late), 700); }, async (r) => { const a = await r.say('draw a house'); assert.ok(a.ok, a.say); });
+});

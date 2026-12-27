@@ -56,6 +56,8 @@ export class Screen {
   menus(): Promise<XWin['rect'][]> { return this.line?.menus() ?? Promise.resolve([]); }
   /** The window with the keyboard, as X11 says now. 0: none. */
   async active(): Promise<number> { if (this.line && !this.line.gone) return this.line.active(); return Number(/0x[0-9a-f]+/.exec(await this.tool('xprop', ['-root', '-notype', '_NET_ACTIVE_WINDOW']))?.[0] ?? 0); }
+  /** Waits until this window has the keyboard, as it has on Windows as soon as it is in front. */
+  async holdsKeys(id: number): Promise<void> { for (let i = 0; i < 80 && this.line && !this.line.gone && !(await this.line.typesInto(id)); i++) await nap(10); }
   async raise(id: number): Promise<boolean> { await this.tool('xdotool', ['windowactivate', String(id)]); for (let i = 0; i < 40; i++) { if ((await this.active()) === id) return true; await nap(15); } return false; }
 
   async click(x: number, y: number, button: 'left' | 'middle' | 'right' = 'left', count = 1): Promise<void> { if (this.line && !this.line.gone) return this.line.click(x, y, { left: 1, middle: 2, right: 3 }[button], count); await this.tool('xdotool', ['mousemove', String(x), String(y), 'click', '--repeat', String(count), '--delay', '60', { left: '1', middle: '2', right: '3' }[button]]); }

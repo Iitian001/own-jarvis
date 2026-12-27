@@ -35,6 +35,10 @@ export class X11 {
   private async rect(w: number): Promise<Rect | undefined> { const g = Buffer.alloc(8), t = Buffer.alloc(16); g[0] = 14; g.writeUInt32LE(w, 4); t[0] = 40; t.writeUInt32LE(w, 4); t.writeUInt32LE(this.root, 8); const [a, b] = await Promise.all([this.send(g), this.send(t)]); return a && b ? [b.readInt16LE(12), b.readInt16LE(14), a.readUInt16LE(16), a.readUInt16LE(18)] : undefined; }
 
   async active(): Promise<number> { return (await this.nums(this.root, '_NET_ACTIVE_WINDOW'))[0] ?? 0; }
+  /** Does this window really get the keys now? The window manager names the front window a moment before the program has the keyboard; a key in between goes to the window behind. Programs may hold the keyboard with a small window inside their own. */
+  async typesInto(id: number): Promise<boolean> {
+    const q = Buffer.alloc(4); q[0] = 43; let w = (await this.send(q))?.readUInt32LE(8) ?? 0; for (let i = 0; i < 6 && w > 1 && w !== this.root; i++) { if (w === id) return true; const t = Buffer.alloc(8); t[0] = 15; t.writeUInt32LE(w, 4); w = (await this.send(t))?.readUInt32LE(12) ?? 0; } return false;
+  }
   /** Every window, the front one first. */
   async windows(): Promise<{ front: number; list: XInfo[] }> {
     const [front, order, hidden, whole, box] = await Promise.all([this.active(), this.nums(this.root, '_NET_CLIENT_LIST_STACKING'), this.atom('_NET_WM_STATE_HIDDEN'), this.atom('_NET_WM_STATE_FULLSCREEN'), this.atom('_NET_WM_WINDOW_TYPE_DIALOG')]);
