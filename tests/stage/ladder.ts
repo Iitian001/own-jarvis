@@ -35,6 +35,7 @@ export function cover(l: [number, number][], from: number, to: number, not: [num
   for (let i = 1; i < at.length; i++) if (on(l, at[i - 1]!, at[i]!) && !on(not, at[i - 1]!, at[i]!)) sum += at[i]! - at[i - 1]!; return sum;
 }
 export function parts(end: number, heard: number, done: number, keys: { at: number; ms: number }[], asks: { at: number; ms: number }[]): Parts {
+  if (heard < end) heard = end; // begun before the recording was over
   const k = keys.map((x): [number, number] => [x.at - x.ms, x.at]), a = asks.map((x): [number, number] => [x.at, x.at + x.ms]), b = cover(k, heard, done), c = cover(a, heard, done, k); return { hearing: Math.max(0, heard - end), keys: b, looks: c, rest: Math.max(0, done - heard - b - c) };
 }
 

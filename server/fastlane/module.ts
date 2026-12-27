@@ -149,7 +149,7 @@ export default defineModule({
       if (!was?.url && !BROWSERS.test(was?.app ?? '')) return; if (/^(?:on|in|at) the /i.test(next)) return; let n = -1, calm = 0, moved = false; const t0 = Date.now();
       while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
     };
-    /** The order that was done last, for "no, I meant 1300". */ let last: { conversation: string; act: Act; until: number } | undefined;
+    /** The order that was done last, for "no, I meant 1300". */ let last: { conversation: string; act: Act; until: number; /** what stood there before it was put right, as an order: "undo that" brings exactly this back */ was?: string } | undefined;
     const handle = async (o: Asked): Promise<FastResult> => {
       if (!/\b(?:type|write|likho|say|saying|message|mail|note)\b/i.test(o.text)) o = { ...o, text: unhummed(o.text) };
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);
@@ -161,7 +161,8 @@ export default defineModule({
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }
       if (!o.one && !ctx.safety.state.halted && last?.conversation === o.conversationId && Date.now() < last.until && ready()) {
-        const fix = corrected(o.text, last.act, context()); if (fix) { drop(); await windows(); const undo = fix.undo && /^excel/i.test(wins.find((w) => !w.mine)?.app ?? '') && (await c!.untouched()); return inTurn([...(undo ? ['undo that'] : []), fix.text], o, ms); } // something of the owner came in between: then nothing is taken back, and writing over a full cell asks as always
+        const back = last.was && instant(o.text, context()), was = last.was; if (was && back && back.kind === 'do' && back.acts.length === 1 && back.acts[0]!.do === 'keys' && back.acts[0]!.chord === 'ctrl+z' && (await c!.untouched())) { drop(); return inTurn(['undo that', was], o, ms); }
+        const fix = corrected(o.text, last.act, context()); if (fix) { drop(); await windows(); const undo = fix.undo && /^excel/i.test(wins.find((w) => !w.mine)?.app ?? '') && (await c!.untouched()); const old = last.act, r = await inTurn([...(undo ? ['undo that'] : []), fix.text], o, ms); if (undo && r.handled && r.ok && last && old.do === 'office' && old.act === 'cell') last.was = `put ${old.text} in ${old.cell} in Excel`; return r; } // something of the owner came in between: then nothing is taken back, and writing over a full cell asks as always
       }
       if (!ctx.safety.state.halted) { const did = await simple.heard(o); if (did) { drop(); return { handled: true, lane: 'instant', ms: ms(), ...did }; } }
       if (!key || key.length > 300 || ctx.safety.state.halted || mails(key) || ctx.services.tryGet('skills')?.near(o.text)) { drop(); return no; }

@@ -1,0 +1,16 @@
+/** "No, I meant 1300", taking that back, and a total into a cell of the owner's choice, in a real spreadsheet (LibreOffice through the stand-in of the stage). */
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { Libre, noLibre, room } from './desk.ts';
+
+const skip = noLibre(); let l: Libre; before(async () => { if (!skip) l = await Libre.open(); }, { timeout: 60_000 }); after(async () => { await l?.close(); });
+test('put right, taken back, and the total in the cell that was named', { skip, timeout: 100_000 }, async () => {
+  const xl = await l.window('calc'), col = (): string[] => (JSON.parse(l.hand(xl, 'excel', 'import json; out=json.dumps(d.Sheets.getByIndex(0).getCellRangeByName("B1:B4").getFormulaArray())')) as string[][]).map((r) => r[0]!);
+  await room(l.link, (d) => { d.win('excel.exe', 'Book1 - Excel', [], { hwnd: xl }); }, async (r) => {
+    const say = async (t: string, want: string[]): Promise<void> => { const a = await r.say(t); assert.ok(a.ok, `${t}: ${a.say}`); assert.deepEqual(col(), want, t); };
+    await say('put 1200 in B1', ['1200', '', '', '']); await say('no, I meant 1300', ['1300', '', '', '']); await say('undo that', ['1200', '', '', '']); await say('undo that', ['', '', '', '']);
+    await say('B1 me 1200 likho', ['1200', '', '', '']); await say('um can you put like 45 in B2 please', ['1200', '45', '', '']); await say('no wait, make it 54', ['1200', '54', '', '']);
+    await say('iska total B3 me likho', ['1200', '54', '=SUM(B1:B2)', '']); await say('undo that', ['1200', '54', '', '']); await say('put the total in B3', ['1200', '54', '=SUM(B1:B2)', '']); await say('write Total in B4', ['1200', '54', '=SUM(B1:B2)', 'Total']);
+    const a = await r.say('put the total in D9'); assert.equal(a.ok, false); assert.match(a.say!, /no numbers right over D9/); assert.equal(r.asked.length, 0);
+  });
+});
