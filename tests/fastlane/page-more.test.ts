@@ -14,7 +14,7 @@ const look = (...l: Control[]): Look => ({ epoch: 1, at: 0, lane: 'desktop', app
 
 test('the words', () => {
   const w = (s: string) => { const { do: _, sure: __, ...a } = pageWords(s) ?? ({} as never); return a; };
-  for (const s of ['close the cookie banner', 'close the cookies', 'reject the cookies', 'decline all cookies', 'cookies hatao', 'cookie banner band karo']) assert.deepEqual(w(s), { act: 'popup', cookies: true }, s); for (const s of ['close the pop up', 'close this popup', 'popup band karo']) assert.deepEqual(w(s), { act: 'popup' }, s); assert.deepEqual(w('accept the cookies'), {});
+  for (const s of ['close the cookie banner', 'close the cookies', 'reject the cookies', 'decline all cookies', 'cookies hatao', 'cookie banner band karo']) assert.deepEqual(w(s), { act: 'popup', cookies: true }, s); for (const s of ['close the pop up', 'Close the pop-up.', 'close this popup', 'popup band karo']) assert.deepEqual(w(s), { act: 'popup' }, s); assert.deepEqual(w('accept the cookies'), {});
   for (const s of ['find weather on this page', 'search this page for weather', 'search for weather on this page', 'is page me weather dhundo']) assert.deepEqual(w(s), { act: 'seek', text: 'weather' }, s); assert.deepEqual(w('next match'), { act: 'seek', go: 1 }); assert.deepEqual(w('previous match'), { act: 'seek', go: -1 }); assert.deepEqual(w('search for weather on this site'), { act: 'find', text: 'weather' });
   assert.deepEqual(w('read the table'), { act: 'read' }); assert.deepEqual(w('read the second row'), { act: 'read', nth: 2 }); assert.deepEqual(w('what does the table say about India'), { act: 'read', about: 'India' }); assert.deepEqual(w('table padho'), { act: 'read' }); assert.deepEqual(w('read my mail'), {}); assert.deepEqual(w('book a table'), {});
   for (const s of ['copy the title', 'copy the heading', 'title copy karo', 'copy the title of this page']) assert.deepEqual(w(s), { act: 'copy', what: { name: 'title' } }, s); assert.deepEqual(w('copy the price'), { act: 'copy', what: { name: 'price' } }); assert.deepEqual(w('paste it in the search box'), { act: 'paste', into: { name: 'search', kind: 'field' } }); assert.deepEqual(w('drag the red card onto the basket'), { act: 'drag', what: { name: 'red card' }, to: { name: 'basket' } });
@@ -31,9 +31,11 @@ test('what is copied: a price, a value beside its name, a result by its number, 
   assert.equal(t({ name: 'price' }), '₹1,299'); assert.equal(t({ name: 'weight' }), '2 kg'); assert.equal(t({ name: 'email address' }), 'help@shop.example'); assert.equal(t({ nth: 2 }), 'A lamp for the bed'); assert.equal(t({ name: 'title' }), 'Red Lamp'); assert.equal(t({ name: 'page address' }), 'https://shop.example/lamp'); assert.equal(t({ name: 'colour' }), undefined);
   const two = wordsOf(look(c('text', 'mail a@x.example', 100, 100, 200), c('text', 'mail b@x.example', 100, 140, 200)), { name: 'email' }); assert.deepEqual(two, { many: ['a@x.example', 'b@x.example'] });
 });
-test('a table: all of it, one line, the line about something', () => {
-  const l = look(c('table', 'Cities', 90, 100, 600, 160), ...[['City', 'People', 'Area'], ['Delhi', '33 million', '1,483'], ['Mumbai', '21 million', '603']].flatMap((r, i) => r.map((x, j) => c('text', x, 100 + j * 200, 110 + i * 40, 90))));
-  assert.equal(readTable(l, { act: 'read' }), 'City | People | Area\nDelhi | 33 million | 1,483\nMumbai | 21 million | 603'); assert.equal(readTable(l, { act: 'read', nth: 2 }), 'Mumbai, People: 21 million, Area: 603'); assert.equal(readTable(l, { act: 'read', about: 'delhi' }), 'Delhi, People: 33 million, Area: 1,483'); assert.throws(() => readTable(l, { act: 'read', about: 'Paris' }), /do not see "Paris"/);
+test('a table: all of it, one line, the line about something, also when it goes on far below the window', () => {
+  for (const high of [160, 9000]) {
+  const l = look(c('table', 'Cities', 90, 100, 600, high), ...[['City', 'People', 'Area'], ['Delhi', '33 million', '1,483'], ['Mumbai', '21 million', '603']].flatMap((r, i) => r.map((x, j) => c('text', x, 100 + j * 200, 110 + i * 40, 90))));
+  assert.equal(readTable(l, { act: 'read' }), `City | People | Area\nDelhi | 33 million | 1,483\nMumbai | 21 million | 603${high > 800 ? '\nThere is more of it further down.' : ''}`); assert.equal(readTable(l, { act: 'read', nth: 2 }), 'Mumbai, People: 21 million, Area: 603'); assert.equal(readTable(l, { act: 'read', about: 'delhi' }), 'Delhi, People: 33 million, Area: 1,483'); assert.throws(() => readTable(l, { act: 'read', about: 'Paris' }), /do not see "Paris"/);
+  }
 });
 
 const A = 'https://shop.example/', B = 'https://notes.example/';

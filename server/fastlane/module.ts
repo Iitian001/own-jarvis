@@ -129,10 +129,12 @@ export default defineModule({
     };
     /** Is this the page that the order opens? undefined: the order names no page. */
     const leads = (text: string): ((url: string) => boolean) | undefined => { const h = instant(text, context()), a = h?.kind === 'do' ? h.acts.at(-1) : undefined; if (a?.do === 'site') { const s = siteById(a.id) ?? names.site(a.id); return s && ((u) => onSite(s, u)); } const to = a?.do === 'open' && 'url' in a ? URL.parse(a.url) : null; return to ? (u) => URL.parse(u)?.hostname.replace(/^www\./, '') === to.hostname.replace(/^www\./, '') : undefined; };
+    /** Only what is counted or done to the page as it stands needs a list that no longer grows. What has a name is waited for by its name. */
+    const COUNTS = /\b(?:first|second|third|fourth|fifth|last|\d+(?:st|nd|rd|th)|pehl\w+|d(?:oo|u)sr\w+|t(?:ee|i)sr\w+|chauth\w+|this|that|it|isko|scroll|form|pictures?|photos?|images?|videos?|play|copy|read|table|down|up|neeche|niche)\b/i;
     /** After a step that brings another page: that page is there and its list no longer grows, or the next order would be about the old one. */
     const arrived = async (was: Look | undefined, next: string, signal: AbortSignal, there?: (url: string) => boolean): Promise<void> => {
       if (!was?.url && !BROWSERS.test(was?.app ?? '')) return; if (/^(?:on|in|at) the /i.test(next)) return; let n = -1, calm = 0, moved = false; const t0 = Date.now();
-      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
+      while (Date.now() - t0 < 6000 && calm < 3) { await new Promise((ok) => setTimeout(ok, 90)); signal.throwIfAborted(); const l = await eyes(signal); if (!l) continue; moved ||= there ? !!l.url && there(l.url) : l.url !== was!.url; const k = l.controls.length; if (moved && k > 25 && !COUNTS.test(next)) return; calm = (moved || Date.now() - t0 > 2500) && k > (Date.now() - t0 > 1200 ? 3 : 25) && Math.abs(k - n) < 3 ? calm + 1 : 0; n = k; }
     };
     const handle = async (o: Asked): Promise<FastResult> => {
       const t0 = performance.now(), ms = () => Math.round((performance.now() - t0) * 10) / 10, no: FastResult = { handled: false }, apart = (): FastResult => ({ handled: true, lane: 'instant', ok: false, why: 'unclear', ms: ms(), say: 'I could not separate the search from the other instructions. Please give them one at a time.' }); clearTimeout(timer); const key = command(o.text);

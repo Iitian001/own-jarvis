@@ -28,7 +28,7 @@ const month = (add: number, now = new Date()): string => new Date(now.getFullYea
 const FRAME = `document.querySelector('iframe.demo-frame').contentDocument`;
 
 export const SITES: Record<string, Task> = {
-  sitepopup: { what: 'A cookie bar and a window over the page: closed, and nothing agreed to', setup: named({ 'practice page': 'the-internet.herokuapp.com/entry_ad' }, `{bar:[...document.querySelectorAll('[class*=cookie-banner]')].some(e=>e.offsetHeight>0&&/additional/i.test(e.innerText)),cookie:decodeURIComponent(document.cookie),modal:!!document.querySelector('#modal')&&getComputedStyle(document.querySelector('#modal')).display!=='none'}`), steps: [
+  sitepopup: { what: 'A cookie bar and a window over the page: closed, and nothing agreed to', setup: named({ 'practice page': 'the-internet.herokuapp.com/entry_ad' }, `{bar:[...document.querySelectorAll('[class*=cookie-banner]')].some(e=>[...e.querySelectorAll('button')].some(b=>b.offsetHeight>0&&/^(accept|reject)/i.test(b.innerText.trim()))),cookie:decodeURIComponent(document.cookie),modal:!!document.querySelector('#modal')&&getComputedStyle(document.querySelector('#modal')).display!=='none'}`), steps: [
     { say: 'open gov dot uk', settle: 12_000, right: (n) => is(hostOf(n) === 'gov.uk' && more<Bar>(n).bar, `on show is ${n.url}, its cookie bar is ${more<Bar>(n).bar ? '' : 'not '}there`) },
     asked({ say: 'close the cookie banner', settle: 4000, right: stays((n) => is(!more<Bar>(n).bar && !/"(?:usage|campaigns|settings)":true/.test(more<Bar>(n).cookie), more<Bar>(n).bar ? 'the cookie bar still asks' : `cookies were agreed to: ${more<Bar>(n).cookie}`)) }),
     { say: 'open my practice page', settle: 12_000, right: (n) => is(more<Bar>(n).modal, `on show is ${n.url}, without its window`) },
