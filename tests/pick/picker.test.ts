@@ -7,6 +7,7 @@ import { forCommand, NOT } from '../../server/pick/questions.ts';
 import { Picker, type PickState } from '../../server/pick/picker.ts';
 import { autoAnswer, pairedPage } from '../helpers.ts';
 import { rig, type Rig } from '../screen/web-rig.ts';
+import { CTX } from './ctx.ts';
 import { pretend, type Asked } from './pretend.ts';
 
 type Choose = Parameters<typeof pretend>[0];
@@ -71,7 +72,7 @@ test('the page can see whether the model answers and how long it took, and never
     await r.say('i can barely hear this'); const { api } = await pairedPage(r.app), x = (await api('GET', '/api/pick')).body as PickState; assert.equal(x.way, 'jev'); assert.equal(x.answers, true); assert.equal(x.asked, 1); assert.equal(x.picked, 1); assert.ok(x.medianMs! >= 0 && x.lastMs! < 900); assert.doesNotMatch(JSON.stringify(x), /hear|louder/);
     r.app.core.settings.ownerPatch({ pick: { jevPort: 1025 } }); assert.equal(((await api('GET', '/api/pick')).body as PickState).answers, false);
   });
-  const lines: string[] = [], p = await pretend(sure('sound louder')); try { const k = new Picker(() => ({ way: 'jev', jevPort: p.port, localPort: p.port, limitMs: 900 }), (l) => lines.push(l)); await k.command('i can barely hear this', { apps: [], brain: true } as never, new AbortController().signal); } finally { await p.close(); }
+  const lines: string[] = [], p = await pretend(sure('sound louder')); try { const k = new Picker(() => ({ way: 'jev', jevPort: p.port, localPort: p.port, limitMs: 900 }), (l) => lines.push(l)); await k.command('i can barely hear this', CTX(), new AbortController().signal); } finally { await p.close(); }
   assert.equal(lines.length, 1); assert.match(lines[0]!, /^\[pick\] jev command: picked in \d+ ms, 6 options$/);
 });
 test('nothing of a sentence or a screen stands in the log', async () => {

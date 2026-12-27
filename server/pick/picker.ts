@@ -13,8 +13,9 @@ import { choices, FIXED } from './commands.ts';
 import { forButton, forCommand, NOT, winner } from './questions.ts';
 import { buttonByWords, byWords } from './words.ts';
 
-/** How sure each kind must be, from the measurement in docs/research/pick.md: few picks are lost, hardly any is wrong. */
-export const SURE: Record<'jev' | 'local', { command: number; button: number }> = { jev: { command: 0.9, button: 0.95 }, local: { command: 0.95, button: 0.98 } };
+/** How sure each model must be, from the measurement in docs/research/pick.md: hardly any wrong pick, even when many are left to the big model. A model that was not measured has to be very sure. */
+const SURE: [RegExp, { command: number; button: number }][] = [[/d3-lite/i, { command: 0.9, button: 0.95 }], [/kev-4b/i, { command: 0.7, button: 0.8 }], [/./, { command: 0.95, button: 0.98 }]];
+export const sureOf = (model: string): { command: number; button: number } => SURE.find(([re]) => re.test(model || '?'))![1];
 /** Harm, in English and Hindi. In a sentence: nobody picks. On a button: it may stand in the list, so that it draws the pick to itself, but it is never handed over. */
 const HARM = /\b(send|sent|post|publish|share|submit|forward|reply|mail|email|message|msg|call|invite|buy|pay|order|book|purchase|checkout|check out|basket|cart|subscribe|donate|transfer|delete|remove|erase|clear|discard|trash|dustbin|bin|uninstall|install|format|reset|restart|reboot|shut|shutdown|log ?(?:out|off|in)|sign ?(?:out|in|up)|leave|quit|exit|end call|hang ?up|close|kill|block|report|archive|pass ?words?|passcode|pin|otp|login|accept|agree|allow|approve|confirm|authori[sz]e|unlock|lock|run|execute|terminal|bhej\w*|kharid\w*|hatao|hata do|mita\w*|band kar\w*|nikal\w*|paste|cut|print)\b/i;
 /** More than one order, a time, somebody else's thing, a wish that it be so only later: work for the brain. */
@@ -40,8 +41,8 @@ export class Picker {
   /** The model's sure choice. One that is too slow three times in a row is left alone for five minutes, so it never costs a second at every sentence. */
   private async ask(q: ReturnType<typeof forCommand>, what: 'command' | 'button', signal: AbortSignal): Promise<number | undefined> {
     const { way, limitMs } = this.get(), port = this.port(); if ((way !== 'jev' && way !== 'local') || !port || Date.now() < this.until || q.options.length > MOST) return undefined;
-    const ask: Asker | undefined = this.make(way, port, limitMs), t = performance.now(), p = await ask?.(q, signal); signal.throwIfAborted();
-    const ms = Math.round(performance.now() - t), i = p && winner(p, SURE[way][what]), how = !p ? 'no answer' : i === undefined || q.options[i] === NOT ? 'unsure' : 'picked'; this.times = [...this.times.slice(-49), { ms, how }]; this.log(`[pick] ${way} ${what}: ${how} in ${ms} ms, ${q.options.length} options`); // never the sentence or a name
+    const ask: Asker | undefined = this.make(way, port, limitMs), t = performance.now(), a = await ask?.(q, signal), p = a?.p; signal.throwIfAborted();
+    const ms = Math.round(performance.now() - t), i = p && winner(p, sureOf(a!.model)[what]), how = !p ? 'no answer' : i === undefined || q.options[i] === NOT ? 'unsure' : 'picked'; this.times = [...this.times.slice(-49), { ms, how }]; this.log(`[pick] ${way} ${what}: ${how} in ${ms} ms, ${q.options.length} options`); // never the sentence or a name
     if (!p) { if (ms >= limitMs * 0.9 && ++this.slow >= LAZY) { this.slow = 0; this.until = Date.now() + REST; } return undefined; } this.slow = 0;
     return how === 'picked' ? i : undefined;
   }
