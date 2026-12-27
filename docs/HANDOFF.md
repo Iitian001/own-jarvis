@@ -59,6 +59,7 @@ Its rulings are requirements for the app, and integration and attack work must c
 - No session cookie (done).
 - ChatGPT plan: tools in the `jarvis` namespace, prompt in `instructions`, allow-listed fields only, no SDK retries, own `plan-limit` state. Use `strict-siwc.mts` as the test server.
 - `web_search` is a Jarvis tool through the gate, never hosted search inside the reply.
+- Since 27 Dec the owner wants no questions for their own orders, only before deleting, sending and the like: setting `asks.few`, rules in ARCHITECTURE "The one gate".
 - Approvals by consequence (table in section 5). Sending asks unless the owner named that recipient in the request. Pay, permanent delete, shell, install, locks always ask.
 - Auto mode does not cover the screen until the 5 fixes in section 7 exist; screen control stays off until the Windows owner-input watcher works.
 - Decided differently: `better-sqlite3` and `@napi-rs/keyring` stay, because the owner's data already uses them.

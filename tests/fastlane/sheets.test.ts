@@ -46,21 +46,22 @@ function book(d: FakeDesk, data = FOOD, broken = false, blind = false): Book {
   d.web = { open: () => {}, key: (k) => { if (k === 'alt+f1') { if (!blind) { b.charts.push(b.here); w.ctl.push(d.btn(`Chart ${b.charts.length}`, undefined, 'image')); } return true; } if (k !== 'enter' && k !== 'tab') return false; if (w.focus === box.id) { b.here = box.value!; w.focus = undefined as never; } else { b.v.set(b.here, bar.value!); b.here = k === 'tab' ? `${String.fromCharCode(b.here.charCodeAt(0) + 1)}${b.here.slice(1)}` : `${b.here[0]}${+b.here.slice(1) + 1}`; } bar.value = b.v.get(b.here.split(':')[0]!) ?? ''; return true; } };
   return b;
 }
-async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> }) => Promise<void>): Promise<void> {
+async function on(yes: boolean, set: (d: FakeDesk) => void, f: (r: { d: FakeDesk; /** the owner's setting for fewer questions */ few(on: boolean): void; asked: string[]; say(s: string): Promise<{ ok: boolean; say: string }> }) => Promise<void>): Promise<void> {
   const d = new FakeDesk(); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { ctx = c; return d; } }), fastlane]), asks = autoAnswer(app, yes);
   try {
     const c = controlOf(ctx.services)!; await c.start(); await c.desktop.apps(); ctx.db.prepare("insert into conversations(id,title,created,updated) values('c1','t',0,0)").run(); set(d);
-    await f({ d, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
+    await f({ d, few: (on) => { app.core.settings.ownerPatch({ asks: { few: on } }); }, get asked() { return asks.map((a) => a.title); }, say: async (text) => { const r = await ctx.services.get('fastlane').tryHandle({ text, conversationId: 'c1', source: 'typed', signal: new AbortController().signal }); return { ok: r.handled && !!r.ok, say: r.handled ? r.say ?? '' : 'not understood' }; } });
   } finally { asks.off(); await app.close(); }
 }
 test('sorted by the named column with every row whole, a total under it, a chart without the total', async () => {
-  let b!: Book; await on(true, (d) => { b = book(d); }, async (r) => {
+  let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { const a = await r.say('Sort it by price, add up the total and make a chart.'); assert.ok(a.ok, a.say); assert.deepEqual(r.asked, [], 'the owner chose fewer questions'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); });
+  await on(true, (d) => { b = book(d); }, async (r) => { r.few(false);
     const a = await r.say('Sort it by price, add up the total and make a chart.'); assert.ok(a.ok, a.say); assert.deepEqual(['A2', 'B2', 'A3', 'B3', 'A4', 'B4'].map((x) => b.v.get(x)), ['Bread', '25', 'Tea', '40', 'Rice', '120']); assert.equal(b.v.get('A5'), 'Total'); assert.equal(b.v.get('B5'), '=SUM(B2:B4)'); assert.deepEqual(b.charts, ['A1:B4']); assert.deepEqual(r.asked, ['Press "Sort Ascending"'], 'the total and the chart ask nothing');
     const again = await r.say('sort it by price'); assert.ok(!again.ok); assert.match(again.say, /total under this table/); const twice = await r.say('add up the total'); assert.ok(!twice.ok); assert.equal(b.v.get('B5'), '=SUM(B2:B4)');
   });
 });
 test('no yes, no sorting and nothing after it; a sort that tears the rows apart is told', async () => {
-  let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { const a = await r.say('sort it by price, add up the total and make a chart'); assert.ok(!a.ok); assert.equal(b.v.get('A2'), 'Tea'); assert.equal(b.v.get('A5'), undefined); assert.deepEqual(b.charts, []); });
+  let b!: Book; await on(false, (d) => { b = book(d); }, async (r) => { r.few(false); const a = await r.say('sort it by price, add up the total and make a chart'); assert.ok(!a.ok); assert.equal(b.v.get('A2'), 'Tea'); assert.equal(b.v.get('A5'), undefined); assert.deepEqual(b.charts, []); });
   await on(true, (d) => { b = book(d, FOOD, true); }, async (r) => { const a = await r.say('sort it by price and add up the total'); assert.ok(!a.ok); assert.match(a.say, /right order/); assert.equal(b.v.get('A5'), undefined); });
 });
 test('nothing is guessed: two columns of numbers, a column that is not there, a table without names', async () => {

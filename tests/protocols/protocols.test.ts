@@ -107,7 +107,7 @@ test('outside text cannot approve a draft, and a schedule run cannot make one', 
 test('one yes sorts Downloads and Undo puts every file back, also when a file is finished while the question is open', async () => {
   const r = await rig(); const { shareTools } = await import('../../server/tools/shared.ts'), dir = tempDir(), places = shareTools.get(r.x).places, was = places.allow.bind(places); places.allow = (p) => (p === 'Downloads' || p === dir ? dir : was(p)); try {
     await r.x.tools.recheck?.(); const old = new Date(Date.now() - 60_000); for (const f of ['a.pdf', 'b.jpg']) { fs.writeFileSync(path.join(dir, f), 'x'); fs.utimesSync(path.join(dir, f), old, old); }
-    const off = r.app.core.bus.on('approval.request', (e) => { fs.writeFileSync(path.join(dir, 'late.zip'), 'x'); fs.utimesSync(path.join(dir, 'late.zip'), old, old); setTimeout(() => r.app.core.gate.answer(e.approval.id, e.approval.digest, true, 'click', false), 20); });
+    r.app.core.settings.ownerPatch({ asks: { few: false } }); const off = r.app.core.bus.on('approval.request', (e) => { fs.writeFileSync(path.join(dir, 'late.zip'), 'x'); fs.utimesSync(path.join(dir, 'late.zip'), old, old); setTimeout(() => r.app.core.gate.answer(e.approval.id, e.approval.digest, true, 'click', false), 20); });
     const a = (await new Runner(r.x).go(proto('sort my downloads'), { origin: 'owner' })).run; off(); assert.equal(a.state, 'done', a.summary); assert.deepEqual(fs.readdirSync(dir).sort(), ['Documents', 'Pictures', 'late.zip']); assert.deepEqual(await r.app.core.runs.undo(a.rows[0]!.callId!), { ok: true }); assert.deepEqual(fs.readdirSync(dir).sort(), ['a.pdf', 'b.jpg', 'late.zip']);
   } finally { await r.app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

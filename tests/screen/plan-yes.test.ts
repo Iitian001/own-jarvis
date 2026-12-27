@@ -7,7 +7,7 @@ import { screenModule } from '../../server/screen/module.ts';
 import { harmlessProgram } from '../../server/screen/programs.ts';
 import { sleep, type Step } from '../../server/screen/types.ts';
 import type { Approval, RunHandle } from '../../shared/index.ts';
-import { autoAnswer, testApp } from '../helpers.ts';
+import { autoAnswer, carefulApp as testApp } from '../helpers.ts';
 import { FakeDesk, type FakeWin } from './fake-desk.ts';
 
 async function rig(app = 'viewer.exe', names = ['One', 'Two', 'Three']) {
@@ -54,7 +54,7 @@ test('Calculator needs no question, and only the real one', async () => {
   assert.equal(await run((d) => d.calculator(false), ['One']), 1, 'not known for sure'); assert.equal(await run((d) => Object.assign(d.calculator(), { pkg: 'Evil.WindowsCalculator_abcdefgh12345' }), ['One']), 1, 'another maker'); assert.equal(await run((d) => d.win('calculatorapp.exe', 'Calculator', [d.btn('One')]), ['One']), 1, 'only named like it');
   const yes = (path?: string, pkg?: string) => !!harmlessProgram({ path, pkg }); assert.ok(yes('C:\\Windows\\System32\\charmap.exe')); for (const p of ['C:\\Users\\me\\Downloads\\charmap.exe', 'D:\\Windows\\System32\\charmap.exe', 'C:\\Windows\\System32\\cmd.exe', 'C:\\Windows\\System32\\..\\Temp\\charmap.exe', '']) assert.ok(!yes(p), p); assert.ok(!yes('C:\\Windows\\System32\\charmap.exe', 'Some.App_123')); assert.ok(!harmlessProgram(undefined));
 });
-test('Calculator that the helper cannot identify: one question for the sum, not one per key', async () => {
+test('Calculator that the helper cannot identify, with fewer questions switched off: one question for the sum, not one per key', async () => {
   const d = new FakeDesk(); let x!: ModuleContext; const { default: fastlane } = await import('../../server/fastlane/module.ts'); const a = await testApp([screenModule({ hands: (c) => { x = c; return d; } }), fastlane]);
   try { const c = controlOf(x.services)!; await c.start(); await c.desktop.apps(); d.on1['app:Calculator'] = () => { d.calculator(false); }; const q = autoAnswer(a, true), r = await x.services.get('fastlane').tryHandle({ text: 'open calculator and work out 12 plus 30', conversationId: 'c', source: 'typed', signal: new AbortController().signal }); assert.ok(r.handled && r.ok, JSON.stringify(r)); assert.equal(r.say, '12 + 30 = 42'); assert.equal(q.length, 1); assert.match(q[0]!.title, /^Do these 6 steps in Calculator/); } finally { await a.close(); }
 });

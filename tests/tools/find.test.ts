@@ -35,7 +35,7 @@ test('Downloads tidy asks first, never deletes, keeps Undo, and outside text can
   const down = path.join(home, 'Downloads'); fs.mkdirSync(down, { recursive: true });
   const pdf = path.join(down, 'bill.pdf'), pic = path.join(down, 'photo.jpg'), exe = path.join(down, 'setup.exe'), keep = path.join(down, 'stay');
   fs.writeFileSync(pdf, 'pdf'); fs.writeFileSync(pic, 'img'); fs.writeFileSync(exe, 'mz'); fs.mkdirSync(keep, { recursive: true }); fs.writeFileSync(path.join(keep, 'old.txt'), 'keep');
-  const app = await testApp([tools]); try {
+  const app = await testApp([tools]); app.core.settings.ownerPatch({ asks: { few: false } }); try {
     const p = await pairedPage(app), preview = await p.api<{ moves: { from: string }[]; left: string[] }>('GET', '/api/files/tidy');
     assert.equal(preview.status, 200); assert.ok(preview.body.moves.some((m) => m.from === pdf)); assert.ok(preview.body.left.includes('setup.exe') || preview.body.left.includes('stay'));
     app.core.safety.setMode('auto', 60);

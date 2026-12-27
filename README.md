@@ -27,7 +27,7 @@ Your data is in `%LOCALAPPDATA%\Jarvis`, not in this folder. Voice downloads abo
 - What went wrong is in `%LOCALAPPDATA%\Jarvis\logs\app.log`. `npm start -- --browser` still runs Jarvis the old way, in a terminal and the browser.
 
 ## Good to know
-- Sending, paying, deleting, passwords and commands always ask you first. Start with small things until you trust it.
+- Your own orders run at once. Deleting, overwriting, sending, paying, passwords and commands always ask you first (Settings, Safety: "Do what I say without asking"). Start with small things until you trust it.
 - Move the mouse to pause Jarvis. Press Esc twice to stop it.
 - **Update:** `npm run update`. It gets everything first, while Jarvis goes on running, and closes it only for the moment in which the files change places. On a bad network nothing changes and one sentence says what to do; run it again later. By hand: Quit, `git checkout -- package-lock.json` (an older `npm install` can have changed that file, and then git refuses to update), `git pull`, `npm run app`.
 - **Jarvis can improve its own code** (page Improve). It asks once, tests the change and restarts. Go back on that page, or with `npm start -- --previous` or `npm start -- --original` if the page does not open.

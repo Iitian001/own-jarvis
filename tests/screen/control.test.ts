@@ -106,7 +106,7 @@ test('our own page: work goes to the window behind it, never to the page', async
   } finally { await r.app.close(); }
 });
 test('trusting a button: only one Jarvis asked about, only unclear ones, and it can be taken back', async () => {
-  const r = await rig(); try {
+  const r = await rig(); r.app.core.settings.ownerPatch({ asks: { few: false } }); try {
     const w = r.d.win('calc.exe', 'Calc', [r.d.btn('Seven'), r.d.btn('Send')]); let q = autoAnswer(r.app, true); await r.act(at(w.ctl[0]!.id)); await r.act(at(w.ctl[1]!.id)); assert.equal(q.length, 2);
     const list = r.c.trustable(); assert.deepEqual(list.map((x) => x.label), ['"Seven" in calc.exe']); assert.equal(r.c.trust('made up'), false); assert.ok(r.c.trust(list[0]!.key)); await r.act(at(w.ctl[0]!.id)); assert.equal(q.length, 2); await r.act(at(w.ctl[1]!.id)); assert.equal(q.length, 3, 'Send still asks');
     assert.ok(r.c.distrust(list[0]!.key)); await r.act(at(w.ctl[0]!.id)); assert.equal(q.length, 4); q.off();

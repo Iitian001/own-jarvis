@@ -127,13 +127,13 @@ class Run implements RunHandle {
     let action: GateAction;
     const build = async (): Promise<GateAction> => {
       const target = t.target?.(args) ?? (t.flow?.egress && typeof (args as { url?: unknown })?.url === 'string' ? { url: (args as { url: string }).url } : undefined);
-      return { tool: t.name, args, risk: typeof t.risk === 'function' ? t.risk(args) : t.risk, kind: typeof t.kind === 'function' ? t.kind(args) : t.kind, reversible: typeof t.reversible === 'function' ? t.reversible(args) : t.reversible, flow: t.flow, target, preview: t.preview(args), binding: await t.bind?.(args) };
+      return { ...(t.free ? { free: true as const } : {}), tool: t.name, args, risk: typeof t.risk === 'function' ? t.risk(args) : t.risk, kind: typeof t.kind === 'function' ? t.kind(args) : t.kind, reversible: typeof t.reversible === 'function' ? t.reversible(args) : t.reversible, flow: t.flow, target, preview: t.preview(args), binding: await t.bind?.(args) };
     };
     const to = (a: GateAction): string | undefined => (a.flow?.egress && a.target?.url ? normalUrl(a.target.url) ?? undefined : undefined);
     try { action = await build(); const u = to(action); if (u && this.o.ownerText && frontPageOf(u, this.o.ownerText)) { this.mark({ urls: [u] }); if (seen !== this.l) seen.urls.push(u); } } catch (e) { return fail(`Could not check this action, so nothing was done: ${e instanceof Error ? e.message : String(e)}`, 'rule'); }
 
     // He said no to exactly this twice (once can be a slip), or to this sort of thing again and again. His next message starts a new run, so he can still change his mind.
-    const print = digest(action.tool, action.args, action.binding), own = said && await this.wanted(said, t, action) ? print : undefined, ask = () => this.d.gate.decide(action, seen, own).do === 'ask';
+    const print = digest(action.tool, action.args, action.binding), own = said && await this.wanted(said, t, action) ? print : undefined, ask = () => this.d.gate.decide(action, seen, own, this.origin).do === 'ask';
     const enough = () => ((this.asked.no.get(print) ?? 0) >= 2 ? 'The owner already said no to exactly this. Do not try it again.' : (this.asked.noTo.get(t.name) ?? 0) >= MAX_NO && ask() ? `The owner said no to "${t.title}" ${MAX_NO} times. Do not ask again. Say in words what you need.` : undefined);
     let free: (() => void) | undefined; if (ask()) free = await this.place(); const why = enough(); if (why) { free?.(); return fail(why, 'owner'); }
 

@@ -16,6 +16,8 @@ export type GateAction = {
   preview: string;
   /** Fingerprint of the thing acted on (a control on a page). Part of the approval hash. */
   binding?: string;
+  /** Set by our own code only, never from a model or a page: the owner's own sentence asked for exactly this step, and it does not delete, overwrite, send, pay or run a command. With the setting `asks.few` it needs no question. */
+  free?: true;
   /** For the question card, see Approval. The gate shows them; the hash covers args and binding only, so everything in here must also be in one of those. */
   steps?: ApprovalStep[];
   changes?: ApprovalChange[];

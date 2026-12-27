@@ -47,6 +47,7 @@ async function build(config: Config, o: Parameters<typeof createApp>[1] & {}, un
   const onError = (e: unknown, where: string) => log.error(where, e);
   const bus = new Bus((e) => onError(e, 'bus')), audit = new Audit(db, secrets.derive('audit'), redact), settings = new SettingsStore(db, bus, audit), safety = new Safety(db, bus, audit);
   const gate = new Gate({ db, bus, audit, safety, redact }), tools = new ToolRegistry(), artifacts = new Artifacts(db, config.artifactsDir), health = new HealthBoard(bus);
+  gate.few = () => settings.get().asks.few;
   const runs = new Runs({ db, bus, audit, safety, gate, tools, settings, artifacts, redact }), sessions: Sessions = new Sessions(db, secrets.derive('sessions'), () => http.port), launchKey = randomBytes(32).toString('base64url');
   const http = new HttpServer({ config, sessions, launchKey, onError, devMiddleware: o.devMiddleware }), services = new ServiceMap();
   const ws = new WsHub({ bus, http, valid: (key) => sessions.valid(key), onError, hello: (stale, seq) => ({ type: 'hello', version: VERSION, seq, stale, safety: safety.state, settings: settings.get(), health: health.list(), approvals: gate.open() }) });
