@@ -336,8 +336,10 @@ export class ScreenControl {
   labels(run: RunHandle | undefined, l: Pick<Look, 'url'>): void { run?.mark({ private: true, untrusted: true, sites: [host(l.url) || 'laptop'] }); }
 
   /** What a step would touch. In Word and Excel the text that stands there now must be known, not guessed: Word's list of controls shows none, and Excel's formula bar follows a jump a moment later. */
+  /** A window with higher rights refuses every step before anything else is known of it. Task Manager is one on the owner's account, and it is also off limits: then a step says what a look says. */
+  private async limits(lane: Lane, e: unknown): Promise<never> { if (lane === 'desktop' && e instanceof Refused && /^That window runs as administrator/.test(e.message)) { const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front); if (f && offLimits({ ...f, program: f as Program })) throw new Refused('block', `${f.app} is off limits.`); } throw e; }
   private async known(s: Step, lane: Lane, signal: AbortSignal, fresh = false): Promise<Found> {
-    const d = this.driver(lane), f = await d.fact(s, signal, fresh); if ((s.do !== 'type' && !(s.do === 'keys' && /^(backspace|delete)$/.test(chord(s.chord)))) || !office(f) || !f.editable || f.secret || goes(f) || (f.value ?? '').trim()) return f;
+    const d = this.driver(lane), f = await d.fact(s, signal, fresh).catch((e: unknown) => this.limits(lane, e)); if ((s.do !== 'type' && !(s.do === 'keys' && /^(backspace|delete)$/.test(chord(s.chord)))) || !office(f) || !f.editable || f.secret || goes(f) || (f.value ?? '').trim()) return f;
     const read = (x: Found): Found => { const l = fields(x.content).filter(([n]) => n === norm(f.name) || n === 'field'), t = l.find(([, v]) => v.trim())?.[1]; return !l.length || t === '(cannot read)' ? { ...x, unread: true } : t ? { ...x, value: t, deep: true } : x; };
     if (f.role === 'document') { if (fresh) return read(f); const all = read(await d.fact(s, signal, true)), now = await d.fact(s, signal); /* last, so the ticket is the newest */ return (now.value ?? '').trim() ? now : { ...now, ...(all.unread ? { unread: true } : {}), ...(all.deep ? { value: all.value, deep: true } : {}) }; }
     const wait = this.acted + LATE - Date.now(); if (wait <= 0) return f; await sleep(wait, signal); return d.fact(s, signal, fresh);
