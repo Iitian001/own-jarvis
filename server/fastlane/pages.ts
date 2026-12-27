@@ -90,6 +90,11 @@ const atCursor = (was: string | undefined, v: string, t: string): boolean => {
   for (let i = v.indexOf(t); i >= 0; i = v.indexOf(t, i + 1)) { const a = v.slice(0, i).trimEnd(), b = v.slice(i + t.length).trimStart(); if (a.length + b.length <= w.length && w.startsWith(a) && w.endsWith(b)) return true; }
   return false;
 };
+/** Word puts capitals by itself: at the start of a sentence, for a day, for a lone i. What is heard comes in small letters, so "dear ravi" stands there as "Dear ravi". Such a place is given back as it was typed. Only a small letter at the start of a word that became a capital counts: a lost capital or a word all in capitals is still something else. */
+const uncapped = (raw: string, text: string): string => {
+  const v = even(raw), t = even(text), low = (s: string): string => s.replace(/(^|[^\p{L}\p{N}])(\p{Lu})/gu, (m, a: string, b: string) => (b.toLowerCase().length === b.length ? a + b.toLowerCase() : m)), i = t ? low(v).lastIndexOf(low(t)) : -1; if (i < 0) return v;
+  const at = v.slice(i, i + t.length); for (let k = 0; k < t.length; k++) if (at[k] !== t[k] && at[k] !== t[k]!.toUpperCase()) return v; return v.slice(0, i) + t + v.slice(i + t.length);
+};
 const shows = (raw: string, want: Filled): boolean => { const v = even(raw), t = even(want.text); return !t || (want.replace ? v === t || v.endsWith(t) || atCursor(want.was, v, t) : v.includes(t)); };
 /** As far as a look shows it. Cut off, a field that was replaced must begin with the new text; for words added to a long text a look cannot tell, but the helper compared them itself while typing. */
 const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (cutOff(raw) && (!want.replace || even(want.text).startsWith(even(raw.slice(0, -1)))));
@@ -97,14 +102,14 @@ const looksRight = (raw: string, want: Filled): boolean => shows(raw, want) || (
 export function fieldHolds(l: Look, want: Filled): boolean { return meant(l, want).some((c) => looksRight(c.value ?? '', want)); }
 /** The same, but a field that the look cut off is read whole. Only when the window does not give it either, the look decides. */
 export async function reallyHolds(c: ScreenControl, l: Look, want: Filled, signal: AbortSignal, lane: Lane): Promise<boolean> {
-  for (const f of meant(l, want)) { const v = f.value ?? '', silent = !v && lane === 'desktop' && /^document\b/.test(f.role) /* Word shows no text in the list: it is asked for */, all = !shows(v, want) && (cutOff(v) || silent) ? await c.whole(f, lane, signal, silent) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want)) return true; } return false;
+  for (const f of meant(l, want)) { const v = f.value ?? '', silent = !v && lane === 'desktop' && /^document\b/.test(f.role) /* Word shows no text in the list: it is asked for */, all = !shows(v, want) && (cutOff(v) || silent) ? await c.whole(f, lane, signal, silent) : undefined; if (all === undefined ? looksRight(v, want) : shows(all, want) || (silent && shows(uncapped(all, want.text), want))) return true; } return false;
 }
 
 /** After typing: look again. A mismatch is not finished, and the step is not typed again. */
 export async function fieldsMatch(c: ScreenControl, filled: Filled[], signal: AbortSignal, lane: Lane): Promise<void> {
   if (!filled.length) return;
   // A page that is still empty, or shows only the beginning of the words, is late, not different: a program that was only just opened can take seconds to show the first words. They went there already, so nothing is typed again.
-  const behind = async (l: Look): Promise<boolean> => { for (const w of filled) for (const f of meant(l, w)) if (!even(w.text).startsWith(even(f.value ?? (lane === 'desktop' && /^document\b/.test(f.role) ? await c.whole(f, lane, signal, true) : undefined) ?? ''))) return false; return true; }; // the helper leaves an empty page out, so "no answer" is late too. Only the waiting hangs on this: it never counts as written
+  const behind = async (l: Look): Promise<boolean> => { for (const w of filled) for (const f of meant(l, w)) if (!even(w.text).toLowerCase().startsWith(even(f.value ?? (lane === 'desktop' && /^document\b/.test(f.role) ? await c.whole(f, lane, signal, true) : undefined) ?? '').toLowerCase())) return false; return true; }; // the helper leaves an empty page out, so "no answer" is late too. Only the waiting hangs on this: it never counts as written
   for (let end = Date.now() + 1500, late = false; ; await sleep(60, signal)) {
     const l = await c.look(lane, { signal }), ok = await Promise.all(filled.map((f) => reallyHolds(c, l, f, signal, lane))); if (ok.every(Boolean)) return;
     if (Date.now() > end && !late && (await behind(l))) { late = true; end += 2500; }
