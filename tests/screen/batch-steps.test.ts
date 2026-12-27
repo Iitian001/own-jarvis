@@ -200,3 +200,24 @@ test('loose text after a press goes where the press put the cursor, and still th
     const no = r.text(await r.go([{ do: 'press', name: 'Focus tab' }, { do: 'type', text: 'x' }])); assert.match(no, /1 of 2 steps done/); assert.match(no, /No text field has the cursor/); assert.deepEqual(r.d.effects, []);
   } finally { await r.app.close(); }
 });
+
+/** One field with the cursor in it, in a program of Office; `calls` counts what goes out as one call. */
+const paper = async (app: string, title: string, name: string, role: string, value: string, f: (r: { d: FakeDesk; calls: string[][]; many(l: Step[]): Promise<{ n: number; err?: Error }> }) => Promise<void>): Promise<void> => {
+  const r = await rig(); try {
+    const c = { ...r.d.edit(name, value), role }, w = r.d.win(app, title, [c]); w.focus = c.id; const calls: string[][] = [], go = r.d.do.bind(r.d); r.d.do = (l, m) => { calls.push(l.map((x) => String(x.do))); return go(l, m); };
+    await f({ d: r.d, calls, many: (l) => r.c.together(l, { run: r.run, by: 'owner', ownerText: 'write 78300', signal: r.run.signal, chain: true }) });
+  } finally { await r.app.stop(); }
+};
+const key = (k: string): Step => ({ do: 'keys', chord: k }), words: Step = { do: 'type', text: ' 78300', replace: false };
+test('a chain of our own keys and words is one call in Word, and only there', async () => {
+  await paper('winword.exe', 'Letter - Word', 'Page 1 content', 'document', 'It costs', async (r) => { assert.equal((await r.many([key('ctrl+end'), words])).n, 2); assert.deepEqual(r.calls, [['key', 'type']]); });
+  // In Excel a key brings another cell. What stands there is read before anything is written, so the words never go along.
+  for (const k of ['enter', 'down', 'ctrl+end']) await paper('excel.exe', 'Book1 - Excel', 'B2', 'edit', '42000', async (r) => { assert.equal((await r.many([key(k), words])).n, 0, k); assert.deepEqual(r.calls, []); assert.equal(r.d.front!.ctl[0]!.value, '42000'); });
+  await paper('powerpnt.exe', 'Deck - PowerPoint', 'Title', 'edit', 'Goa', async (r) => { assert.equal((await r.many([key('ctrl+end'), words])).n, 0); assert.deepEqual(r.calls, []); });
+});
+test('a chain never replaces marked text, whoever marked it', async () => {
+  const letter = (f: Parameters<typeof paper>[5]): Promise<void> => paper('winword.exe', 'Letter - Word', 'Page 1 content', 'document', 'It costs', f), none = async (l: Step[]): Promise<void> => letter(async (r) => { const { n } = await r.many(l); assert.ok(n < l.length, JSON.stringify(l)); assert.ok(!r.calls.flat().includes('type')); assert.equal(r.d.front!.ctl[0]!.value, 'It costs'); });
+  await none([key('ctrl+end'), key('ctrl+a'), words]); await none([key('ctrl+end'), key('shift+left'), words]);
+  // The owner may have marked something before the order, and nothing tells: words go along only after a key that lets go of it. Bold does not.
+  await none([key('ctrl+b'), words]); await letter(async (r) => { assert.equal((await r.many([key('ctrl+end'), key('ctrl+b'), words])).n, 3); assert.deepEqual(r.calls, [['key', 'key', 'type']]); });
+});
