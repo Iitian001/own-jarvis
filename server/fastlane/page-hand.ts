@@ -52,7 +52,7 @@ export class PageHand {
     switch (a.act) {
       case 'click': { const { c } = await this.near(r, a.what); this.last = { ref: c.ref, name: c.name }; await r.step({ do: 'press', at: { ref: c.ref }, ...(a.how === 'double' ? { count: 2 } : a.how === 'right' ? { button: 'right' } : {}) }); return undefined; }
       case 'play': { // the page may play by itself; if it only shows its Play button, that one is pressed, once
-        const { c, l: was } = await this.near(r, a.what), title = even(c.name).slice(0, 90); await r.step({ do: 'press', at: { ref: c.ref } }); let since = 0, pressed = false;
+        const { c, l: was } = await this.near(r, a.what), title = even(c.name).replace(/^watch (?:the )?video:? /i, '').slice(0, 90); await r.step({ do: 'press', at: { ref: c.ref } }); let since = 0, pressed = false;
         for (const end = Date.now() + 9000; Date.now() < end; await sleep(120, r.signal)) { const l = await r.look(), b = l.url !== was.url || l.title !== was.title ? barOf(l) : undefined; if (b?.pause) return `Playing "${title}".`; if (!b?.play) since = 0; else if (Date.now() - (since ||= Date.now()) > 1200 && !pressed) { pressed = true; r.mark(l); await r.step({ do: 'press', at: { ref: b.play.ref }, is: { name: b.play.name } }); } }
         return `I opened "${title}", but I cannot see that it plays.`; }
       case 'fill': { const { c, l } = await this.find(r, a.into, 'fill'); if (/^combo/.test(c.role) && !/edit/.test(c.role) && a.text && await this.fromList(r, c, { name: a.text })) return undefined; await this.put(r, c, l, a.text); return undefined; }
