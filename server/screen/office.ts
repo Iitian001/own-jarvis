@@ -26,7 +26,7 @@ const named = (l: Look, re: RegExp, role?: RegExp): Control | undefined => {
 
 /** Ribbon button by AutomationId. Never a guess between two. */
 export function ribbon(l: Look, id: string): Control | undefined {
-  return findByAutomationId(l, id).hit;
+  return findByAutomationId(l, id).hit ?? (id === 'Underline' ? findByAutomationId(l, 'UnderlineGallery').hit : undefined); // Word's own list of commands calls it so
 }
 
 /** Word document body. Prefer AutomationId; otherwise the one document control. */
@@ -47,6 +47,9 @@ export function formulaBar(l: Look): Control | undefined {
   if (officeApp(l) !== 'excel') return undefined;
   return one(l, ['FormulaBar'], { type: true }) ?? named(l, /^(formula bar|bearbeitungsleiste|barra de f[oó]rmulas)$/i, /^(edit|combo|textbox|document)/);
 }
+
+/** The field inside a cell, there only while the cell is open for writing (F2). It has no name, and the Excel of today reads and writes there; its old formula bar may take no words from outside. */
+export const cellEdit = (l: Look): Control | undefined => { if (officeApp(l) !== 'excel') return undefined; const all = l.controls.filter((c) => ids(c) === 'CellEdit' && /^(edit|document|textbox)\b/.test(c.role)); return all.length === 1 ? all[0] : undefined; };
 
 /** Excel cell by its AutomationId (the cell name). */
 export function cell(l: Look, addr: string): Control | undefined {

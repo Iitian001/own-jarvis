@@ -204,6 +204,7 @@ const LIST: Record<string, { hands: boolean; why: string }> = {
   'hands-attack.ts': { hands: true, why: 'presses, types and turns the wheel in its practice windows' },
   'hands-selftest.ts': { hands: true, why: 'presses, types, drags and moves the pointer in its practice window' },
   'hands-watch.ts': { hands: true, why: 'turns the wheel and drags in its practice window; its checks are about timing, so only the first waits, and later one that finds the helper paused' },
+  'look-at-powerpoint.ts': { hands: true, why: 'it only looks, but through the helper, and at the window the owner clicks on: it waits until that click is over' },
   'media-live.ts': { hands: false, why: 'the browser of the test is driven without mouse or keyboard, and nothing is typed into a window. No helper runs that could watch the hands. Windows of the test come to the front, so its first words ask to leave the laptop alone' },
   'picture.ts': { hands: true, why: 'fetches its own windows for the pictures and types one line into its practice window' },
   'poster-live.ts': { hands: true, why: 'Jarvis paints with the real mouse in a Paint that the test opened' },

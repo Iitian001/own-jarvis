@@ -346,7 +346,7 @@ export class ScreenControl {
       if (many) throw new Replan(`More than one "${asked}" is here${many.length > 1 ? `: ${many.slice(0, 4).join(', ')}` : ''}. Use its ref.`); if (Date.now() > end) throw new Replan(`I cannot find "${asked}" on the screen.`);
     }
   }
-  async look(lane: Lane, o: { picture?: boolean; /** words only: a page that is still loading looks empty, and a picture of that costs time for nothing */ bare?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
+  async look(lane: Lane, o: { picture?: boolean; /** words only: a page that is still loading looks empty, and a picture of that costs time for nothing */ bare?: boolean; /** every cell on show in Excel */ cells?: boolean; signal: AbortSignal; run?: RunHandle }): Promise<Look> {
     const blocked = lane === 'desktop' && (await this.desktop.windows()).windows.some((w) => !w.min && offLimits({ ...w, program: w as Program }));
     if (o.picture && blocked) throw new Refused('block', 'A password, security or terminal window is open, so I take no picture of the screen.');
     if (lane === 'desktop' && this.opening) await this.arrived(o.signal, Math.min(2500, this.openWaitMs)); // still not there: then the look shows what is
@@ -436,6 +436,8 @@ export class ScreenControl {
     else if (k !== undefined ? UNMARKS.test(k) : s.do === 'type' || (s.do === 'press' && s.button !== 'right')) { this.marked.delete(`${w} ${f.id}`); if (f.editable) this.marked.delete(`${w} `); }
   }
   private sel(f: Found): boolean { const w = f.ticket.windowId; return !!w && (this.marked.has(`${w} ${f.id}`) || this.marked.has(`${w} `)); }
+  /** The owner's setting for fewer questions: then an own order may use a key where it would otherwise press a button to be spared a question. */
+  get few(): boolean { return this.x.settings.get().asks.few; }
   /** One step, start to finish. Every caller (grammar, plan, macro, model tool) comes through here. */
   async act(s: Step, lane: Lane, who: Who): Promise<Found> {
     const t0 = performance.now(), d = this.driver(lane), signal = who.signal, run = who.run; s = structuredClone(s);
@@ -475,15 +477,15 @@ export class ScreenControl {
   /** Steps that need no new question, sent as one helper call with a look at the end. Stops at the first pause, approval or changed target. A half-done step is never retried. */
   async together(steps: Step[], who: Who): Promise<{ n: number; err?: Error }> {
     const lane: Lane = 'desktop', d = this.desktop, signal = who.signal, run = who.run, ready: { s: Step; f: Found; a: GateAction; p: Policy['paper'] }[] = [];
-    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run };
+    const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run, ...(who.easel ? { easel: who.easel } : {}) };
     if (await this.clear(signal) === 'owner') { this.cover = undefined; throw new Moved(); }
     if (this.stale.has(run)) throw new Replan('Other work used the screen in between, so I look again first.');
     for (const raw of steps) {
-      if (raw.do === 'type' && ready.some((x) => office(x.f))) break; // a step before it can bring another cell or sheet, so what stands there is read after that step
-      if (!['press', 'type', 'keys', 'scroll'].includes(raw.do) || (ready.length && loose(raw))) break; // where the cursor is after the steps before it, nobody knows yet
+      if (raw.do === 'type' && !who.chain && ready.some((x) => office(x.f))) break; // a step before it can bring another cell or sheet, so what stands there is read after that step
+      if (!['press', 'type', 'keys', 'scroll', ...(who.easel ? ['drag'] : [])].includes(raw.do) || (ready.length && loose(raw) && !(who.chain && !ready.some((x) => x.s.do === 'keys' && MARKS.test(chord(x.s.chord)))))) break; // where the cursor is after the steps before it, nobody knows yet. A chain of our own stays in one field: each ticket names it, so the helper stops when the cursor is somewhere else
       const s = structuredClone(raw);
       try {
-        if (['press', 'type', 'keys', 'scroll'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
+        if (['press', 'type', 'keys', 'scroll', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
         if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); // before the field is judged, never after
         const f = await this.identify(await this.known(s, lane, signal)); policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (this.owes(s, f, run, policy.paper) || (ready.length && policy.paper?.here)) break; /* act() gets the new document first; and a step before it can bring another tab, so whose document it is, is read after that step */ if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
         if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels, undefined, run.origin).do !== 'run') break;

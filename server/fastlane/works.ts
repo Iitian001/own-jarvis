@@ -12,13 +12,14 @@ import type { Win } from '../screen/desktop.ts';
 import { cell, cellAddr, fontSize, nameBox, officeApp, ribbon } from '../screen/office.ts';
 import { Replan, sleep, type By, type Step, type Who } from '../screen/types.ts';
 import { figure, type Act, type Ctx, type Hit } from './grammar.ts';
-import { charted, Sheets, tables, type SheetAct } from './sheets.ts';
+import { charted, locked, Sheets, sorting, tables, type SheetAct } from './sheets.ts';
+import { Slides, slides, type SlideAct } from './slides.ts';
 import { asSaid, clean, pick } from './text.ts';
 import { Unsure } from './web.ts';
 
 export const SHAPES = ['house', 'line', 'square', 'rectangle', 'circle', 'triangle', 'star', 'sun', 'tree'] as const;
 type Shape = (typeof SHAPES)[number]; type Part = 'title' | 'last' | 'all' | 'here';
-export type WorkAct = SheetAct
+export type WorkAct = SheetAct | SlideAct
   | { do: 'work'; what: 'menu'; path: string[] } | { do: 'work'; what: 'right'; on: string; pick?: string } | { do: 'work'; what: 'tick'; name: string; on: boolean }
   | { do: 'work'; what: 'choose'; item: string; list: string } | { do: 'work'; what: 'slide'; name: string; to: number } | { do: 'work'; what: 'carry'; from: string; onto: string }
   | { do: 'work'; what: 'draw'; shape: Shape; colour?: string } | { do: 'work'; what: 'fill'; colour: string } | { do: 'work'; what: 'look'; part: Part; bold?: true; italic?: true; underline?: true; size?: number | 'more' | 'less' }
@@ -62,9 +63,9 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
 
   /* ---------- a letter ---------- */
   if (word) {
-    const LOOK = '(?:bold|bigger|larger|smaller|italic|underlined?|mota|bada|chhota|size \\d{1,2}|\\d{1,2} points?)', which = (s: string): Part => (/title|heading|first|pehli/.test(s) ? 'title' : /last/.test(s) ? 'last' : 'all'), WHERE = '((?:the )?(?:title|heading|first line)|(?:the )?last line|everything|all the text|the (?:whole )?letter)';
+    const which = (s: string): Part => (/title|heading|first|pehli/.test(s) ? 'title' : /last/.test(s) ? 'last' : 'all'), WHERE = '((?:the )?(?:title|heading|first line)|(?:the )?last line|everything|all the text|the (?:whole )?letter)';
     if (R(`make ${WHERE} (${LOOK}(?:(?:,| and|, and) ${LOOK})*)`) || R(`(title|heading|pehli line|first line|last line)(?: ko)? (${LOOK}(?: aur ${LOOK})*) (?:${DO}|${BIN})`)) {
-      const l = m[2]!, n = /(\d{1,2})/.exec(l)?.[1]; return hit({ do: 'work', what: 'look', part: which(m[1]!), ...(/bold|mota/.test(l) ? { bold: true } : {}), ...(/italic/.test(l) ? { italic: true } : {}), ...(/underline/.test(l) ? { underline: true } : {}), ...(n ? { size: +n } : /bigger|larger|bada/.test(l) ? { size: 'more' } : /smaller|chhota/.test(l) ? { size: 'less' } : {}) }); }
+      return hit({ do: 'work', what: 'look', part: which(m[1]!), ...looksOf(m[2]!) }); }
     if (R('(?:start |make |begin |add )?(?:a )?(?:new|next) paragraphs?|(?:naya|nayi|nai|agla) paragraph(?: (?:shuru|chalu) karo)?')) return hit({ do: 'work', what: 'paragraph' });
   }
   if ((word || /^(notepad|wordpad|testapp)$/.test(app)) && (R(`(?:select|mark|highlight) (?:the )?(first|last) line`) || R(`(pehli|first|last|aakhri) line select ${DO}`))) return hit({ do: 'work', what: 'mark', part: /last|aakhri/.test(m[1]!) ? 'last' : 'title' });
@@ -81,7 +82,7 @@ export function works(t: string, raw: string, x: Ctx): Hit | undefined {
       const exe = m[2] === 'notepad' ? 'notepad' : 'winword', to = x.open.find((o) => !o.mine && o.app.toLowerCase().replace(/\.exe$/, '') === exe)?.hwnd; return to ? hit([{ do: 'office', app: 'excel', act: 'goto', cell: up(m[1]!) }, { do: 'keys', chord: 'ctrl+c' }, { do: 'focus', windowId: to }, { do: 'keys', chord: 'ctrl+end' }, { do: 'keys', chord: 'ctrl+v' }], 'paste') : undefined; }
   }
 
-  const whole = tables(t, raw, x); if (whole) return whole;
+  const whole = tables(t, raw, x) ?? slides(t, raw, x); if (whole) return whole;
 
   /* ---------- a small window in the way ---------- */
   if (R(`(?:close|dismiss|get rid of|hide|cancel) (?:the |this |that )?(?:small |little )?(?:window|box|message|dialog(?: box)?|pop ?up)(?: that is)? in (?:the|my) way|(?:close|dismiss|get rid of|cancel) (?:the |this |that )?(?:small window|little window|small box|message|dialog(?: box)?|pop ?up)|(?:ye |yeh )?(?:chhoti window|chhota window|dialog|popup|message) (?:band ${DO}|hatao|hata do)`)) return hit([{ do: 'keys', chord: 'esc' }], 'key');
@@ -95,16 +96,20 @@ export function inFront(t: string, raw: string, x: Ctx): Hit | undefined {
 }
 
 /** What the worker needs of the job it belongs to. */
-export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step, /** opens the menu again when the click on "Allow" closed it */ again?: () => Promise<string>): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void> };
+export type Looks = { bold?: true; italic?: true; underline?: true; size?: number | 'more' | 'less' };
+/** "bold and bigger", "size 40" */
+export const LOOK = '(?:bold|bigger|larger|smaller|italic|underlined?|mota|bada|chhota|size \\d{1,2}|\\d{1,2} points?)', looksOf = (l: string): Looks => { const n = /(\d{1,2})/.exec(l)?.[1]; return { ...(/bold|mota/.test(l) ? { bold: true } : {}), ...(/italic/.test(l) ? { italic: true } : {}), ...(/underline/.test(l) ? { underline: true } : {}), ...(n ? { size: +n } : /bigger|larger|bada/.test(l) ? { size: 'more' } : /smaller|chhota/.test(l) ? { size: 'less' } : {}) }; };
+export type Bench = { /** the full path of a folder by the name in the title of its window, with a separator at the end; undefined: not known, or more than one */ dir(name: string): string | undefined; control: ScreenControl; signal: AbortSignal; who(by: By): Who; look(): Promise<Look>; step(s: Step, /** opens the menu again when the click on "Allow" closed it */ again?: () => Promise<string>): Promise<unknown>; /** a step in the Paint window the owner wants drawn in: its tools, its colours and its sheet need no question there (review.ts, painting) */ draw(s: Step, windows: ReadonlySet<string>): Promise<unknown>; /** several steps in one call to the helper, without a look between them: strokes in the Paint `windows`, or keys and words that all go into the field that has the cursor. Says how many were done, and what stopped it */ many(l: Step[], windows?: ReadonlySet<string>): Promise<{ n: number; err?: Error }>; /** finds by name, waits a moment */ named(s: Extract<Step, { do: 'press' | 'type' }>): Promise<void>; when(ok: (l: Look) => boolean, ms: number): Promise<Look | undefined>; /** again after the owner's last key */ calm(s: Step): Promise<void>; pause(ms: number): Promise<void>; tool(name: string, input: unknown): Promise<{ ok: boolean; text: string }> };
 type P = [number, number];
 const on = (c?: Control): boolean => /\b(on|selected|ticked|checked)\b/.test(c?.role ?? ''), kind = (re: RegExp) => (c: Control): boolean => re.test(c.role), one = (s: string): string => s.replace(/\s+/g, ' ').trim(), still = (e: unknown): void => { if ((e as { code?: string }).code !== 'unchanged') throw e; };
 export class Worker {
-  private b: Bench; /** where the last shape was drawn, so that "colour it red" knows what */ static last?: { hwnd: string; inside: P };
+  private b: Bench; /** where the last shape was drawn, so that "colour it red" knows what */ static last?: { hwnd: string; inside: P; /** "draw a house and colour it red": the second order goes on with what the first one saw */ run: AbortSignal; until: number; at?: Look | undefined };
   constructor(b: Bench) { this.b = b; }
 
   async run(a: WorkAct): Promise<string | undefined> {
     switch (a.what) {
-      case 'order': case 'sum': case 'graph': case 'lift': case 'drop': return new Sheets(this.b, (a, all) => this.at(a, all)).run(a);
+      case 'grid': case 'stats': case 'order': case 'sum': case 'graph': case 'lift': case 'drop': case 'lend': case 'crown': return new Sheets(this.b, (a, all, l) => this.at(a, all, l)).run(a);
+      case 'words': case 'leaf': case 'turn': case 'show': case 'twin': case 'picture': case 'plate': case 'style': return new Slides(this.b, (a) => this.looks(a, 'PowerPoint')).run(a);
       case 'menu': return this.menu(a.path); case 'right': return this.right(a.on, a.pick); case 'tick': return this.tick(a.name, a.on); case 'choose': return this.choose(a.item, a.list); case 'slide': return this.slide(a.name, a.to);
       case 'carry': return this.carry(a.from, a.onto); case 'draw': return this.draw(a.shape, a.colour); case 'fill': return this.fill(a.colour); case 'mark': await this.mark(a.part); return 'Done.'; case 'look': return this.dress(a);
       case 'paragraph': await this.b.calm({ do: 'keys', chord: 'enter' }); return 'Done.'; case 'range': await this.range(a.from, a.to); return `Done. ${a.from} to ${a.to} is selected.`; case 'total': return this.total(a.from, a.to, a.into); case 'sort': return this.sort(a.from, a.to, !!a.down); case 'chart': return this.chart(a.from, a.to); case 'over': return this.over(); case 'inside': return this.inside(a.name); case 'pick': await this.press(await this.get(a.name, kind(/^(item|row|treeitem)\b/), 'the file')); return 'Done.';
@@ -154,15 +159,16 @@ export class Worker {
   private async over(): Promise<string> { const l = await this.b.look(); if (!/^confirm save as$/i.test(l.title) && !l.controls.some((c) => /already exists/i.test(c.name))) throw new Replan('No window asks whether to replace a file.'); await this.b.named({ do: 'press', at: { name: 'Yes', role: 'button' } }); return 'Done. The old file is replaced.'; }
 
   /* ---------- Paint ---------- */
-  private easel: ReadonlySet<string> = new Set(); private rest?: P;
+  private easel: ReadonlySet<string> = new Set(); private rest?: P; /** the tool this order chose last */ private held?: string | undefined; /** the window as it was at the last look of this order: the tools and which of them is chosen */ private seen?: Look;
   /** False: it was pressed, but this Paint does not tell which one is chosen. The helper waits only a moment after a press, so "nothing changed" is looked at again: a picker that says something else is chosen stops the work.
    * Pressed with the mouse, at its place: the tools of the new Paint answer "done" to UI Automation and do nothing. The first click after a window came forward can be lost, so one that did not take is given once more. A click at a place is free only on the tools (review.ts, painting); a colour is therefore pressed by its name first, and the click after that asks. */
   private async tool(re: RegExp, what: string): Promise<boolean> {
+    if (this.held === what) return true; this.held = undefined; const did = (v: boolean): boolean => { if (v && !/^the (?:colour|paint pot)/.test(what)) this.held = what; return v; }; // Paint keeps its tool until another one is chosen, and between two strokes nobody else chooses
     const pick = (l: Look): Control | undefined => l.controls.find((c) => /^(button|splitbutton|item|radio)\b/.test(c.role) && re.test(one(c.name))), tells = (l: Look): boolean => { const n = pick(l); return on(n) || /\boff\b/.test(n?.role ?? '') || (!!n?.box && l.controls.some((k) => k.ref !== n.ref && on(k) && !!k.box && k.role.split(' ')[0] === n.role.split(' ')[0] && Math.abs(k.box[1] - n.box![1]) < 60)); };
     for (let n = 0; ; n++) {
-      const c = pick(await this.b.look()); if (!c) throw new Replan(`I cannot find ${what} in Paint.`); if (on(c)) return true;
+      const c = pick((!n && this.seen) || (await this.b.look())); if (!c) throw new Replan(`I cannot find ${what} in Paint.`); if (on(c)) return did(true); // strokes change no tool, so the last look is good for the whole drawing
       const b = c.box, moved = await this.b.draw({ do: 'press', at: b && (n || /^(line|rectangle|oval|fill)$/i.test(one(c.name))) ? { x: Math.round(b[0] + b[2] / 2), y: Math.round(b[1] + b[3] / 2) } : { ref: c.ref } }, this.easel).then(() => true, (e: unknown) => { still(e); return false; });
-      const l = await this.b.look(); if (on(pick(l))) return true; if (!tells(l)) return moved; if (await this.b.when((l) => on(pick(l)), 1000)) return true; if (n) throw new Unsure(`Not finished: ${what} was not chosen in Paint.`);
+      const l = (this.seen = await this.b.look()); if (on(pick(l))) return did(true); if (!tells(l)) return moved; const late = await this.b.when((l) => on(pick(l)), 1000); if (late) { this.seen = late; return did(true); } if (n) throw new Unsure(`Not finished: ${what} was not chosen in Paint.`);
     }
   }
   /** The new Paint has other names for two of them. */
@@ -170,41 +176,57 @@ export class Worker {
   /** The part of the sheet that can be seen. In the new Paint it has the id "image" in every language and is called "Using Rectangle tool on Canvas" in English; the list of the helper leaves it out, so it is asked for what lies at a few places in the window. A press on the grey beside it ends a shape: until then the next pull would move that shape instead of drawing. */
   private async sheet(): Promise<{ hwnd: string; at: [number, number, number, number] }> {
     let l = await this.b.look() /* first: it puts Jarvis's own page aside when the sentence was typed there */, win = await this.easelWindow(l); const id = String(win.hwnd), tools = (l: Look): boolean => l.controls.some((c) => /^(line|rectangle|fill|fill with colou?r)$/i.test(one(c.name)));
+    this.held = undefined; const is = (c: { name: string; automationId?: string }): boolean => c.automationId === 'image' || /canvas$/i.test(one(c.name)), drawn = (l: Look): Control | undefined => l.controls.filter((c) => is(c) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0];
+    if (!tools(l) && !drawn(l)) l = (await this.b.when((l) => tools(l) || !!drawn(l), 1500)) ?? l; // Paint was opened a moment ago: its window is there before what is in it
     if (!tools(l)) { await this.b.step({ do: 'window', what: 'max', windowId: id }).catch(still); l = (await this.b.when(tools, 2500)) ?? l; win = await this.easelWindow(l); } // a small Paint folds its tools away
-    const is = (c: { name: string; automationId?: string }): boolean => c.automationId === 'image' || /canvas$/i.test(one(c.name)), r = win.rect; let box = l.controls.filter((c) => is(c) && c.box).sort((a, z) => z.box![2] * z.box![3] - a.box![2] * a.box![3])[0]?.box;
-    if (!box && r) for (const [a, b] of [[0.5, 0.6], [0.5, 0.45], [0.35, 0.5], [0.65, 0.5], [0.5, 0.75], [0.2, 0.35]] as const) { const x = Math.round(r[0]! + r[2]! * a), y = Math.round(r[1]! + r[3]! * b), f = await this.b.control.desktop.fact({ do: 'drag', from: { x, y }, to: { x: x + 1, y } }, this.b.signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); if (f && is(f) && f.ticket.windowId === id && f.ticket.box) { box = f.ticket.box; break; } }
+    /** The sheet may come after the tools, so there are two rounds. */
+    const r = win.rect; let box = drawn(l)?.box; for (let n = 0; !box && n < 2; n++) {
+      if (r) for (const [a, b] of [[0.5, 0.6], [0.5, 0.45], [0.35, 0.5], [0.65, 0.5], [0.5, 0.75], [0.2, 0.35]] as const) { const x = Math.round(r[0]! + r[2]! * a), y = Math.round(r[1]! + r[3]! * b), f = await this.b.control.desktop.fact({ do: 'drag', from: { x, y }, to: { x: x + 1, y } }, this.b.signal).catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); if (f && is(f) && f.ticket.windowId === id && f.ticket.box) { box = f.ticket.box; break; } }
+      if (!box && !n) box = drawn((await this.b.when((l) => !!drawn(l), 1500)) ?? l)?.box;
+    }
     if (!box) throw new Replan('I cannot see the sheet of Paint.');
-    const [x, y, wide, high] = box; this.easel = new Set([id]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: id, at: box };
+    this.seen = l; const [x, y, wide, high] = box; this.easel = new Set([id]); this.rest = r && r[0]! + r[2]! - (x + wide) > 60 ? [Math.round(x + wide + 30), Math.round(y + high * 0.6)] : r && r[1]! + r[3]! - (y + high) > 90 ? [Math.round(x + wide * 0.6), Math.round(y + high + 25)] : undefined; return { hwnd: id, at: box };
   }
   private async easelWindow(l: Look): Promise<Win> { const win = (await this.b.control.desktop.windows()).windows.find((x) => String(x.hwnd) === l.windowId); if (!win || !/^mspaint\.exe$/i.test(win.app)) throw new Replan('I cannot see the sheet of Paint.'); return win; }
   private async draw(shape: Shape, colour?: string): Promise<string> {
     const { hwnd, at: [x, y, w, h] } = await this.sheet(), s = Math.min(w, h) * 0.8, cx = x + w / 2, cy = y + h / 2, p = (a: number, b: number): P => [Math.round(cx + a * s), Math.round(cy + b * s)]; if (s < 60) throw new Replan('The sheet of Paint is too small on the screen.'); if (colour) await this.colour(colour);
-    const line = async (...ps: P[]): Promise<void> => { await this.tool(/^line$/i, 'the line'); for (const [i, q] of ps.slice(1).entries()) await this.pull(ps[i]!, q); }, box = async (a: P, b: P): Promise<void> => { await this.tool(/^rectangle$/i, 'the rectangle'); await this.pull(a, b); }, round = async (a: P, b: P): Promise<void> => { await this.tool(/^(oval|ellipse)$/i, 'the oval'); await this.pull(a, b); }; let inside = p(0, 0);
+    const line = async (...ps: P[]): Promise<void> => { await this.tool(/^line$/i, 'the line'); await this.pulls(ps.slice(1).map((q, i) => [ps[i]!, q])); }, box = async (...l: [P, P][]): Promise<void> => { await this.tool(/^rectangle$/i, 'the rectangle'); await this.pulls(l); }, round = async (a: P, b: P): Promise<void> => { await this.tool(/^(oval|ellipse)$/i, 'the oval'); await this.pulls([[a, b]]); }; let inside = p(0, 0);
     switch (shape) {
-      case 'house': await box(p(-0.32, -0.08), p(0.32, 0.42)); await box(p(-0.07, 0.16), p(0.09, 0.42)); await box(p(-0.24, 0.04), p(-0.12, 0.16)); await line(p(-0.4, -0.08), p(0, -0.44), p(0.4, -0.08), p(-0.4, -0.08)); inside = p(0.2, 0.3); break;
-      case 'line': await line(p(-0.4, 0), p(0.4, 0)); break; case 'rectangle': await box(p(-0.45, -0.25), p(0.45, 0.25)); break; case 'square': await box(p(-0.3, -0.3), p(0.3, 0.3)); break; case 'circle': await round(p(-0.3, -0.3), p(0.3, 0.3)); break; case 'triangle': await line(p(0, -0.35), p(0.36, 0.3), p(-0.36, 0.3), p(0, -0.35)); break;
+      case 'house': await box([p(-0.32, -0.08), p(0.32, 0.42)], [p(-0.07, 0.16), p(0.09, 0.42)], [p(-0.24, 0.04), p(-0.12, 0.16)]); await line(p(-0.32, -0.08), p(0, -0.44), p(0.32, -0.08)); /* the wall is its third side */ inside = p(0.2, 0.3); break;
+      case 'line': await line(p(-0.4, 0), p(0.4, 0)); break; case 'rectangle': await box([p(-0.45, -0.25), p(0.45, 0.25)]); break; case 'square': await box([p(-0.3, -0.3), p(0.3, 0.3)]); break; case 'circle': await round(p(-0.3, -0.3), p(0.3, 0.3)); break; case 'triangle': await line(p(0, -0.35), p(0.36, 0.3), p(-0.36, 0.3), p(0, -0.35)); break;
       case 'star': { const q = [...Array(10).keys()].map((i): P => { const r = i % 2 ? 0.16 : 0.42, g = (i * Math.PI) / 5 - Math.PI / 2; return p(r * Math.cos(g), r * Math.sin(g)); }); await line(...q, q[0]!); break; }
-      case 'sun': await round(p(-0.18, -0.18), p(0.18, 0.18)); for (let i = 0; i < 8; i++) { const g = (i * Math.PI) / 4; await line(p(0.24 * Math.cos(g), 0.24 * Math.sin(g)), p(0.4 * Math.cos(g), 0.4 * Math.sin(g))); } break;
-      case 'tree': await box(p(-0.05, 0.12), p(0.05, 0.44)); await round(p(-0.26, -0.42), p(0.26, 0.14)); inside = p(0, -0.15); break;
-    } Worker.last = { hwnd, inside }; return `Done. I drew a ${shape}.`;
+      case 'sun': await round(p(-0.18, -0.18), p(0.18, 0.18)); await this.tool(/^line$/i, 'the line'); await this.pulls([...Array(8).keys()].map((i): [P, P] => { const g = (i * Math.PI) / 4; return [p(0.24 * Math.cos(g), 0.24 * Math.sin(g)), p(0.4 * Math.cos(g), 0.4 * Math.sin(g))]; })); break;
+      case 'tree': await box([p(-0.05, 0.12), p(0.05, 0.44)]); await round(p(-0.26, -0.42), p(0.26, 0.14)); inside = p(0, -0.15); break;
+    } Worker.last = { hwnd, inside, run: this.b.signal, until: Date.now() + 1500, at: this.seen }; return `Done. I drew a ${shape}.`;
   }
-  private async pull(a: P, b: P): Promise<void> { await this.b.draw({ do: 'drag', from: { x: a[0], y: a[1] }, to: { x: b[0], y: b[1] }, ms: 90 }, this.easel); if (this.rest) await this.b.draw({ do: 'press', at: { x: this.rest[0], y: this.rest[1] } }, this.easel).catch(still); }
-  private async fill(colour: string): Promise<string> { const { hwnd, at } = await this.sheet(), l = Worker.last, [x, y]: P = l && l.hwnd === hwnd ? l.inside : [Math.round(at[0] + at[2] / 2), Math.round(at[1] + at[3] / 2)]; const sure = await this.colour(colour); await this.tool(/^(fill|flood fill|fill with colou?r)$/i, 'the paint pot'); await this.b.draw({ do: 'drag', from: { x, y }, to: { x: x + 1, y }, ms: 30 }, this.easel); return sure ? `Done. ${colour}.` : `I picked ${colour.toLowerCase()} and filled it. Paint does not tell me its colour, so please have a look.`; }
+  /** All strokes with one tool in as few calls to the helper as possible, and no look between them. After each one a press and release on the grey beside the sheet, which ends the shape. What the helper did not do in a call, because something lies differently now, is done alone and judged anew. */
+  private async pulls(l: [P, P][]): Promise<void> {
+    const pull = ([a, b]: [P, P], ms: number): Step => ({ do: 'drag', from: { x: a[0], y: a[1] }, to: { x: b[0], y: b[1] }, ms }), all = l.flatMap((x) => [pull(x, 40), ...(this.rest ? [pull([this.rest, this.rest], 8)] : [])]);
+    for (let i = 0; i < all.length; ) { const r = await this.b.many(all.slice(i, i + 24), this.easel); i += r.n; if (r.err && !(r.err instanceof Replan)) throw r.err; if (i < all.length && (r.err || !r.n)) await this.b.draw(all[i++]!, this.easel); }
+  }
+  private async fill(colour: string): Promise<string> { const l = Worker.last, goes = !!l?.at && l.run === this.b.signal && Date.now() < l.until && String((await this.b.control.desktop.windows()).front) === l.hwnd; let [x, y]: P = l?.inside ?? [0, 0];
+    if (goes) { this.seen = l.at!; this.easel = new Set([l.hwnd]); } else { const { hwnd, at } = await this.sheet(); if (l?.hwnd !== hwnd) [x, y] = [Math.round(at[0] + at[2] / 2), Math.round(at[1] + at[3] / 2)]; } const sure = await this.colour(colour); await this.tool(/^(fill|flood fill|fill with colou?r)$/i, 'the paint pot'); await this.b.draw({ do: 'drag', from: { x, y }, to: { x: x + 1, y }, ms: 30 }, this.easel); return sure ? `Done. ${colour}.` : `I picked ${colour.toLowerCase()} and filled it. Paint does not tell me its colour, so please have a look.`; }
 
   /* ---------- Word ---------- */
   private async mark(part: Part): Promise<void> { if (part === 'here') return; const ks = part === 'all' ? ['ctrl+a'] : part === 'title' ? ['ctrl+home', 'shift+end'] : ['ctrl+end', 'shift+home']; await this.b.calm({ do: 'keys', chord: ks[0]! }); for (const k of ks.slice(1)) await this.b.step({ do: 'keys', chord: k }); }
   private async dress(a: Extract<WorkAct, { what: 'look' }>): Promise<string> {
-    if (officeApp(await this.b.look()) !== 'word') throw new Replan('Word is not in front.'); await this.mark(a.part); const did: string[] = [];
-    for (const [k, id] of [['bold', 'Bold'], ['italic', 'Italic'], ['underline', 'Underline']] as const) if (a[k]) { const c = ribbon(await this.b.look(), id); if (!c) throw new Replan(`I cannot find ${id} in Word.`); if (!on(c)) { await this.press(c); if (!(await this.b.when((l) => { const n = ribbon(l, id); return !!n && (on(n) || !/\b(on|off)\b/.test(n.role)); }, 1500))) throw new Unsure(`Not finished: ${id} did not change.`); } did.push(k); }
-    if (a.size) { const f = fontSize(await this.b.look()), was = parseFloat(f?.value ?? ''); if (!f) throw new Replan('I cannot find the font size in Word.'); const n = typeof a.size === 'number' ? a.size : Number.isNaN(was) ? 20 : a.size === 'more' ? Math.max(was + 4, Math.min(72, Math.round(was * 1.6))) : Math.max(6, Math.round(was * 0.75)); await this.b.step({ do: 'type', into: { ref: f.ref }, text: String(n), replace: true }); await this.b.step({ do: 'keys', chord: 'enter' }); if (!(await this.b.when((l) => parseFloat(fontSize(l)?.value ?? '') === n, 1500))) throw new Unsure('Not finished: the font size shows something else than I set.'); did.push(`size ${n}`); }
-    await this.b.step({ do: 'keys', chord: 'ctrl+end' }); /* so that the next words do not land on what is marked */ return `Done. ${did.join(', ')}.`;
+    if (officeApp(await this.b.look()) !== 'word') throw new Replan('Word is not in front.'); await this.mark(a.part); const did = await this.looks(a, 'Word'); await this.b.step({ do: 'keys', chord: 'ctrl+end' }); /* so that the next words do not land on what is marked */ return `Done. ${did}.`;
+  }
+  /** Bold, italic, underlined and the size of what is marked: the same buttons in Word and PowerPoint. */
+  private async looks(a: Looks, app: string): Promise<string> {
+    const did: string[] = [];
+    for (const [k, id] of [['bold', 'Bold'], ['italic', 'Italic'], ['underline', 'Underline']] as const) if (a[k]) { const c = ribbon(await this.b.look(), id); if (!c) throw new Replan(`I cannot find ${id} in ${app}.`); if (!on(c)) { await this.press(c); if (!(await this.b.when((l) => { const n = ribbon(l, id); return !!n && (on(n) || !/\b(on|off)\b/.test(n.role)); }, 1500))) throw new Unsure(`Not finished: ${id} did not change.`); } did.push(k); }
+    if (a.size) { const f = fontSize(await this.b.look()), was = parseFloat(f?.value ?? ''); if (!f) throw new Replan(`I cannot find the font size in ${app}.`); const n = typeof a.size === 'number' ? a.size : Number.isNaN(was) ? 20 : a.size === 'more' ? Math.max(was + 4, Math.min(72, Math.round(was * 1.6))) : Math.max(6, Math.round(was * 0.75)); await this.b.step({ do: 'type', into: { ref: f.ref }, text: String(n), replace: true }); await this.b.step({ do: 'keys', chord: 'enter' }); if (!(await this.b.when((l) => parseFloat(fontSize(l)?.value ?? '') === n, 1500))) throw new Unsure('Not finished: the font size shows something else than I set.'); did.push(`size ${n}`); }
+    return did.join(', ');
   }
 
   /* ---------- Excel ---------- */
   private async range(from: string, to: string): Promise<void> { await this.at(from, `${from}:${to}`); }
-  private async at(a: string, all = a): Promise<void> {
-    if (!all.split(':').every((x) => cellAddr(x))) throw new Unsure('Say the cells as A1 to B4.'); const n = nameBox(await this.b.look()); if (!n) throw new Replan('I cannot find the Excel Name Box.'); await this.b.step({ do: 'type', into: { ref: n.ref }, text: all, replace: true }); await this.b.step({ do: 'keys', chord: 'enter' });
-    if (!(await this.b.when((l) => { const c = cell(l, a); return on(c) || !!c?.focused || nameBox(l)?.value?.toUpperCase() === a; }, 1500))) throw new Unsure(`Excel did not go to ${a}.`);
+  /** Goes to a cell or marks a block, and gives back the look that proves it. By the Name Box, or without one by Excel's own window "Go To". */
+  private async at(a: string, all = a, l?: Look): Promise<Look> {
+    if (!all.split(':').every((x) => cellAddr(x))) throw new Unsure('Say the cells as A1 to B4.'); l ??= await this.b.look(); locked(l); const n = nameBox(l), field = (l: Look): Control | undefined => (/^(go to|gehe zu|ir a|atteindre)$/i.test(l.title) ? l.controls.find((c) => /^edit\b/.test(c.role)) : undefined);
+    if (n) await this.b.step({ do: 'type', into: { ref: n.ref }, text: all, replace: true }); else { await this.b.step({ do: 'keys', chord: 'f5' }); const g = field((await this.b.when((l) => !!field(l), 2000)) ?? l); if (!g) throw new Replan('I cannot find the Excel Name Box.'); await this.b.step({ do: 'type', into: { ref: g.ref }, text: all, replace: true }); } await this.b.step({ do: 'keys', chord: 'enter' });
+    const there = await this.b.when((l) => { const c = cell(l, a); return on(c) || !!c?.focused || nameBox(l)?.value?.toUpperCase() === a; }, 1500); if (!there) throw new Unsure(`Excel did not go to ${a}.`); return there;
   }
   private async total(from: string, to: string, into: string): Promise<string> {
     const n = (l: Look, a: string): number => parseFloat((cell(l, a)?.value ?? '').replace(/[,\s\u00a0₹$€£]/g, '')), l = await this.b.look(), list = cells(from, to), sum = list.reduce((s, a) => s + (Number.isNaN(n(l, a)) ? 0 : n(l, a)), 0);
@@ -213,10 +235,9 @@ export class Worker {
     let got = NaN; if (!(await this.b.when((l) => { got = n(l, into); return Math.abs(got - sum) < 0.005 || (!list.every((a) => cell(l, a)) && !Number.isNaN(got)); }, 2000))) throw new Unsure(Number.isNaN(got) ? `Not finished: nothing stands in ${into}.` : `Not finished: ${into} shows ${got}, and I make it ${sum}.`); return `Done. ${into} is ${got}.`;
   }
   private async sort(from: string, to: string, down: boolean): Promise<string> {
-    await this.range(from, to); const re = down ? /^sort (descending|z to a|largest to smallest)$/i : /^sort (ascending|a to z|smallest to largest)$/i, see = (l: Look): Control | undefined => l.controls.find((c) => /^(button|splitbutton|menuitem)\b/.test(c.role) && re.test(one(c.name)));
-    let b = see(await this.b.look()); if (!b) { await this.press(await this.get('Data', kind(/^tab\b/), 'the tab')); await this.b.when((l) => !!see(l), 2000); b = see(await this.b.look()); } if (!b) throw new Replan('I cannot find the button for sorting.'); await this.press(b); return 'Done. It is sorted.';
+    await sorting(this.b, down, await this.at(from, `${from}:${to}`)); return 'Done. It is sorted.';
   }
-  private async chart(from: string, to: string): Promise<string> { await this.range(from, to); return charted(this.b); }
+  private async chart(from: string, to: string): Promise<string> { return charted(this.b, await this.at(from, `${from}:${to}`)); }
 }
 /** Every cell of a block, at most a thousand. */
 export function cells(from: string, to: string): string[] {

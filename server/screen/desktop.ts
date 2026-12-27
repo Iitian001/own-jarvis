@@ -194,8 +194,8 @@ export class Desktop implements Driver {
   async mark(): Promise<{ front: number; gen?: number }> { const [w, l] = await Promise.all([this.windows(), this.h.ask('list', { items: true, max: 0 })]); return { front: w.front, gen: l.gen as number | undefined }; }
   /** Has another window come to the front, or has anything in this one changed since then? undefined: cannot be told. */
   async changed(m: { front: number; gen?: number }): Promise<boolean | undefined> { if ((await this.windows()).front !== m.front) return true; if (m.gen === undefined) return undefined; const l = await this.h.ask('list', { since: m.gen, max: 1 }); return !!l.lines?.length || !!l.gone?.length || l.stale === true; }
-  async look(o: { picture?: boolean; picturesOk?: boolean; signal: AbortSignal }): Promise<Look> {
-    await this.aside(o.signal); const r = await this.items(o.signal), all = await this.windows();
+  async look(o: { picture?: boolean; picturesOk?: boolean; /** every cell of a sheet, for code that reads a table; a model gets the short list */ cells?: boolean; signal: AbortSignal }): Promise<Look> {
+    await this.aside(o.signal); let r = await this.items(o.signal); if (o.cells && /^excel(\.exe)?$/i.test(String(r.app)) && r.items.length >= 400) r = await this.items(o.signal, MANY); /* a big Excel window shows some 600 cells: cut off, the end of a table is not seen */ const all = await this.windows();
     const controls: Control[] = r.items.map(([id, role, name, value, state, f, x, y, w, h, aid]) => ({ ref: `d${id}`, role: state ? `${role} ${state}` : role, name: one(name), ...(aid ? { automationId: one(aid, 160), aid: one(aid, 160) } : {}), ...(value && value !== name ? { value } : {}), ...(f & F.password ? { secret: true, value: undefined } : {}), ...(f & F.focus ? { focused: true } : {}), box: [x, y, w, h] }));
     const page = pageOf(r.items)?.[3] ?? '', url = /^https?:/.test(page) && !EMPTY.test(page) ? page : undefined; // Edge's own new tab comes from a web address
     const look: Look = { epoch: ++this.epoch, at: Date.now(), lane: 'desktop', app: r.app as string, title: one(r.title as string), ...(url ? { url } : {}), windowId: String(r.hwnd), controls,
@@ -233,7 +233,7 @@ export class Desktop implements Driver {
     if (s.do !== 'focus' && !(s.do === 'window' && (s.windowId || s.what === 'desktop'))) await this.aside(signal);
     if (s.do === 'focus' || s.do === 'scroll') { const w = await this.windows(), x = w.windows.find((x) => String(x.hwnd) === (s.do === 'focus' ? s.windowId : String(w.front))); if (!x && s.do === 'focus') throw new Replan('That window is gone.'); return { ...nothing('desktop', x?.app, x?.title), opaque: false, id: String(x?.hwnd ?? 0), ticket: { windowId: String(x?.hwnd ?? 0) } }; }
     let spot: Step = s; if (s.do === 'drag') { const at = async (a: At): Promise<At> => { if (!('ref' in a)) return a; const i = (await this.items(signal, MANY)).items.find((i) => `d${i[0]}` === a.ref); if (!i) throw new Replan('That is no longer on the screen.'); return { x: i[6] + i[8] / 2, y: i[7] + i[9] / 2 }; }; spot = { ...s, from: await at(s.from), to: await at(s.to) }; }
-    const step = this.step(spot); if (s.do === 'press' || s.do === 'type') await this.items(signal, 1); // the list must belong to the window in front
+    const step = this.step(spot); if (s.do === 'type' || (s.do === 'press' && 'ref' in s.at)) await this.items(signal, 1); // the list must belong to the window in front; a place on the screen needs no list, the helper asks Windows what lies there
     const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); const f = this.read(s, step, r);
     if (s.do === 'press' && f.class === '#32770' && /^(save as|open)$/i.test(f.title)) { const v = (await this.items(signal, MANY)).items.filter((i) => i[1] === 'edit' && /^file name:?$/i.test(i[2])); if (v.length === 1) f.saveAs = v[0]![3]; } return f;
   }
