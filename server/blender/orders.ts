@@ -6,7 +6,7 @@ import type { Ctx, Hit } from '../fastlane/grammar.ts';
 import { asSaid } from '../fastlane/text.ts';
 import type { Order } from './seat.ts';
 import { HEX, SHAPE, type Line } from './lines.ts';
-import { spell, type Move } from './moves.ts';
+import { CALLED, spell, type Move } from './moves.ts';
 
 export type BlendAct = { do: 'blend'; order: Order };
 
@@ -54,8 +54,8 @@ const menu = (...path: string[]): Move => ({ do: 'menu', path }), named = (...pa
 const COLOURS: Move = { do: 'menu', path: ['Shading', 'Material Preview'], slow: 60_000 };
 /** One line in Blender's console; `hand`: the same with keys, for when the clipboard cannot be used. */
 const line = (l: Line, ...hand: Move[]): Move => ({ do: 'line', line: l, ...(hand.length ? { hand } : {}) }), COLOURED = line({ t: 'show', as: 'colours' }, COLOURS);
-export const paint = (c: string): Move => line({ t: 'colour', colour: c }, { do: 'paint', name: 'Base Color', hex: HEX[c]! }, { ...COLOURS, when: 'colourless' });
-const finish = (f: string): Move => line({ t: 'surface', surface: f }), smooth = line({ t: 'smooth', on: true }, named('Object', 'Shade Smooth'));
+export const paint = (c: string): Move => line({ t: 'colour', colour: c }, { do: 'paint', name: 'Base Color', hex: HEX[c]! });
+/** glass and glowing have no field that is in sight */ const finish = (f: string): Move => line({ t: 'surface', surface: f }, ...(/^(?:glass|glowing)$/.test(f) ? [] : [{ do: 'feel' as const, surface: f }])), smooth = line({ t: 'smooth', on: true }, named('Object', 'Shade Smooth'));
 type Part = { title: string; done: string; moves: Move[]; ask?: Order['ask'] };
 const p = (title: string, done: string, ...moves: Move[]): Part => ({ title, done, moves });
 
@@ -71,6 +71,11 @@ export const BUILDS: Record<string, { say: string; bits: Bit[] }> = {
   tree: { say: 'a tree', bits: tree(0, 0) },
   rocket: { say: 'a rocket', bits: [piece('cylinder', 'white', [0, 0, 2.5], [0.6, 0.6, 1.5], { surface: 'shiny', smooth: false }), piece('cone', 'red', [0, 0, 4.7], [0.6, 0.6, 0.7], { surface: 'shiny' }), piece('ball', 'light blue', [0, -0.52, 3.2], 0.24, { surface: 'glass' }), ...[0, 120, 240].map((d) => piece('cube', 'red', [+(0.75 * Math.cos((d * Math.PI) / 180)).toFixed(3), +(0.75 * Math.sin((d * Math.PI) / 180)).toFixed(3), 1.2], [0.3, 0.05, 0.45], { turn: [0, 0, d] })), piece('cone', 'orange', [0, 0, 0.45], [0.4, 0.4, 0.55], { turn: [180, 0, 0], surface: 'glowing' })] },
 };
+/** One part by hand; when that fails twice, the same as a line. What has no field in sight gets the nearest that has. */
+const seen = (b: Bit): Bit => (b.surface === 'glass' ? { ...b, surface: 'shiny' } : b.surface === 'glowing' ? { ...b, surface: 'plain' } : b), alike = (a: Bit | undefined, b: Bit): boolean => !!a && a.shape === b.shape && a.colour === b.colour && a.surface === b.surface;
+const byHand = (bits: Bit[]): Move[] => [{ do: 'panel', open: true }, ...bits.flatMap((x, i): Move[] => { const b = seen(x), copy = alike(bits[i - 1] && seen(bits[i - 1]!), b); return [{ do: 'line', line: b, hand: [{ do: 'part', bit: b, copy }], first: 'hand' }, ...(b.smooth && !copy ? [named('Object', 'Shade Smooth')] : [])]; }), { do: 'panel', open: false }];
+/** A whole thing by hand: with its colours to be seen, one part after the other, and at the end all of it in sight. */
+const grow = (b: (typeof BUILDS)[string]): Move[] => [COLOURS, ...byHand(b.bits), menu('View', 'Frame All')];
 const build = (b: (typeof BUILDS)[string]): Move[] => Array.from({ length: Math.ceil(b.bits.length / 12) }, (_, i, l = Math.ceil(b.bits.length / 12)) => line({ t: 'several', things: b.bits.slice(i * 12, i * 12 + 12), ...(i === l - 1 ? { camera: [0.55, -1, 0.35] as [number, number, number] } : {}) }));
 
 const SIDES: Record<string, string> = { front: 'Front', back: 'Back', behind: 'Back', left: 'Left', 'the left': 'Left', right: 'Right', 'the right': 'Right', side: 'Right', top: 'Top', above: 'Top', bottom: 'Bottom', below: 'Bottom', 'left side': 'Left', 'right side': 'Right', saamne: 'Front', samne: 'Front', peeche: 'Back', upar: 'Top', neeche: 'Bottom' }, SIDE = Object.keys(SIDES).sort((a, b) => b.length - a.length).join('|');
@@ -78,7 +83,7 @@ const SIDES: Record<string, string> = { front: 'Front', back: 'Back', behind: 'B
 /** Chooses one thing. What Blender's lines have no word for is clicked in Blender's list. */
 const pick = (x: Thing, which: 'first' | 'last'): Move => { const kind = ({ ball: 'ball', cube: 'cube', cylinder: 'cylinder', cone: 'cone', ring: 'ring', monkey: 'monkey', plane: 'plane', text: 'text', camera: 'camera', sun: 'sun', light: 'light' } as Record<string, string>)[x.say], hand: Move = { do: 'pick', name: x.name === 'Point' ? 'Light' : x.name, which }; return kind ? line({ t: 'choose', kind, which }, hand) : hand; };
 /** One order without "and". `raw`: as it was said, for names. undefined: not one of these. */
-function one(t: string, raw: string): Part | undefined {
+function one(t: string, raw: string, fast = false): Part | undefined {
   let m!: RegExpExecArray; const R = (re: string): boolean => { const k = new RegExp(`^(?:${re})$`).exec(t); if (k) m = k; return !!k; };
   t = t.replace(/^(?:in|on) (?:blender|blend her|blendr) /, '').replace(/ (?:in|on) (?:blender|blend her|the scene|this scene|the picture)$/, '').replace(/^(?:blender|blend her) (?:me|mein|main|pe) /, '').replace(/ here$/, '');
 
@@ -88,8 +93,8 @@ function one(t: string, raw: string): Part | undefined {
     const x = NAMES.get(m[4]!)!, big = m[1], c = m[2], f = m[3]; if ((c || f) && x.path[1] !== 'Mesh' && x.name !== 'Text') return undefined; const k = !big ? 0 : /^(?:big|large|bad)/.test(big) ? 2 : big === 'huge' ? 4 : big === 'tiny' ? 0.25 : 0.5, floor = x.name === 'Plane' && /^(?:floor|ground|zameen|farsh)$/.test(m[4]!);
     const say = [big && (k > 1 ? 'big' : 'small'), c && colourName(c), f && FINE[f], floor ? 'floor' : x.say].filter(Boolean).join(' '), art = /^[aeiou]/.test(say) ? 'an' : 'a', what = x.name === 'Text' ? 'text' : `${art} ${say}`;
     const hand = [add(x), ...(floor && !k ? [tool.size(5, 'make it 5 times as big')] : k ? [tool.size(k * (floor ? 5 : 1), `make it ${show(k * (floor ? 5 : 1))} times as big`)] : [])], z = (floor ? 5 : 1) * (k || 1), by = (m: Move): Move[] => (m.do === 'line' ? m.hand ?? [] : [m]);
-    // One line for all of it, so that everything shows at once.
-    if (Object.hasOwn(SHAPE, x.say)) return p(`add ${what}`, `I added ${what}.`, line(piece(x.say, c ? colourName(c) : f ? (FINE[f] === 'metal' ? 'silver' : 'white') : 'clay', [0, 0, 0], z, { ...(f ? { surface: FINE[f]! } : {}), ...(c || f ? {} : { smooth: false }) }), ...(f ? [] : c ? [...hand, ...by(paint(colourName(c)))] : hand)));
+    // Quickly: one line for all of it. By hand: Shift+A, and the panels only for what is not as Blender makes it.
+    if (Object.hasOwn(SHAPE, x.say)) { const b = piece(x.say, c ? colourName(c) : f ? (FINE[f] === 'metal' ? 'silver' : 'white') : 'clay', [0, 0, 0], z, { ...(f ? { surface: FINE[f]! } : {}), ...(c || f ? {} : { smooth: false }) }), hidden = seen(b) !== b; return p(`add ${what}`, `I added ${what}.`, ...(fast || hidden ? [line(b, ...(f ? [] : c ? [...hand, ...by(paint(colourName(c)))] : hand))] : z === 1 && !c && !f ? [line(b, add(x))] : byHand([b]))); }
     return p(`add ${what}`, `I added ${what}.`, ...hand, ...(c ? [paint(colourName(c))] : []), ...(f ? [finish(FINE[f]!)] : []));
   }
   /* choose */
@@ -162,7 +167,7 @@ function one(t: string, raw: string): Part | undefined {
   if (R(`(?:delete|remove|erase|clear) (?:${IT}|the (?:selected )?(?:thing|object)s?)|(?:${IT} )?(?:ko )?(?:delete ${DO}|hatao|hata do|mita do)`)) return { ...p('delete what is selected', 'It is gone. Ctrl+Z brings it back.', named('Object', 'Delete')), ask: { kind: 'delete', why: 'This deletes everything that is selected in Blender now.' } };
   if (R(`(?:delete|remove|erase) (?:the |my )?(${THING})|(${THING}) (?:ko )?(?:delete ${DO}|hatao|hata do)`)) { const x = NAMES.get(m[1] ?? m[2]!)!; return { ...p(`delete the ${x.say}`, `The ${x.say} is gone. Ctrl+Z brings it back.`, pick(x, 'last'), named('Object', 'Delete')), ask: { kind: 'delete', why: `This deletes the ${x.say} in Blender. If there are several, the last one in Blender’s list.` } }; }
   /* one whole thing */
-  if (R(`(?:make|build|create|draw|add) (?:me )?(?:a |an |the )?(?:small |little |simple |nice )?(snowman|snow man|table|house|hut|home|tree|rocket|planet)(?: with a (?:ball on (?:it|top)|ring))?`) || R(`(?:ek )?(?:chhota |chota )?(snowman|snow man|table|mez|ghar|ped|per|rocket|planet) (?:banao|bana do)`)) { const b = BUILDS[/^snow/.test(m[1]!) ? 'snowman' : /^(?:table|mez)$/.test(m[1]!) ? 'table' : /^(?:tree|ped|per)$/.test(m[1]!) ? 'tree' : m[1] === 'rocket' || m[1] === 'planet' ? m[1] : 'house']!; return p(`make ${b.say}`, `Here is ${b.say}.`, ...build(b)); }
+  if (R(`(?:make|build|create|draw|add) (?:me )?(?:a |an |the )?(?:small |little |simple |nice )?(snowman|snow man|table|house|hut|home|tree|rocket|planet)(?: with a (?:ball on (?:it|top)|ring))?`) || R(`(?:ek )?(?:chhota |chota )?(snowman|snow man|table|mez|ghar|ped|per|rocket|planet) (?:banao|bana do)`)) { const b = BUILDS[/^snow/.test(m[1]!) ? 'snowman' : /^(?:table|mez)$/.test(m[1]!) ? 'table' : /^(?:tree|ped|per)$/.test(m[1]!) ? 'tree' : m[1] === 'rocket' || m[1] === 'planet' ? m[1] : 'house']!; return p(`make ${b.say}`, `Here is ${b.say}.`, ...(fast || b.bits.some((x) => !Object.hasOwn(CALLED, x.shape)) ? build(b) : grow(b))); }
   return undefined;
 }
 /** To the first frame, then in steps of ten and of one. Blender's own keys. */
@@ -171,11 +176,15 @@ export const frame = (n: number): Move => ({ do: 'keys', keys: ['shift+left', ..
 /** "Open Blender" when it is not open yet: its start window must not stand in the way of the next order. */
 export const STARTED: Order = { title: 'close its start window', moves: [{ do: 'start' }], done: 'Blender is open.' };
 
+/** The hand first, wherever there is one. Playing, saving and the finished picture keep the line: it alone can tell when they are really done, and it builds nothing. */
+const KEEP = /^(?:play|save|picture|spin)$/, shown = (m: Move): Move => (m.do === 'line' && m.hand && !KEEP.test(m.line.t) ? { ...m, first: 'hand' } : m), coded = (m: Move): boolean => m.do === 'line' && !m.first && !/^(?:play|save|picture|show|choose)$/.test(m.line.t);
 const AND = / (?:and then|and|then|aur phir|aur|phir) /;
 /** Is Blender the window the owner works in, or does the sentence name it while it is open? */
 export function blender(t: string, raw: string, x: Ctx): Hit | undefined {
   const real = x.open.filter((w) => !w.mine), is = (a?: string): boolean => /^blender(\.exe)?$/i.test(a ?? ''), front = is(real[0]?.app), named = /^(?:in|on) (?:blender|blend her) | (?:in|on) (?:blender|blend her)$|^(?:blender|blend her) (?:me|mein|main|pe) /.test(t); if (!front && !(named && real.some((w) => is(w.app)))) return undefined;
-  const parts: Part[] = []; for (let l = t.split(AND); l.length; ) { let k = l.length, hit: Part | undefined; /* the longest piece first: "two and a half" stays together */ for (; k > 0 && !hit; k--) hit = one(l.slice(0, k).join(' and '), raw); if (!hit) return undefined; parts.push(hit); l = l.slice(k + 1); }
+  const split = (t: string, fast: boolean): Part[] | undefined => { const parts: Part[] = []; for (let l = t.split(AND); l.length; ) { let k = l.length, hit: Part | undefined; /* the longest piece first: "two and a half" stays together */ for (; k > 0 && !hit; k--) hit = one(l.slice(0, k).join(' and '), raw, fast); if (!hit) return undefined; parts.push(hit); l = l.slice(k + 1); } return parts; };
+  // As a person does it, unless the owner says "quickly": then with our short lines.
+  let fast = false, parts = split(t, false); const said = /^(?:quickly|quick|fast|jaldi(?: se)?) | (?:quickly|quick|fast|as fast as you can|jaldi(?: se)?)$/; if (!parts && said.test(t)) { fast = true; parts = split(t.replace(said, ''), true); } if (!parts) return undefined;
   if (parts.length > 6 || (parts.length > 1 && parts.some((q) => q.ask))) return undefined; // what deletes is asked for alone
-  const order: Order = { title: parts.map((q) => q.title).join(', '), moves: parts.flatMap((q) => q.moves), done: parts.map((q) => q.done).join(' '), ...(parts[0]!.ask ? { ask: parts[0]!.ask } : {}) }; return { kind: 'do', lane: 'instant', acts: [{ do: 'blend', order }], tag: 'blender' };
+  const moves = parts.flatMap((q) => q.moves).map((m): Move => (fast ? m : shown(m))), order: Order = { title: parts.map((q) => q.title).join(', '), moves, done: parts.map((q) => q.done).join(' ') + (!fast && moves.some(coded) ? ' I used Blender’s console for that: I have no way by hand yet.' : ''), ...(parts[0]!.ask ? { ask: parts[0]!.ask } : {}) }; return { kind: 'do', lane: 'instant', acts: [{ do: 'blend', order }], tag: 'blender' };
 }

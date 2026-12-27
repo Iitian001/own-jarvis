@@ -39,6 +39,7 @@ export const isBlender = (w: { app: string; path?: string }): boolean => /^blend
 const MAIN = / - Blender( \d|$)|^Blender( \d[\d.]*)?( LTS)?$/, SIDE = /^Blender (File View|Render)$/;
 
 /** The line that writes a file, if this move is one. */
+/** Steps that need the clipboard for a moment, by hand too: numbers go through it, and what a field shows is read back through it. */ const lends = (m: Move): boolean => m.do === 'part' || m.do === 'paint' || m.do === 'feel' || (m.do === 'line' && !!m.hand?.some(lends)), coded = (m?: Move): boolean => m?.do === 'line' && m.first !== 'hand';
 const writes = (m: Move): Extract<Line, { t: 'save' }> | undefined => (m.do === 'line' && m.line.t === 'save' ? m.line : undefined);
 const FULL = 'Your clipboard holds a picture or files. I need it for a moment for this step in Blender and could not put them back. Copy some text first, then say it again.';
 export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
@@ -46,7 +47,7 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
   // Only here a line that writes a file is made: in the owner's own folder for documents. Without one, the way with Blender's window for saving.
   if (o.moves.some((m) => writes(m))) throw new Refused('block', 'A file is only saved by its name.'); if (o.moves.some((m) => m.do === 'save')) { const folder = await rig.documents().catch(() => undefined); if (folder && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) o = { ...o, moves: o.moves.map((m): Move => { if (m.do !== 'save') return m; const l = { t: 'save' as const, folder, name: m.name, over: !!m.over }; try { place(l); } catch { return m; } return { do: 'line', line: l, hand: [m] }; }) }; }
   // The console needs the clipboard for a moment. A picture or files in it could not be put back: then the way with the hand, if this order has one.
-  let code = o.moves.some((m) => m.do === 'line'); const parts = o.moves.some((m) => m.do === 'part'); if (code && (await rig.clip.read()) === undefined) { if (o.moves.some((m) => m.do === 'line' && !m.hand)) throw new Refused('now', FULL); o = { ...o, moves: o.moves.flatMap((m) => (m.do === 'line' ? m.hand! : [m])) }; code = false; }
+  let code = o.moves.some((m) => m.do === 'line'); const parts = o.moves.some(lends); if (code && (await rig.clip.read()) === undefined) { if (parts || o.moves.some((m) => m.do === 'line' && !m.hand)) throw new Refused('now', FULL); o = { ...o, moves: o.moves.flatMap((m) => (m.do === 'line' ? m.hand! : [m])) }; code = false; }
   const { run, signal } = who, { desktop: d } = rig, wins = async (): Promise<{ front: number; windows: Win[] }> => (await d.windows()) as unknown as { front: number; windows: Win[] };
   const w = await wins(), all = w.windows.filter((x) => isBlender(x) && !SIDE.test(x.title)), main = all.find((x) => x.hwnd === w.front) ?? all.find((x) => MAIN.test(x.title)); if (!main) throw new Refused('now', 'Blender is not open. Say "open Blender" first.');
   const ctx = { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId };
@@ -62,17 +63,18 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
     preview: [`Blender: ${o.title}`, ...(o.ask ? [o.ask.why] : []), 'These keys, and no others:', ...keys, 'Only in this window of Blender, and only this once. Esc twice stops it.'].join('\n'), steps: o.moves.map((m) => ({ text: told(m) })), binding: JSON.stringify([main.hwnd, main.path ?? '', o.title, o.moves, lists.map((l) => [l.keys, !!l.click])]),
   });
   let used = false, at = 0; const asks = rig.gate.decide(action(), run.labels, undefined, run.origin).do !== 'run';
+  /** How far it came, for a thing of many parts. */ const part = (m: Move): boolean => m.do === 'line' && !!m.hand?.some((h) => h.do === 'part'), far = (): string => { const n = o.moves.filter(part).length; return n < 2 ? '' : ` ${o.moves.slice(0, at).filter(part).length} of ${n} parts stand.`; };
   try { return await rig.gate.execute(action(), ctx, async () => {
     if (used) throw new Refused('block', 'This yes was used already.'); used = true; await fetch();
-    const kept = code || parts ? await rig.clip.read() : ''; if (kept === undefined && code) throw new Refused('now', FULL);
+    const kept = code || parts ? await rig.clip.read() : ''; if (kept === undefined && (code || parts)) throw new Refused('now', FULL);
     const seat = new Keys(main, rig, who, wins, judge, mine), hand = new Builder(seat, () => {}, rig.memory);
     try {
-      await hand.ready(o.moves[0]?.do === 'play' || o.moves[0]?.do === 'start' || (o.moves[0]?.do === 'line' && o.moves[0].line.t === 'play' && (o.moves[0].line.on || rig.memory.has('console')) /* else Esc stops it first: while the picture runs, the search cannot be read */), o.moves[0]?.do === 'line');
-      for (const [i, m] of o.moves.entries()) { const t = performance.now(); let ok = false; at = i; seat.allow(lists[i]!); const l = writes(m), file = l && place(l), t1 = Date.now(); if (file && !l.over && fs.lstatSync(file, { throwIfNoEntry: false })) throw new Taken(l.name); try { await hand.do(m); if (file) { const s = fs.statSync(file, { throwIfNoEntry: false }); if (!s?.size || s.mtimeMs < t1 - 3000) throw new Unseen(`Blender says it saved, but I do not find the new file ${file}.`, true); } if (o.moves[i + 1]?.do !== 'line') await hand.shut(); ok = true; } finally { rig.note(run, `Blender: ${told(m)}`, performance.now() - t, ok); } }
-      return o.moves.reduce((t, m) => { const l = writes(m); return l ? t.replace(`Saved as ${l.name.replace(/\.blend$/, '')}.`, `Saved as ${l.name.replace(/\.blend$/, '')} in Documents.`) : t; }, o.done);
+      await hand.ready(o.moves[0]?.do === 'play' || o.moves[0]?.do === 'start' || (o.moves[0]?.do === 'line' && coded(o.moves[0]) && o.moves[0].line.t === 'play' && (o.moves[0].line.on || rig.memory.has('console')) /* else Esc stops it first: while the picture runs, the search cannot be read */), coded(o.moves[0]));
+      for (const [i, m] of o.moves.entries()) { const t = performance.now(); let ok = false; at = i; seat.allow(lists[i]!); const l = writes(m), file = l && place(l), t1 = Date.now(); if (file && !l.over && fs.lstatSync(file, { throwIfNoEntry: false })) throw new Taken(l.name); try { await hand.do(m); if (file) { const s = fs.statSync(file, { throwIfNoEntry: false }); if (!s?.size || s.mtimeMs < t1 - 3000) throw new Unseen(`Blender says it saved, but I do not find the new file ${file}.`, true); } if (!coded(o.moves[i + 1])) await hand.shut(); ok = true; } finally { rig.note(run, `Blender: ${told(m)}`, performance.now() - t, ok); } }
+      return o.moves.reduce((t, m) => { const l = writes(m); return l ? t.replace(`Saved as ${l.name.replace(/\.blend$/, '')}.`, `Saved as ${l.name.replace(/\.blend$/, '')} in Documents.`) : t; }, o.done) + (hand.fell ? ` ${hand.fell === 1 ? 'One step' : `${hand.fell} steps`} did not work by hand, so I did ${hand.fell === 1 ? 'it' : 'them'} through Blender’s console.` : '');
     } catch (e) {
-      await seat.back().catch(() => {}); if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
-      if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: [['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] }); await hand.shut().catch(() => {}); throw new Refused('now', e.message); } throw e;
+      await seat.back().catch(() => {}); if (signal.aborted && !(e instanceof Stopped)) throw new Stopped((signal.reason instanceof Error ? signal.reason.message : 'Stopped.') + far()); if (e instanceof Stopped && far()) throw new Stopped(e.message + far());
+      if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: [['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] }); await hand.shut().catch(() => {}); throw new Refused('now', e.message + far()); } throw e;
     } finally { if (kept !== undefined && (code || parts)) await seat.putBack(kept).catch(() => {}); }
   }, { title: `${o.title[0]!.toUpperCase()}${o.title.slice(1)} in Blender?`, ttlMs: rig.ttlMs, recheck: async () => { if (asks) await rig.quiet(signal); /* only after a question: the owner's hand was just on the mouse. Before every key their hands are looked at anyway */ await fetch(); const now = (await wins()).windows.find((x) => x.hwnd === main.hwnd); if (!now || !isBlender(now)) throw new Replan('That window of Blender is gone.'); return action(); } }); } catch (e) {
     // A file with that name is there. Writing over it is a question of its own, never part of another order.
@@ -120,7 +122,7 @@ class Keys implements Seat {
   async copied(one = false): Promise<string | undefined> {
     const key = [one ? 'ctrl+c' : 'ctrl+alt+c'];
     const read = async (): Promise<string | undefined> => (await this.rig.clip.read())?.trimEnd(), mark = `JV-${randomBytes(6).toString('hex')}`; if ((await read()) === undefined) return undefined; this.mark = mark; await this.sure(); await this.rig.clip.write(mark);
-    for (const ms of [500, 2000]) { await this.tap(key); for (const end = Date.now() + ms; Date.now() < end; await this.nap(8)) { const t = await read(); if (t && t !== mark) return (this.got = t); } } return '';
+    for (const ms of [140, 300, 2000]) /* copying twice does no harm */ { await this.tap(key); for (const end = Date.now() + ms; Date.now() < end; await this.nap(8)) { const t = await read(); if (t && t !== mark) return (this.got = t); } } return '';
   }
   /** Numbers for the field under the pointer. Nothing else than numbers can go this way. */
   async dip(text: string): Promise<void> { if (!/^(\[[\d., ]{1,60}\]|\d(\.\d{1,3})?)$/.test(text)) throw new Refused('block', 'That is no number.'); await this.sure(); await this.rig.clip.write(text); if ((await this.rig.clip.read())?.trimEnd() !== text) throw new Refused('now', 'The clipboard was busy, so I stopped.'); this.got = text; this.mark ||= 'JV-nothing'; await this.tap(['ctrl+v']); }

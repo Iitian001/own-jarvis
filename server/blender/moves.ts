@@ -19,9 +19,10 @@ export type Move =
   /** A number in the panel on the right. */ | { do: 'field'; name: string; value: string }
   /** Writes down a value at this moment of the animation: the name of the field in the panel, and what to type to find it. */ | { do: 'mark'; name: string }
   /** A colour in the panel on the right, as six letters. */ | { do: 'paint'; name: string; hex: string }
-  /** One of the lines in lines.ts, in Blender's own console, with Blender's answer. */ | { do: 'line'; line: Line; /** the same with keys and the pointer, when the clipboard cannot be used */ hand?: Move[] }
+  /** One of the lines in lines.ts, in Blender's own console, with Blender's answer. */ | { do: 'line'; line: Line; /** the same with keys and the pointer, when the clipboard cannot be used */ hand?: Move[]; /** the hand first, as a person does it; the line only when that failed twice, and then it is said */ first?: 'hand' }
   /** Right after Blender was started: waits for its first picture and closes its start window with Esc. */ | { do: 'start' }
   /** One part by hand: Shift+A or a copy of the part before, its numbers, its colour. */ | { do: 'part'; bit: Bit; copy: boolean } | /** the numbers beside the view (N) */ { do: 'panel'; open: boolean }
+  /** The surface of the chosen thing, in the numbers under its colour. */ | { do: 'feel'; surface: string }
   | { do: 'render' } | /** Ctrl+S: the file it already has */ { do: 'resave' } | { do: 'save'; name: string; /** the owner said yes to writing over the file with this name */ over?: true };
 
 /** The key for one letter. Blender gets real keys, not text: letters that only exist as text do not reach it. Signs above the numbers are pressed with Shift, as on an English or Indian keyboard. */
@@ -44,8 +45,9 @@ export function script(m: Move): { keys: string[][]; click?: number } {
     case 'pick': return { keys: panel(m.name), click: 3 };
     case 'field': return { keys: [...panel(m.name), ['ctrl+a', ...spell(m.value), 'enter']] };
     case 'mark': return { keys: [...panel(m.name), ['i']] };
-    case 'paint': return { keys: [...panel(m.name), ...panel('New'), ['enter'], ['enter'], ['enter'], ['ctrl+a', ...spell(m.hex), 'enter']] };
-    case 'line': return { keys: [['shift+f4'], ...search(['Console', 'Clear Line']), ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k]), ...(m.line.t === 'picture' ? [['f12'], ['home'], ...search(['Render', 'Render Image'])] : []), ...(m.hand ?? []).flatMap((h) => script(h).keys)], ...((m.hand ?? []).some((h) => script(h).click) ? { click: 3 } : {}) };
+    case 'paint': return { keys: [...panel(m.name), ['ctrl+v'], ...panel('New'), ['enter'], ['enter'], ['enter'], ['ctrl+a', ...spell(m.hex), 'enter']], click: 6 };
+    case 'feel': { const n = SURFACE[m.surface]?.[0] ? 4 : 2; return { keys: Array.from({ length: n }, () => [['ctrl+v'], ['ctrl+c']]).flat(), click: 3 }; }
+    case 'line': return { keys: [['shift+f4'], ...search(['Console', 'Clear Line']), ['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k]), ...(m.line.t === 'picture' ? [['f12'], ['home'], ...search(['Render', 'Render Image'])] : []), ...(m.hand ?? []).flatMap((h) => script(h).keys)], ...((m.hand ?? []).some((h) => script(h).click) ? { click: 2 * (m.hand ?? []).reduce((n, h) => n + (script(h).click ?? 0), 0) } : {}) };
     case 'panel': return { keys: [['n']] };
     case 'part': { const add = ['Mesh', CALLED[m.bit.shape] ?? ''], [metal] = SURFACE[m.bit.surface] ?? [0], more = m.bit.surface === 'plain' ? 0 : metal ? 2 : 1;
       return { keys: [...(m.copy ? [['shift+d'], ['enter']] : [['shift+a'], ['m'], ['ctrl+a', ...spell(typed(add))], ['down'], ['enter']]), ['n'], numbers(m.bit, m.copy), ['ctrl+alt+c'], ['ctrl+alt+c'], ...(m.copy ? [] : [['ctrl+v'], ...Array.from({ length: more }, () => [['ctrl+v'], ['ctrl+c']]).flat()])], click: 9 }; }
@@ -60,6 +62,6 @@ export const BACK: Record<string, string> = { VIEW_3D: 'shift+f5', DOPESHEET_EDI
 export function told(m: Move): string {
   switch (m.do) {
     case 'menu': return m.path.join(' ▸ ') + (m.then ? `: ${m.then.join(' ')}` : ''); case 'tool': case 'keys': return m.say; case 'start': return 'close its start window (Esc)'; case 'resave': return 'save the file it has (Ctrl+S)'; case 'play': return m.on ? 'play the animation' : 'stop the animation';
-    case 'panel': return m.open ? 'show the numbers beside the view (N)' : 'hide the numbers again (N)'; case 'part': return `${m.copy ? 'copy it: ' : ''}${lineTold(m.bit)}`; case 'pick': return `choose ${m.name}`; case 'field': return `${m.name}: ${m.value}`; case 'mark': return `remember ${m.name} at this moment`; case 'paint': return `${m.name}: #${m.hex}`; case 'render': return 'make a picture'; case 'line': return lineTold(m.line); case 'save': return `save as "${m.name}"`;
+    case 'panel': return m.open ? 'show the numbers beside the view (N)' : 'hide the numbers again (N)'; case 'part': return `${m.copy ? 'copy it: ' : ''}${lineTold(m.bit)}`; case 'pick': return `choose ${m.name}`; case 'field': return `${m.name}: ${m.value}`; case 'feel': return `make it ${m.surface}`; case 'mark': return `remember ${m.name} at this moment`; case 'paint': return `${m.name}: #${m.hex}`; case 'render': return 'make a picture'; case 'line': return lineTold(m.line); case 'save': return `save as "${m.name}"`;
   }
 }

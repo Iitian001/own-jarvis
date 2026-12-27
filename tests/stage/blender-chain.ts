@@ -48,6 +48,9 @@ export const BLEND: Record<string, Task> = {
     adds('add a red ball', /^Sphere/, { hex: 'E01010' }), moves('move it to the left 4', [-4, 0, 0]), facts('make it glowing', (n) => [['it glows', (act(n)?.mat?.glowing ?? 0) > 1]]), framed('point the camera at everything'),
     facts('let the camera fly around it', (n) => [['the camera moves', !!objs(n).find((o) => o.t === 'CAMERA')?.keys]]), { say: 'play it', settle: 6000, right: (n) => is(scene(n)?.playing === true, 'it does not play') }, { say: 'stop the animation', settle: 4000, right: (n) => is(scene(n)?.playing === false, 'it still plays') },
     saves('save it as rocket', 'rocket'), picture('render a quick picture')),
+  /** By hand, as a person builds: every part comes with Shift+A, its numbers and its colour. */
+  blenderhand: task('A rocket by hand', open, { say: 'delete the cube', settle: 5000, press: 'Allow once', right: (n) => is(!!scene(n) && !objs(n).some((o) => o.n === 'Cube'), 'the cube is still there') },
+    facts('build a rocket', (n, w) => [count(n, w, 7), ['orange fire', has(act(n), 'F06010')], ['a white body', objs(n).some((o) => /^Cylinder/.test(o.n) && has(o, 'F0F0F0'))], ['three red fins', objs(n).filter((o) => /^Cube/.test(o.n) && has(o, 'E01010')).length === 3], ['a light blue window', objs(n).some((o) => /^Sphere/.test(o.n) && has(o, '50B0F0'))]], { settle: 120_000 })),
   /** Harder and harder: each level has more in one sentence. */
   blenderhard: task('Blender, harder and harder', open,
     facts('add a red ball and move it up 3', (n, w) => [count(n, w, 1), ['a red ball', has(act(n), 'E01010')], ['3 up', near(act(n)?.at[2] ?? 0, 3)]]),

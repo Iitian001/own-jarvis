@@ -5,7 +5,7 @@
 import { changed, colour, cut, type Rect } from './eyes.ts';
 import { Hand, limit, material, Unseen } from './hand.ts';
 import type { Pic } from './jpeg.ts';
-import { HEX, linear, SURFACE } from './lines.ts';
+import { HEX, linear, SURFACE, type Line } from './lines.ts';
 import { CALLED, numbers, spell, type Bit, type Move } from './moves.ts';
 
 const near = (a: number[] | undefined, b: number[]): boolean => !!a && a.length >= b.length && b.every((v, i) => Math.abs(v - a[i]!) <= 0.003);
@@ -14,13 +14,27 @@ export const list = (t: string | undefined): number[] | undefined => { const m =
 
 export class Builder extends Hand {
   private at?: { place: [number, number]; size: [number, number]; high: number; left: number }; private opened = false;
-  override async do(m: Move): Promise<void> { if (m.do === 'part') return this.part(m.bit, m.copy); if (m.do === 'panel') return m.open ? void (await this.panelOpen()) : this.tidy(); return super.do(m); }
+  /** How many steps had to go through the console after all. */ fell = 0;
+  override async do(m: Move): Promise<void> {
+    if (m.do === 'line' && m.first === 'hand' && m.hand) return this.byHand(m.line, m.hand);
+    if (m.do === 'part') { this.stage = 0; return this.part(m.bit, m.copy); } if (m.do === 'panel') return m.open ? void (await this.panelOpen()) : this.tidy();
+    if (m.do === 'paint') return this.dye(m.hex); if (m.do === 'feel') { this.stage = 0; return this.finish(m.surface); } return super.do(m);
+  }
+  /** As a person does it. What failed is taken back with Esc and tried once more; then the line has to do it. A step that was sent and cannot be seen is never sent again. */
+  private async byHand(l: Line, hand: Move[]): Promise<void> {
+    for (const [i, h] of hand.entries()) for (let n = 0; ; n++) try { if (n && h.do === 'part') await this.part(h.bit, h.copy); else await this.do(h); break; } catch (e) {
+      if (!(e instanceof Unseen)) throw e; const part = h.do === 'part'; if (!part && (e.did || (n && i))) throw e; await this.s.tap(['esc']); await this.away(); if (!n) continue;
+      const fix = part && this.stage && l.t === 'add' ? { ...l, t: 'set' as const } : l; await this.tidy(); this.fell++; await super.do({ do: 'line', line: fix }); await this.shut(); return;
+    }
+  }
+  /** The pointer leaves the fields (they look different under it), and everything comes to rest. */ private async away(): Promise<void> { await this.aim(this.view); await this.calm(undefined, 2000); this.at = undefined; }
 
-  /** One part, from nothing to its place and its colour. */
+  /** What stands of the part so far: 0 nothing, 1 it is there, 2 its numbers, 3 its colour. */ private stage = 0;
+  /** One part, from nothing to its place and its colour. After a failure it goes on where it was. */
   private async part(b: Bit, copy: boolean): Promise<void> {
-    if (copy) await this.twin(); else await this.menu(['Mesh', CALLED[b.shape]!], { key: 'shift+a' });
-    for (let n = 0; ; n++) try { await this.fill(b, copy); break; } catch (e) { if (n || !(e instanceof Unseen)) throw e; await this.s.tap(['esc']); await this.aim(this.view); /* a field under the pointer looks different */ await this.calm(undefined, 2000); this.at = undefined; }
-    if (!copy) { await this.dye(HEX[b.colour]!); if (b.surface !== 'plain') await this.finish(b.surface); }
+    if (this.stage < 1) { if (copy) await this.twin(); else await this.menu(['Mesh', CALLED[b.shape]!], { key: 'shift+a' }); this.stage = 1; }
+    if (this.stage < 2) { if (!plainly(b) || copy) await this.fill(b, copy); this.stage = 2; }
+    if (copy || (b.colour === 'clay' && b.surface === 'plain')) return; if (this.stage < 3) { await this.dye(b.colour === 'clay' ? undefined : HEX[b.colour]!); this.stage = 3; } if (b.surface !== 'plain') await this.finish(b.surface);
   }
   /** Shift+D and Enter: the same thing once more, with its colour, in the same place. */
   private async twin(): Promise<void> { await this.aim(this.view); const marks: Pic[] = []; for (const q of this.strips()) marks.push(await this.s.shot(q, true)); await this.s.tap(['shift+d']); if (!(await this.begun(marks, 1500))) { await this.s.tap(['esc']); throw new Unseen('The copy did not begin. Is anything selected?'); } await this.s.tap(['enter']); }
@@ -56,22 +70,32 @@ export class Builder extends Hand {
   /** The right side of the window, without the signs at its left edge. */ private get side(): Rect { const x = this.tab ? this.tab[0] + Math.round(14 * this.scale) : Math.round(this.w * 0.82); return cut({ w: this.w, h: this.h }, [x, this.h * 0.2, this.w - x - 4, this.h * 0.76]); }
   private tab?: [number, number];
   /** A new material with this colour, on the page of materials: the button New, the bright field, the window with the colour wheel, its field for the six letters. */
-  private async dye(hex: string): Promise<void> {
+  private async dye(hex?: string): Promise<void> {
     const u = this.scale, find = async (what: (p: Pic) => Rect | undefined): Promise<[number, number] | undefined> => { const r = this.side, b = what(await this.s.shot(r)); return b && [r[0] + Math.round(b[0] + b[2] / 2), r[1] + Math.round(b[1] + b[3] / 2)]; };
-    const fresh = (p: Pic): Rect | undefined => bar(p, (v, w) => Math.abs(v - w) < 16 && v > 66 && v < 130, Math.round(this.w * 0.07), Math.round(13 * u)), white = (p: Pic): Rect | undefined => bar(p, (v) => v > 205, Math.round(30 * u), Math.round(12 * u)); let New: [number, number] | undefined;
-    if (!this.tab) { for (const on = limit(2000); !this.tab && on(); await this.s.nap(30)) this.tab = material(await this.s.shot(), u); if (!this.tab) throw new Unseen('I do not find the page for materials on the right side.'); New = await this.press(this.tab, () => find(fresh), 20_000); } else for (const on = limit(5000); !New && on(); await this.s.nap(12)) New = await find(fresh);
-    if (!New) throw new Unseen('I do not find the button for a new material.'); const f = await this.press(New, () => find(white), 60_000); if (!f) throw new Unseen('The new material did not come.', true);
+    const fresh = (p: Pic): Rect | undefined => bar(p, (v, w) => Math.abs(v - w) < 16 && v > 66 && v < 130, Math.round(this.w * 0.07), Math.round(13 * u)), old = (p: Pic): Rect | undefined => swatch(p, u); let at: { new?: [number, number]; old?: [number, number] } | undefined;
+    const see = async (): Promise<typeof at> => { const f = await find(old); if (f) return { old: f }; const n = await find(fresh); return n && { new: n }; };
+    if (!this.tab) { for (const on = limit(2000); !this.tab && on(); await this.s.nap(30)) this.tab = material(await this.s.shot(), u); if (!this.tab) throw new Unseen('I do not find the page for materials on the right side.'); at = await this.press(this.tab, see, 20_000); } else for (const on = limit(5000); !at && on(); await this.s.nap(12)) at = await see();
+    if (!at) throw new Unseen('I do not find the button for a new material.'); const f = at.old ?? (await this.press(at.new!, () => find(old), 60_000)); if (!f) throw new Unseen('The new material did not come.', true); this.dyed = f; if (!hex) return;
     // Over a coloured field Ctrl+V takes a colour, without any small window. So the pointer must really stand on it: it was found just now, and it lights up.
     const [r, g, b] = linear(hex), want = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
-    for (let n = 0; n < 3; n++) { await this.over([f[0] + n * 2, f[1]]); await this.s.dip(`[${r}, ${g}, ${b}, 1.0]`); for (const on = limit(n ? 3000 : 900); on(); await this.s.nap(12)) { const got = colour(await this.s.shot([f[0] - 12, f[1] - 3, 5, 5]), 2, 2); if (want.every((v, i) => Math.abs(v - got[i]!) <= 18)) { this.dyed = f; return; } } }
+    for (let n = 0; n < 3; n++) { await this.over([f[0] + n * 2, f[1]]); await this.s.dip(`[${r}, ${g}, ${b}, 1.0]`); for (const on = limit(n ? 3000 : 900); on(); await this.s.nap(12)) { const got = colour(await this.s.shot([f[0] - 12, f[1] - 3, 5, 5]), 2, 2); if (want.every((v, i) => Math.abs(v - got[i]!) <= 18)) return; } }
     throw new Unseen('I set the colour, but Blender’s panel shows another one.', true);
   }
   private dyed?: [number, number];
   /** Metal and rough: the two numbers right under the colour, in both versions at the same distance. */
-  private async finish(kind: string): Promise<void> { const [metal, rough] = SURFACE[kind]!, u = this.scale, f = this.dyed!; if (metal) await this.number([f[0], f[1] + Math.round(26 * u)], metal, 'Metallic'); await this.number([f[0], f[1] + Math.round(52 * u)], rough, 'Roughness'); }
-  private async number(p: [number, number], v: number, name: string): Promise<void> { await this.over(p); await this.s.dip(String(v)); const got = Number(await this.s.copied(true)); if (!(Math.abs(got - v) < 0.002)) throw new Unseen(`I set ${name}, but Blender shows another number.`, true); }
+  private async finish(kind: string): Promise<void> { if (this.stage < 3) await this.dye(); const [metal, rough] = SURFACE[kind]!, u = this.scale, f = this.dyed!; if (metal || this.stage === 0) await this.number([f[0], f[1] + Math.round(26 * u)], metal, 'Metallic'); await this.number([f[0], f[1] + Math.round(52 * u)], rough, 'Roughness'); }
+  private async number(p: [number, number], v: number, name: string): Promise<void> {
+    for (let n = 0; n < 3; n++) { await this.over([p[0] + n * 2, p[1]]); if (Math.abs(Number((await this.s.copied(true)) || NaN) - v) < 0.002) return; await this.s.dip(String(v)); } if (!(Math.abs(Number((await this.s.copied(true)) || NaN) - v) < 0.002)) throw new Unseen(`I set ${name}, but Blender shows another number.`, true);
+  }
 }
 /** How much of it is marked in blue. */ const blue = (p: Pic): number => { let n = 0; for (let i = 0; i < p.d.length; i += 3) if (p.d[i + 2]! - p.d[i]! > 35) n++; return (n * 3) / p.d.length; };
+const plainly = (b: Bit): boolean => [...b.at, ...b.turn].every((v) => !v) && b.size.every((v) => v === 1);
+/** The field with the colour of a material: the first bar in one bright or strong colour, about as long and as high as such a field is. Blender's own blue (the marked line, a slider, a button) is not one. */
+export function swatch(p: Pic, u: number): Rect | undefined {
+  const high = Math.round(12 * u), wide = Math.round(30 * u), like = (a: number[], b: number[]): boolean => a.every((v, i) => Math.abs(v - b[i]!) < 14), own = (c: number[]): boolean => like(c, [71, 114, 179]) || like(c, [86, 128, 194]) || like(c, [98, 140, 206]);
+  for (let y = 0; y + high <= p.h; y += 3) for (let x = 0; x + wide < p.w; ) { const c = colour(p, x, y); let e = x + 1; while (e < p.w && like(colour(p, e, y), c)) e++; const strong = Math.max(...c) - Math.min(...c) > 40 || Math.min(...c) > 205; if (strong && !own(c) && e - x >= wide) { let a = y, b = y; const m = x + 5 /* near its left end: the pointer may stand in the middle */; while (a > 0 && like(colour(p, m, a - 1), c)) a--; while (b < p.h - 1 && like(colour(p, m, b + 1), c)) b++; const beside = (q: number): boolean => { for (let k = a + 3; k < b - 2; k++) { const c = colour(p, Math.max(0, Math.min(p.w - 1, q)), k); if (Math.max(...c) - Math.min(...c) > 14 || Math.max(...c) > 120) return false; } return true; }; /* plain grey on both sides: not a piece of a marked line in a list */ if (b - a + 1 >= high && b - a + 1 <= high * 2.5 && beside(x - 4) && beside(e + 3)) return [x, a, e - x, b - a + 1]; } x = e; }
+  return undefined;
+}
 const lum = (p: Pic, x: number, y: number): number => { const [r, g, b] = colour(p, x, y); return (r + g + b) / 3; };
 /** The first even bar from the top, at least so wide and so high. `ok`: how bright a dot is, and the first one of the run. */
 export function bar(p: Pic, ok: (v: number, first: number) => boolean, wide: number, high: number): Rect | undefined {
