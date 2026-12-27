@@ -32,3 +32,11 @@ test('an address that only looks like a new tab is a page, and "close the tab" d
   tube(r); await r.say('open youtube');
   for (const url of ['https://ntp.msn.com.evil.example/edge/ntp', 'https://evil.example/edge/ntp?u=https://ntp.msn.com/edge/ntp', 'https://ntp.msn.com/en-in/news', 'about:blank', 'chrome://settings/', 'chrome-extension://abcdefghijklmnop/newtab.html']) { r.b.add(url, 'New Tab'); const n = r.b.tabs.length, x = await r.say('close the tab'); assert.ok(!(x.handled && x.ok), `${url}: ${JSON.stringify(x)}`); assert.equal(r.b.tabs.length, n, url); assert.equal(r.b.tab!.url, url); }
 }));
+test('a second browser window that is minimised and shows something else stays minimised: nobody fetches it only to look for a tab', () => run(async (r) => {
+  const two = new FakeBrowser(r.d, 'msedge.exe', ' - Personal - Microsoft\u200b Edge'); two.add('https://a.example/', 'A'); two.w.min = true; tube(r); r.d.wins = [r.b.w, two.w];
+  const x = await r.say('open youtube'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(two.w.min, true); assert.ok(!r.d.log.includes('front msedge.exe'), r.d.log.filter((l) => /^front/.test(l)).join()); assert.equal(r.d.front, r.b.w); assert.equal(hostOf(r.b.tab!.url), 'youtube.com'); assert.doesNotMatch(x.say ?? '', /cannot see/);
+}));
+test('a minimised browser window whose title names the site is put back and used: no second copy', () => run(async (r) => {
+  const two = new FakeBrowser(r.d, 'msedge.exe', ' - Personal - Microsoft\u200b Edge'); tube(r, two); two.add('https://www.youtube.com/', 'YouTube'); two.w.min = true; r.d.wins = [r.b.w, two.w];
+  const x = await r.say('open youtube'); assert.ok(x.ok, JSON.stringify(x)); assert.equal(two.w.min, false); assert.equal(r.d.front, two.w); assert.deepEqual(r.d.opened.filter((u) => /youtube/.test(u)), [], 'not opened a second time');
+}));

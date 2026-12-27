@@ -195,7 +195,7 @@ export class ScreenControl {
     const { run, signal } = who, d = this.desktop;
     return this.x.gate.execute({ tool: 'screen', args: { step: { do: 'tab', name: o.name }, lane: 'desktop' }, risk: 1, kind: 'local', reversible: true, preview: `Go to the open ${o.name} tab` }, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
       await this.clear(signal); this.cover = undefined; await this.arrived(signal, this.openWaitMs); const w = await d.windows(), others = (h: number): number => w.windows.filter((x) => x.hwnd !== h && x.hwnd !== w.front && BROWSERS.test(x.app) && !x.admin && o.titled(x.title) && !isOwnPage(x)).length, hint = (x: Win): number => (x.hwnd === w.front ? 4 : 0) + (o.titled(x.title) ? 2 : 0) + (x.min ? 0 : 1);
-      for (const b of w.windows.filter((x) => BROWSERS.test(x.app) && !x.admin).sort((a, b) => hint(b) - hint(a)).slice(0, 6)) {
+      for (const b of w.windows.filter((x) => BROWSERS.test(x.app) && !x.admin && (!x.min || o.titled(x.title))).sort((a, b) => hint(b) - hint(a)).slice(0, 6)) { // fetching a minimised window puts it back on the screen for good: only when its title names the service
         try {
           await d.raise(b.hwnd, signal); const s = await d.strip(signal); if (s.hwnd !== b.hwnd) continue; if (s.url && o.fits(s.url)) return { ...s, shown: b.hwnd === w.front, others: others(b.hwnd) };
           const from = s.tabs.find((t) => t.on), may = s.tabs.filter((t) => !t.on && o.titled(t.name)).slice(0, 4); if (!s.tabs.length) continue;
