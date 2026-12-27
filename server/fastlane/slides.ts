@@ -82,12 +82,9 @@ export class Slides {
   }
   /** Out of the text: in a text the keys for pages move the cursor, and what is pasted goes between the words. */
   private async out(l: Look): Promise<Look> { for (let i = 0; i < 2 && l.controls.some((c) => text(c) && c.focused); i++) { await this.key('esc'); l = (await this.b.when((l) => !l.controls.some((c) => text(c) && c.focused), 500)) ?? l; } return l; }
-  private async picture(name?: string): Promise<string> {
-    const r = await this.b.tool('find_files', { type: 'picture', max: 5, ...(name ? { name } : {}) }), at = r.text.indexOf('{"files"'), files = r.ok && at >= 0 ? (JSON.parse(r.text.slice(at, r.text.lastIndexOf('}') + 1)) as { files: { path: string }[] }).files.map((f) => f.path) : [], stem = (f: string): string => low(f.split(/[\\/]/).pop()!.replace(/\.\w+$/, '')), same = name ? files.filter((f) => stem(f) === low(name)) : [], pick = same[0] ?? (name && files.length > 1 ? undefined : files[0]);
-    if (!files.length) throw new Unsure(name ? `I find no picture called ${name}.` : 'I find no picture in your folders.'); if (!pick) throw new Unsure(`I find ${files.length} pictures with that name. Say the whole name of one.`); return this.paste({ picture: pick }, /^(?:picture|image|graphic|photo)\b/i, 'picture');
-  }
+  private picture(name = ''): Promise<string> { return this.paste({ find: name }, /^(?:picture|image|graphic|photo)\b/i, 'picture'); }
   /** One key instead of a walk through the ribbon and the window for files, whose names differ from version to version. What comes onto the slide is counted before and after. */
-  private async paste(what: { picture: string } | { rows: string[][]; colour?: string }, is: RegExp, name: string): Promise<string> {
+  private async paste(what: { find: string } | { rows: string[][]; colour?: string }, is: RegExp, name: string): Promise<string> {
     const many = (l: Look): number => l.controls.filter((c) => is.test(one(c.name)) && !/^(?:button|menuitem|tab|splitbutton|menu|combo)\b/.test(c.role) || (/^image\b/.test(c.role) && name === 'picture')).length, l = await this.out(await this.edits()), was = many(l);
     if (!(await pasted(this.b, what, `I cannot copy the ${name}, so nothing was changed.`, () => this.b.when((l) => many(l) > was, 4000)))) throw new Unsure(`I pasted the ${name}, but I cannot see it on the slide. Please have a look.`); return 'Done.';
   }
