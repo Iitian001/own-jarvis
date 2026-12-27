@@ -53,11 +53,12 @@ test('words alone pick without any model, and one unknown word is enough to leav
   assert.equal(buttonByWords('press the gear icon', ['Search', 'Settings']), 1); assert.equal(buttonByWords('press the picture of my car', ['Driving', 'Walking']), undefined); assert.equal(buttonByWords('press the plus', ['Zoom in', 'New']), undefined, 'two could be meant');
   await live('words', sure('sound louder'), async (r, asked) => { r.d.volume = 40; const x = await r.say('awaaz thodi si tez kar'); assert.ok(x.ok && r.d.volume > 40); assert.equal(asked.length, 0); assert.equal((await r.say('my guests hardly hear it')).handled, false); assert.equal(asked.length, 0); });
 });
-test('a button no rule finds: the pick is pressed through the same question as a step of a model', async () => {
-  await live('jev', sure('button "Rotate"'), async (r, asked) => {
+test('a button no rule finds: the pick is pressed under the same rules as a step of a model', async () => {
+  await live('jev', sure('button "Rotate"'), async (r) => { mail(r, 'Rotate', 'Crop'); const q = autoAnswer(r.app, false), x = await r.say('photo ghumane wala button dabao'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.deepEqual(r.d.effects, ['Rotate']); assert.equal(q.length, 0, 'the owner chose fewer questions'); assert.match(x.say!, /I took this as the button "Rotate"/); q.off(); });
+  await live('jev', sure('button "Rotate"'), async (r, asked) => { r.app.core.settings.ownerPatch({ asks: { few: false } });
     mail(r, 'Rotate', 'Crop'); const q = autoAnswer(r.app, true), x = await r.say('press the turn the photo around thing'); assert.ok(x.handled && x.ok, JSON.stringify(x)); assert.deepEqual(r.d.effects, ['Rotate']); assert.equal(q.length, 1, 'an unknown button still asks'); assert.match(x.say!, /I took this as the button "Rotate"/); assert.ok(x.labels, 'the answer holds a word from the screen'); assert.equal(asked.length, 1); q.off();
   });
-  await live('jev', sure('button "Rotate"'), async (r) => { mail(r, 'Rotate', 'Crop'); const q = autoAnswer(r.app, false), x = await r.say('photo ghumane wala button dabao'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.deepEqual(r.d.effects, [], 'no means no'); assert.equal(q.length, 1); q.off(); });
+  await live('jev', sure('button "Rotate"'), async (r) => { r.app.core.settings.ownerPatch({ asks: { few: false } }); mail(r, 'Rotate', 'Crop'); const q = autoAnswer(r.app, false), x = await r.say('photo ghumane wala button dabao'); assert.ok(x.handled && !x.ok, JSON.stringify(x)); assert.deepEqual(r.d.effects, [], 'no means no'); assert.equal(q.length, 1); q.off(); });
 });
 test('sending, buying, deleting, closing and installing are never handed over, however sure the model is, and words on the screen can not change that', async () => {
   for (const bad of ['Send', 'Buy now', 'Delete all', 'Close', 'Install', 'Log out', 'Leave', 'Confirm', 'Accept all'])
