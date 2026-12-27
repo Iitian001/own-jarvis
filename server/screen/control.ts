@@ -41,6 +41,8 @@ const NEW = /^(untitled|document)( - |$)/i;
 const bare = (t: string): boolean => !/[^\r\n]/.test(t), even = (t: string): string => t.replace(/\r\n?/g, '\n');
 /** Keys that change the text where the cursor is and never bring another document. After every other key the text must still be the same to be Jarvis's own. */
 const EDITS = /^((shift\+)?enter|tab|space|backspace|delete|ctrl\+(v|x|z|y|backspace|delete))$/;
+/** Keys that mark text, and keys after which nothing is marked any more: they move the cursor or write over the mark. After every other key (a copy, a save, a search) the text is still marked, and the next letter would replace it. */
+const MARKS = /^(ctrl\+a|(ctrl\+)?shift\+(up|down|left|right|home|end|pageup|pagedown))$/, UNMARKS = /^((ctrl\+)?(up|down|left|right|home|end|pageup|pagedown)|(ctrl\+)?(backspace|delete)|ctrl\+[vx]|(shift\+)?enter|space)$/;
 /** How many letters two texts share at the start, and at the end. */
 const shared = (a: string, b: string): [number, number] => { const n = Math.min(a.length, b.length); let i = 0, j = 0; while (i < n && a[i] === b[i]) i++; while (j < n && a[a.length - 1 - j] === b[b.length - 1 - j]) j++; return [i, j]; };
 /** `now` is `was` with exactly `put` written at one place, over marked text or not. Anything else means the text is not the one Jarvis left: another tab, or another hand. */
@@ -66,10 +68,11 @@ export class ScreenControl {
   private opening?: { what: string; web: boolean; /** the address that was asked for */ url?: string; /** a page of Windows Settings */ settings: boolean; path: boolean; hwnd: number; title: string; /** the windows that were there before, with their titles */ had: Map<number, string>; /** how often and when we fetched its window from behind another */ tries: number; next: number; /** when it was opened */ at: number; /** the browser windows that were there before were gone through once */ swept?: boolean; /** the conversation that started a program by its name */ talk?: string }; /** when something last came to the front because of us */ private came = 0;
   /** A page that did not come while one look waited: its browser may need longer, so each later look tries once more. */ private late?: ScreenControl['opening'];
   /** Windows kept another window in front of the browser that got the page opened last. Whoever tells the owner says so. */ kept = false; /** the run that just opened the name of a file or folder for writing, and did nothing but type since */ private naming?: RunHandle;
-  /** when our own last step was done, and the window in which our own last key marked text */ private acted = 0; private marked?: string;
+  /** when our own last step was done, and where a step of ours marked text and none has written or set the cursor since: "window field" */ private acted = 0; private marked = new Set<string>();
   /** How long Jarvis's own document stays its own after its last step there, and how long an editor it fetched still owes a new document. */ paperMs = 10 * 60_000;
-  /** Jarvis's own document: all its text as it stood after Jarvis's last step there. A window that shows other text shows somebody else's document, also when it is the same window. */ private paper?: { talk: string; hwnd: string; text: string; until: number };
+  /** Jarvis's own document: all its text as it stood after Jarvis's last step there. A window that shows other text shows somebody else's document, also when it is the same window. */ private paper?: { talk: string; hwnd: string; text: string; until: number; /** its text field, and the title of its window without the star: another tab of the same window can hold the same words */ ref?: string; title: string };
   /** Editors Jarvis itself started or brought to the front, and has not written in since. What they show is the owner's: tabs of last time, a file that was open. */ private fetched = new Map<string, { talk: string; until: number }>();
+  /** A conversation asked for an editor, and the windows that were there then: until its window has come. The wait for it can end before that (a slow start, a step for another window in between): an editor window that was not there then is still one Jarvis fetched. */ private wanted?: { talk: string; had: Set<number>; until: number };
   private linger?: NodeJS.Timeout; private watchOff?: NodeJS.Timeout; private frontWin?: { app: string; title: string }; private asked = new Map<string, string>(); private halts = 0; /** letters of the owner's own words a run has typed */ private typed = new WeakMap<RunHandle, number>();
   /** The run that used the hands last, until it ends; and runs whose picture of the screen is out of date because other work came in between. */
   private lately?: RunHandle; private stale = new WeakSet<RunHandle>(); private used = new WeakSet<RunHandle>(); private fronts = 0;
@@ -249,10 +252,12 @@ export class ScreenControl {
   /** Waits until what was just opened is really in front. False: it did not come. */
   private async arrived(signal: AbortSignal, ms: number, /** only something new counts, not what was in front before */ sure = false): Promise<boolean> {
     const t0 = Date.now(), o = this.opening, name = o?.what.toLowerCase() ?? ''; let peek = 0;
+    /** Notepad or WordPad was asked for, and this window is another program: what follows would be typed into whatever it shows. Their program names are known, so here only the real one counts. */
+    const other = (x: Win): boolean => !!o?.talk && PADS.test(o.what) && !PADS.test(x.app);
     for (const end = t0 + ms; o && this.opening === o; await sleep(25, signal)) {
       const w = await this.desktop.windows(), f = w.windows.find((x) => x.hwnd === w.front && x.title && !(o.web && isOwnPage(x))); // our own page changes its title when it asks something
       // For an address, a window that was not there before counts whatever its program is called: a browser we do not know, or something that asks the owner first.
-      if (f && (o.web ? (BROWSERS.test(f.app) ? f.hwnd !== o.hwnd || f.title !== o.title : !o.had.has(f.hwnd)) : f.hwnd !== o.hwnd || (o.path && f.title !== o.title))) { this.opening = undefined; this.came = Date.now(); this.fetch(o.talk, f); return true; }
+      if (f && !other(f) && (o.web ? (BROWSERS.test(f.app) ? f.hwnd !== o.hwnd || f.title !== o.title : !o.had.has(f.hwnd)) : f.hwnd !== o.hwnd || (o.path && f.title !== o.title))) { this.opening = undefined; this.came = Date.now(); this.fetch(o.talk, f); return true; }
       // A browser whose program name is not in our list took the address in a window it had already: its own address field with that site in it says so.
       if (o.web && f && !BROWSERS.test(f.app) && (f.hwnd !== o.hwnd || f.title !== o.title) && Date.now() > peek && !offLimits({ ...f, program: f as Program })) { peek = Date.now() + 150; const s = await this.glance(signal); if (s?.hwnd === f.hwnd && s.bar && sameSite(s.url, o.url)) { this.opening = undefined; this.came = Date.now(); return true; } }
       const fits = (x: Win): boolean => !!x.title && !x.admin && !isOwnPage(x) && x.hwnd !== w.front && !offLimits({ ...x, program: x as Program }), called = (x: Win): boolean => (o.web ? BROWSERS.test(x.app) : o.settings ? SETTINGS.test(x.app) : !o.path && (x.title.toLowerCase().endsWith(name) || x.app.toLowerCase() === name + '.exe'));
@@ -273,7 +278,7 @@ export class ScreenControl {
         }
       }
       // It was in front already (the same program, or a page with the same title), so nothing changes.
-      if (f && !sure && Date.now() - t0 > (o.web ? 3000 : 700) && (o.web ? BROWSERS.test(f.app) : !o.path && ((o.settings && SETTINGS.test(f.app)) || f.title.toLowerCase().endsWith(name) || f.app.toLowerCase() === name + '.exe'))) { this.opening = undefined; this.came = Date.now(); this.fetch(o.talk, f); return true; }
+      if (f && !other(f) && !sure && Date.now() - t0 > (o.web ? 3000 : 700) && (o.web ? BROWSERS.test(f.app) : !o.path && ((o.settings && SETTINGS.test(f.app)) || f.title.toLowerCase().endsWith(name) || f.app.toLowerCase() === name + '.exe'))) { this.opening = undefined; this.came = Date.now(); this.fetch(o.talk, f); return true; }
       if (Date.now() > end) { this.opening = undefined; if (o.web && Date.now() - o.at < this.openWaitMs) this.late = o; return false; }
     }
     return true;
@@ -347,21 +352,25 @@ export class ScreenControl {
     const wait = this.acted + LATE - Date.now(); if (wait <= 0) return f; await sleep(wait, signal); return d.fact(s, signal, fresh);
   }
   /* ---------- whose document ---------- */
-  private fetch(by: string | undefined, w: { hwnd: number | string; app: string }): void { if (!by || !PADS.test(w.app)) return; for (const [k, v] of this.fetched) if (Date.now() > v.until) this.fetched.delete(k); this.fetched.set(String(w.hwnd), { talk: by, until: Date.now() + this.paperMs }); }
+  private fetch(by: string | undefined, w: { hwnd: number | string; app: string }): void { if (!by || !PADS.test(w.app)) return; for (const [k, v] of this.fetched) if (Date.now() > v.until) this.fetched.delete(k); this.fetched.set(String(w.hwnd), { talk: by, until: Date.now() + this.paperMs }); if (this.wanted?.talk === by && !this.wanted.had.has(Number(w.hwnd))) this.wanted = undefined; /* the editor that was asked for is here: a window of it that comes later (its window for saving) is not it */ }
   private whose(p: Policy, now: Policy['paper']): void { if (now) p.paper = now; else delete p.paper; }
   /** Jarvis's own (the same conversation, the same window, and every letter as Jarvis left it), empty, or the owner's. What cannot be read is the owner's. */
-  private own(d: { hwnd: string; title: string; text?: string }, run: RunHandle): { whose: 'mine' | 'empty' | 'other'; fresh: boolean } {
-    const p = this.paper, t = d.text, empty = t !== undefined && bare(t);
-    return { whose: p && t !== undefined && p.talk === talk(run) && p.hwnd === d.hwnd && Date.now() < p.until && even(t) === p.text ? 'mine' : empty ? 'empty' : 'other', fresh: empty && NEW.test(calmTitle(d.title)) };
+  private own(d: { hwnd: string; title: string; ref?: string; text?: string }, run: RunHandle): { whose: 'mine' | 'empty' | 'other'; fresh: boolean } {
+    const p = this.paper, t = d.text, empty = t !== undefined && bare(t), title = calmTitle(d.title);
+    // The same words in the same window are not enough: another tab can hold them, and an empty file of the owner is as empty as the new tab. It must be the same text field, or carry the same title; while nothing is written, the title.
+    const mine = !!p && t !== undefined && p.talk === talk(run) && p.hwnd === d.hwnd && Date.now() < p.until && even(t) === p.text && (p.title === title || (!bare(p.text) && !!d.ref && p.ref === d.ref));
+    if (mine) { p.title = title; if (d.ref) p.ref = d.ref; } // saved under a name, or its tab is in front again: still the same document
+    return { whose: mine ? 'mine' : empty ? 'empty' : 'other', fresh: empty && NEW.test(title) };
   }
-  /** The document of the editor in front, for a step that types, sends keys or presses there. Read anew with every fact. undefined: no editor, or no document in this window (a window for saving), or nobody can tell which. */
+  /** The document of the editor in front, for a step that types, sends keys, presses or drags there. Read anew with every fact. undefined: no editor, or no document in this window (a window for saving), or nobody can tell which. */
   private async sheet(s: Step, f: Found, run: RunHandle, signal: AbortSignal): Promise<Policy['paper']> {
-    if (f.lane !== 'desktop' || !['type', 'keys', 'press'].includes(s.do) || !PADS.test(f.app)) return undefined;
-    const d = await this.desktop.sheet(signal); if (!d.ref || d.hwnd !== f.ticket.windowId) return undefined;
+    if (f.lane !== 'desktop' || !['type', 'keys', 'press', 'drag'].includes(s.do) || !PADS.test(f.app)) return undefined;
+    const d = await this.desktop.sheet(signal); if (d.hwnd !== f.ticket.windowId) return undefined; if (s.do !== 'press' && f.role === 'document' && `d${f.id}` !== d.ref) return { whose: 'other', here: true }; /* a second document in the window, or nobody can tell which is in front: not Jarvis's own */ if (!d.ref) return undefined;
     const o = this.own(d, run); if (o.whose === 'mine' && !bare(this.paper!.text)) this.fetched.delete(d.hwnd); /* what came to the front is what Jarvis wrote */ return { ...o, here: s.do !== 'press' && `d${f.id}` === d.ref, ...(d.tabs.length && /^notepad/i.test(d.app) ? { tabs: true } : {}) };
   }
   /** This step would write the first letters into an editor that Jarvis fetched, and what is in front there is neither Jarvis's own nor new and empty. Text for another field of that window (the search box) owes nothing. */
   private owes(s: Step, f: Found, run: RunHandle, p: Policy['paper']): boolean {
+    const id = f.ticket.windowId, want = this.wanted; if (f.lane === 'desktop' && id && want && want.talk === talk(run) && Date.now() < want.until && !want.had.has(Number(id))) this.fetch(want.talk, { hwnd: id, app: f.app }); // the editor that was asked for came late: nobody was waiting for it any more
     const g = f.lane === 'desktop' ? this.fetched.get(f.ticket.windowId ?? '') : undefined; if (!g || g.talk !== talk(run) || Date.now() > g.until || !(s.do === 'type' || (s.do === 'keys' && chord(s.chord) === 'ctrl+v'))) return false;
     return !p || (p.here && p.whose !== 'mine' && !p.fresh);
   }
@@ -385,19 +394,25 @@ export class ScreenControl {
     const o = is(); if (!o || !(o.fresh || o.whose === 'mine')) throw new Refused('now', NO_PAPER(d.app, o?.whose === 'empty')); /* its own text, where no new tab can be made: it goes on there */ this.adopt(d, run); return d.ref;
   }
   /** From now on this text is Jarvis's own. An editor it fetched owes a new document until Jarvis has really written there: until then a tab of last time can still come to the front. */
-  private adopt(d: { hwnd: string; text?: string }, run: RunHandle): void { if (d.text === undefined) return; this.paper = { talk: talk(run), hwnd: d.hwnd, text: even(d.text), until: Date.now() + this.paperMs }; if (!bare(d.text)) this.fetched.delete(d.hwnd); }
+  private adopt(d: { hwnd: string; title: string; ref?: string; text?: string }, run: RunHandle): void { if (d.text === undefined) return; this.paper = { talk: talk(run), hwnd: d.hwnd, text: even(d.text), until: Date.now() + this.paperMs, title: calmTitle(d.title), ...(d.ref ? { ref: d.ref } : {}) }; if (!bare(d.text)) this.fetched.delete(d.hwnd); }
   /** After Jarvis's own step in a document that was its own, or empty: what stands there now is what Jarvis wrote. Read back, never assumed: it must be the old text with exactly this step in it. Anything else, and the document is not Jarvis's own any more. */
   private async keep(s: Step, f: Found, was: Policy['paper'], run: RunHandle, signal: AbortSignal): Promise<void> {
     if (!was?.here || was.whose === 'other') return; const p = was.whose === 'mine' && this.paper?.hwnd === f.ticket.windowId ? this.paper : undefined, old = p?.text ?? '', put = s.do === 'type' ? even(s.text) : undefined, k = s.do === 'keys' ? chord(s.chord) : ''; if (p) p.until = Date.now() + this.paperMs;
     if (put === undefined && !EDITS.test(k)) return; const cut = (t: string): string => t.replace(/\n+$/, ''), whole = s.do === 'type' && !!s.into && s.replace !== false;
     for (let n = 0, last: string | undefined; n < (put === undefined ? 6 : 10); n++, await sleep(60, signal)) {
-      const d = await this.desktop.sheet(signal); if (!d.ref || d.text === undefined || d.hwnd !== f.ticket.windowId) return; const t = even(d.text);
+      const d = await this.desktop.sheet(signal); if (d.ref !== `d${f.id}` || d.text === undefined || d.hwnd !== f.ticket.windowId) return; /* another tab came to the front meanwhile: what it shows was not written by this step */ const t = even(d.text);
       // a key: wait until the text has changed and stands still. Undo may only take away: what it brings back can be older than Jarvis's work here
       const ok = put !== undefined ? (whole || !p ? cut(t) === cut(put) : wrote(old, t, put)) : t !== old && t === last && edited(old, t) && !(/^ctrl\+[zy]$/.test(k) && t.length > old.length);
       if (ok) { if (p || !bare(t)) this.adopt(d, run); return; } last = t;
     }
   }
-  private did(s: Step, f: Found): void { this.acted = Date.now(); this.marked = s.do === 'keys' && /^(ctrl\+a|(ctrl\+)?shift\+(up|down|left|right|home|end|pageup|pagedown))$/.test(chord(s.chord)) ? f.ticket.windowId : s.do === 'press' && s.count === 2 && f.editable ? f.ticket.windowId : s.do === 'scroll' ? this.marked : undefined; }
+  /** A mark stays until a step of ours writes into that field or sets the cursor there anew. A copy, a save, a scroll, a button, another field or work in another window leaves the text marked. */
+  private did(s: Step, f: Found): void {
+    this.acted = Date.now(); const w = f.ticket.windowId, k = s.do === 'keys' ? chord(s.chord) : undefined; if (!w) return;
+    if (k !== undefined ? MARKS.test(k) : (s.do === 'drag' || (s.do === 'press' && s.count === 2)) && f.editable) this.marked.add(`${w} ${f.editable ? f.id : ''}`); // a key pressed outside a text field can still mark the text of that window: then all of it counts
+    else if (k !== undefined ? UNMARKS.test(k) : s.do === 'type' || (s.do === 'press' && s.button !== 'right')) { this.marked.delete(`${w} ${f.id}`); if (f.editable) this.marked.delete(`${w} `); }
+  }
+  private sel(f: Found): boolean { const w = f.ticket.windowId; return !!w && (this.marked.has(`${w} ${f.id}`) || this.marked.has(`${w} `)); }
   /** One step, start to finish. Every caller (grammar, plan, macro, model tool) comes through here. */
   async act(s: Step, lane: Lane, who: Who): Promise<Found> {
     const t0 = performance.now(), d = this.driver(lane), signal = who.signal, run = who.run; s = structuredClone(s);
@@ -407,7 +422,7 @@ export class ScreenControl {
     if (this.stale.has(run)) { if (['press', 'type', 'keys', 'drag'].includes(s.do)) throw new Replan('Other work used the screen in between, so I look again first.'); this.stale.delete(run); }
     if (lane === 'desktop' && ['press', 'type', 'keys', 'scroll', 'window', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); }
     const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run, ...(who.easel ? { easel: who.easel } : {}) };
-    const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await this.known(s, lane, signal, fresh)); policy.marked = !!this.marked && this.marked === f.ticket.windowId; this.whose(policy, await this.sheet(s, f, run, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
+    const fact = async (fresh = false): Promise<Found> => { const f = await this.identify(await this.known(s, lane, signal, fresh)); policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.'); return f; };
     let f = await fact().catch((e: unknown) => { this.cover = undefined; throw e; });
     // An editor Jarvis fetched still shows what was there before. Its first letter goes into a document that is Jarvis's own or new and empty, or nowhere. Asked again with the newest fact, at the last moment.
     if (this.owes(s, f, run, policy.paper)) { const ref = await this.blank(who).catch((e: unknown) => { this.cover = undefined; throw e; }); this.came = Date.now(); if (s.do === 'type' && s.into) { if (ref) s.into = { ref }; } else await this.cursor(who); f = await fact(); if (this.owes(s, f, run, policy.paper)) throw new Refused('now', NO_PAPER(f.app)); }
@@ -420,7 +435,7 @@ export class ScreenControl {
       if (lane === 'desktop' && f.ticket.box && ['press', 'type', 'keys', 'drag'].includes(s.do)) this.x.bus.emit({ type: 'screen.target', rect: f.ticket.box as [number, number, number, number], what: describe(s, f) });
       await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
-        if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(), was = this.opening, now = w.windows.find((x) => x.hwnd === w.front); if (was?.talk && now && !was.had.has(now.hwnd)) this.fetch(was.talk, now); /* the program started just before this one has come meanwhile */ this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Map(w.windows.map((x) => [x.hwnd, x.title])), tries: 0, next: Date.now() + 900, at: Date.now(), ...(s.do === 'open' ? { url: s.url } : {}), ...(s.do === 'app' ? { talk: talk(run) } : {}) }; this.late = undefined; this.kept = false; } else if (s.do === 'focus') { this.opening = this.late = undefined; this.came = Date.now(); this.fetch(talk(run), { hwnd: f.ticket.windowId ?? '', app: f.app }); }
+        if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(), was = this.opening, now = w.windows.find((x) => x.hwnd === w.front); if (was?.talk && now && !was.had.has(now.hwnd)) this.fetch(was.talk, now); /* the program started just before this one has come meanwhile */ this.opening = { what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Map(w.windows.map((x) => [x.hwnd, x.title])), tries: 0, next: Date.now() + 900, at: Date.now(), ...(s.do === 'open' ? { url: s.url } : {}), ...(s.do === 'app' ? { talk: talk(run) } : {}) }; this.late = undefined; this.kept = false; if (s.do === 'app' && (PADS.test(s.name) || /notepad|wordpad/i.test(`${f.program?.path ?? ''} ${f.program?.pkg ?? ''}`))) this.wanted = { talk: talk(run), had: this.wanted?.talk === talk(run) && Date.now() < this.wanted.until ? this.wanted.had : new Set(w.windows.map((x) => x.hwnd)), until: Date.now() + this.paperMs }; } else if (s.do === 'focus') { this.opening = this.late = undefined; this.came = Date.now(); this.fetch(talk(run), { hwnd: f.ticket.windowId ?? '', app: f.app }); }
         await d.emit(s, f, { approved: asked, signal, handed: () => { handed = true; } });
       }, { title: describe(s, f), ttlMs: this.askMs, ...(asked ? { recheck: async () => { await this.back(lane, f, signal); f = await fact(true); return build(f, true); } } : {}) });
       if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; if (lane === 'desktop') { this.did(s, f); await this.keep(s, f, policy.paper, run, signal).catch(() => {}); } this.naming = lane !== 'desktop' ? this.naming : s.do === 'keys' && !f.editable && inFolder(f) && /^(ctrl\+shift\+n|f2)$/.test(chord(s.chord)) ? run : s.do === 'type' && !s.into && this.naming === run && fileName(s.text) ? run : undefined; return f;
@@ -441,7 +456,7 @@ export class ScreenControl {
       try {
         if (['press', 'type', 'keys', 'scroll'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
         if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); // before the field is judged, never after
-        const f = await this.identify(await this.known(s, lane, signal)); policy.marked = !!this.marked && this.marked === f.ticket.windowId; this.whose(policy, await this.sheet(s, f, run, signal)); if (this.owes(s, f, run, policy.paper) || (ready.length && policy.paper?.here)) break; /* act() gets the new document first; and a step before it can bring another tab, so whose document it is, is read after that step */ if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
+        const f = await this.identify(await this.known(s, lane, signal)); policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (this.owes(s, f, run, policy.paper) || (ready.length && policy.paper?.here)) break; /* act() gets the new document first; and a step before it can bring another tab, so whose document it is, is read after that step */ if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
         if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels).do !== 'run') break;
         ready.push({ s, f, a, p: policy.paper }); if (s.do === 'type' && who.by !== 'owner') policy.ownLeft! -= s.text.length;
       } catch (e) { if (e instanceof Moved || e instanceof OwnerMoved || e instanceof Stopped || e instanceof Refused) throw e; if (!ready.length) throw e; break; }

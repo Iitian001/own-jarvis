@@ -133,7 +133,7 @@ export class Job {
     }
     const lines = page(l).all.filter(c => !c.secret && /^(text|heading|statictext)\b/i.test(c.role))
       .map(c => c.name.trim()).filter(x => x.length > 12);
-    const excerpt = [...new Set(lines)].slice(0, 4).join(' ').slice(0, 420);
+    const excerpt = [...new Set(lines)].slice(0, 4).join(' ').replace(/["“”]/g, "'").slice(0, 420); // no quotes of the page inside ours: the journal keeps nothing of what stands in quotes, and must find their end
     if (!excerpt) throw new Unsure(`I opened ${target} but could not read its contents.`);
     this.fromPage = true;
     return `Visible text from ${target} — “${excerpt}”`;
