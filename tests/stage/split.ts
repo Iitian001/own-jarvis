@@ -17,15 +17,15 @@ const plays = (p: Pane): true | string => is(p.media.some((m) => !m.paused && m.
 const both = (...f: ((p: Pane, w: Seen) => true | string)[]) => (p: Pane, w: Seen): true | string => { for (const g of f) { const r = g(p, w); if (r !== true) return r; } return true; };
 const moved = (url: RegExp) => (p: Pane, w: Seen): true | string => { const b = w.panes.find((x) => url.test(x.url)); return is(p.top > (b?.top ?? 0) + 100, `the page did not move down (${b?.top} to ${p.top})`); };
 const typed = (words: RegExp) => (n: Seen): true | string => is(words.test(n.editor?.text ?? ''), `the note holds "${n.editor?.text ?? ''}"`), and = (...f: ((n: Seen, w: Seen) => true | string)[]) => (n: Seen, w: Seen): true | string => { for (const g of f) { const r = g(n, w); if (r !== true) return r; } return true; };
-const VIDEO = /^https:\/\/www\.youtube\.com\/watch\?/, NEWS = /^https:\/\/news\.google\.com\/(home|topstories|\?|$)/, FOUND = /^https:\/\/news\.google\.com\/search\?q=space/, NASA = /^https:\/\/www\.nasa\.gov\//, HOLES = /^https:\/\/en\.wikipedia\.org\/.*black.?hole/i, WIKI = /^https:\/\/(en|www)\.wikipedia\.org\//, MAP = /^https:\/\/(www\.google\.[a-z.]+\/maps|consent\.google\.com\/.*maps)/, OSM = /^https:\/\/www\.openstreetmap\.org\//, BBC = /^https:\/\/www\.bbc\.(com|co\.uk)\//, NOTE = /^Notepad$/;
+const VIDEO = /^https:\/\/www\.youtube\.com\/watch\?/, FOUND = /^https:\/\/en\.wikipedia\.org\/.*robots?/i, NASA = /^https:\/\/www\.nasa\.gov\//, HOLES = /^https:\/\/en\.wikipedia\.org\/.*black.?hole/i, WIKI = /^https:\/\/(en|www)\.wikipedia\.org\//, MAP = /^https:\/\/(www\.google\.[a-z.]+\/maps|consent\.google\.com\/.*maps)/, OSM = /^https:\/\/www\.openstreetmap\.org\//, BBC = /^https:\/\/www\.bbc\.(com|co\.uk)\//, NOTE = /^Notepad$/;
 /** It says that a video plays only when it does; a wall of the site is told. */
 const honest = (a: string, n: Seen): true | string => { const v = n.panes.find((p) => VIDEO.test(p.url)); return !v ? true : v.media.some((m) => !m.paused && m.at > 0) ? is(!/cannot see that it plays|sign in/i.test(a), 'it plays, but Jarvis says that it does not') : is(!/playing "/i.test(a), 'Jarvis says that it plays, but it does not'); };
 
 // GitHub is not among the sites: the network of the stage puts its own certificate before it, and the browser rightly warns.
 export const SPLITS: Record<string, Step[]> = {
   split: [
-    { say: 'play relaxing piano on the left and open Google News on the right', right: sides(['left', VIDEO, both(plays, one)], ['right', NEWS, one]), honest, settle: 12000 },
-    { say: 'on the right search for space', right: sides(['left', VIDEO, plays], ['right', FOUND, one]), settle: 9000 },
+    { say: 'play relaxing piano on the left and open Wikipedia on the right', right: sides(['left', VIDEO, both(plays, one)], ['right', WIKI, one]), honest, settle: 12000 },
+    { say: 'on the right search for robots', right: sides(['left', VIDEO, plays], ['right', FOUND, one]), settle: 9000 },
     { say: 'on the right scroll down', right: sides(['left', VIDEO, plays], ['right', FOUND, moved(FOUND)]) },
     { say: 'pause the left one', right: sides(['left', VIDEO, paused], ['right', FOUND]) },
     { say: 'swap the sides', right: sides(['left', FOUND], ['right', VIDEO, paused]) },
@@ -37,8 +37,8 @@ export const SPLITS: Record<string, Step[]> = {
     { say: 'close the top right one', right: (n) => is(!n.panes.some((p) => VIDEO.test(p.url)) && !!at(n, 'left') && !!at(n, 'bottomright'), `there are still ${tells(n)}`), settle: 4000 },
   ],
   corners: [
-    { say: 'open nasa.gov, Wikipedia, openstreetmap.org and Notepad in four corners', typed: true, right: sides(['topleft', NASA, one], ['topright', WIKI, one], ['bottomleft', OSM, one], ['bottomright', NOTE]), settle: 15000 },
-    { say: 'on the top right search for black holes', right: sides(['topleft', NASA], ['topright', HOLES, one], ['bottomleft', OSM], ['bottomright', NOTE]), settle: 9000 },
+    { say: 'open nasa.gov, bbc.com, openstreetmap.org and Notepad in four corners', typed: true, right: sides(['topleft', NASA, one], ['topright', BBC, one], ['bottomleft', OSM, one], ['bottomright', NOTE]), settle: 15000 },
+    { say: 'on the top right open Wikipedia and search for black holes', right: sides(['topleft', NASA], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]), settle: 9000 },
     { say: 'scroll the top left one down', right: sides(['topleft', NASA, moved(NASA)], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]) },
     { say: 'on the bottom right type call the bank', right: and(sides(['topleft', NASA], ['topright', HOLES], ['bottomleft', OSM], ['bottomright', NOTE]), typed(/call the bank/i)) },
     { say: 'close the bottom left one', right: (n) => is(!n.panes.some((p) => OSM.test(p.url)) && !!at(n, 'topleft') && !!at(n, 'topright') && !!at(n, 'bottomright'), `there are still ${tells(n)}`), settle: 4000 },

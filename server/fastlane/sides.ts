@@ -125,7 +125,7 @@ export class Sides {
       const t = i.task as Exclude<Task, { kind: 'which' }>; await this.raise(d, i.hwnd!); const job = d.job(playing);
       if (t.kind === 'web') {
         const play = t.then.some((x) => x.do === 'play' || x.do === 'playHere'); if (t.queue) { for (const q of t.queue) i.line = await job.webTask(q, true); saw = true; i.ok = true; return; }
-        if (!play) { const note = await loaded(c, t.url, signal, 'desktop', i.was ?? 'about:blank'); if (note) throw new Unsure(note); if (t.site?.id === 'google' && WALL.test((await c.desktop.strip(signal).catch(() => undefined))?.url ?? '')) throw new Unsure('Google wants to know first whether you are a person. Please answer that yourself.'); i.line = t.q ? `Opened ${t.name}.` : `${cap(t.name)} is open.`; }
+        if (!play) { const note = await loaded(c, t.url, signal, 'desktop', i.was ?? 'about:blank'); if (note) throw new Unsure(note); for (const end = Date.now() + 1500; t.q && Date.now() < end && NO_PAGE.test((await c.desktop.windows()).windows.find((x) => x.hwnd === i.hwnd)?.title ?? ''); ) await sleep(60, signal); /* a page without a name is still on its way to another one */ if (WALL.test((await c.desktop.strip(signal).catch(() => undefined))?.url ?? '')) throw new Unsure('Google wants to know first whether you are a person. Please answer that yourself.'); i.line = t.q ? `Opened ${t.name}.` : `${cap(t.name)} is open.`; }
         for (const x of t.then) { await job.act(x, 'owner'); if (job.saidBack) i.line = [x.do === 'play' ? undefined : i.line, job.saidBack].filter(Boolean).join(' '); } if (play) { playing = true; saw = true; }
       } else { if (t.kind === 'app') { for (const x of t.then) await job.act(x, 'owner'); await job.confirm(); } i.line = job.saidBack ?? `${cap(t.name)} is open.`; if (t.kind === 'this') i.line = 'This window is here now.'; else if (t.then.some((x) => x.do === 'type')) i.line = `Wrote it in ${t.name}.`; }
       i.ok = true;
@@ -133,7 +133,7 @@ export class Sides {
     const rank = (i: Item): number => (i.task?.kind === 'this' ? 0 : i.task?.kind === 'web' ? 1 : 2); // pages first: they load while programs start
     for (const i of [...items].sort((a, b) => rank(a) - rank(b))) await part(i, () => start(i));
     for (let left = items.filter((i) => i.ok === undefined), since = Date.now(); left.length; ) { // whatever is there first is finished first
-      const w = (await c.desktop.windows()).windows, there = (i: Item): boolean => i.task!.kind !== 'web' || i.title === undefined || ((n) => !!n && n !== i.title && !/^(new tab|untitled|about:blank|loading)|^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?( [-–—] |$)/i.test(n))(w.find((x) => x.hwnd === i.hwnd)?.title), next = left.find(there) ?? (left.length === 1 || Date.now() - since > 2500 ? left[0] : undefined);
+      const w = (await c.desktop.windows()).windows, there = (i: Item): boolean => i.task!.kind !== 'web' || i.title === undefined || ((n) => !!n && n !== i.title && !NO_PAGE.test(n))(w.find((x) => x.hwnd === i.hwnd)?.title), next = left.find(there) ?? (left.length === 1 || Date.now() - since > 2500 ? left[0] : undefined);
       if (!next) { await sleep(80, signal); await c.clear(signal); continue; } await part(next, () => finish(next)); left = left.filter((i) => i !== next); since = Date.now();
     }
     // Where they really stand now, never where they were sent.
@@ -183,6 +183,8 @@ export class Sides {
     return { ok: true, say: `${how === 'big' ? 'The next size after a half is the whole screen, so' : 'The'} ${how === 'big' ? 'the ' : ''}${placeName(p)} one has the whole screen now. Say "show both again" to see both.` };
   }
 }
+/** The title of a browser window that has no page with a name yet. */
+const NO_PAGE = /^(new tab|untitled|about:blank|loading)|^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?( [-–—] |$)/i;
 /** Google asks for a captcha. Jarvis never answers one. */
 const WALL = /^https:\/\/www\.google\.[a-z.]+\/sorry\//;
 const OTHERS_IN_COLUMN = { topleft: 'bottomleft', bottomleft: 'topleft', topright: 'bottomright', bottomright: 'topright' } as const;
