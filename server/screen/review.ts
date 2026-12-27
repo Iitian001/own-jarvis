@@ -285,6 +285,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
   }
   if (k === 'ctrl+enter' && onSlide(f, p, desk, app)) return ask('unclear', 'Ctrl+Enter goes to the next text field of the slide', { free: true });
   if (/^ctrl\+enter$/.test(k)) return ask('send', 'Ctrl+Enter usually sends');
+  if (k === 'ctrl+shift+d' && desk && p.by === 'owner' && !p.marked && /^powerpnt$/i.test(app) && wants(/\b(copy|duplicate|same|again|repeat)\b.*\bslide|\bslide\b.*\b(copy|duplicate|again)\b/i, p.ownerText)) return ask('unclear', 'this makes a copy of the slide', { free: true });
   if (k === 'f2' && desk && p.by === 'owner' && /^excel$/i.test(app)) return ask('unclear', 'F2 opens the cell', { free: true });
   return ask('unclear', `shortcut ${k}`, { free: KEY_FREE.test(k) });
 }
