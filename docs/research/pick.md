@@ -136,4 +136,4 @@ Be careful with the third set too: the same person wrote it and the words. One w
 - For commands it finds about half. That can save a trip to ChatGPT, if your laptop is fast enough.
 - The local model is slower than the Jev-like one and finds less. There is no reason to take it for this work.
 - When it is unsure, its time is lost, because ChatGPT is asked after that.
-- Word matching costs nothing and was never wrong. So word matching was made wider, and it is on for commands. It can grow further with sentences that you really said and that no rule knew.
+- Word matching costs nothing and picked one wrong command in all sets, before it was made wider. So word matching was made wider, and it is on for commands. It can grow further with sentences that you really said and that no rule knew.
