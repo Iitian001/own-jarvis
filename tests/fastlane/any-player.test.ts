@@ -11,12 +11,12 @@ import type { By, Step } from '../../server/screen/types.ts';
 
 const c = (ref: string, role: string, name: string, b: [number, number, number, number], value?: string): Control => ({ ref, role, name, box: b, ...(value ? { value } : {}) });
 const LIST = 'https://clips.example/search?q=bunny', CLIP = 'https://clips.example/w/bunny1';
-function site(o: { asks?: boolean; stuck?: boolean } = {}) {
-  const s = { url: LIST, plays: false, full: false, muted: false }, steps: string[] = [], signal = new AbortController().signal;
+function site(o: { asks?: boolean; stuck?: boolean; /** the videos begin so many screens further down */ low?: number } = {}) {
+  const s = { down: 0, url: LIST, plays: false, full: false, muted: false }, steps: string[] = [], signal = new AbortController().signal;
   const look = (): Look => ({ epoch: 1, at: 0, lane: 'desktop', app: 'chrome.exe', title: s.url === LIST ? 'bunny - Clips' : 'Big Bunny - Clips', url: s.url, controls: [c('doc', 'document', 'Clips', [0, 90, 1600, 760], s.url),
-    ...(s.url === LIST ? [c('l1', 'link', 'Big Bunny', [40, 200, 280, 160], CLIP), c('l2', 'link', 'Small Bunny', [40, 400, 280, 160], 'https://clips.example/w/bunny2')]
+    ...(s.url === LIST ? s.down < (o.low ?? 0) ? [c('t', 'text', 'Welcome', [40, 200, 300, 30])] : [c('l1', 'link', 'Big Bunny', [40, 200, 280, 160], CLIP), c('l2', 'link', 'Small Bunny', [40, 400, 280, 160], 'https://clips.example/w/bunny2')]
       : [c('p', 'button', s.plays ? 'Pause' : 'Play Video', [40, 700, 40, 40]), c('m', 'button', s.muted ? 'Unmute' : 'Mute', [90, 700, 40, 40]), c('f', 'button', s.full ? 'Exit Fullscreen' : 'Fullscreen', [1200, 700, 40, 40]), c('x', 'button', 'Subscribe', [1300, 760, 90, 30])])] });
-  const step = async (a: Step): Promise<void> => { if (a.do === 'keys') { steps.push(`key ${a.chord}`); if (a.chord === 'esc') s.full = false; return; } if (a.do !== 'press' || !('ref' in a.at)) throw new Error(`not expected: ${a.do}`); steps.push(`press ${a.at.ref}`); if (o.stuck) return; const r = a.at.ref; if (r === 'l1') { s.url = CLIP; s.plays = !o.asks; } else if (r === 'p') s.plays = !s.plays; else if (r === 'f') s.full = true; else if (r === 'm') s.muted = !s.muted; };
+  const step = async (a: Step): Promise<void> => { if (a.do === 'scroll') { steps.push('scroll'); s.down++; return; } if (a.do === 'keys') { steps.push(`key ${a.chord}`); if (a.chord === 'esc') s.full = false; return; } if (a.do !== 'press' || !('ref' in a.at)) throw new Error(`not expected: ${a.do}`); steps.push(`press ${a.at.ref}`); if (o.stuck) return; const r = a.at.ref; if (r === 'l1') { s.url = CLIP; s.plays = !o.asks; } else if (r === 'p') s.plays = !s.plays; else if (r === 'f') s.full = true; else if (r === 'm') s.muted = !s.muted; };
   const control = { look: async () => look(), clear: async () => undefined, desktop: { windows: async () => ({ windows: [], front: 0 }) } } as never, d = { control, signal, step, tool: async () => ({ ok: false, text: 'none' }) };
   const reach: Reach = { look: async () => look(), step, write: async () => undefined, mark() {}, signal }, hand = new PageHand();
   const say = async (text: string): Promise<string | undefined> => { const a = await hand.wish({ text, conversationId: 'c', source: 'voice', signal }, async () => look(), false); assert.ok(a, `nobody took "${text}"`); return hand.run(a, reach, 'c'); };
@@ -26,6 +26,10 @@ test('"play the first video" on any site opens it and says that it plays only wh
   const a = site(); assert.match((await a.say('Play the first video.'))!, /^Playing "Big Bunny"/); assert.deepEqual(a.steps, ['press l1']);
   const b = site({ asks: true }); assert.match((await b.say('pehla video chalao'))!, /^Playing/); assert.deepEqual(b.steps, ['press l1', 'press p']); assert.equal(b.s.plays, true);
   assert.deepEqual(pageWords('play the second one'), { do: 'page', act: 'play', what: { nth: 2, kind: 'picture' } }); assert.equal(pageWords('play some music'), undefined);
+});
+test('the first video stands further down: the page is scrolled until it shows; a page without one says so', async () => {
+  const a = site({ low: 2 }); assert.match((await a.say('play the first video'))!, /^Playing "Big Bunny"/); assert.deepEqual(a.steps, ['scroll', 'scroll', 'press l1']);
+  const b = site({ low: 99 }); await assert.rejects(b.say('play the first video'), /do not see/); assert.ok(b.steps.length <= 5 && b.steps.every((x) => x === 'scroll'));
 });
 test('full screen, sound, pause and play by the buttons of the page; what stands already is not switched', async () => {
   const a = site(); a.s.url = CLIP; a.s.plays = true; const go = (what: 'full' | 'window' | 'mute' | 'unmute') => player(a.d, { do: 'player', what });
