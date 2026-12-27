@@ -122,6 +122,8 @@ All ticks of one sentence are one question; the yes counts once, for these boxes
 
 ## 27 Dec, 22:30: where to go on
 - `main` has direct Office, Blender by voice (as lines), the big website part and the start for slow computers (`web/src/parts/stage.tsx`: the code of the picture is fetched at once, only the drawing waits; fetched later it could come from another program on our port, `tests/attack/port.e2e.ts`).
-- `work/w-ladder-fast`: faster reaction. Server part read and accepted; needs the full tests and a before/after table, then `main`.
+- **Next with the owner: a castle in Blender, built by Jarvis on both sides, in the cloud and on the owner's laptop** (asked for on 27 Dec). By hand if `work/w-blend` is on `main` by then, otherwise as lines.
+- `work/w-ladder-join`: faster reaction, joined with `main`. Levels 1 to 6: 13 of 26 right before, 25 of 26 now; other wording only 11 of 26 without a model. Needs the full tests, then `main`; levels 7 to 12 never ran.
+- `work/reels`: the script that cut the upright reel (`tests/stage/reel.py`).
 - `work/w-blend`: building in Blender by hand (menus, numbers panel, colours). The rocket stood four times in a row on the stage, 39 to 51 s. Not read for `main` yet; making it faster is the next step.
 - Freeze on the evening of 28 Dec; test on the owner's laptop on 29 Dec (`docs/TESTED.md`, "Start here").
