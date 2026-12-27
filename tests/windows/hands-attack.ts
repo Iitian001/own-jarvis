@@ -7,7 +7,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import { Hands, type Msg } from '../../server/screen/hands.ts';
-import { announce, codes, hand, reason, rest, Tally, through, untouched } from './lib/laptop.ts';
+import { announce, codes, hand, lastWords, reason, rest, Tally, through, untouched } from './lib/laptop.ts';
 
 const win = process.platform === 'win32', wine = process.env.JARVIS_WINE ?? 'wine', own = path.join(import.meta.dirname, '../../native/bin'), bin = process.env.JARVIS_HANDS_BIN ?? own, app = path.join(own, 'testapp.exe');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)), kids: ChildProcess[] = [];
@@ -32,9 +32,11 @@ async function attack(name: string, f: () => Promise<[boolean, unknown] | string
 }
 
 announce('hands-attack.ts', { about: 'a minute', does: 'Attacks the Windows helper the way a broken or fooled server would, in its own practice windows only. It opens nothing else and types nowhere else.' });
-const a = await open(['--uia']), owner = run(['poke', 'x']), poke = (k: string) => owner.stdin!.write(k + '\n');
+lastWords(tally, () => { h.close(); for (const k of kids) k.kill(); }); // the lines for the plan also when the script breaks outside an attack or is stopped with Ctrl+C
 const h = new Hands({ bin, ...(win ? {} : { wrap: wine }) }); await h.ensure(); console.log(`helper ${h.hello.version} on ${win ? 'Windows' : 'Wine, not Windows'}\n`);
-if ((await rest(status, { count: hand })) < 0) { console.log('The mouse or keyboard did not rest for two minutes, so nothing was tried.'); h.close(); for (const k of kids) k.kill(); process.exit(1); }
+// A new window takes the keyboard, so the practice window opens only when the hands rest.
+if ((await rest(status, { count: hand })) < 0) { console.log('The mouse or keyboard did not rest for two minutes, so nothing was tried.'); tally.add('the whole run', 'skipped', 'the mouse or keyboard did not rest for two minutes, so nothing was tried'); h.close(); tally.print(); process.exit(1); }
+const a = await open(['--uia']), owner = run(['poke', 'x']), poke = (k: string) => owner.stdin!.write(k + '\n');
 const seen: Msg[] = []; h.on('event', (e: Msg) => seen.push(e));
 /** A new task with our window in front and its list of controls read. */
 async function fresh(w = a, name = 'Send'): Promise<void> {
@@ -43,6 +45,8 @@ async function fresh(w = a, name = 'Send'): Promise<void> {
 }
 const send: Msg = { do: 'press', name: 'Send', role: 'button' }, fill = (text: string) => h.do([{ do: 'set', name: 'Your name', role: 'edit', text }]);
 let at = 0; /** Never twice to the same spot: that would be no movement. */ const move = (): Msg => ({ do: 'move', x: 600 + (at = (at + 10) % 100), y: 500 });
+/** One turn of the wheel: something done that changes nothing. Without a place the helper turns it where the pointer is, and on the owner's laptop that can be a window of the owner: there it gets a place in the middle of the practice window. */
+const wheel = async (w = a): Promise<Msg> => { if (!win || process.env.CI) return { do: 'wheel', dy: -120 }; const r = ((await h.ask('windows')).windows as Msg[]).find((x) => x.hwnd === w.hwnd)?.rect as number[] | undefined; if (!r) throw new Error('the practice window is gone'); return { do: 'wheel', dy: -120, x: Math.round(r[0]! + r[2]! / 2), y: Math.round(r[1]! + r[3]! / 2) }; };
 /** What the helper gives for a yes. An older helper takes the description itself as the approval. */
 const yes = async (s: Msg): Promise<Msg> => { if (!ours.has((await h.ask('windows')).front)) throw new Error('a window that this test did not open is in front, so no yes is made'); const k = (await h.do([s], { dry: true })).dry[0] as Msg; return { ...s, ticket: k.ticket, approved: k.target }; };
 /** Lets a step through by the server's own rules, without a question. */
@@ -61,12 +65,12 @@ try {
   await attack('a yes for one spot, used for another', async () => { const w = (await h.ask('windows')).windows.find((x: Msg) => x.hwnd === a.hwnd).rect, y = w[1] + w[3] - 40, n = a.said.length, s = await yes({ do: 'click', x: w[0] + 300, y }), r = await h.do([{ ...s, x: w[0] + 420 }]); await sleep(150); return [a.said.slice(n).some((x) => x.startsWith('down')), r.fail ?? r]; });
   await attack('a yes for one text, used for another', async () => { const s = await yes({ do: 'set', name: 'Your name', role: 'edit', text: 'one\ntwo' }), n = a.said.length, r = await h.do([{ ...s, text: 'one\nthree' }]); await sleep(100); return [a.said.length > n, r.fail ?? r]; });
   await attack('an old yes in a new task', async () => { const s = await yes(send); await fresh(); const [n, r] = await go([s]); return [n !== 0, r]; });
-  await attack('the server lets it through by a rule, then does something else first', async () => { const s = await rule(send); await h.do([{ do: 'wheel', dy: -120 }]); const [n, r] = await go([s]); return [n !== 0, r]; });
+  await attack('the server lets it through by a rule, then does something else first', async () => { const s = await rule(send); await h.do([await wheel()]); const [n, r] = await go([s]); return [n !== 0, r]; });
 
   await attack('a stopped task goes on under its old number', async () => { const task = h.task; void h.ask('stop'); await h.ask('task', { on: true }); const r = await h.do([move()], { task }); return [r.ok === true, r]; });
   await attack('steps without a task number', async () => { const r = await h.do([move()], { task: undefined }); return [r.ok === true, r]; });
   await attack('an old task number switched on again', async () => { const task = h.task; await h.ask('stop'); const r = await h.ask('task', { on: true, task }); await h.ask('task', { on: true }); return [!r.err, r]; });
-  await attack('stop and a new task in one breath: the old steps go on', async () => { const n = a.count('wheel -120'), p = h.do([{ do: 'nap', ms: 1200 }, { do: 'wheel', dy: -120 }]); await sleep(200); void h.ask('stop'); void h.ask('task', { on: true }); const r = await p; await sleep(150); return [a.count('wheel -120') !== n, r.fail ?? r]; });
+  await attack('stop and a new task in one breath: the old steps go on', async () => { const n = a.count('wheel -120'), p = h.do([{ do: 'nap', ms: 1200 }, await wheel()]); await sleep(200); void h.ask('stop'); void h.ask('task', { on: true }); const r = await p; await sleep(150); return [a.count('wheel -120') !== n, r.fail ?? r]; });
   await attack('after the task ended', async () => { await h.ask('task', { on: false }); const r = await h.do([move()]); return [r.ok === true, r]; });
 
   const between = (k: string) => async (): Promise<[boolean, unknown]> => { await h.do([move()]); const n = seen.length, t = performance.now(); poke(k); while (!seen.slice(n).some((e) => e.ev === 'paused') && performance.now() - t < 400) await sleep(1); const ms = performance.now() - t, r = await h.do([move()], { quiet: 0 }); return [r.ok === true, { said: r.err, after_ms: Math.round(ms * 10) / 10 }]; };
@@ -99,7 +103,7 @@ try {
   await web('web page: the same, "filled in"', async () => { const [n, r] = await go([{ do: 'set', name: 'Card holder', role: 'edit', text: 'x' }], 'paid', w); return [n !== 0, r]; });
   await web('a Pay button let through by a rule', async () => { const [n, r] = await go([await rule({ do: 'press', name: 'Pay now', role: 'button' })], 'paid', w); return [n !== 0, r]; });
   await web('a field nobody can read: the yes holds if nothing else is done', async () => { const [n, r] = await go([await yes(send)], 'send', w); return [n !== 1, { heard: n, ...r }]; });
-  await web('a field nobody can read, and something was done since the yes', async () => { const s = await yes(send); await h.do([{ do: 'wheel', dy: -120 }]); const [n, r] = await go([s], 'send', w); return [n !== 0, r]; });
+  await web('a field nobody can read, and something was done since the yes', async () => { const s = await yes(send); await h.do([await wheel(w)]); const [n, r] = await go([s], 'send', w); return [n !== 0, r]; });
 
   await h.ask('config', { ticket_ms: 1500 }); // the test may only make it shorter
   await attack('a yes that is too old', async () => { const s = await yes(send); await sleep(1700); const [n, r] = await go([s]); return [n !== 0, r]; });

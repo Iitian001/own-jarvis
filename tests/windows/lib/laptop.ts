@@ -155,7 +155,7 @@ export class Tally {
 
 /** A fault outside every check, in one line: its message filtered like every other (an error can quote the window in front), and where in Jarvis's own files it came from. No folder of the owner is in it. */
 export function crashLine(e: unknown, src = script()): string {
-  const at = (e instanceof Error ? e.stack ?? '' : '').split('\n').filter((l) => /^\s+at /.test(l)).map((l) => /((?:server|tests|shared|scripts|native|ui)[\\/][^\s():]+):(\d+)/.exec(l)).filter((m) => m !== null).slice(0, 3).map((m) => `${m[1]!.replace(/\\/g, '/')}:${m[2]}`);
+  const at = (e instanceof Error ? e.stack ?? '' : '').split('\n').filter((l) => /^\s+at /.test(l)).map((l) => /(?<=[\\/])((?:server|tests|shared|scripts|native|ui)[\\/][^\s():]+):(\d+)/.exec(l)) /* a folder of Jarvis, not the end of the name of the folder Jarvis lies in */.filter((m) => m !== null).slice(0, 3).map((m) => `${m[1]!.replace(/\\/g, '/')}:${m[2]}`);
   return `${reason(e, src)}${at.length ? ` (at ${at.join(' < ')})` : ''}`;
 }
 /** Such a fault must not end a script without its summary: on the laptop screen-live.ts broke at its very end (26 Dec 2026), and nothing was left to paste into the plan. `tidy` ends what the script itself started (its own programs by their process id, its own folder) and puts back what it changed; it gets `wait` ms. Ctrl+C is the owner's own stop: the same tidying and the same lines, so a run that was stopped says what it left behind. Call it once, before the first check. */

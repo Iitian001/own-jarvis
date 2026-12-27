@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { Desktop } from '../../server/screen/desktop.ts'
 import { Hands, type Msg } from '../../server/screen/hands.ts'
 import type { Step } from '../../server/screen/types.ts'
-import { announce, codes, hand, Mine, reason, rest, sig, Tally, untouched } from './lib/laptop.ts'
+import { announce, codes, hand, lastWords, Mine, reason, rest, sig, Tally, untouched } from './lib/laptop.ts'
 
 const here = join(dirname(fileURLToPath(import.meta.url)), '../../native'), wine = process.env.JARVIS_WINE ?? 'wine', win = process.platform === 'win32', all = process.argv.includes('--all')
 const bin = (n: string) => join(here, 'bin', n)
@@ -21,6 +21,7 @@ const rows: { name: string; result: string; p50?: number; p95?: number; note?: s
 const q = (a: number[], p: number) => +[...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(2)
 type Out = { t?: number[]; note?: string; skip?: string }
 const tally = new Tally('hands-selftest.ts', 'ok'), status = (): Promise<Msg> => h.ask('status')
+lastWords(tally, () => { h.close(); app.kill(); owner.kill() }) // the lines for the plan also when the script breaks outside a check or is stopped with Ctrl+C
 /** From the first task on. Every press goes to the window in front, so before a check starts that must be the practice window. */
 let live = false
 const mine = async () => { for (let i = 0; i < 3 && (await h.ask('windows')).front !== hwnd; i++) { await h.do([{ do: 'front', hwnd }]); await sleep(150) } must((await h.ask('windows')).front === hwnd, 'the practice window is not in front, so nothing is pressed') }
@@ -57,7 +58,7 @@ console.log(`\njarvis-hands ${hello.version} on ${win ? 'Windows ' + release() :
 await test('start helper', async () => { must(hello.dpi_v2, 'no per-monitor DPI'); return { t: [up], note: `inside helper ${hello.start_ms.toFixed(1)} ms` } })
 await test('message there and back', async () => ({ t: await times(500, () => h.ask('ping')) }))
 await h.ask('task', { on: true }); await h.ask('watch', { on: true })
-if ((await rest(status, { count: hand })) < 0) { console.log('The mouse or keyboard did not rest for two minutes, so nothing was tried.'); h.close(); app.kill(); owner.stdin!.end(); process.exit(1) }
+if ((await rest(status, { count: hand })) < 0) { console.log('The mouse or keyboard did not rest for two minutes, so nothing was tried.'); tally.add('everything after the start', 'skipped', 'the mouse or keyboard did not rest for two minutes, so nothing was pressed or typed'); h.close(); app.kill(); owner.stdin!.end(); tally.print(); process.exit(1) }
 live = true
 await test('bring window to front', async () => { const b = run('testapp.exe', win ? [] : ['--uia']); let two = 0; b.stdout!.on('data', d => { two ||= +(String(d).match(/hwnd (\d+)/)?.[1] ?? 0) }); for (let i = 0; i < 200 && !two; i++) await sleep(20); must(two, 'no second window'); await sleep(200)
   try { const t = []; for (let i = 0; i < 6; i++) { t.push(...await times(1, () => good([{ do: 'front', hwnd }]))); must((await h.ask('windows')).front === hwnd, 'not in front'); t.push(...await times(1, () => good([{ do: 'front', hwnd: two }]))) } await good([{ do: 'front', hwnd }]); return { t, note: 'between two windows' } } finally { b.kill(); await sleep(200) } })
@@ -128,7 +129,9 @@ await test('Start menu app index', async () => { const r = await h.ask('apps', {
 await test('read volume (not changed)', async () => { const r = await h.ask('volume'); if (r.err) return { skip: r.err }; return { t: await times(10, () => h.ask('volume')), note: `${r.level}%` } })
 await test('what is playing', async () => { const r = await h.ask('media'); return r.err ? { skip: r.err } : { t: await times(5, () => h.ask('media')) } })
 await test('SAFETY Office COM stays shut, also after a yes', async () => { const m = { progid: 'WScript.Shell', path: [['call', 'ExpandEnvironmentStrings', '%OS%']], task: h.task }, t = []; for (let i = 0; i < 5; i++) { const k = await h.ask('com', { ...m, dry: true }); must(k.err === 'office_com' && !k.ticket, k); const a = now(), r = await h.ask('com', { ...m, ticket: k.ticket ?? 'made-up', approved: k.target }); must(r.err === 'office_com' && !('value' in r), r); t.push(now() - a) } return { t, note: 'refused: Jarvis works Word and Excel by their own buttons' } })
-if (all) await test('open a Settings page until it is in front', async () => { const was = new Set<number>((await h.ask('windows')).windows.map((x: Msg) => x.hwnd)), a = now(); await good([{ do: 'open', target: 'ms-settings:display' }]); let w: Msg | undefined; for (let i = 0; i < 400 && !w; i++) { const r = await h.ask('windows'); w = r.windows.find((x: Msg) => x.hwnd === r.front && /applicationframehost|systemsettings/.test(x.app)); await sleep(10) } must(w, 'Settings did not open'); const t = [now() - a]
+if (all) await test('open a Settings page until it is in front', async () => { const list: Msg[] = (await h.ask('windows')).windows, was = new Set<number>(list.map((x: Msg) => x.hwnd))
+  if (win && !process.env.CI && list.some((x: Msg) => /systemsettings/i.test(x.app) || (/applicationframehost/i.test(x.app) && /settings/i.test(x.title)))) return { skip: 'Settings is open, and that window is yours: opening a page would turn it to another page. Close it and run again.' } // on the owner's laptop
+  const a = now(); await good([{ do: 'open', target: 'ms-settings:display' }]); let w: Msg | undefined; for (let i = 0; i < 400 && !w; i++) { const r = await h.ask('windows'); w = r.windows.find((x: Msg) => x.hwnd === r.front && /applicationframehost|systemsettings/.test(x.app)); await sleep(10) } must(w, 'Settings did not open'); const t = [now() - a]
   if (was.has(w!.hwnd)) return { t, note: 'Settings was open before the test, so it is yours and is not closed' } // Alt+F4 only for a window this test opened
   const k = await ok({ do: 'key', keys: 'alt+f4' }, w!.hwnd); await good([k]); return { t } })
 await test('hook still alive, no foreign surprises', async () => { const s = await h.ask('status'); must(s.hook && s.own > 0, s); return { note: `${s.own} own events, ${s.uia_events} UI Automation events since restart` } })
