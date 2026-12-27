@@ -6,7 +6,10 @@
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { TASKS } from './tasks.ts';
+import { TASKS as DESK } from './tasks.ts';
+import { WEB } from './web-chains.ts';
+
+const TASKS = { ...WEB, ...DESK };
 
 const arg = (k: string): string | undefined => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3), nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const busy = (): Promise<boolean> => new Promise((ok) => { execFile('pgrep', ['-f', 'tests/stage/chain\\.ts'], (_, out) => { ok(!!out?.trim()); }); });

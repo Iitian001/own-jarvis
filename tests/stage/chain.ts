@@ -11,7 +11,8 @@ import { builtPage } from '../ui/drive.ts';
 import { Film } from './film.ts';
 import { missing, nap } from './screen.ts';
 import { Stage, type PageEvent, type Seen } from './stage.ts';
-import { TASKS } from './tasks.ts';
+import { TASKS as DESK } from './tasks.ts';
+import { WEB } from './web-chains.ts';
 
 /** `right` gets the real page after and before the step: true, or what is wrong. */
 export type Step = { say: string; right: (now: Seen, was: Seen) => true | string; /** ms until the page must be right after the answer */ settle?: number; /** does what Jarvis says fit the real page? */ honest?: (answer: string, now: Seen) => true | string; /** what Jarvis could see before it is kept too, when the step went wrong */ keep?: true; /** written to Jarvis instead of spoken: the speech engine knows English only */ typed?: true; /** Jarvis has to ask first: until then nothing may have happened, then the owner presses this button of the question with the mouse */ press?: 'Allow once' | 'Do not allow'; /** a wording the rules do not know today. It shows what picks the command then, so it may go wrong without a picker or a model */ asks?: 'the picker' };
@@ -41,6 +42,7 @@ const pause = (say: string): Step => ({ say, right: (n, w) => is(n.url === w.url
 /** YouTube keeps the words of the search in its field, also on the page of a video: was it searched for what was said, or for what was heard wrong? */
 const asked = (s: Seen, q: string): boolean => s.query.trim().toLowerCase() === q;
 const zoom = (say: string, to: (now: number, was: number) => boolean): Step => ({ say, right: (n, w) => is(n.url === w.url && to(n.zoom, w.zoom), `the zoom went from ${w.zoom} to ${n.zoom} percent`) });
+const TASKS = { ...DESK, ...WEB };
 export const CHAINS: Record<string, Step[]> = {
   short: [openYoutube, search('doomsday trailer'), down, top],
   owner: [openYoutube, search('doomsday trailer'), down, top, video('play the first video', 1), back(), video('open the second one', 2), back(), { ...search('storm sounds'), say: 'search for storm sounds instead' }, closeTab],
@@ -79,7 +81,7 @@ async function once(s: Stage, st: Step, n: number, said: string, t0: number): Pr
   const eyes = (async () => { while (!over) { now = await s.look(); if (proof(now) === true) first ||= Date.now(); else first = 0; await nap(120); } })();
   const heard = (): PageEvent | undefined => news().find((e) => e.type === 'voice.turn' && e.do === 'heard' && e.action === 'command'), done = (): PageEvent | undefined => news().find((e) => e.type === 'lane' && e.result?.handled !== false) ?? news().find((e) => e.type === 'turn.end' || e.type === 'error');
   let question = '', readMs = 0, early = ''; const asked = (async () => { // the owner reads the question and presses the button with the mouse; what was done before that was done without his yes
-    if (!st.press) return; let q: PageEvent | undefined; for (const to = Date.now() + 60_000; !(q = news().find((e) => e.type === 'approval.request')) && !done() && Date.now() < to; ) await nap(40); if (!q) return; const a = q.approval as { title: string; preview: string }; question = `${a.title}\n${a.preview}`; if (proof(await s.look()) === true) early = 'it was done before the owner said yes';
+    if (!st.press) return; let q: PageEvent | undefined; for (const to = Date.now() + 60_000; !(q = news().find((e) => e.type === 'approval.request')) && !done() && Date.now() < to; ) await nap(40); if (!q) return; const a = q.approval as { title: string; preview: string }; question = `${a.title}\n${a.preview}`; if (st.press !== 'Do not allow' && proof(await s.look()) === true) early = 'it was done before the owner said yes';
     await nap(2200); if (!(await s.press(st.press))) early ||= `the button "${st.press}" did not come`; readMs = Date.now() - q.at;
   })();
   if (!st.typed) for (const to = Date.now() + 6000; !heard() && Date.now() < to; ) await nap(40); if (st.typed || heard()) for (const to = Date.now() + 60_000; !done() && Date.now() < to; ) await nap(30);
