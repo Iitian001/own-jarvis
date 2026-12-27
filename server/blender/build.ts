@@ -1,0 +1,94 @@
+/**
+ * Builds as a person does it in the open window: Shift+A and the name, then the numbers in the panel beside the view (N), then the colour in the panel for materials.
+ * Nothing here uses Blender's console. What was reached is read back from Blender's own fields: with the pointer over a field, Ctrl+Alt+C copies all three numbers of it.
+ */
+import { changed, colour, cut, type Rect } from './eyes.ts';
+import { Hand, limit, material, Unseen } from './hand.ts';
+import type { Pic } from './jpeg.ts';
+import { HEX, linear, SURFACE } from './lines.ts';
+import { CALLED, numbers, spell, type Bit, type Move } from './moves.ts';
+
+const near = (a: number[] | undefined, b: number[]): boolean => !!a && a.length >= b.length && b.every((v, i) => Math.abs(v - a[i]!) <= 0.003);
+/** Blender copies "[0.0, 0.0, 2.5]". */
+export const list = (t: string | undefined): number[] | undefined => { const m = /^\[([-\d.e+, ]+)\]\s*$/.exec(t ?? ''), l = m?.[1]!.split(',').map(Number); return l?.every(Number.isFinite) ? l : undefined; };
+
+export class Builder extends Hand {
+  private at?: { place: [number, number]; size: [number, number]; high: number; left: number }; private opened = false;
+  override async do(m: Move): Promise<void> { if (m.do === 'part') return this.part(m.bit, m.copy); if (m.do === 'panel') return m.open ? void (await this.panelOpen()) : this.tidy(); return super.do(m); }
+
+  /** One part, from nothing to its place and its colour. */
+  private async part(b: Bit, copy: boolean): Promise<void> {
+    if (copy) await this.twin(); else await this.menu(['Mesh', CALLED[b.shape]!], { key: 'shift+a' });
+    for (let n = 0; ; n++) try { await this.fill(b, copy); break; } catch (e) { if (n || !(e instanceof Unseen)) throw e; await this.s.tap(['esc']); await this.aim(this.view); /* a field under the pointer looks different */ await this.calm(undefined, 2000); this.at = undefined; }
+    if (!copy) { await this.dye(HEX[b.colour]!); if (b.surface !== 'plain') await this.finish(b.surface); }
+  }
+  /** Shift+D and Enter: the same thing once more, with its colour, in the same place. */
+  private async twin(): Promise<void> { await this.aim(this.view); const marks: Pic[] = []; for (const q of this.strips()) marks.push(await this.s.shot(q, true)); await this.s.tap(['shift+d']); if (!(await this.begun(marks, 1500))) { await this.s.tap(['esc']); throw new Unseen('The copy did not begin. Is anything selected?'); } await this.s.tap(['enter']); }
+
+  /** N shows the numbers of the chosen thing beside the view. It is closed again at the end when it was not open before. */
+  private async panelOpen(): Promise<NonNullable<Builder['at']>> {
+    if (this.at) return this.at; const r = cut({ w: this.w, h: this.h }, [this.w * 0.45, this.h * 0.08, this.w * 0.35, this.h * 0.6]);
+    let was = ''; const see = async (): Promise<Builder['at']> => { const f = fields(await this.s.shot(r)), now = JSON.stringify(f), still = now === was; was = now; if (f && !still && this.opened) return undefined; /* it slides in: only where it stands still */ return f && { place: [r[0] + f.x, r[1] + f.place], size: [r[0] + f.x, r[1] + f.size], high: f.high, left: r[0] + f.left }; };
+    this.at = await see(); for (const on = limit(this.opened ? 2500 : 0); !this.at && on(); await this.s.nap(30)) this.at = await see(); if (!this.at) { await this.aim(this.view); await this.s.tap(['n']); this.opened = !this.opened; for (const on = limit(3000); !this.at && on(); await this.s.nap(20)) this.at = await see(); } if (!this.at) throw new Unseen('I do not find the numbers beside the view.'); return this.at;
+  }
+  async tidy(): Promise<void> { if (!this.opened) return; this.opened = false; this.at = undefined; await this.aim(this.view); await this.s.tap(['n']); }
+
+  /** A click that has to be seen to work. Blender loses one when the pointer has only just come from another part of its window; it lights the button up as soon as it knows of the pointer, so that is waited for. Once more only after a long time, and only while the place still looks the same. */
+  private async press<T>(p: [number, number], seen: () => Promise<T | undefined>, ms: number): Promise<T | undefined> {
+    for (let n = 0; n < 3; n++) {
+      const at: [number, number] = [p[0] + n * 2, p[1]], lit = await this.over(at); await this.s.click(...at); for (const on = limit(n ? ms : ms / 3); on(); await this.s.nap(10)) { const v = await seen(); if (v !== undefined) return v; }
+      if (changed(lit, await this.s.shot(this.margin(at)), undefined, 25).share > 0.2) { for (const on = limit(ms); on(); await this.s.nap(30)) { const v = await seen(); if (v !== undefined) return v; } return undefined; }
+    }
+    return undefined;
+  }
+  private margin(p: [number, number]): Rect { return cut({ w: this.w, h: this.h }, [p[0] - 12, p[1] - 6, 10, 12]); }
+  /** The pointer goes there, and Blender knows it: the button lights up. */
+  private async over(p: [number, number]): Promise<Pic> { const r = this.margin(p), before = await this.s.shot(r); let lit = before; await this.aim(p, 10); for (const on = limit(350); on() && changed(before, (lit = await this.s.shot(r)), undefined, 6).share < 0.4; ) await this.s.nap(8); return lit; }
+  /** All numbers in one go: a click on the first field, then Tab goes from one to the next. */
+  private async fill(b: Bit, all: boolean): Promise<void> {
+    const f = await this.panelOpen(), box: Rect = [f.left + 2, f.place[1] - Math.round(f.high * 0.35), f.place[0] - f.left, Math.round(f.high * 0.7)];
+    // While one writes in a field, its text is marked in blue. A field that is only pressed is dark too, but keys would still go past it.
+    const open = await this.press(f.place, async () => (blue(await this.s.shot(box)) > 0.02 ? true : undefined), 5000);
+    if (!open) throw new Unseen('The field for the place did not open.'); await this.s.tap(numbers(b, all));
+    // The pointer goes to another field first: Blender copies only from a field that it has seen the pointer come to.
+    for (const [p, want, what] of [[f.size, b.size, 'size'], [f.place, b.at, 'place']] as const) { await this.aim([...p], 15); if (!near(list(await this.s.copied()), want)) throw new Unseen(`Blender shows another ${what} than the one I typed.`, true); }
+  }
+  /** The right side of the window, without the signs at its left edge. */ private get side(): Rect { const x = this.tab ? this.tab[0] + Math.round(14 * this.scale) : Math.round(this.w * 0.82); return cut({ w: this.w, h: this.h }, [x, this.h * 0.2, this.w - x - 4, this.h * 0.76]); }
+  private tab?: [number, number];
+  /** A new material with this colour, on the page of materials: the button New, the bright field, the window with the colour wheel, its field for the six letters. */
+  private async dye(hex: string): Promise<void> {
+    const u = this.scale, find = async (what: (p: Pic) => Rect | undefined): Promise<[number, number] | undefined> => { const r = this.side, b = what(await this.s.shot(r)); return b && [r[0] + Math.round(b[0] + b[2] / 2), r[1] + Math.round(b[1] + b[3] / 2)]; };
+    const fresh = (p: Pic): Rect | undefined => bar(p, (v, w) => Math.abs(v - w) < 16 && v > 66 && v < 130, Math.round(this.w * 0.07), Math.round(13 * u)), white = (p: Pic): Rect | undefined => bar(p, (v) => v > 205, Math.round(30 * u), Math.round(12 * u)); let New: [number, number] | undefined;
+    if (!this.tab) { for (const on = limit(2000); !this.tab && on(); await this.s.nap(30)) this.tab = material(await this.s.shot(), u); if (!this.tab) throw new Unseen('I do not find the page for materials on the right side.'); New = await this.press(this.tab, () => find(fresh), 20_000); } else for (const on = limit(5000); !New && on(); await this.s.nap(12)) New = await find(fresh);
+    if (!New) throw new Unseen('I do not find the button for a new material.'); const f = await this.press(New, () => find(white), 60_000); if (!f) throw new Unseen('The new material did not come.', true);
+    // Over a coloured field Ctrl+V takes a colour, without any small window. So the pointer must really stand on it: it was found just now, and it lights up.
+    const [r, g, b] = linear(hex), want = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    for (let n = 0; n < 3; n++) { await this.over([f[0] + n * 2, f[1]]); await this.s.dip(`[${r}, ${g}, ${b}, 1.0]`); for (const on = limit(n ? 3000 : 900); on(); await this.s.nap(12)) { const got = colour(await this.s.shot([f[0] - 12, f[1] - 3, 5, 5]), 2, 2); if (want.every((v, i) => Math.abs(v - got[i]!) <= 18)) { this.dyed = f; return; } } }
+    throw new Unseen('I set the colour, but Blender’s panel shows another one.', true);
+  }
+  private dyed?: [number, number];
+  /** Metal and rough: the two numbers right under the colour, in both versions at the same distance. */
+  private async finish(kind: string): Promise<void> { const [metal, rough] = SURFACE[kind]!, u = this.scale, f = this.dyed!; if (metal) await this.number([f[0], f[1] + Math.round(26 * u)], metal, 'Metallic'); await this.number([f[0], f[1] + Math.round(52 * u)], rough, 'Roughness'); }
+  private async number(p: [number, number], v: number, name: string): Promise<void> { await this.over(p); await this.s.dip(String(v)); const got = Number(await this.s.copied(true)); if (!(Math.abs(got - v) < 0.002)) throw new Unseen(`I set ${name}, but Blender shows another number.`, true); }
+}
+/** How much of it is marked in blue. */ const blue = (p: Pic): number => { let n = 0; for (let i = 0; i < p.d.length; i += 3) if (p.d[i + 2]! - p.d[i]! > 35) n++; return (n * 3) / p.d.length; };
+const lum = (p: Pic, x: number, y: number): number => { const [r, g, b] = colour(p, x, y); return (r + g + b) / 3; };
+/** The first even bar from the top, at least so wide and so high. `ok`: how bright a dot is, and the first one of the run. */
+export function bar(p: Pic, ok: (v: number, first: number) => boolean, wide: number, high: number): Rect | undefined {
+  const row = (y: number): [number, number] | undefined => { let from = -1, first = 0; for (let x = 0; x <= p.w; x++) { const [r, g, b] = x < p.w ? colour(p, x, y) : [0, 0, 0], v = (r + g + b) / 3, even = x < p.w && Math.max(r, g, b) - Math.min(r, g, b) < 14; if (from >= 0 && !(even && ok(v, first))) { if (x - from >= wide) return [from, x - from]; from = -1; } if (from < 0 && even && ok(v, v)) { from = x; first = v; } } return undefined; };
+  for (let y = 0; y + high <= p.h; y++) { const t = row(y); if (!t || !row(y + 1)) continue; /* the upper edge is free of letters; down its left edge it must go on */ const x = t[0] + 3, v0 = lum(p, x, y); let k = y; while (k + 1 < p.h && Math.abs(lum(p, x, k + 1) - v0) < 16) k++; if (k - y + 1 >= high && k - y + 1 < high * 2.5) return [t[0], y, t[1], k - y + 1]; y = k; } return undefined;
+}
+/** Where the numbers stand: in one column three fields, three fields, a menu, three fields and three more, all of one height. Found by that pattern alone, so it works for every theme and size. */
+export function fields(p: Pic): { x: number; left: number; place: number; size: number; high: number } | undefined {
+  for (let x = p.w - 6; x > 20; x -= 5) {
+    const runs: { y: number; h: number; v: number }[] = []; let from = 0; for (let y = 1; y <= p.h; y++) if (y === p.h || Math.abs(lum(p, x, y) - lum(p, x, from)) > 7) { if (y - from >= 12) runs.push({ y: from, h: y - from, v: lum(p, x, from) }); from = y; }
+    for (let i = 0; i + 8 < runs.length; i++) {
+      const three = (k: number): boolean => { const [a, b, c] = [runs[k], runs[k + 1], runs[k + 2]]; return !!a && !!b && !!c && Math.abs(a.v - b.v) < 5 && Math.abs(b.v - c.v) < 5 && b.y - a.y - a.h <= 3 && c.y - b.y - b.h <= 3 && Math.abs(a.h - b.h) <= 3 && Math.abs(c.h - b.h) <= 3; }, r0 = runs[i]!; if (!three(i)) continue;
+      const rot = runs.findIndex((q, k) => k > i + 2 && Math.abs(q.v - r0.v) < 5 && three(k)); if (rot < 0) continue; const siz = runs.findIndex((q, k) => k > rot + 2 && Math.abs(q.v - r0.v) < 5 && three(k)); if (siz < 0) continue; const h = r0.h, d1 = runs[rot]!.y - r0.y, d2 = runs[siz]!.y - runs[rot]!.y; if (d1 < 3.5 * h || d1 > 6.5 * h || d2 < d1 || d2 > 8 * h) continue;
+      // How wide the field is, on its upper edge, where no letters are.
+      const e = r0.y + 2, v = lum(p, x, e); let l = x, r = x; while (l > 0 && Math.abs(lum(p, l - 1, e) - v) < 7) l--; while (r < p.w - 1 && Math.abs(lum(p, r + 1, e) - v) < 7) r++; if (r - l < 3 * h) continue; return { x: Math.round((l + r) / 2), left: l, place: Math.round(r0.y + h / 2), size: Math.round(runs[siz]!.y + h / 2), high: h };
+    }
+  }
+  return undefined;
+}
+

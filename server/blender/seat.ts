@@ -16,7 +16,8 @@ import type { HandsApi } from '../screen/hands.ts';
 import { review, type Policy } from '../screen/review.ts';
 import { OwnerMoved, Refused, Replan, sleep, Stopped, type Found, type Step, type Who } from '../screen/types.ts';
 import type { Rect } from './eyes.ts';
-import { Hand, Taken, Unseen, type Memory, type Seat } from './hand.ts';
+import { Builder } from './build.ts';
+import { Taken, Unseen, type Memory, type Seat } from './hand.ts';
 import { readJpeg } from './jpeg.ts';
 import { answer, place, render, type Line, type Scene } from './lines.ts';
 import { ours } from './rule.ts';
@@ -45,7 +46,7 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
   // Only here a line that writes a file is made: in the owner's own folder for documents. Without one, the way with Blender's window for saving.
   if (o.moves.some((m) => writes(m))) throw new Refused('block', 'A file is only saved by its name.'); if (o.moves.some((m) => m.do === 'save')) { const folder = await rig.documents().catch(() => undefined); if (folder && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) o = { ...o, moves: o.moves.map((m): Move => { if (m.do !== 'save') return m; const l = { t: 'save' as const, folder, name: m.name, over: !!m.over }; try { place(l); } catch { return m; } return { do: 'line', line: l, hand: [m] }; }) }; }
   // The console needs the clipboard for a moment. A picture or files in it could not be put back: then the way with the hand, if this order has one.
-  let code = o.moves.some((m) => m.do === 'line'); if (code && (await rig.clip.read()) === undefined) { if (o.moves.some((m) => m.do === 'line' && !m.hand)) throw new Refused('now', FULL); o = { ...o, moves: o.moves.flatMap((m) => (m.do === 'line' ? m.hand! : [m])) }; code = false; }
+  let code = o.moves.some((m) => m.do === 'line'); const parts = o.moves.some((m) => m.do === 'part'); if (code && (await rig.clip.read()) === undefined) { if (o.moves.some((m) => m.do === 'line' && !m.hand)) throw new Refused('now', FULL); o = { ...o, moves: o.moves.flatMap((m) => (m.do === 'line' ? m.hand! : [m])) }; code = false; }
   const { run, signal } = who, { desktop: d } = rig, wins = async (): Promise<{ front: number; windows: Win[] }> => (await d.windows()) as unknown as { front: number; windows: Win[] };
   const w = await wins(), all = w.windows.filter((x) => isBlender(x) && !SIDE.test(x.title)), main = all.find((x) => x.hwnd === w.front) ?? all.find((x) => MAIN.test(x.title)); if (!main) throw new Refused('now', 'Blender is not open. Say "open Blender" first.');
   const ctx = { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId };
@@ -63,8 +64,8 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
   let used = false, at = 0; const asks = rig.gate.decide(action(), run.labels, undefined, run.origin).do !== 'run';
   try { return await rig.gate.execute(action(), ctx, async () => {
     if (used) throw new Refused('block', 'This yes was used already.'); used = true; await fetch();
-    const kept = code ? await rig.clip.read() : ''; if (kept === undefined) throw new Refused('now', FULL);
-    const seat = new Keys(main, rig, who, wins, judge, mine), hand = new Hand(seat, () => {}, rig.memory);
+    const kept = code || parts ? await rig.clip.read() : ''; if (kept === undefined && code) throw new Refused('now', FULL);
+    const seat = new Keys(main, rig, who, wins, judge, mine), hand = new Builder(seat, () => {}, rig.memory);
     try {
       await hand.ready(o.moves[0]?.do === 'play' || o.moves[0]?.do === 'start' || (o.moves[0]?.do === 'line' && o.moves[0].line.t === 'play' && (o.moves[0].line.on || rig.memory.has('console')) /* else Esc stops it first: while the picture runs, the search cannot be read */), o.moves[0]?.do === 'line');
       for (const [i, m] of o.moves.entries()) { const t = performance.now(); let ok = false; at = i; seat.allow(lists[i]!); const l = writes(m), file = l && place(l), t1 = Date.now(); if (file && !l.over && fs.lstatSync(file, { throwIfNoEntry: false })) throw new Taken(l.name); try { await hand.do(m); if (file) { const s = fs.statSync(file, { throwIfNoEntry: false }); if (!s?.size || s.mtimeMs < t1 - 3000) throw new Unseen(`Blender says it saved, but I do not find the new file ${file}.`, true); } if (o.moves[i + 1]?.do !== 'line') await hand.shut(); ok = true; } finally { rig.note(run, `Blender: ${told(m)}`, performance.now() - t, ok); } }
@@ -72,7 +73,7 @@ export async function drive(o: Order, who: Who, rig: Rig): Promise<string> {
     } catch (e) {
       await seat.back().catch(() => {}); if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
       if (e instanceof Taken) throw e; if (e instanceof Unseen) { seat.allow({ keys: [['shift+enter', 'ctrl+v', 'enter'], ...Object.values(BACK).map((k) => [k])] }); await hand.shut().catch(() => {}); throw new Refused('now', e.message); } throw e;
-    } finally { if (code) await seat.putBack(kept).catch(() => {}); }
+    } finally { if (kept !== undefined && (code || parts)) await seat.putBack(kept).catch(() => {}); }
   }, { title: `${o.title[0]!.toUpperCase()}${o.title.slice(1)} in Blender?`, ttlMs: rig.ttlMs, recheck: async () => { if (asks) await rig.quiet(signal); /* only after a question: the owner's hand was just on the mouse. Before every key their hands are looked at anyway */ await fetch(); const now = (await wins()).windows.find((x) => x.hwnd === main.hwnd); if (!now || !isBlender(now)) throw new Replan('That window of Blender is gone.'); return action(); } }); } catch (e) {
     // A file with that name is there. Writing over it is a question of its own, never part of another order.
     if (!(e instanceof Taken) || o.ask) throw e; const named = (m: Move): Move => (writes(m) && m.do === 'line' ? m.hand![0]! : m), m = named(o.moves[at]!), rest = o.moves.slice(at + 1).map(named); if (m.do !== 'save') throw e;
@@ -86,7 +87,7 @@ class Keys implements Seat {
   private left = new Map<string, number>(); private clicks = 0; /** a key of ours went out that Esc has not followed yet: a search, a tool or a small window may stand open */ private half = false; private fresh = 0;
   constructor(main: Win, rig: Rig, who: Who, wins: Keys['wins'], judge: Keys['judge'], mine: Keys['mine']) { this.main = this.at = main; this.rig = rig; this.who = who; this.wins = wins; this.judge = judge; this.mine = mine; }
   /** The keys of the next move. What was left over from the one before is gone. */
-  allow(l: { keys: string[][]; click?: true }): void { this.left.clear(); for (const k of l.keys) { const id = k.join(' '); this.left.set(id, (this.left.get(id) ?? 0) + 3); } this.clicks = l.click ? 3 : 0; }
+  allow(l: { keys: string[][]; click?: number }): void { this.left.clear(); for (const k of l.keys) { const id = k.join(' '); this.left.set(id, (this.left.get(id) ?? 0) + 3); } this.clicks = l.click ?? 0; }
   private get rect(): Rect { const r = this.at.rect!; return [r[0]!, r[1]!, r[2]! & ~1, r[3]! & ~1]; }
   get size(): [number, number] { return [this.rect[2], this.rect[3]]; }
   async nap(ms: number): Promise<void> { await sleep(ms, this.who.signal); }
@@ -114,13 +115,22 @@ class Keys implements Seat {
     if (this.clicks-- < 1) throw new Refused('block', 'A click does not belong to this order in Blender.'); await this.sure(); await this.front(); const [a, b] = this.rect, s: Step = { do: 'press', at: { x: a + x, y: b + y } }, f = await this.rig.desktop.fact(s, this.who.signal);
     if (Number(f.ticket.windowId) !== this.at.hwnd || !this.mine(await this.rig.identify(f))) throw new Refused('now', 'Another window came in front of Blender, so I stopped.'); this.judge(s, f); await this.rig.desktop.quick([{ s, f }], this.who.signal);
   }
+  private got = '';
+  /** What Blender copied from the field under the pointer. A mark of ours goes there first: an old copy never counts as a new one. */
+  async copied(one = false): Promise<string | undefined> {
+    const key = [one ? 'ctrl+c' : 'ctrl+alt+c'];
+    const read = async (): Promise<string | undefined> => (await this.rig.clip.read())?.trimEnd(), mark = `JV-${randomBytes(6).toString('hex')}`; if ((await read()) === undefined) return undefined; this.mark = mark; await this.sure(); await this.rig.clip.write(mark);
+    for (const ms of [500, 2000]) { await this.tap(key); for (const end = Date.now() + ms; Date.now() < end; await this.nap(8)) { const t = await read(); if (t && t !== mark) return (this.got = t); } } return '';
+  }
+  /** Numbers for the field under the pointer. Nothing else than numbers can go this way. */
+  async dip(text: string): Promise<void> { if (!/^(\[[\d., ]{1,60}\]|\d(\.\d{1,3})?)$/.test(text)) throw new Refused('block', 'That is no number.'); await this.sure(); await this.rig.clip.write(text); if ((await this.rig.clip.read())?.trimEnd() !== text) throw new Refused('now', 'The clipboard was busy, so I stopped.'); this.got = text; this.mark ||= 'JV-nothing'; await this.tap(['ctrl+v']); }
   private mark = '';
   /** The text comes from lines.ts and from these values alone, and it is what stands on the clipboard at the moment of the key. */
   async paste(l: Line): Promise<() => Promise<Scene | undefined>> {
     const id = randomBytes(6).toString('hex'), text = render(l, id); this.mark = id; await this.sure(); await this.rig.clip.write(text); if ((await this.rig.clip.read())?.trimEnd() !== text) throw new Refused('now', 'The clipboard was busy, so I stopped.'); await this.tap(['shift+enter', 'ctrl+v', 'enter']) /* Shift+Enter: what the owner may have typed there is not mixed with it */; return async () => answer(await this.rig.clip.read(), id);
   }
   /** What the owner had copied comes back, unless something new was copied in the meantime. */
-  async putBack(kept: string): Promise<void> { if (!this.mark) return; const now = await this.rig.clip.read(); if (now !== undefined && (now === '' || now.includes(this.mark))) await this.rig.clip.write(kept); }
+  async putBack(kept: string): Promise<void> { if (!this.mark) return; const now = await this.rig.clip.read(); if (now !== undefined && (now === '' || now.trimEnd() === this.got || now.includes(this.mark))) await this.rig.clip.write(kept); }
   async title(): Promise<string> { return (await this.wins()).windows.find((x) => x.hwnd === this.at.hwnd)?.title ?? (await this.wins()).windows.find((x) => x.hwnd === this.main.hwnd)?.title ?? ''; }
   async other(name: RegExp, ms: number): Promise<boolean> {
     for (const end = Date.now() + ms; Date.now() < end; await this.nap(60)) { const w = await this.wins(), x = w.windows.find((x) => x.hwnd !== this.main.hwnd && isBlender(x) && x.pid === this.main.pid && name.test(x.title)); if (x) { if (w.front !== x.hwnd) await this.rig.desktop.raise(x.hwnd, this.who.signal); this.at = x; this.half = false; await this.front(); for (let was = '', n = 0; n < 10 && was !== String(this.at.rect); n++) { was = String(this.at.rect); await this.nap(70); await this.front(); } /* a new window is still being put in its place */ return true; } } return false;

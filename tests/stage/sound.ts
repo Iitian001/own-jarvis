@@ -27,7 +27,7 @@ export class Sound implements Speaker {
   }
   /** Says it in the room, uncut: without the soft end of a word Jarvis hears another one. Gives the moment the last word ended, within about a twentieth of a second. */
   async say(pcm: Float32Array): Promise<{ start: number; end: number }> {
-    let last = pcm.length; while (last > 0 && Math.abs(pcm[last - 1]!) < 0.01) last--; const quiet = ((pcm.length - last) / 24000) * 1000, start = Date.now(), p = spawn('pacat', ['--playback', '--device=room', '--format=float32le', '--rate=24000', '--channels=1', '--latency-msec=40'], { env: this.x.env, stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.on('error', () => {}); p.stdin.end(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)); await new Promise<void>((ok) => { p.once('exit', () => ok()); p.once('error', () => ok()); }); return { start, end: Math.round(Date.now() - quiet) };
+    let last = pcm.length; while (last > 0 && Math.abs(pcm[last - 1]!) < 0.03) last--; const quiet = ((pcm.length - last) / 24000) * 1000, start = Date.now(), p = spawn('pacat', ['--playback', '--device=room', '--format=float32le', '--rate=24000', '--channels=1', '--latency-msec=40'], { env: this.x.env, stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.on('error', () => {}); p.stdin.end(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)); await new Promise<void>((ok) => { p.once('exit', () => ok()); p.once('error', () => ok()); }); return { start, end: Math.round(Date.now() - quiet) };
   }
 }
 

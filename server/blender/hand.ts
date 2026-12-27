@@ -18,6 +18,8 @@ export interface Seat {
   /** Waits for a window that Blender opened (saving, a finished picture) and works in that one. */ other(name: RegExp, ms: number): Promise<boolean>;
   /** Back to Blender's main window. */ home(): Promise<void>;
   /** Puts the text of this line, made by lines.ts and by nothing else, on the clipboard and into Blender's console. Gives a look for the answer to exactly this line. */ paste(l: Line): Promise<() => Promise<Scene | undefined>>;
+  /** Ctrl+Alt+C over a field: what Blender put on the clipboard. undefined: the clipboard cannot be used. */ copied(/** one number, not three: Ctrl+C */ one?: boolean): Promise<string | undefined>;
+  /** Ctrl+V over a field: numbers alone, never words. */ dip(numbers: string): Promise<void>;
   nap(ms: number): Promise<void>;
 }
 /** What was found once in one window, for the next order: name -> where, and how it looks there. */
@@ -27,50 +29,50 @@ export class Unseen extends Error { readonly did: boolean; constructor(why: stri
 
 const same = (a: Pic, b: Pic): boolean => changed(a, b, undefined, 40).n < 8;
 /** A time limit that also gives a slow computer its chance: not over before `looks` looks. */
-const limit = (ms: number, looks = 8): (() => boolean) => { const end = Date.now() + ms; let n = 0; return () => n++ < looks || Date.now() < end; };
+export const limit = (ms: number, looks = 8): (() => boolean) => { const end = Date.now() + ms; let n = 0; return () => n++ < looks || Date.now() < end; };
 const twice = (r: Rect): Rect => r.map((v) => v * 2) as Rect;
 
 export class Hand {
-  private s: Seat; private note: (what: string) => void;
-  /** The pattern of the last part of the last entry, to find it again in the picture. */ private last?: Word; private under?: [number, number]; private scale = 1; /** where Blender writes its last step */ private sign?: Rect; /** the search window as it stood last */ private pop?: { r: Rect; p?: Pic };
+  protected s: Seat; private note: (what: string) => void;
+  /** The pattern of the last part of the last entry, to find it again in the picture. */ private last?: Word; private under?: [number, number]; protected scale = 1; /** where Blender writes its last step */ private sign?: Rect; /** the search window as it stood last */ private pop?: { r: Rect; p?: Pic };
   private memory: Memory; /** the colour that was given last can be seen in the view */ private shown = true;
   constructor(s: Seat, note: (what: string) => void = () => {}, memory: Memory = new Map()) { this.s = s; this.note = note; this.memory = memory; }
-  private get w(): number { return this.s.size[0]; } private get h(): number { return this.s.size[1]; }
-  /** Where the 3D view is in every one of Blender's own layouts. */ private get view(): [number, number] { return [Math.round(this.w * 0.4), Math.round(this.h * 0.47)]; }
+  protected get w(): number { return this.s.size[0]; } protected get h(): number { return this.s.size[1]; }
+  /** Where the 3D view is in every one of Blender's own layouts. */ protected get view(): [number, number] { return [Math.round(this.w * 0.4), Math.round(this.h * 0.47)]; }
   /** Two pictures in a row are the same: whatever was going on is over. Gives a half picture. undefined: it goes on changing. */
   async calm(r: Rect | undefined, ms = 1500, step = 60): Promise<Pic | undefined> { let a = await this.s.shot(r, true); for (const on = limit(ms); on(); ) { await this.s.nap(step); const b = await this.s.shot(r, true); if (same(a, b)) return b; a = b; } return undefined; }
-  private strips(): Rect[] { const e = (v: number): number => Math.round(v / 2) * 2, y = e(this.h * 0.96); return [[0, y, e(this.w * 0.75), e(this.h - y - 1)], [0, e(this.h * 0.07), e(this.w * 0.5), e(this.h * 0.04)]]; }
+  protected strips(): Rect[] { const e = (v: number): number => Math.round(v / 2) * 2, y = e(this.h * 0.96); return [[0, y, e(this.w * 0.75), e(this.h - y - 1)], [0, e(this.h * 0.07), e(this.w * 0.5), e(this.h * 0.04)]]; }
 
   /** Blender is there, no start picture, no open menu and no half-done tool holds the keys, and the pointer is over the 3D view. */
   async ready(playing = false, /** the first step is a line: the pointer goes to its place at once */ line = false): Promise<void> {
     if (!/ - Blender( \d|$)/.test(await this.s.title()) && !/^Blender/.test(await this.s.title())) throw new Unseen('Blender is not ready yet.');
     await this.aim(line ? this.strip : this.view, line ? 5 : 60); if (!playing) await this.s.tap(['esc']);
   }
-  private async aim(p: [number, number], ms = 60): Promise<void> { if (this.under?.[0] === p[0] && this.under[1] === p[1]) return; await this.s.point(...p); this.under = p; await this.s.nap(ms); }
+  protected async aim(p: [number, number], ms = 60): Promise<void> { if (this.under?.[0] === p[0] && this.under[1] === p[1]) return; await this.s.point(...p); this.under = p; await this.s.nap(ms); }
 
   /** Opens the search under the pointer and types the name. Gives back only when the marked entry is exactly the one that was meant; Enter is not pressed yet. */
-  async seek(path: string[], at: [number, number] = this.view): Promise<Pic> {
-    await this.aim(at); const y = Math.max(0, Math.min(at[1] - Math.round(this.h * 0.12), Math.round(this.h * 0.55))) /* near the lower edge it opens upwards */; let before!: Pic, box: Rect | undefined, r!: Rect;
+  async seek(path: string[], at: [number, number] = this.view, /** Shift+A: only what can be added; what is typed then searches in it */ key: 'f3' | 'shift+a' = 'f3'): Promise<Pic> {
+    await this.aim(at); const y = Math.max(0, Math.min(at[1] - Math.round(this.h * 0.12), Math.round(this.h * 0.55))) /* near the lower edge it opens upwards */; let before!: Pic, was!: Pic, box: Rect | undefined, r!: Rect;
     for (let n = 0; n < 3 && !box; n++) {
-      if (n) { await this.s.tap(['esc']); await this.s.nap(250); } before = await this.s.shot(undefined, true); r = cut({ w: this.w, h: this.h }, [0, y - (y % 2), this.w, Math.round(this.h * 0.31) * 2]); const was = crop(before, r.map((v) => v / 2) as Rect); await this.s.tap(['f3']);
+      if (n) { await this.s.tap(['esc']); await this.s.nap(250); } before = await this.s.shot(undefined, true); r = cut({ w: this.w, h: this.h }, [0, y - (y % 2), this.w, Math.round(this.h * 0.31) * 2]); was = crop(before, r.map((v) => v / 2) as Rect); await this.s.tap([key]); if (key !== 'f3') { const p = await this.s.shot(r, true); for (const on = limit(2500); on() && changed(was, p).n < 1500 && changed(was, await this.s.shot(r, true)).n < 1500; ) await this.s.nap(15); await this.s.tap(['m']); /* the first letter turns the menu into a search */ }
       // The search window is always twice as wide as high. Anything else that changed is not it: an older one that was just closing, for example.
       for (const on = limit(2500); !box && on(); ) { await this.s.nap(30); const b = opened(was, await this.s.shot(r, true)); if (b && b[2] / b[3] > 1.7 && b[2] / b[3] < 2.3) box = twice(b); else if (b && at[1] > this.h * 0.85 && b[2] / b[3] >= 2.3 && b[2] > this.w * 0.12) box = twice([b[0], b[1], b[2], Math.min(Math.round(b[2] / 1.98), r[3] / 2 - b[1])]); /* over the console, which is as dark as the search itself, only the upper part of it is seen as new; its height follows from its width */ }
     }
     if (!box) { await this.s.tap(['esc']); throw new Unseen('Blender’s search did not open.'); }
-    await this.s.tap(spell(typed(path))); let why = '', ok = false, down = 0;
-    for (const on = limit(5000); on(); ) { await this.s.nap(30); const p = await this.s.shot([r[0] + box[0], r[1] + box[1], box[2], box[3]]), e = entry(p, [2, 2, p.w - 4, p.h - 4], path); why = e.why; if (e.right && (ok || (e.weak ?? 0) > 0.9)) { this.last = e.parts.at(-1); this.scale = box[2] / 518; this.pop = { r: [r[0] + box[0], r[1] + box[1], box[2], Math.round(box[3] / 2)] }; this.pop.p = await this.s.shot(this.pop.r, true); return before; } ok = e.right; if (e.down && e.down === down) { for (let i = 0; i < down; i++) await this.s.tap(['down']); down = 0; } else down = e.down ?? 0; }
+    await this.s.tap([...(key === 'f3' ? [] : ['ctrl+a']), ...spell(typed(path))]); let why = '', ok = false, down = 0;
+    for (const on = limit(5000); on(); ) { await this.s.nap(20); if (key !== 'f3') { const b = opened(was, await this.s.shot(r, true)); if (b && b[2] / b[3] > 1.7 && b[2] / b[3] < 2.3) box = twice(b); } /* the menu it opened from was still closing */ const p = await this.s.shot([r[0] + box[0], r[1] + box[1], box[2], box[3]]), e = entry(p, [2, 2, p.w - 4, p.h - 4], path); why = e.why; if (e.right && (ok || (e.weak ?? 0) > 0.9)) { this.last = e.parts.at(-1); this.scale = box[2] / 518; this.pop = { r: [r[0] + box[0], r[1] + box[1], box[2], Math.round(box[3] / 2)] }; this.pop.p = await this.s.shot(this.pop.r, true); return before; } ok = e.right; if (e.down && e.down === down) { for (let i = 0; i < down; i++) await this.s.tap(['down']); down = 0; } else down = e.down ?? 0; }
     await this.s.tap(['esc', 'esc']); throw new Unseen(`Blender’s search does not show "${path.join(' ▸ ')}" here (${why}).`);
   }
   /** Finds an entry, and presses Enter on it. */
-  async menu(path: string[], o: { modal?: boolean; at?: [number, number] } = {}): Promise<{ before: Pic }> {
-    const before = await this.seek(path, o.at), marks = o.modal ? this.strips().map((r) => crop(before, r.map((v) => v / 2) as Rect)) : []; await this.s.tap(['enter']); await this.gone();
+  async menu(path: string[], o: { modal?: boolean; at?: [number, number]; key?: 'shift+a' } = {}): Promise<{ before: Pic }> {
+    const before = await this.seek(path, o.at, o.key), marks = o.modal ? this.strips().map((r) => crop(before, r.map((v) => v / 2) as Rect)) : []; await this.s.tap(['enter']); await this.gone();
     if (o.modal) { // numbers go out only when the tool really holds the keys: X and Enter without it would ask to delete
       if (!(await this.begun(marks, 2500))) { await this.s.tap(['esc']); throw new Unseen(`"${path.at(-1)}" did not begin. Is anything selected?`); }
     }
     return { before };
   }
   /** A tool holds the keys now: Blender shows other hints at the bottom and numbers at the top. */
-  private async begun(marks: Pic[], ms: number): Promise<boolean> { for (const on = limit(ms); on(); ) { await this.s.nap(25); const now: Pic[] = []; for (const q of this.strips()) now.push(await this.s.shot(q, true)); if (now.some((p, i) => changed(marks[i]!, p, undefined, 60).n > 20 * this.scale)) return true; } return false; }
+  protected async begun(marks: Pic[], ms: number): Promise<boolean> { for (const on = limit(ms); on(); ) { await this.s.nap(25); const now: Pic[] = []; for (const q of this.strips()) now.push(await this.s.shot(q, true)); if (now.some((p, i) => changed(marks[i]!, p, undefined, 60).n > 20 * this.scale)) return true; } return false; }
   /** The search window is gone. Until then keys would still go into it. */
   private async gone(ms = 3000): Promise<void> { const { r, p } = this.pop ?? {}; for (const on = limit(ms); r && p && on(); ) { if (changed(p, await this.s.shot(r, true), undefined, 45).share > 0.3) return; await this.s.nap(25); } }
   /** Does the picture say that the last step was this one? Blender writes its name in the lower left corner of the view. */
@@ -114,7 +116,7 @@ export class Hand {
       case 'field': return this.field(m.name, m.value);
       case 'paint': return this.paint(m.name, m.hex);
       case 'pick': return this.pick(m.name, m.which); case 'mark': return this.mark(m.name); case 'render': return this.render();
-      case 'save': return this.save(m.name, m.over);
+      case 'save': return this.save(m.name, m.over); case 'part': case 'panel': throw new Unseen('That is built in build.ts.');
     }
   }
 
@@ -202,13 +204,13 @@ export class Hand {
     for (let x = from, s = from; x <= end; x++) { const c = colour(p, x, 2), d = colour(p, s, 2); if (x === end || Math.abs(c[0] - d[0]) + Math.abs(c[1] - d[1]) + Math.abs(c[2] - d[2]) > 24) { if (x - s > best.w) best = { x: s, w: x - s }; s = x; } } return { x: Math.round(best.x + best.w / 2), y, w: best.w };
   }
   /** A number of the chosen object, its material, light or modifier, by its name in the panel. */
-  private async field(name: string, value: string): Promise<void> {
+  protected async field(name: string, value: string): Promise<void> {
     const { at } = await this.look(name); if (!at) { await this.unlook(); throw new Unseen(`I do not find "${name}" in the panel on the right.`); }
     const y = Math.round(at.y + at.h / 2), x = Math.round(at.x + at.w + (this.w - at.x - at.w) * 0.5), strip: Rect = [at.x, y - 9, this.w - at.x, 18]; this.under = undefined; await this.aim([x, y]); await this.s.nap(120); const a = await this.s.shot(strip); await this.s.tap(['enter']); await this.s.nap(150); if (changed(a, await this.s.shot(strip), undefined, 40).n < 8) { await this.s.tap(['esc']); await this.unlook(); throw new Unseen(`The field "${name}" did not open.`); }
     await this.s.tap(['ctrl+a', ...spell(value), 'enter']); await this.s.nap(200); await this.aim(this.panel); const b = await this.s.shot(strip); await this.unlook(); if (changed(a, b, undefined, 40).n < 4) throw new Unseen(`"${name}" looks the same as before. It may have been ${value} already.`, true);
   }
   /** The colour of the chosen object's material. It has none yet: then a new one first, by the button "New" on the page of materials. */
-  private async paint(name: string, hex: string): Promise<void> {
+  protected async paint(name: string, hex: string): Promise<void> {
     const u = this.scale, side: Rect = [Math.round(this.w * 0.8), Math.round(this.h * 0.2), Math.round(this.w * 0.2), Math.round(this.h * 0.75)]; let f = await this.still(name);
     if (!f && (await this.still('New'))) { await this.fresh(); f = await this.still(name); }
     if (!f) {
@@ -248,7 +250,7 @@ export class Hand {
   private async keep(name: string, at: [number, number], h: Hit): Promise<void> { const r: Rect = [h.x - 3, h.y - 3, h.w + 6, h.h + 6]; this.memory.set(name, { at, r, p: await this.s.shot(r) }); }
   private async still(name: string): Promise<[number, number] | undefined> { const m = this.memory.get(name); return m && changed(m.p, await this.s.shot(m.r), undefined, 90).n <= 3 ? m.at : undefined; }
   /** Where the letters of the colour are typed. In Blender 5 the field is the last line of the colour window; in Blender 4 it comes after a press on the last of three buttons. */
-  private async hexField(box: Rect): Promise<[number, number]> {
+  protected async hexField(box: Rect): Promise<[number, number]> {
     const u = this.scale, five = /Blender 5/.test(await this.s.title()); if (five) return [Math.round(box[0] + box[2] * 0.5), Math.round(box[1] + box[3] - 20 * u)];
     const b: [number, number] = [Math.round(box[0] + 180 * u), Math.round(box[1] + box[3] - 114 * u)]; const [r, , bl] = colour(await this.s.shot([b[0] - 22 * u, b[1] - 6 * u, 4, 4]), 1, 1); if (bl < r * 1.6) await this.push(b, [box[0], b[1] - 12 * u, box[2], box[1] + box[3] - b[1] + 12 * u], 60, 700); /* it is not the one that is lit */ return [Math.round(box[0] + 90 * u), Math.round(box[1] + box[3] - 82 * u)];
   }
