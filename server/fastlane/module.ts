@@ -139,9 +139,11 @@ export default defineModule({
     const handsOnly = (text: string, key: string): boolean => { if (notPlan(key)) return false; const x = context(), h = instant(text, x.apps.length ? x : { ...x, apps: USUAL }); return h?.kind === 'do' ? !needless(h.acts) && !(h.tag === 'click' && /^select /.test(key)) : h?.kind === 'which' || !!macros.match(text); };
     const simple = new Direct(ctx, () => { const f = wins.find((w) => !w.mine); return !!f && PAPER.test(f.app); });
     /** Several orders in one breath, each as if he had said it alone: its own checks, its own question. The first that does not work ends it, and he hears how far it went. */
+    /** The program in front has no pages, so nothing goes away there. One that is not known here may have some. */
+    const pageless = async (): Promise<boolean> => { const w = await control()?.desktop.windows().catch(() => undefined), f = w?.windows.find((x) => x.hwnd === w.front); return !!f && /^(?:excel|winword|powerpnt|notepad|wordpad|mspaint|explorer|calculatorapp)(?:\.exe)?$/i.test(f.app); };
     const inTurn = async (l: string[], o: Asked, ms: () => number): Promise<FastResult> => {
       const said: string[] = []; let labels: Labels | undefined; for (const [i, text] of l.entries()) {
-        const was = await eyes(o.signal), r = await handle({ ...o, text, one: true }); o.signal.throwIfAborted(); if (r.handled && r.labels) labels = r.labels; if (r.handled && r.ok) { if (r.say) said.push(r.say); if (i < l.length - 1 && moves(text)) await arrived(was, l[i + 1]!, o.signal, leads(text)); continue; }
+        const goes = i < l.length - 1 && moves(text) && !(await pageless()), was = goes ? await eyes(o.signal) : undefined /* only a page that goes away has to be known */, r = await handle({ ...o, text, one: true }); o.signal.throwIfAborted(); if (r.handled && r.labels) labels = r.labels; if (r.handled && r.ok) { if (r.say) said.push(r.say); if (goes) await arrived(was, l[i + 1]!, o.signal, leads(text)); continue; }
         const why = r.handled ? r.say ?? 'That did not work.' : `I did not understand "${text}".`; return { handled: true, lane: 'instant', ok: false, ms: ms(), ...(r.handled && r.why ? { why: r.why } : {}), ...(labels ? { labels } : {}), say: i ? `I did the first ${i === 1 ? 'one' : i} of ${l.length}. ${why}` : why };
       } return { handled: true, lane: 'instant', ok: true, ms: ms(), ...(said.length ? { say: said.at(-1)!, ...(labels ? { labels } : {}) } : {}) };
     };
