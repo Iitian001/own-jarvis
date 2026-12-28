@@ -8,3 +8,5 @@ export function owners(p: string): string | undefined;
 export function activate(): string;
 export function ownPlaces(): string[];
 export function listing(): Map<string, string>;
+/** The surroundings of the owner, for the screen helper in a live test on the laptop. */
+export function ownerEnv(): NodeJS.ProcessEnv;
