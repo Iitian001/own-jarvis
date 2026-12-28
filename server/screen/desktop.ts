@@ -198,6 +198,8 @@ export class Desktop implements Driver {
   }
   /** All the words in one field, asked of that field alone. undefined: it cannot be read. The helper says "" for that and for an empty field too; an empty letter in Word is not "", it holds one line end. */
   async words(ref: string): Promise<string | undefined> { const t = await this.h.ask('text', { id: Number(ref.replace(/^d/, '')), max: 200_000 }); return typeof t.text === 'string' && t.text !== '' && t.text !== '(hidden)' ? t.text : undefined; }
+  /** Is this text empty for certain? The helper must have measured it: a text that merely came back as "" may be one that could not be read, and is never called empty. */
+  async empty(ref: string): Promise<boolean> { const t = await this.h.ask('text', { id: Number(ref.replace(/^d/, '')), max: 200_000 }); return t.text === '' && t.empty === true; }
   /** Where the screen stands now, to see later whether anything happened. */
   async mark(): Promise<{ front: number; gen?: number }> { const [w, l] = await Promise.all([this.windows(), this.h.ask('list', { items: true, max: 0 })]); return { front: w.front, gen: l.gen as number | undefined }; }
   /** Has another window come to the front, or has anything in this one changed since then? undefined: cannot be told. */

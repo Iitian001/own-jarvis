@@ -13,11 +13,14 @@ export type Result = Record<string, unknown>;
 export type Part = { ops: Op[]; will: string; done(r: Result[]): string; /** nothing is changed, so nobody has to agree */ reads?: true };
 export type Work = Extract<Act, { do: 'work' }>;
 
+/** Words for what something costs: one says "price", the table says "cost". */
+const MONEY = /^(?:prices?|costs?|amounts?|rates?|fares?|expenses?|kimat|keemat|daam|dam|kharcha)$/;
 const flat = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** The column that was named: "price" for "Price (₹)". Never a guess between two. */
 export function named(t: TableFacts, name: string): Column {
   if (!t.head) throw new Unsure(`This table has no names over its columns, so I do not know which one is "${name}".`);
   const n = flat(name), is = (h: string): boolean => !!h && (h === n || h === `${n}s` || `${h}s` === n || h === `${n}es`), heads = t.cols.map((c) => [c, flat(c.name)] as const); let l = heads.filter(([, h]) => is(h)); if (!l.length) l = heads.filter(([, h]) => h.split(' ').some(is)); if (!l.length && n.includes(' ') && n.split(' ').length <= 3) l = heads.filter(([, h]) => h && n.split(' ').some((w) => w === h || `${w}s` === h || w === `${h}s`));
+  if (!l.length && MONEY.test(n)) l = heads.filter(([c, h]) => c.kind === 'number' && h.split(' ').some((w) => MONEY.test(w))); // "sort it by price", and the column says "Estimated cost" (laptop, 28 Dec 2026). Only when one column alone can be meant
   if (l.length !== 1) throw new Unsure(l.length ? `More than one column is called "${name}". Which one do you mean?` : `I see no column called "${name}" in this table.`); return l[0]![0];
 }
 const numbers = (t: TableFacts): Column[] => t.cols.filter((c) => c.kind === 'number');

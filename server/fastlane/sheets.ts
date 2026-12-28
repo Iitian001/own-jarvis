@@ -56,7 +56,7 @@ export function tables(t: string, raw: string, x: Ctx): Hit | undefined {
   }
   // Two documents, one new folder. Each is saved under its own kind, so the same name does not hit the other.
   if (R('save (?:them )?both(?: files| documents| of them)?(?: as (.+?))? (?:in|into|to) a new folder (?:called|named) (.+)') || R(`dono (?:ko |files ko )?(?:(.+?) naam se )?(?:ek )?naye folder (.+?) (?:me|mein|main) save ${DO}`)) {
-    const both = [...new Map(open.filter((w) => /^(excel|winword|mspaint|notepad|powerpnt)$/.test(exe(w))).map((w) => [exe(w), w])).values()], dir = said(m[2]!), name = m[1] ? said(m[1]) : dir; if (both.length !== 2 || !dir || !name || [dir, name].some((n) => !/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(n))) return undefined;
+    const both = open.filter((w, i) => /^(excel|winword|mspaint|notepad|powerpnt)$/.test(exe(w)) && open.findIndex((q) => exe(q) === exe(w)) === i) /* of each program the window in front of its others: the one behind was an empty workbook (laptop, 28 Dec 2026) */, dir = said(m[2]!), name = m[1] ? said(m[1]) : dir; if (both.length !== 2 || !dir || !name || [dir, name].some((n) => !/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(n))) return undefined;
     const folder = `Documents/${dir}`; return hit([{ do: 'tool', name: 'make_folder', input: { path: folder } }, ...both.flatMap((w): Act[] => [{ do: 'focus', windowId: w.hwnd }, { do: 'saveAs', name, folder }])], 'save');
   }
   return undefined;

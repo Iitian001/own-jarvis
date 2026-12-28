@@ -16,7 +16,7 @@ function Serve($jobs, $after) {
       $q = $line | ConvertFrom-Json; $id = $q.id
       if (-not $jobs.ContainsKey([string]$q.do)) { throw "Unknown request $($q.do)" }
       $r = & $jobs[[string]$q.do] $q.args
-      $out.WriteLine((@{ id = $id; ok = $true; value = $r } | ConvertTo-Json -Depth 6 -Compress))
+      $out.WriteLine((@{ id = $id; ok = $true; value = $r } | ConvertTo-Json -Depth 12 -Compress))
     } catch {
       $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
       $out.WriteLine((@{ id = $id; ok = $false; error = $e.Message } | ConvertTo-Json -Compress))

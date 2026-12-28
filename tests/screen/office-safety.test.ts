@@ -61,3 +61,6 @@ test('"Done" needs the whole value of a cell, not a part of it', () => {
   const l = (value: string): Look => ({ epoch: 1, at: 0, lane: 'desktop', app: 'excel.exe', title: 'Book1 - Excel', controls: [{ ref: 'd1', role: 'dataitem', name: 'B4', aid: 'B4', automationId: 'B4', value, box: [0, 0, 10, 10] }] });
   for (const [got, want, ok] of [['112', '12', false], ['12', '12', true], ['1,200', '1200', true], ['1,200.00', '1200', true], ['₹1,200', '1200', true], ['3.14', '3.14159', true], ['3.15', '3.14159', false], ['not paid', 'paid', false], ['paid  now', 'paid now', true], ['-5', '5', false], ['1200%', '1200', false], [`${'long text here '.repeat(3)}…`, `${'long text here '.repeat(3)}and more`, true]] as const) assert.equal(matches(l(got), want, { cell: 'B4' }), ok, `${got} / ${want}`);
 });
+test('a new, empty letter is written in without a question; a letter nobody can read still asks', () => rig(async (r) => { // laptop, 28 Dec 2026
+  const doc = word(r.d, ''), q = autoAnswer(r.app, false); await r.tool('write Dear Ravi', [{ do: 'type', name: 'Document', text: 'Dear Ravi', replace: true }]); q.off(); assert.equal(q.length, 0, JSON.stringify(q.map((a) => a.preview))); assert.match(String(doc.value), /Dear Ravi/);
+}));

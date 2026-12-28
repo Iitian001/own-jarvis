@@ -295,7 +295,7 @@ export function review(a: Step, f: Seen, p: Policy): Verdict {
     if (desk && k === 'enter' && p.by === 'owner' && /^excel$/i.test(app) && f.editable && f.automationId === 'CellEdit' && !p.marked) return ask('unclear', 'Enter writes this into the cell', { free: true }); // writing over something that stands there was asked about when it was typed
     if (k === 'enter' && onSlide(f, p, desk, app)) return ask('unclear', 'Enter starts the next point on the slide', { free: true });
     // The window of Windows for opening and saving, in an Office program: Enter there opens or saves a file and sends nothing. It still asks, but not as if a message left (laptop, 28 Dec 2026).
-    if (desk && k === 'enter' && OFFICE.test(app) && f.role !== 'document' && /^(?:1148|1001)$/.test(f.automationId ?? '') && /^file name:?$/i.test(f.name)) return ask('unclear', 'Enter opens or saves the file with this name');
+    if (desk && k === 'enter' && OFFICE.test(app) && f.role !== 'document' && ((/^(?:1148|1001)$/.test(f.automationId ?? '') && /^file name:?$/i.test(f.name)) || (f.class === '#32770' && /^save as type:?$/i.test(f.name)))) return ask('unclear', 'Enter opens or saves the file with this name');
     if (k === 'space' && f.editable) return GO; if (!f.editable) return pressing(f.role === 'none' ? { ...f, opaque: true } : f); if (f.search) return GO;
     return ask('send', `Enter in "${f.name || 'this field'}" may send it`);
   }

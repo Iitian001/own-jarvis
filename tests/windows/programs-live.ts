@@ -4,6 +4,7 @@
 // It answers Jarvis's questions by itself and counts them, works in files with a name of its own, removes them, and closes what it opened. Keep your hands off the mouse for about four minutes. Ends with exit code 1 if anything fails.
 // On the owner's own laptop (no CI in the environment) it works only in windows it opened itself: a program that was open before is left alone and its checks are skipped, and Notepad is typed into only when it comes up with an empty tab.
 // When Jarvis says that the mouse or keyboard was used, the test waits until they rest and asks the same again. It never prints the text of a window or a document, only its length and a short hash, and it ends with a few lines for docs/PLAN.md.
+import { ownerEnv } from '../home.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -24,7 +25,7 @@ import { announce, CALC, codes, DIR, emptyNotepad, isCalc, keepOff, lastWords, M
 
 if (process.platform !== 'win32') { console.error('This needs Windows.'); process.exit(1); }
 announce('programs-live.ts', { about: 'four minutes', does: 'Jarvis opens Notepad, File Explorer, Settings, Paint, Calculator, Control Panel and Task Manager, works in them and closes them again. It changes the volume for a moment and uses the clipboard; both are put back (of the clipboard only text can be).' });
-const bin = path.join(import.meta.dirname, '../../native/bin'); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (x) => { ctx = x; return new Hands({ bin, track: (p) => x.safety.track(p) }); } }), tools, fastlane]);
+const bin = path.join(import.meta.dirname, '../../native/bin'); let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (x) => { ctx = x; return new Hands({ bin, track: (p) => x.safety.track(p), env: ownerEnv() }); } }), tools, fastlane]);
 ctx.db.prepare("insert into conversations(id,title,created,updated) values('live','t',0,0)").run(); const c = controlOf(ctx.services)!, fast = ctx.services.get('fastlane'), places = new Places(ctx); await places.learn();
 const docs = places.expand('Documents'), id = `jarvis${Date.now().toString(36).slice(-5)}`, dir = path.join(docs, `${id} practice`); fs.mkdirSync(dir, { recursive: true });
 

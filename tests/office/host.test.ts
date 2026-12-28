@@ -115,3 +115,7 @@ test('a picture of the owner by its place as Windows writes it; one that is gone
   const put = async (file: string): Promise<string> => { const r = await paper({ deck: true, drive: dir } as never, [[{ op: 'picture', path: file }]]), s = r.said[0]!; return s.stop?.say ?? r.slides[0]!.join(); };
   assert.match(await put(`${home}\\Sam\\My Pictures\\beach (1).PNG`), /Picture=/); assert.match(await put(`${home}\\Sam\\My Pictures\\gone.png`), /do not find that picture/); assert.match(await put('C:\\Users\\Sam/My Pictures/beach (1).PNG'), /not a picture I can put in/); fs.rmSync(dir, { recursive: true });
 });
+test('the answer goes out as deep as it is: names and kinds of columns arrive as such', { skip }, async () => { // laptop, 28 Dec 2026: every column came as "System.Collections.Generic.Dictionary", so no table order ever worked in the real Excel
+  const deep = (v: unknown): number => (v && typeof v === 'object' ? 1 + Math.max(0, ...Object.values(v).map(deep)) : 0), said = (await play([[SUM, { op: 'facts' }]])).said[0]!, sent = { id: 1, ok: true, value: said };
+  const max = Number(/value = \$r \} \| ConvertTo-Json -Depth (\d+)/.exec(host)?.[1]); assert.ok(said.did[1]!.tables[0].feet.length, 'a total stands there, the deepest part'); assert.ok(max >= deep(sent), `${max} for ${deep(sent)}`);
+});

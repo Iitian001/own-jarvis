@@ -2,7 +2,7 @@
 // The direct way into the REAL Excel, Word and PowerPoint (server/office, the office part of server/tools/os/host.ps1). Until this has run on the laptop, that way was only ever tried with a pretend Office and with LibreOffice.
 // Every named operation: done in a workbook, a letter and a deck of the test's own, read back, taken back, with its time. Then the owner's sentences through the real Jarvis, and how long the very first order needs when Office was opened by it.
 // A program that is open before the test is the owner's: its part is skipped. In the end the test closes only its own files, without saving, and a program only when nothing else is open in it. Ends with exit code 1 if anything fails.
-import '../home.mjs'; // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
+import { ownerEnv } from '../home.mjs'; // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ announce('office-live.ts', { about: 'three minutes', does: 'Jarvis opens Excel, 
 const EXE: Record<OfficeApp, string> = { excel: 'excel.exe', word: 'winword.exe', powerpoint: 'powerpnt.exe' }, APPS = Object.keys(EXE) as OfficeApp[], NAME = { excel: 'Excel', word: 'Word', powerpoint: 'PowerPoint' } as const;
 const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'jarvis-office-live-')), bin = path.join(import.meta.dirname, '../../native/bin'), tally = new Tally('office-live.ts', 'worked');
 type Row = { part: string; what: string; ms: string; result: string }; const rows: Row[] = []; let ending = false, spent: number[] = [];
-let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (x) => { ctx = x; return new Hands({ bin, track: (p) => x.safety.track(p) }); } }), tools, fastlane]);
+let ctx!: ModuleContext; const app = await testApp([screenModule({ hands: (x) => { ctx = x; return new Hands({ bin, track: (p) => x.safety.track(p), env: ownerEnv() }); } }), tools, fastlane]);
 ctx.db.prepare("insert into conversations(id,title,created,updated) values('live','t',0,0)").run(); const c = controlOf(ctx.services)!, fast = ctx.services.get('fastlane'), link = officeLink()!, asked = autoAnswer(app, true);
 const windows = async (): Promise<{ front?: Win; all: Win[] }> => { const w = await c.desktop.windows(); return { front: w.windows.find((x) => x.hwnd === w.front), all: w.windows }; };
 const until = async <T>(what: string, ok: () => Promise<T | undefined | false>, ms = 20_000): Promise<T> => { for (const end = Date.now() + ms; ; await sleep(60)) { const v = await ok(); if (v) return v; if (Date.now() > end) throw new Mine(what); } };
@@ -82,7 +82,7 @@ await check('Jarvis', 'helper and Office script start', async () => { if (!(awai
 const START: Record<OfficeApp, string> = { excel: 'open excel and make a new workbook', word: 'open word and type Dear Ravi the whole trip costs', powerpoint: 'open powerpoint and make a new presentation' };
 for (const a of APPS) await check(NAME[a], 'opened by the first order, and how long until it answers', async () => {
   if (!free.has(a)) throw new Skip(`${NAME[a]} was open before the test, so it is yours, and I leave it alone`); const before = new Set((await windows()).all.map((w) => w.hwnd)), t = performance.now(); opened.add(a); const first = await say(START[a]).catch((e: unknown) => ({ ok: false, say: String(e) }));
-  const w = await until(`${NAME[a]} opened no window`, async () => (await windows()).all.find((x) => x.app.toLowerCase() === EXE[a] && !before.has(x.hwnd) && x.title)); const whole = performance.now() - t; let tries = 0, code = '', f: Answer | undefined;
+  const w = await until(`${NAME[a]} opened no window${first.ok ? '' : `: ${said(first.say)}`}`, async () => (await windows()).all.find((x) => x.app.toLowerCase() === EXE[a] && !before.has(x.hwnd) && x.title)); const whole = performance.now() - t; let tries = 0, code = '', f: Answer | undefined;
   await until(`${NAME[a]} never answered the script (last: ${code})`, async () => { tries++; f = await link.ask(a, w.hwnd, [{ op: 'facts' }], 15_000); code = f.stop?.code ?? ''; return !f.stop; }, 25_000).catch((e: unknown) => { throw new Mine(`${reason(e)}: ${code}. If this is "closed", ${NAME[a]} shows itself to scripts only after its window lost the front once (known of older Office)`); });
   const at = performance.now() - t; if ((f!.did[0] as { open?: boolean }).open) { own[a] = w.hwnd; mine[a].add(w.hwnd); } else { const n = await link.ask(a, w.hwnd, [{ op: 'new' }], 15_000), h = Number(n.did[0]?.hwnd); if (n.stop || !h) throw new Mine(`no new file: ${n.stop?.code ?? 'no window'}`); own[a] = h; mine[a].add(h); }
   return `${first.ok ? 'the order was done' : `the order was NOT done (${said(first.say)})`} in ${Math.round(whole)} ms; the script had its first answer after ${Math.round(at)} ms, ${tries} tries`;

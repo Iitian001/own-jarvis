@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { deckInput, slideOps } from '../../server/office/module.ts';
+import { deckInput, slideOps, tableInput } from '../../server/office/module.ts';
 import { freeFile } from '../../server/tools/free-file.ts';
 import { tempDir } from '../helpers.ts';
 
@@ -19,4 +19,9 @@ test('what cannot be drawn is refused before PowerPoint opens', () => {
 test('the file gets a free name inside the folder, whatever the name is', () => {
   const dir = tempDir(); assert.equal(freeFile(dir, 'attention.pptx', '.pptx'), path.join(dir, 'attention.pptx')); fs.writeFileSync(path.join(dir, 'attention.pptx'), 'mine'); assert.equal(freeFile(dir, 'attention', '.pptx'), path.join(dir, 'attention (2).pptx'));
   for (const n of ['..\\..\\x', 'C:/a/b', '...', 'con', 'a\u0000b']) assert.equal(path.dirname(freeFile(dir, n, '.pptx')), dir, n); assert.equal(path.basename(freeFile(dir, 'con', '.pptx')), 'My con.pptx');
+});
+test('a table for Excel: figures and names as they are, and what is no table is refused before Excel opens', () => {
+  const rows = [['Item', 'Cost'], ['Train', 1660], ['Food', 2400]], ok = (more: object): boolean => tableInput.safeParse({ name: 'prices', rows, ...more }).success;
+  assert.deepEqual(tableInput.parse({ name: 'prices', rows }).rows, rows); assert.ok(ok({ sort: { by: 'Cost', down: true }, total: 'Cost', chart: { of: 'Cost' } }));
+  for (const no of [{ name: ' ' }, { rows: [['Item', 'Cost']] }, { rows: [['Item', 'Cost'], ['Train']] }, { rows: [['Item', ''], ['Train', 1]] }, { rows: [[1, 2], [3, 4]] }, { chart: { of: 'Cost', kind: 'cake' } }]) assert.ok(!ok(no), JSON.stringify(no));
 });

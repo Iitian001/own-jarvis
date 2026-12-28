@@ -58,3 +58,7 @@ test('Enter in the window for opening a file asks, but not as if a message left'
   for (const id of ['1148', '1001']) assert.equal(v(key('enter'), file({ automationId: id })), 'ask:unclear');
   for (const o of [{ automationId: 'body' }, { automationId: undefined }, { name: 'Message' }, { app: 'WhatsApp.exe' }, { app: 'OUTLOOK.EXE' }, { url: 'https://shop.example/', lane: 'browser' as const }]) assert.equal(v(key('enter'), file(o)), 'ask:send', JSON.stringify(o));
 });
+test('Enter in "Save as type" of the window for saving asks as saving, elsewhere as sending', () => { // laptop, 28 Dec 2026: Excel could not save, for "it may send"
+  const type = (o: Partial<Found> = {}) => field({ lane: 'desktop', app: 'EXCEL.EXE', title: 'Save As', class: '#32770', url: undefined, role: 'combo', name: 'Save as type:', ...o });
+  assert.equal(v(key('enter'), type()), 'ask:unclear'); for (const o of [{ class: 'XLMAIN' }, { app: 'OUTLOOK.EXE' }, { name: 'Message' }]) assert.equal(v(key('enter'), type(o)), 'ask:send', JSON.stringify(o));
+});

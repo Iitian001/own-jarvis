@@ -4,6 +4,7 @@
 // On the owner's own laptop (no CI in the environment) it types, presses and scrolls only while a window of its own is in front, and leaves a Calculator alone that was open before. When Jarvis says that the mouse or keyboard was used, it waits until they rest and asks again.
 // It never prints the text of a window it did not make, only its length and a short hash, and it ends with a few lines for docs/PLAN.md.
 // On Linux it runs the practice window part under Wine when JARVIS_WINE names the wine program. That is not a test of Windows.
+import { ownerEnv } from '../home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,7 +31,7 @@ const skip = (name: string, why: string): void => { skipped++; tally.add(name, '
 /** A failure prints Jarvis's own words and what the script wanted. What was read from a window is in it only as a length and a hash (reason, lib/laptop.ts). */
 const check = async (name: string, f: () => Promise<string | void>, only = true) => { if (!only) return skip(name, '(needs real Windows)'); const t = performance.now(); try { await hands(); const n = await f(); if (n?.startsWith('SKIP')) return skip(name, n.slice(5)); tally.add(name, 'ok'); console.log('ok  ', name, `${Math.round(performance.now() - t)} ms`, n ?? ''); } catch (e) { if (ending) return; /* the run is being stopped, and Jarvis closes under the check that was running: that is no result */ if (e instanceof Skip) return skip(name, e.message); bad++; const why = reason(e); tally.add(name, 'failed', why); console.log('FAIL', name, why); } };
 
-let ctx!: ModuleContext; const app = await testApp([screenModule(win ? { hands: (x) => { ctx = x; return new Hands({ bin, track: (p) => x.safety.track(p) }); } } : { hands: (x) => { ctx = x; return new Hands({ bin, wrap: wine }); } }), defineModule({ id: 'c', register() {} }), fastlane]);
+let ctx!: ModuleContext; const app = await testApp([screenModule(win ? { hands: (x) => { ctx = x; return new Hands({ bin, track: (p) => x.safety.track(p), env: ownerEnv() }); } } : { hands: (x) => { ctx = x; return new Hands({ bin, wrap: wine }); } }), defineModule({ id: 'c', register() {} }), fastlane]);
 ctx.db.prepare("insert into conversations(id,title,created,updated) values('live','t',0,0)").run(); const c = controlOf(ctx.services)!, fast = ctx.services.get('fastlane');
 /* ---------- the owner's own laptop: his windows are left alone, and his hands are waited for (GitHub's machines and Wine have no owner: there everything runs as before) ---------- */
 const laptop = win && !process.env.CI, status = (): Promise<Status> => c.hands.ask('status'); /** The windows that were open before the test: they are the owner's. */ const first = new Set<number>(); let over = '', seen: Status = {}, odd = 0;

@@ -37,6 +37,7 @@ test('a whole table said in one sentence, and several figures under one', () => 
 test('a figure into the letter, both files into one new folder, and a drawing in one breath', () => {
   for (const s of ['copy the total into the letter and make it bold', 'total word me daalo aur bold karo']) assert.equal(acts(at(WORD, XL), s), 'windowId:5 | lift | windowId:2 | drop,bold:true', s); assert.equal(acts(at(WORD), 'copy the total into the letter'), 'model');
   for (const s of ['save both as costs in a new folder called Goa', 'dono ko costs naam se naye folder Goa me save karo']) assert.equal(acts(at(WORD, XL), s), 'name:make_folder,input:{"path":"Documents/Goa"} | windowId:2 | name:costs,folder:Documents/Goa | windowId:5 | name:costs,folder:Documents/Goa', s);
+  assert.equal(acts(at(WORD, XL, { ...XL, hwnd: '77' }), 'save both as costs in a new folder called Goa'), acts(at(WORD, XL), 'save both as costs in a new folder called Goa'), 'an empty workbook behind the table is not the one that is meant');
   assert.equal(acts(at(WORD, XL), 'save both as costs in a new folder called ..\\Windows'), 'model'); assert.equal(acts(at(WORD, XL, PAINT), 'save both as costs in a new folder called Goa'), 'model', 'three are open: which two?');
   assert.match(acts(at(PAD), 'open Paint, draw a house and colour it red'), /draw,shape:house \| fill,colour:Red$/);
 });

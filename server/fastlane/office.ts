@@ -9,6 +9,19 @@ import { Refused, Replan, sleep, type At, type By, type Step, type Who } from '.
 import { even, plainWord } from './pages.ts';
 import { Unsure } from './web.ts';
 
+/** The first page of Word, Excel or PowerPoint, or what "File" shows: no paper is on show, so there is no field to write in (laptop, 28 Dec 2026). */
+export const firstPage = (l: Pick<Look, 'app' | 'controls'>): boolean => /^(?:winword|excel|powerpnt)(?:\.exe)?$/i.test(l.app) && l.controls.some((c) => c.automationId === 'msotcidPlaceHome' || c.automationId === 'msotcidPlaceOfficeStart' || c.automationId === 'HomePageSearchBox');
+/** Takes an empty paper from that page, as a person does before writing. The tile has another name in every language; Esc does the same in all of them.
+ *  With a paper open already, Esc goes back to it. The real Excel also goes on telling Windows about its first page while the empty sheet is long on show; one Esc ends that. */
+export async function takePaper(d: { look(): Promise<Look>; act(s: Step): Promise<unknown>; signal: AbortSignal }): Promise<void> {
+  const look = (): Promise<Look | undefined> => d.look().catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), open = (l: Look): boolean => / [-–] /.test(l.title), esc = (): Promise<unknown> => d.act({ do: 'keys', chord: 'esc' });
+  const l = await look(); if (!l || !firstPage(l)) return; const t = open(l) ? undefined : l.controls.find((c) => /^(?:item|listitem|list item|option)\b/i.test(c.role) && /^blank (?:document|workbook|presentation)$/i.test(c.name)); await (t ? d.act({ do: 'press', at: { ref: t.ref } }) : esc());
+  let last = Date.now(), more = 0; for (const end = last + 12_000; ; await sleep(80, d.signal)) {
+    const n = await look(); if (n && !firstPage(n) && open(n)) return; if (Date.now() > end) throw new Refused('now', 'No empty page opened there, so I wrote nothing.');
+    if (n && firstPage(n) && open(n) && Date.now() - last > 700 && more < 3) { more++; last = Date.now(); await esc(); }
+  }
+}
+
 type Deps = { control: ScreenControl; who(by: By): Who };
 export type OfficeAct =
   | { do: 'office'; app: OfficeApp; act: 'type'; text: string }
@@ -38,6 +51,7 @@ export class Office {
     await this.act({ do: 'app', name: app === 'word' ? 'Word' : 'Excel' }, by);
   }
 
+  private paper(by: By): Promise<void> { return takePaper({ look: () => this.look(by), act: (s) => this.act(s, by), signal: this.d.who(by).signal }); }
   private ready(app: OfficeApp, l: Look): string | undefined {
     return officeApp(l) === app ? undefined : `${app === 'word' ? 'Word' : 'Excel'} did not come to the front.`;
   }
@@ -61,7 +75,7 @@ export class Office {
 
   private async typeWord(text: string, by: By): Promise<string> {
     if (!text.trim()) throw new Unsure('What should I type in Word?');
-    await this.front('word', by);
+    await this.front('word', by); await this.paper(by);
     const doc = await this.until(by, (l) => { const no = this.ready('word', l); if (no) return no; const d = wordDoc(l); return d ? { d, l } : 'I cannot find the Word document by its control id.'; });
     // Added at the end, never in place of what stands there. A space keeps it apart from the last word.
     const signal = this.d.who(by).signal, read = async (l: Look): Promise<string | undefined> => { const d = wordDoc(l); return d && this.c.whole(d, 'desktop', signal, true); }, count = (s: string): number => even(plainWord(s, text)).split(even(text)).length - 1;
@@ -76,7 +90,7 @@ export class Office {
   /** `settle`: also waits until the formula bar shows this cell. It follows the jump a moment later, and until then it holds the text of the cell before. */
   private async goto(addr: string, by: By, settle = false): Promise<Look> {
     const a = cellAddr(addr); if (!a) throw new Unsure('Say the cell as A1 or B4.');
-    await this.front('excel', by);
+    await this.front('excel', by); await this.paper(by);
     const box = await this.until(by, (l) => { const no = this.ready('excel', l); if (no) return no; const n = nameBox(l); return n ? { n, was: formulaBar(l)?.value ?? '' } : 'I cannot find the Excel Name Box by its control id.'; });
     await this.act({ do: 'type', into: place(box.n), text: a, replace: true }, by);
     await this.act({ do: 'keys', chord: 'enter' }, by);

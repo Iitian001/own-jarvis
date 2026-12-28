@@ -68,7 +68,7 @@ fn make_uia() -> Result<Uia> { unsafe {
     if let Ok(a2) = a.cast::<IUIAutomation2>() { let _ = a2.SetConnectionTimeout(1000); let _ = a2.SetTransactionTimeout(2000); let _ = a2.SetAutoSetFocus(false); }
     if let Ok(a6) = a.cast::<IUIAutomation6>() { let _ = a6.SetCoalesceEvents(CoalesceEventsOptions_Enabled); let _ = a6.SetConnectionRecoveryBehavior(ConnectionRecoveryBehaviorOptions_Enabled); }
     let c = a.CreateCacheRequest()?;
-    for p in [UIA_RuntimeIdPropertyId, UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsOffscreenPropertyId, UIA_FrameworkIdPropertyId, UIA_ProcessIdPropertyId,
+    for p in [UIA_RuntimeIdPropertyId, UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_IsPasswordPropertyId, UIA_IsOffscreenPropertyId, UIA_FrameworkIdPropertyId, UIA_ProcessIdPropertyId, UIA_ClassNamePropertyId, UIA_NativeWindowHandlePropertyId,
         UIA_ValueValuePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ToggleToggleStatePropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_ExpandCollapseExpandCollapseStatePropertyId,
         UIA_IsInvokePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId, UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsScrollItemPatternAvailablePropertyId] { let _ = c.AddProperty(p); }
     let on = a.CreatePropertyCondition(UIA_IsControlElementPropertyId, &VARIANT::from(true))?;
@@ -115,7 +115,7 @@ fn whole(s: &str) -> String { if s.chars().count() <= 4000 { return s.replace('\
 
 /// Turns a cached element into our record without any further cross-process call.
 pub unsafe fn item(e: IUIAutomationElement) -> Item {
-    let role = role(e.CachedControlType().unwrap_or_default());
+    let role = role(e.CachedControlType().unwrap_or_default()); let cell = role == "pane" && name_box(&e); let role = if cell { "edit" } else { role };
     // Unknown counts as a password field: a control that will not say must not be read or typed into.
     let password = e.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId, false).map(|v| { let a = &v.Anonymous.Anonymous; a.vt != VT_BOOL || a.Anonymous.boolVal.0 != 0 }).unwrap_or(true);
     let mut p = 0;
@@ -124,15 +124,23 @@ pub unsafe fn item(e: IUIAutomationElement) -> Item {
     let state = if p & P_TOGGLE != 0 { match n(&e, UIA_ToggleToggleStatePropertyId) { 1 => "on", 0 => "off", 2 => "mixed", _ => "" } }
         else if p & P_EXPAND != 0 { match n(&e, UIA_ExpandCollapseExpandCollapseStatePropertyId) { 0 => "closed", 1 | 2 => "open", _ => "" } }
         else if p & P_SELECT != 0 && b(&e, UIA_SelectionItemIsSelectedPropertyId) { "selected" } else { "" };
-    let value = if password { "(hidden)".into() } else if p & P_VALUE != 0 { e.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true).ok().and_then(|v| vstr(&v)).unwrap_or_default() } else { String::new() };
+    let value = if password { "(hidden)".into() } else if p & P_VALUE != 0 { e.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true).ok().and_then(|v| vstr(&v)).unwrap_or_default() } else if cell { plain(&e, role).unwrap_or_default() } else { String::new() };
     let full = if !password && matches!(role, "edit" | "combo" | "document") { whole(&value) } else { String::new() }; let value = clip(value, 200);
     let rid = e.GetCachedPropertyValueEx(UIA_RuntimeIdPropertyId, true).map(|v| ints(&v)).unwrap_or_default();
     let rid = if rid.is_empty() { e.GetRuntimeId().map(|p| { let v = ints_sa(p); let _ = SafeArrayDestroy(p); v }).unwrap_or_default() } else { rid };
     let id = { let mut g = IDS.lock().unwrap(); let m = g.get_or_insert_with(HashMap::new); if m.len() > 50_000 { m.clear() }
         if rid.is_empty() { NEXT.fetch_add(1, Relaxed) as u32 } else { *m.entry(rid).or_insert_with(|| NEXT.fetch_add(1, Relaxed) as u32) } };
     let aid = clip(e.GetCachedPropertyValueEx(UIA_AutomationIdPropertyId, true).ok().and_then(|v| vstr(&v)).unwrap_or_default(), 160);
-    Item { id, role, name: clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160), aid, value, full, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
+    let aid = if cell { "NameBox".to_string() } else { aid };
+    Item { id, role, name: if cell { "Name Box".into() } else { clip(e.CachedName().map(|s| s.to_string()).unwrap_or_default(), 160) }, aid, value, full, rect: e.CachedBoundingRectangle().unwrap_or_default(), pats: p, enabled: e.CachedIsEnabled().map(|x| x.as_bool()).unwrap_or(true),
         focus: e.CachedHasKeyboardFocus().map(|x| x.as_bool()).unwrap_or(false), password, off: e.CachedIsOffscreen().map(|x| x.as_bool()).unwrap_or(false), native: e.GetCachedPropertyValueEx(UIA_FrameworkIdPropertyId, true).ok().and_then(|v| vstr(&v)).is_some_and(|f| matches!(f.as_str(), "Win32" | "WinForm" | "WPF" | "XAML" | "DirectUI")), pid: n(&e, UIA_ProcessIdPropertyId).max(0) as u32, state, el: El(e), gen: 0 }
+}
+/// The field of Excel that shows and takes the name of a cell. The newest Excel says of it only that it is a "pane" without a name (laptop, 28 Dec 2026): it is an old edit field in a box in the bar over the sheet.
+unsafe fn name_box(e: &IUIAutomationElement) -> bool {
+    if !e.CachedClassName().is_ok_and(|c| c.to_string() == "Edit") { return false }
+    let class = |h: HWND| { let mut c = [0u16; 32]; let k = GetClassNameW(h, &mut c) as usize; String::from_utf16_lossy(&c[..k]) };
+    let h = e.CachedNativeWindowHandle().unwrap_or_default(); if h.0.is_null() { return false }
+    let b = GetAncestor(h, GA_PARENT); class(b) == "ComboBox" && class(GetAncestor(b, GA_PARENT)) == "EXCEL;" && class(GetAncestor(h, GA_ROOT)) == "XLMAIN"
 }
 fn useful(i: &Item) -> bool {
     if i.off || i.rect.right <= i.rect.left || i.rect.bottom <= i.rect.top { return false }
@@ -263,7 +271,7 @@ pub fn form(u: &Uia, h: isize, at: Option<(i32, i32)>) -> Form { unsafe {
             if e.GetCachedPropertyValueEx(UIA_IsPasswordPropertyId, false).map(|v| { let a = &v.Anonymous.Anonymous; a.vt == VT_BOOL && a.Anonymous.boolVal.0 != 0 }).unwrap_or(false) { continue }
             let has = b(&e, UIA_IsValuePatternAvailablePropertyId); let val = || e.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true).ok().and_then(|v| vstr(&v)).unwrap_or_default();
             let put = match r {
-                "edit" | "combo" | "spinner" | "slider" => Some(if has { val() } else if let Some(v) = plain(&e, r) { v } else { f.blind = true; UNREAD.into() }),
+                "edit" | "combo" | "spinner" | "slider" => Some(if has { val() } else if let Some(v) = plain(&e, r) { v } else if let Some(v) = (r == "edit").then(|| editor(&e)).flatten().filter(|v| v != UNREAD) { v } else { f.blind = true; UNREAD.into() }), // a page of the newest Word is an edit field that tells its text only as a text
                 "document" => { let v = if has { val() } else { String::new() };
                     if (has && b(&e, UIA_ValueIsReadOnlyPropertyId)) || (v.contains("://") && !v.contains(char::is_whitespace)) { // a page, not a field
                         let q = e.CachedBoundingRectangle().unwrap_or_default(); let s = (q.right - q.left) as i64 * (q.bottom - q.top) as i64;
@@ -353,14 +361,26 @@ pub fn focused(u: &Uia) -> Option<Item> { unsafe {
     u.0.ElementFromHandle(g.hwndFocus).and_then(|e| e.BuildUpdatedCache(&u.1)).ok().map(|e| item(e)).or(i)
 } }
 pub fn refetch(u: &Uia, i: &Item) -> Option<Item> { unsafe { i.el.0.BuildUpdatedCache(&u.1).ok().map(|e| item(e)) } }
+/// The newest Word shows each page as a field of its own ("Page 1 content") that can never have the cursor; the document around it has it. So a click there did arrive (laptop, 28 Dec 2026).
+/// A field that could take the cursor itself, as in a web page, gets no such leave.
+pub fn page_of(u: &Uia, i: &Item, f: &Item) -> bool { unsafe {
+    if f.role != "document" || i.role != "edit" || i.el.0.CurrentIsKeyboardFocusable().map(|b| b.as_bool()).unwrap_or(true) { return false }
+    let Ok(w) = u.0.ControlViewWalker() else { return false }; let mut c = i.el.0.clone();
+    for _ in 0..4 { let Ok(p) = w.GetParentElement(&c) else { return false }; if u.0.CompareElements(&p, &f.el.0).is_ok_and(|b| b.as_bool()) { return true } c = p } false
+} }
 pub fn text(u: &Uia, i: &Item, max: i32) -> String { read(u, i, max).unwrap_or_default() }
 /// What stands in a field right now. The address field of Edge answers the question for its text with nothing although an address stands there, and only its value tells it: so "nothing" counts only when the value does not say something else. None: it could not be read at all, and then nobody may call it empty.
 pub fn read(u: &Uia, i: &Item, max: i32) -> Option<String> { unsafe {
     let _ = u; if i.password { return Some("(hidden)".into()) }
     let t = i.el.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|p| p.DocumentRange()).and_then(|r| r.GetText(max)).ok().map(|s| s.to_string());
     if t.as_ref().is_some_and(|s| !s.is_empty()) { return t }
+    if i.aid == "NameBox" { if let Some(v) = plain(&i.el.0, "edit") { return Some(v) } }
     let v = i.el.0.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CurrentValue()).ok().map(|s| s.to_string().chars().take(max.max(0) as usize).collect::<String>());
     v.filter(|s| !s.is_empty() || t.is_none()).or(t)
+} }
+/// Nothing stands in this text for certain: from its start one can go one step at most, over the mark that ends every paragraph. One letter or one picture makes it two (real Word, 28 Dec 2026).
+pub fn nothing(i: &Item) -> bool { unsafe {
+    i.el.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId).and_then(|p| p.DocumentRange()).and_then(|r| r.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, 2)).is_ok_and(|n| n <= 1)
 } }
 pub fn vstr(v: &VARIANT) -> Option<String> { unsafe {
     if v.Anonymous.Anonymous.vt == VT_BSTR { return Some(v.Anonymous.Anonymous.Anonymous.bstrVal.to_string().trim_end_matches('\0').to_string()) }

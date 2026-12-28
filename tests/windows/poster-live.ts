@@ -1,5 +1,6 @@
 // By hand (it takes minutes): Jarvis paints posters in the real Paint of this Windows, the new one or the older one. Pictures of the screen and the saved posters go to the folder "pictures".
 // node --import tsx tests/windows/poster-live.ts [seconds at most] [sentence] [sentence] ...
+import { ownerEnv } from '../home.mjs';
 import { spawnSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
 import type { ModuleContext } from '../../server/core/module.ts'; import fastlane from '../../server/fastlane/module.ts'; import poster from '../../server/poster/module.ts'; import { Places } from '../../server/tools/places.ts'; import { Hands } from '../../server/screen/hands.ts'; import { screenModule } from '../../server/screen/module.ts'; import { testApp } from '../helpers.ts';
 import { announce, crashLine, hide, lastWords, MOVED, own, rest, said, type Status, Tally } from './lib/laptop.ts';
@@ -17,7 +18,7 @@ public class D{[StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]publ
 public static string Go(){var m=new M();m.sz=(ushort)Marshal.SizeOf(typeof(M));string r="";foreach(var s in new[]{"1920x1080","1600x900","1680x1050","1366x768"}){EnumDisplaySettingsW(null,-1,ref m);var p=s.Split('x');m.w=uint.Parse(p[0]);m.h=uint.Parse(p[1]);m.fl=0x180000;int c=ChangeDisplaySettingsW(ref m,0);r+=s+"="+c+" ";if(c==0)break;}return r;}}
 '@
 [D]::Go()`); log('SIZE', spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(out, 'size.ps1')], { encoding: 'utf8' }).stdout); } // GitHub's small screen is made larger; the screen of a laptop is the owner's
-let ctx!: ModuleContext, h!: Hands; const app = await testApp([screenModule({ hands: (x) => { ctx = x; h = new Hands({ bin: path.resolve('native/bin'), track: (p) => x.safety.track(p) }); return h; } }), fastlane, poster]);
+let ctx!: ModuleContext, h!: Hands; const app = await testApp([screenModule({ hands: (x) => { ctx = x; h = new Hands({ bin: path.resolve('native/bin'), track: (p) => x.safety.track(p), env: ownerEnv() }); return h; } }), fastlane, poster]);
 let lastPause = 0; const pause = (a: unknown[]): void => { if (!home || Date.now() - lastPause < 5000 || !a.some((x) => typeof x === 'string' && MOVED.test(x))) return; lastPause = Date.now(); tally.pauses++; console.log('     PAUSE: you used the mouse or keyboard. Jarvis looks again and goes on when they rest.'); };
 ctx.db.prepare("insert into conversations(id,title,created,updated) values('live','t',0,0)").run(); const info = ctx.log.info.bind(ctx.log); ctx.log.info = (...a: Parameters<typeof info>) => { log('LOG', ...a); pause(a); info(...a); }; const er = ctx.log.error.bind(ctx.log); ctx.log.error = (...a: Parameters<typeof er>) => { log('ERROR', ...a.map((x) => (x instanceof Error ? (home ? own(crashLine(x)) : x.stack) : x))); er(...a); };
 /** The windows that were open before the test are the owner's. The test's own are the Paint windows that came after. */

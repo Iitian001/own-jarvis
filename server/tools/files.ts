@@ -171,8 +171,8 @@ export function fileTools(ctx: ModuleContext, places: Places, heavy: Heavy): voi
   const gone = (list: string[]) => list.map((x) => { const f = places.allow(x); if (!fs.existsSync(f)) throw new Error(`There is nothing at "${f}".`); if (places.isRoot(f) || places.roots().some((r) => inside(r, f))) throw new Error('That whole folder cannot be deleted.'); return f; });
   const win = process.platform === 'win32';
   reg.register(defineTool({
-    name: 'trash_files', title: win ? 'Move to the Recycle Bin?' : 'Move to the bin?', risk: (a) => (a.paths.length > 20 ? 3 : 2), kind: 'delete', reversible: true, timeoutMs: 120_000,
-    description: 'Delete files or folders by moving them to the Recycle Bin. Never deletes for good. The owner is always asked.', input: z.object({ paths: z.array(p).min(1).max(200) }),
+    name: 'trash_files', core: true, title: win ? 'Move to the Recycle Bin?' : 'Move to the bin?', risk: (a) => (a.paths.length > 20 ? 3 : 2), kind: 'delete', reversible: true, timeoutMs: 120_000,
+    description: 'Delete files or folders by moving them to the Recycle Bin. For every wish to delete a file; never do that on the screen. Never deletes for good. The owner is always asked.', input: z.object({ paths: z.array(p).min(1).max(200) }),
     bind: (a) => gone(a.paths).map(print).join(), preview: (a) => gone(a.paths).map((f) => f + (fs.statSync(f).isDirectory() ? `${path.sep} (folder, ${fs.readdirSync(f).length} items)` : '')).join('\n'),
     run: async (a, c) => {
       const list = gone(a.paths), bad = await laptop().notInBin(list); if (bad.length) throw new Error(`Windows has no Recycle Bin for this drive, so it would be gone for good. Nothing was deleted: ${bad.join(', ')}`);

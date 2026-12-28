@@ -444,7 +444,16 @@ One sentence each, no help, screen recorded, the owner's mouse held, questions a
 - [x] `tests/workshop/build.test.ts` never ended on Windows, because it left Jarvis's Windows helper running
 - [ ] `tests/skills/packs.test.ts` asks for a time under 5 ms: green alone, sometimes red while 11 test files run at once
 - [ ] Blender's window was gone once in the middle of work on 28 Dec; no crash record. Its end is now written down with its code (`[blender] Blender ended, code N`)
-- [ ] A click on "Blank Presentation" in PowerPoint had no effect once
+- [x] A click on "Blank Presentation", "Blank workbook" or "Blank document" had no effect: such a tile was only marked, never clicked (`hands.rs`)
+- [ ] **Half done, branch `work/laptop-fixes`, NOT on `main`: nine office orders in one chat** (Excel, Word, Paint, PowerPoint, delete; `film3.mts` on the laptop). Try 1 took 240 s and failed at Excel and Word; try 4 took 132 s. Fixed on the way, each seen in the real programs:
+  - No table order ever went the direct way in the real Excel: `host.ps1` cut its answer off at depth 6, so columns came as "System.Collections.Generic.Dictionary". Now 12, with a test
+  - New tool `make_table`: ChatGPT makes an Excel file directly (51 s instead of 170, 1 question instead of 11)
+  - The first page of Word, Excel and PowerPoint is left by itself before writing (`takePaper`); an empty letter needs no question (`empty` from the helper); the Name Box of the newest Excel is found (`name_box` in `eyes.rs`, not yet tried live)
+  - Undo in Paint is seen in the picture; `screen_task` says "Not finished" when it could not; `trash_files` is always at hand; Enter in "Save as type" asks as saving, not sending
+  - "Sort it by price" finds the one column called "cost"; "save both" took an empty workbook behind the real one, now the one in front. Both not yet tried live
+- [ ] Next: run `tests/windows/office-live.ts` with Office closed. It could not open Office from its pretend home; the helper now gets the owner's surroundings (`ownerEnv`). It was stopped in the middle on 28 Dec
+- [ ] Word: "I typed it at the end, but I cannot read the Word document back" in try 4, and 15 s from the empty page to the first letter (`typeWord` in `server/fastlane/office.ts`)
+- [ ] Then the whole `npm test`, the nine orders once more, and only then `main`
 - [x] Fixed: Excel looked one time too many on the laptop, because what was just seen could be used again for 0.4 s only and a step takes 0.5 s there
 
 ### Whole jobs given to Jarvis on the laptop, 27 Dec 2026. On `main` since 28 Dec

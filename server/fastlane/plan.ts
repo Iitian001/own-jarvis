@@ -21,7 +21,8 @@ import { repositoryPath, type WebTask } from './web-tasks.ts';
 import { page, signedOut, Unsure, Web } from './web.ts';
 import { player, playButton } from './player.ts';
 import { DeskChat, Unreadable, useDesktopChat } from './desk.ts';
-import { Office, officeRefuse, type OfficeAct } from './office.ts';
+import { readJpeg, type Pic } from '../blender/jpeg.ts';
+import { Office, officeRefuse, takePaper, type OfficeAct } from './office.ts';
 import type { OfficeHand } from '../office/hand.ts';
 import type { ChatApp } from './maps.ts';
 import type { PageHand } from './page-hand.ts';
@@ -178,10 +179,13 @@ export class Job {
     const name = path.win32.basename(file.replaceAll('/', '\\')).toLowerCase(), end = path.win32.extname(name), app = PAPER_APP.find(([e]) => e.test(end))?.[1]; if (!app || !this.d.twins || this.d.twins(file)) return undefined;
     const base = name.slice(0, -end.length), l = (await this.d.control.desktop.windows()).windows.filter((x) => { const t = /^\*?(.+?)\*? +[-–—] +/.exec(x.title.toLowerCase())?.[1]; return !x.admin && app.test(x.app) && (t === name || t === base); }); return l.length === 1 ? String(l[0]!.hwnd) : undefined;
   }
+  /** The window in front as a small picture. Nothing where no picture can be taken. */
+  private async shot(): Promise<Pic | undefined> { if (this.lane !== 'desktop') return undefined; try { const { windows: l, front } = await this.d.control.desktop.windows(), w = l.find((x) => x.hwnd === front); if (!w) return undefined; const [x, y, r, b] = w.rect as [number, number, number, number], s = await this.d.control.hands.ask('shot', { rect: [x, y, r, b], half: true, q: 80 }); return typeof s.jpeg === 'string' && s.jpeg ? readJpeg(Buffer.from(s.jpeg, 'base64')) : undefined; } catch { return undefined; } }
   /** Undo and redo are only done when something in the window is different afterwards: a program with nothing to take back says nothing at all. */
   private async back(a: Extract<Act, { do: 'keys' }>, by: By): Promise<void> {
     const read = async (l: Look): Promise<string> => { const doc = l.controls.find((c) => /^(document|edit)\b/.test(c.role) && c.focused) ?? l.controls.find((c) => /^document\b/.test(c.role)); return JSON.stringify([l.title, l.controls.map((c) => [c.role, c.name, c.value ?? '']), doc && (await this.d.control.desktop.words(doc.ref))]); };
-    const was = await read(await this.see1()); await this.calm(a, by); for (const end = Date.now() + 1200; ; await sleep(25, this.signal)) { if ((await read(await this.see1())) !== was) return; if (Date.now() > end) throw new Unsure(`I pressed ${a.chord === 'ctrl+z' ? 'undo' : 'redo'}, and I see nothing that changed.`); }
+    const was = await read(await this.see1()), shot = await this.shot(); await this.calm(a, by); for (const end = Date.now() + 1200; ; await sleep(25, this.signal)) { if ((await read(await this.see1())) !== was) return; if (shot && Date.now() > end - 900 && differs(shot, await this.shot())) return; // a drawing in Paint tells nobody in words what is on it (laptop, 28 Dec 2026)
+      if (Date.now() > end) throw new Unsure(`I pressed ${a.chord === 'ctrl+z' ? 'undo' : 'redo'}, and I see nothing that changed.`); }
   }
   /** Words that were copied from a page: typed as words from outside, with the site they come from, so the gate judges where they may go. */
   private async pasted(h: Held, ref: string | undefined, title: string): Promise<void> {
@@ -252,8 +256,10 @@ export class Job {
     const x = siteNamed(asked(name).name, true); if (!x) return false; const apps = (await this.d.control.desktop.apps()).map((a) => a.name); if (apps.some((a) => !isApp(x, a) && appNames(a).some((n) => n.toLowerCase() === name.toLowerCase()))) return false;
     const { windowNames } = await import('./grammar.ts'), w = await this.d.control.desktop.windows(), c = choose(x, { apps, open: w.windows.filter((o) => !o.admin).map((o) => ({ app: o.app, names: windowNames(o.app, o.title) })), prefer: this.d.prefer }).act; await this.act(c, by); return true;
   }
+  private async paper(by: By): Promise<void> { if (this.lane === 'desktop') await takePaper({ look: () => this.see1(), act: (s) => this.calm(s, by), signal: this.signal }); }
   /** Finds a control by name and waits for it when the page is still loading. Exact name, one clear near name, or nothing: never a guess between two. */
   private async named(a: Extract<Step, { do: 'press' | 'type' }>, by: By, waitMs = by === 'owner' ? 1200 : 6000): Promise<void> {
+    if (a.do === 'type') await this.paper(by);
     this.sure(a); const at = a.do === 'press' ? a.at : a.into; if (!at || !('name' in at || 'automationId' in at)) { await this.calm(a, by); return; }
     let seen = '', still = Date.now(), moved = 0;
     for (const end = Date.now() + waitMs; ; ) {
@@ -379,9 +385,9 @@ export class Job {
     if (R(/^office word type (.+)$/)) return this.act({ do: 'office', app: 'word', act: 'type', text: m![1]! }, by);
     if (R(/^office excel cell ([A-Za-z]{1,3}[1-9]\d{0,6}) = (.*)$/)) return this.act({ do: 'office', app: 'excel', act: 'cell', cell: m![1]!.toUpperCase(), text: m![2]! }, by);
     if (R(/^office (word|excel) font (\d{1,2}(?:\.\d)?)$/)) return this.act({ do: 'office', app: m![1]! as 'word' | 'excel', act: 'font', size: m![2]! }, by);
-    if (R(/^press (.+)$/)) return this.named({ do: 'press', at: { name: m![1]! } }, by); if (R(/^fill \* = (.*)$/)) { await this.step({ do: 'type', text: m![1]! }, by); return this.held({ do: 'type', text: m![1]! }); }
+    if (R(/^press (.+)$/)) return this.named({ do: 'press', at: { name: m![1]! } }, by); if (R(/^fill \* = (.*)$/)) { await this.paper(by); await this.step({ do: 'type', text: m![1]! }, by); return this.held({ do: 'type', text: m![1]! }); }
     if (R(/^fill (.+?) = (.*)$/)) { await this.named({ do: 'type', into: { name: m![1]! }, text: m![2]! }, by); return this.held({ do: 'type', into: { name: m![1]! }, text: m![2]! }); } if (R(/^key (.+)$/)) return void (await this.step({ do: 'keys', chord: m![1]! }, by));
-    if (R(/^scroll (-?\d+)$/)) return void (await this.step({ do: 'scroll', dy: Math.max(-5000, Math.min(5000, +m![1]!)) }, by)); if (R(/^say (.+)$/)) { this.saidBack = m![1]!; return; }
+    if (R(/^scroll (-?\d+)$/)) return void (await this.step({ do: 'scroll', dy: Math.max(-5000, Math.min(5000, +m![1]!)) }, by)); if (R(/^say (.+)$/)) { this.saidBack = m![1]!.replace(/^(.+?)say \1$/, '$1'); return; } // the model said it twice without a new line
     if (R(/^see (.+)$/)) return this.see(m![1]!); throw new Replan(`I did not understand the step "${l.slice(0, 80)}".`);
   }
   private async see(text: string): Promise<void> {
@@ -439,6 +445,8 @@ function simple(l: string): Step | undefined {
   if ((m = /^fill (.+?) = (.*)$/.exec(l))) return { do: 'type', into: { name: m[1]! }, text: m[2]! }; if ((m = /^key (.+)$/.exec(l))) return { do: 'keys', chord: m[1]! }; return undefined;
 }
 /** Text from the model cut into finished lines. The last line counts only when the answer ended properly. */
+/** More than a blinking cursor: at least 60 points of the small picture have another colour. */
+const differs = (a: Pic, b?: Pic): boolean => { if (!b || a.w !== b.w || a.h !== b.h) return false; let n = 0; for (let i = 0; i + 2 < a.d.length; i += 3) if (Math.abs(a.d[i]! - b.d[i]!) + Math.abs(a.d[i + 1]! - b.d[i + 1]!) + Math.abs(a.d[i + 2]! - b.d[i + 2]!) > 90 && ++n > 60) return true; return false; };
 export async function* planLines(brain: BrainService, input: string, signal: AbortSignal): AsyncGenerator<string> {
   let buf = ''; const clean = (s: string) => s.trim().replace(/^```\w*$/, '');
   for await (const e of brain.stream({ system: PLAN_RULES, input, tier: 'fast', effort: 'none', maxTokens: 1500, signal })) {

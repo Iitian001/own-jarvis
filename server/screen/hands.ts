@@ -22,7 +22,7 @@ export interface HandsApi {
   steady(signal: AbortSignal): Promise<void>;
   close(): void;
 }
-export type HandsOptions = { bin: string; track?: <P extends ChildProcess>(p: P) => P; /** tests under Wine */ wrap?: string; skipCheck?: boolean; allowed?: () => boolean; /** one line for each end of the helper or the watcher; never what is on the screen */ log?: (line: string) => void; /** how long to keep trying before it is called a failure, ms */ patience?: number };
+export type HandsOptions = { /** TESTS: the surroundings the helper gets, where those of this process are pretended */ env?: NodeJS.ProcessEnv; bin: string; track?: <P extends ChildProcess>(p: P) => P; /** tests under Wine */ wrap?: string; skipCheck?: boolean; allowed?: () => boolean; /** one line for each end of the helper or the watcher; never what is on the screen */ log?: (line: string) => void; /** how long to keep trying before it is called a failure, ms */ patience?: number };
 /** Office is driven by AutomationId on the screen, never by COM. Quit and macros are refused even if a COM path is asked for. */
 export function refuseCom(m: Msg): Msg {
   const id = String(m.progid ?? ''), path = JSON.stringify(m.path ?? []);
@@ -64,7 +64,7 @@ export class Hands extends EventEmitter implements HandsApi {
     if (!sums.includes(`${createHash('sha256').update(bytes).digest('hex')}  jarvis-hands.exe`)) throw new Lasting('The screen helper file was changed, so it is not started. Download Jarvis again.');
   }
   private run(args: string[]): ChildProcess {
-    const o = { stdio: ['pipe', 'pipe', 'ignore'] as ['pipe', 'pipe', 'ignore'], windowsHide: true };
+    const o = { stdio: ['pipe', 'pipe', 'ignore'] as ['pipe', 'pipe', 'ignore'], windowsHide: true, ...(this.o.env ? { env: this.o.env } : {}) };
     const p = this.o.wrap ? spawn(this.o.wrap, [this.exe, ...args], { ...o, detached: true }) : spawn(this.exe, args, o);
     p.stdin!.on('error', () => {}); p.stdout!.setEncoding('utf8'); return this.o.track ? this.o.track(p) : p;
   }

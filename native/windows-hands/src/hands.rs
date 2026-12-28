@@ -136,7 +136,9 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
         "press" => { let i = target(u, s, !dry)?; let h = root_of(&i); can_act(h)?; let ms = gate(u, s, dry, "press", Some(&i), h, "")?; if dry { return Ok(json!({})) }
             let c = center(&i); crate::overlay::pointer(c.0, c.1);
             // Without a real press command, "default action" may answer "done" and do nothing. A click on this very control is sure.
-            if i.pats & (P_TOGGLE | P_INVOKE | P_EXPAND) == 0 && !(i.pats & P_SELECT != 0 && matches!(i.role, "tab" | "radio" | "item")) {
+            // A line or tile in a list is clicked, as a person does it: "select" only marks it. "Blank workbook" on the first page of Excel was marked already, so nothing ever opened (laptop, 28 Dec 2026).
+            let tile = i.role == "item" && i.pats & P_SELECT != 0 && i.pats & P_TOGGLE == 0;
+            if tile || i.pats & (P_TOGGLE | P_INVOKE | P_EXPAND) == 0 && !(i.pats & P_SELECT != 0 && matches!(i.role, "tab" | "radio" | "item")) {
                 if let Ok((x, y, g)) = point(u, s) { if win::at(x, y) == h && g.as_ref().is_some_and(|g| g.name == i.name && g.role == i.role && (g.id == i.id || i.native)) { input::click(x, y, "left", 1).map_err(e)?; return Ok(json!({"how":"mouse","form_ms":ms})) } } }
             seen()?; match invoke(&i) { Ok(how) => Ok(json!({"how":how,"form_ms":ms})),
                 // The ticket is used up, so this must be the very same control.
@@ -186,7 +188,7 @@ pub fn ticket(m: &Value) -> Value {
 fn pass(show: &Value, secret: &str, must: Option<&str>, asked: bool, form: Option<eyes::Form>) -> Value {
     let mut v = json!({"free":false}); if let Some(m) = must { v["mustAsk"] = json!(m) } if asked || must.is_none() { v["ticket"] = json!(tickets::issue(show, secret, form, asked)); v["asked"] = json!(asked) } v
 }
-fn wait_focus(u: &Uia, i: &Item) -> R<()> { let t = Instant::now(); while t.elapsed().as_millis() < 300 { if eyes::focused(u).is_some_and(|f| f.id == i.id || (f.role == i.role && f.name == i.name)) { return Ok(()) } if !nap(3) { return Err(e(halt_reason())) } } Err(e("focus_failed")) }
+fn wait_focus(u: &Uia, i: &Item) -> R<()> { let t = Instant::now(); while t.elapsed().as_millis() < 300 { if eyes::focused(u).is_some_and(|f| f.id == i.id || (f.role == i.role && f.name == i.name) || eyes::page_of(u, i, &f)) { return Ok(()) } if !nap(3) { return Err(e(halt_reason())) } } Err(e("focus_failed")) }
 /// Where the front window stands, to see after a press whether anything happened.
 fn snap() -> (u64, isize, String) { let l = eyes::list(0, 0); (l["gen"].as_u64().unwrap_or(0), eyes::current().0, eyes::current().2) }
 /// A press or click that left the tree, the title and the window as they were did nothing, even if Invoke returned.

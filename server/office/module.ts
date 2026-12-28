@@ -7,13 +7,16 @@ import path from 'node:path';
 import * as z from 'zod';
 import { defineTool, output, type RunHandle } from '../../shared/index.ts';
 import { defineModule } from '../core/module.ts';
+import { takePaper } from '../fastlane/office.ts';
 import { controlOf, type ScreenControl } from '../screen/control.ts';
 import { ownerWords } from '../screen/module.ts';
 import { Refused, Replan, type Who } from '../screen/types.ts';
+import { Unsure } from '../fastlane/web.ts';
 import { freeFile, TAKEN, tookAnother } from '../tools/free-file.ts';
 import { Places } from '../tools/places.ts';
 import { officeLink, type OfficeLink } from './link.ts';
-import { deckFacts, type Answer, type Item, type Op } from './ops.ts';
+import { deckFacts, sheetFacts, type Answer, type Item, type Op } from './ops.ts';
+import { sheetParts, type Work } from './sheet.ts';
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour like #1A2B3C'), num = (lo: number, hi: number) => z.number().min(lo).max(hi), spot = num(-960, 1920);
 const KINDS = ['title', 'text', 'box', 'round', 'oval', 'triangle', 'diamond', 'hexagon', 'chevron', 'pointer', 'line', 'arrow', 'table', 'picture'] as const, FLAT = new Set<string>(['line', 'arrow']);
@@ -38,20 +41,29 @@ export function slideOps(s: Slide, b: Base = {}, at?: number, mark?: string): Op
   return JSON.parse(JSON.stringify([{ op: 'sheet', at, mark, back, back2: s.back2, change: s.change, items }, ...(s.notes?.trim() ? [{ op: 'notes', text: s.notes }] : [])])) as Op[]; // what is not said is left out
 }
 const nap = (ms: number, signal: AbortSignal): Promise<void> => new Promise((ok, no) => { const t = setTimeout(ok, ms); signal.addEventListener('abort', () => { clearTimeout(t); no(signal.reason as Error); }, { once: true }); });
-const POWER = /^powerpnt(?:\.exe)?$/i;
-/** The window of PowerPoint that answers. It is started when it is not open; a presentation the owner has open stays as it is. */
-async function window(c: ScreenControl, link: OfficeLink, who: Who): Promise<number> {
-  const d = c.desktop, find = async (): Promise<number | undefined> => (await d.windows()).windows.find((w) => POWER.test(w.app) && !w.admin && w.title)?.hwnd; let started = false;
+const PROGRAM = { powerpoint: { exe: /^powerpnt(?:\.exe)?$/i, menu: /^(?:microsoft )?powerpoint(?: \d+)?$/i, name: 'PowerPoint', what: 'the presentation' }, excel: { exe: /^excel(?:\.exe)?$/i, menu: /^(?:microsoft )?excel(?: \d+)?$/i, name: 'Excel', what: 'the table' } } as const;
+type Program = keyof typeof PROGRAM;
+/** The window of PowerPoint or Excel that answers. It is started when it is not open; what the owner has open there stays as it is. */
+async function window(c: ScreenControl, link: OfficeLink, who: Who, app: Program = 'powerpoint'): Promise<number> {
+  const P = PROGRAM[app], d = c.desktop, find = async (): Promise<number | undefined> => (await d.windows()).windows.find((w) => P.exe.test(w.app) && !w.admin && w.title)?.hwnd; let started = false;
   if (!(await find())) {
-    const app = (await d.apps()).find((a) => /^(?:microsoft )?powerpoint(?: \d+)?$/i.test(a.name)); if (!app) throw new Refused('now', 'I cannot find PowerPoint on this laptop.'); started = true;
-    for (let n = 0; ; n++) try { await c.act({ do: 'app', name: app.name }, 'desktop', who); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await nap(300, who.signal); }
+    const it = (await d.apps()).find((a) => P.menu.test(a.name)); if (!it) throw new Refused('now', `I cannot find ${P.name} on this laptop.`); started = true;
+    for (let n = 0; ; n++) try { await c.act({ do: 'app', name: it.name }, 'desktop', who); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await nap(300, who.signal); }
   }
   let why = 'It did not open.'; for (const end = Date.now() + 60_000; Date.now() < end; await nap(400, who.signal)) {
-    const w = await find(); if (!w) continue; const r = await link.ask('powerpoint', w, [{ op: 'facts' }], 15_000).catch((e: unknown) => ({ did: [], stop: { at: 0, code: 'closed', say: (e as Error).message, left: false } }) as Answer); if (!r.stop) return w; why = r.stop.say;
-    if (r.stop.code === 'busy' && !started) throw new Refused('now', 'PowerPoint has a window open that waits for an answer. Close it, then I make the presentation.');
+    const w = await find(); if (!w) continue; if (app === 'excel') await takePaper({ look: () => c.look('desktop', { signal: who.signal, run: who.run, bare: true }), act: (s) => c.act(s, 'desktop', who), signal: who.signal }); // on its first page Excel answers nobody
+    const r = await link.ask(app, w, [{ op: 'facts' }], 15_000).catch((e: unknown) => ({ did: [], stop: { at: 0, code: 'closed', say: (e as Error).message, left: false } }) as Answer); if (!r.stop) return w; why = r.stop.say;
+    if (r.stop.code === 'busy' && !started) throw new Refused('now', `${P.name} has a window open that waits for an answer. Close it, then I make ${P.what}.`);
   }
-  throw new Refused('now', `PowerPoint does not answer me. ${why}`);
+  throw new Refused('now', `${P.name} does not answer me. ${why}`);
 }
+
+const label = z.string().trim().min(1).max(60);
+export const tableInput = z.object({
+  name: label.describe('name of the file, without .xlsx'), rows: z.array(z.array(z.union([z.string().max(300), z.number(), z.null()])).min(1).max(20)).min(2).max(300).describe('the first row holds the names over the columns'),
+  sort: z.object({ by: label.describe('name of the column'), down: z.boolean().optional().describe('largest first') }).optional(), total: label.optional().describe('name of the column that gets a total under it'),
+  chart: z.object({ of: label.describe('name of the column with the figures'), kind: z.enum(['column', 'bar', 'line', 'pie']).optional() }).optional(),
+}).refine((a) => a.rows.every((r) => r.length === a.rows[0]!.length), 'All rows are equally long.').refine((a) => a.rows[0]!.every((h) => typeof h === 'string' && h.trim()), 'Every column needs a name.');
 
 type Deck = { hwnd: number; file: string; base: Base; count: number; /** how each slide looked when it was drawn */ marks: Map<number, string> };
 const HOW = 'You are the designer: there is no template, and nothing is chosen for you. A slide is an empty sheet, 960 wide and 540 high, 0,0 at the top left; letters are in the same measure. You decide ground, colours, fonts (only ones that Windows has), sizes, places, forms, drawings and tables, to suit this subject and these readers. You get a picture of the slides back. Look at it as a strict designer would: words that are cut, too small or on top of something, crooked arrows, empty or crowded parts, wrong facts. Then draw those slides again.';
@@ -62,12 +74,13 @@ export default defineModule({
     const places = new Places(ctx); let learned: Promise<void> | undefined; /** the one it made last: only in that one may a slide be replaced */ let last: Deck | undefined;
     const available = (): true | string => (officeLink() ? true : 'PowerPoint works on Windows only.');
     type Hand = { c: ScreenControl; who: Who; signal: AbortSignal; ask(ops: Op[]): Promise<Answer>; must(ops: Op[], what: string): Promise<Answer>; to(hwnd: number): void };
-    const work = async <T>(t: { runId: string; signal: AbortSignal }, title: string, f: (h: Hand, link: OfficeLink, run: RunHandle) => Promise<T>): Promise<T> => {
-      const run = ctx.runs.get(t.runId), c = controlOf(ctx.services), link = officeLink(); if (!run) throw new Error('This work has already ended.'); if (!link) throw new Error('PowerPoint works on Windows only.'); if (!c?.able) throw new Error(`I cannot do that now: ${c?.status().note ?? 'screen control is not running.'}`);
+    const work = async <T>(t: { runId: string; signal: AbortSignal }, title: string, f: (h: Hand, link: OfficeLink, run: RunHandle) => Promise<T>, app: Program = 'powerpoint'): Promise<T> => {
+      const P = PROGRAM[app];
+      const run = ctx.runs.get(t.runId), c = controlOf(ctx.services), link = officeLink(); if (!run) throw new Error('This work has already ended.'); if (!link) throw new Error(`${P.name} works on Windows only.`); if (!c?.able) throw new Error(`I cannot do that now: ${c?.status().note ?? 'screen control is not running.'}`);
       await (learned ??= places.learn()); link.warm(); let hwnd = 0;
       return c.use(run, title, t.signal, async (signal) => {
-        const ask = async (ops: Op[]): Promise<Answer> => { signal.throwIfAborted(); for (let n = 0; ; n++) { const r = await link.ask('powerpoint', hwnd, ops, 90_000); if (r.stop?.code !== 'busy' || r.stop.at > 0 || n > 20) return r; await nap(500, signal); } };
-        return f({ c, signal, who: { run, by: 'model', ownerText: ownerWords(ctx, run), signal }, ask, to: (h) => { hwnd = h; }, must: async (ops, what) => { const r = await ask(ops); if (r.stop) throw new Refused('now', `PowerPoint did not ${what}: ${r.stop.say}`); return r; } }, link, run);
+        const ask = async (ops: Op[]): Promise<Answer> => { signal.throwIfAborted(); for (let n = 0; ; n++) { const r = await link.ask(app, hwnd, ops, 90_000); if (r.stop?.code !== 'busy' || r.stop.at > 0 || n > 20) return r; await nap(500, signal); } };
+        return f({ c, signal, who: { run, by: 'model', ownerText: ownerWords(ctx, run), signal }, ask, to: (h) => { hwnd = h; }, must: async (ops, what) => { const r = await ask(ops); if (r.stop) throw new Refused('now', `${P.name} did not ${what}: ${r.stop.say}`); return r; } }, link, run);
       });
     };
     const front = async (h: Hand, hwnd: number): Promise<void> => { for (const s of [{ do: 'focus', windowId: String(hwnd) }, { do: 'window', what: 'max', windowId: String(hwnd) }] as const) await h.c.act(s, 'desktop', h.who).catch((e: unknown) => { if (!(e instanceof Replan)) throw e; }); }; // so that the owner sees it; the work does not need it
@@ -102,6 +115,23 @@ export default defineModule({
         h.to(d.hwnd); const f = deckFacts.safeParse((await h.must([{ op: 'facts' }], 'answer')).did[0]); if (!f.success || path.win32.basename(f.data.path).toLowerCase() !== path.basename(d.file).toLowerCase()) throw new Refused('now', 'My presentation is not open in that window any more.');
         d.count = f.data.slides; const list = [...a.slides].sort((x, y) => x.number - y.number); let n = d.count; for (const s of list) if (s.number > n) { if (s.number !== n + 1) throw new Error(`The next slide is number ${n + 1}.`); n++; } await front(h, d.hwnd); return draw(h, d, list, t.report);
       }); },
+    }));
+    ctx.tools.register(defineTool({
+      name: 'make_table', title: 'Make a table in Excel', core: true,
+      description: 'Makes a new Excel file with one table in the real Excel while the owner watches, and saves it as .xlsx in Documents/Jarvis. For every wish for an Excel file, a table or a list with figures; never press through Excel or write a .csv for that. Figures are numbers, not text. It can also sort it, write a total under a column and put a chart beside it. For a small everyday list your own fair estimates are fine: say that they are estimates. What Excel itself shows afterwards comes back.',
+      input: tableInput, risk: 1, kind: 'local', reversible: true, timeoutMs: 5 * 60_000, available, preview: (a) => `Make a table in Excel: ${a.rows[0]!.join(', ')} (${a.rows.length - 1} rows)\nSaved as ${a.name}.xlsx in Documents/Jarvis`,
+      run: (a, t) => work(t, `Making the table "${a.name.slice(0, 50)}"`, async (h, link) => {
+        let hwnd = await window(h.c, link, h.who, 'excel'); h.to(hwnd); const at = sheetFacts.safeParse((await h.ask([{ op: 'facts' }])).did[0]).data;
+        // The empty sheet Excel has just opened is taken as it is. Nobody has touched it: it has no file, nothing to save and nothing in it. Otherwise a new workbook, and what is open stays.
+        const fresh = !!at && !at.filed && at.saved && !at.tables.length && !at.charts && at.pages.length === 1 && at.used.join() === '1,1,1,1'; if (!fresh) { hwnd = Number((await h.must([{ op: 'new' }], 'open a new workbook')).did[0]!.hwnd); h.to(hwnd); } await front(h, hwnd);
+        await h.must([{ op: 'put', r: 1, c: 1, rows: a.rows, head: true }], 'take the table');
+        const facts = async () => { const f = sheetFacts.safeParse((await h.must([{ op: 'facts' }], 'answer')).did[0]); if (!f.success) throw new Error('Excel gave no answer that I understand.'); return f.data; }, said: string[] = [];
+        const wish: Work[] = [...(a.sort ? [{ do: 'work', what: 'order', by: a.sort.by, down: a.sort.down ?? false } as Work] : []), ...(a.total ? [{ do: 'work', what: 'sum', of: a.total } as Work] : []), ...(a.chart ? [{ do: 'work', what: 'graph', of: a.chart.of, kind: a.chart.kind ?? 'column' } as unknown as Work] : [])];
+        for (const w of wish) try { const p = sheetParts(await facts(), [w])[0]; if (!p) continue; const r = await h.ask(p.ops); said.push(r.stop ? `NOT done, ${p.will}: ${r.stop.say}` : p.done(r.did)); } catch (e) { if (!(e instanceof Unsure)) throw e; said.push(`NOT done: ${e.message}`); }
+        const dir = places.own; fs.mkdirSync(dir, { recursive: true }); const file = freeFile(dir, a.name, '.xlsx'); await h.must([{ op: 'save', path: file }], 'save it');
+        const f = await facts(), tb = f.tables[0]; if (!f.saved || !fs.existsSync(file) || !tb || tb.cols.length !== a.rows[0]!.length || tb.to - tb.from + 1 !== a.rows.length - 1) throw new Error('It is not as planned: Excel shows another table than I wrote.');
+        return output([{ type: 'text', text: [`Made and saved: ${file}${tookAnother(file) ? `.${TAKEN}` : ''}`, `${a.rows.length - 1} rows under ${a.rows[0]!.join(', ')}.`, ...said].join('\n') }], `Made ${path.basename(file)} in Excel`);
+      }, 'excel'),
     }));
   },
 });

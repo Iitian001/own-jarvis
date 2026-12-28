@@ -21,3 +21,7 @@ test('a learned sentence is no way of doing things: it is never saved, and an ol
 test('"can\'t" in a sentence after something was done is an answer: the order is not carried out a second time by the strong model', () => run(async (r) => {
   const x = await r.say('open notepad and put milk on a note'); assert.equal(r.asks.length, 1); assert.equal(x.handled, true, JSON.stringify(x));
 }, ['open https://news.example/', 'say I told Mom you can\'t come tonight', 'done']));
+test('a job on the screen that ends in "I can\'t" is not reported as done to the model that asked for it', () => run(async (r) => { // "Delete the file prices", 28 Dec 2026
+  const go = r.ctx.runs.create({ origin: 'owner', conversationId: 'c', ownerText: 'delete the file prices' }), o = JSON.stringify(await r.app.core.tools.get('screen_task')!.run({ goal: 'delete the file prices', lane: 'desktop' }, { signal: go.signal, runId: go.id, callId: '1', report() {}, mark() {}, undoable() {}, card() {} }));
+  assert.match(o, /Not finished/); assert.doesNotMatch(o, /Done\. Steps/);
+}, ['say File Explorer is not available, so I can’t do that', 'done']));

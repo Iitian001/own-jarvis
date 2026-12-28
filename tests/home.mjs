@@ -110,6 +110,9 @@ const looksOnly = process.execArgv.includes('--test') || globalThis[Symbol.for('
 /** The pretend home of this process: Desktop, Documents, Downloads, Music, Pictures and Videos are in it. */
 export const home = looksOnly ? '' : activate();
 
+/** The surroundings of the owner, for the screen helper in a test on the real laptop: in a pretend home Windows lists no Word, Excel or PowerPoint, and nothing could be opened (28 Dec 2026). Jarvis itself stays in the pretend home. */
+export const ownerEnv = () => (win ? { ...process.env, USERPROFILE: real.home, HOMEDRIVE: real.home.slice(0, 2), HOMEPATH: real.home.slice(2), APPDATA: real.APPDATA, LOCALAPPDATA: real.LOCALAPPDATA } : process.env);
+
 /** The places Jarvis makes by itself in the real home. "npm test" lists them before and after a run: what the guard cannot see (another program wrote it) shows up here. */
 export function ownPlaces() {
   const dirs = new Set(); const pick = (name, i) => [real.shell[i], ...[real.home, ...real.roots.filter((r) => /onedrive/i.test(path.basename(r)))].map((h) => path.join(h, name))].filter(Boolean);
