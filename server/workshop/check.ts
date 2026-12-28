@@ -38,7 +38,7 @@ const within = <T>(p: Promise<T>, ms: number, why: string): Promise<T> => { let 
 
 /** Edge is part of Windows, so there is always one. No door to the internet: every address leads to a closed port. */
 async function start(): Promise<Browser> {
-  const { chromium } = await import('playwright-core'), env = Object.fromEntries(Object.entries(process.env).filter((x): x is [string, string] => x[1] !== undefined && !/^JARVIS_|KEY|TOKEN|SECRET|PASSW/i.test(x[0]))); let last: unknown;
+  const { chromium } = await import('playwright-core'), env = Object.fromEntries(Object.entries(process.env).filter((x): x is [string, string] => x[1] !== undefined && !/^JARVIS_|KEY|TOKEN|SECRET|PASSW/i.test(x[0]))); if (win) env.USERPROFILE = os.userInfo().homedir; /* Edge and Chrome end at once when this is not the folder Windows knows (laptop, 28 Dec 2026) */ let last: unknown;
   const args = ['--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--js-flags=--max-old-space-size=512', '--mute-audio'];
   // As root (only on the build computer) a browser has no walls of its own; everywhere else they stay on.
   for (const channel of win ? ['msedge', 'chrome'] : ['chrome', 'chromium', undefined]) try { return await chromium.launch({ ...(channel ? { channel } : process.env.JARVIS_CHECK_BROWSER ? { executablePath: process.env.JARVIS_CHECK_BROWSER } : {}), headless: true, chromiumSandbox: process.getuid?.() !== 0, args, env, timeout: 30_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false }); } catch (e) { last = e; }

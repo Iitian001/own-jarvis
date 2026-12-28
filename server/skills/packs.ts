@@ -93,6 +93,8 @@ export function says(text: string[], phrase: string[]): boolean {
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 type Off = { packs: string[]; skills: string[] };
+/** The patterns for the names of the guides are made once, not three times for every sentence: that took 5 ms of each order on the laptop. */
+const made = new Map<string, RegExp>(), kept = (src: string, flags: string): RegExp => { let r = made.get(src); if (!r) made.set(src, (r = new RegExp(src, flags))); return r; };
 export class Packs {
   private db: Db; private index: Index; private guides: Guide[]; private own: (name: string) => boolean; readonly problems: string[]; private changed: (what: string, on: boolean) => void;
   /** `own`: the owner has a skill of this name in use, so that one wins. */
@@ -134,9 +136,9 @@ export class Packs {
   }
   /** "Use the code review skill on this folder": which one, or which pack. */
   named(text: string): { guide?: Guide; pack?: Index['packs'][number] } | undefined {
-    const key = command(text), hit = (n: string): boolean => new RegExp(`(?<![\\p{L}\\p{N}-])(?:${esc(n)} (?:skills?|guides?)|(?:skill|guide) (?:called |named )?${esc(n)}|(?:use|using|apply|follow) (?:the |your |my )?${esc(n)})(?![\\p{L}\\p{N}-])`, 'u').test(key) || (n.includes('-') && new RegExp(`(?<![\\p{L}\\p{N}-])${esc(n)}(?![\\p{L}\\p{N}-])`, 'u').test(key));
+    const key = command(text), hit = (n: string): boolean => kept(`(?<![\\p{L}\\p{N}-])(?:${esc(n)} (?:skills?|guides?)|(?:skill|guide) (?:called |named )?${esc(n)}|(?:use|using|apply|follow) (?:the |your |my )?${esc(n)})(?![\\p{L}\\p{N}-])`, 'u').test(key) || (n.includes('-') && kept(`(?<![\\p{L}\\p{N}-])${esc(n)}(?![\\p{L}\\p{N}-])`, 'u').test(key));
     const guide = this.guides.filter((g) => g.names.some(hit)).sort((a, b) => b.title.length - a.title.length)[0]; if (guide) return { guide }; if (!/\b(?:skills?|guides?)\b/.test(key)) return undefined;
-    const pack = this.index.packs.find((p) => [p.id, ...p.words].some((w) => new RegExp(`(?<![\\p{L}\\p{N}])${esc(w)} (?:skills?|guides?)(?![\\p{L}\\p{N}])`, 'u').test(key))); return pack && { pack };
+    const pack = this.index.packs.find((p) => [p.id, ...p.words].some((w) => kept(`(?<![\\p{L}\\p{N}])${esc(w)} (?:skills?|guides?)(?![\\p{L}\\p{N}])`, 'u').test(key))); return pack && { pack };
   }
   /** Goes next to the owner's newest message, and only when something fits. */
   hint(text: string): string {

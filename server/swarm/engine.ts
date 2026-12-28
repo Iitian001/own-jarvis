@@ -69,7 +69,7 @@ export class Swarm implements SwarmService {
     c.onStop(c.bus.on('tool.end', (e) => { call.delete(e.callId); }));
     c.onStop(c.bus.on('approval.request', (e) => { const id = e.approval.agentId; if (id && this.agentOf.has(id)) { this.waiting.set(e.approval.id, id); this.agent(id, { state: 'waiting', doing: 'waiting for your OK' }); } }));
     c.onStop(c.bus.on('approval.resolved', (e) => { const id = this.waiting.get(e.id); if (id) { this.waiting.delete(e.id); if (this.agentRow(id)?.state === 'waiting') this.agent(id, { state: 'running', doing: 'working' }); } }));
-    c.onStop(() => { for (const t of this.late.values()) clearTimeout(t); });
+    c.onStop(() => { for (const t of this.late.values()) clearTimeout(t); }); c.onStop(async () => { await Promise.race([Promise.allSettled([...this.going]), new Promise((ok) => setTimeout(ok, 1000))]); });
   }
 
   /* ---------- for the owner and other parts ---------- */
@@ -159,10 +159,12 @@ export class Swarm implements SwarmService {
     // What earlier agents read still counts after a restart.
     root.mark(setup.labels); for (const a of c.db.prepare('select labels from agents where mission_id=? and labels is not null').pluck().all(id) as string[]) root.mark(JSON.parse(a) as Labels);
     const l: Live = { m: this.get(id)!, setup, root, meter, runs: new Map(), claims: [], problems: [], title: cut(r.goal, 80) }; this.live.set(id, l);
-    void this.flow(l).then(() => this.over(l), (e: unknown) => this.over(l, e)).catch((e: unknown) => { c.log.error('mission', e); });
+    const end = this.flow(l).then(() => this.over(l), (e: unknown) => this.over(l, e)).catch((e: unknown) => { c.log.error('mission', e); }).finally(() => { this.going.delete(end); }); this.going.add(end);
   }
 
+  /** Missions that still have to write down how they ended. */ private going = new Set<Promise<void>>();
   private over(l: Live, e?: unknown): void {
+    if (!this.c.db.open) return; // it ended too late: what was spent is known up to the last step, and the next start finds the mission
     const id = l.m.id, c = this.c, why = l.root.signal.aborted ? l.root.signal.reason as unknown : e; l.meter.tick();
     c.db.prepare('update missions set spent=? where id=?').run(JSON.stringify(l.meter.spent), id);
     const closing = errorText(why) === CLOSING, pause = e instanceof Pause ? e : undefined;

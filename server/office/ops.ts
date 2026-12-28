@@ -36,7 +36,7 @@ export type Op =
   /** PowerPoint */
   | { op: 'page'; title: string; lines?: string[]; end?: boolean; first?: boolean } | { op: 'words'; where: Field; lines: string[]; add?: boolean; over?: boolean } | ({ op: 'dress'; where: Field; bigger?: boolean } & Looks)
   | { op: 'picture'; path: string; about?: string }
-  | /** a slide drawn freely: at the end, or instead of slide `at` */ { op: 'sheet'; at?: number; back?: string; back2?: string; change?: 'none' | 'fade' | 'morph'; items: Item[] } | /** how up to four slides look, as one jpeg */ { op: 'shot'; slides: number[] } | { op: 'notes'; text: string } | { op: 'theme'; look: Theme } | { op: 'show'; how: 'start' | 'here' | 'end' | 'next' | 'back' | 'to'; to?: number } | { op: 'twin' }
+  | /** a slide drawn freely: at the end, or instead of slide `at` */ { op: 'sheet'; at?: number; /** how our own slide `at` looked when we had drawn it: another look now means the owner changed it, and it stays */ mark?: string; back?: string; back2?: string; change?: 'none' | 'fade' | 'morph'; items: Item[] } | /** how up to four slides look, as one jpeg */ { op: 'shot'; slides: number[] } | { op: 'notes'; text: string } | { op: 'theme'; look: Theme } | { op: 'show'; how: 'start' | 'here' | 'end' | 'next' | 'back' | 'to'; to?: number } | { op: 'twin' }
   /** a new, empty workbook, document or deck; the answer holds the number of its window */
   | { op: 'new' }
   /** without `path`: the same file again. `over`: another file with that name may be lost, and the owner said yes to that */

@@ -5,7 +5,8 @@ import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import type { Win } from '../screen/desktop.ts';
 import { readJpeg } from '../blender/jpeg.ts';
-import { Refused, Replan, sleep, Stopped, nothing, type Easel, type Found, type Step, type Who } from '../screen/types.ts';
+import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, nothing, type Easel, type Found, type Step, type Who } from '../screen/types.ts';
+import { pictureIn } from '../screen/review.ts';
 import { find, missing, readPng, type font } from './picture.ts';
 import { H, W, type Line, type P, type Poster, type Shape } from './scene.ts';
 
@@ -21,13 +22,13 @@ class Again extends Error {}
 const exact = (s: string): string => s.replace(/[\u200b-\u200f\u202a-\u202e]/g, '').trim();
 
 export class Painter {
-  private c: ScreenControl; private who: Who; private note: (s: string) => void; private mine = new Set<string>(); private easel: Easel = { windows: this.mine, save: '', open: '' }; /** no paint pots under the sheet: colours are mixed by their code */ private plain = false; private main?: Win; private old = false;
+  private c: ScreenControl; private who: Who; private note: (s: string) => void; private mine = new Set<string>(); private easel: Easel = { windows: this.mine, save: '', open: '' }; /** no paint pots under the sheet: colours are mixed by their code */ private plain = false; private main?: Win; private old = false; /** The picture that has to be in our window. The owner can open one of theirs in it, and that one is never painted over or saved. */ private holds?: string;
   private spots = new Map<string, P>(); private at: P = [0, 0]; private zoom = 0.5; private rest: P = [0, 0]; /** 1.5 when Windows shows everything at 150% */ private big = 1; /** the largest letters this Paint takes, once it refused a size */ private most = Infinity; private dipped = ''; private tool = ''; /** which of Paint's two colours is switched on */ private slot?: 1 | 2; /** Which of the two fills a form, and which has to be on while it is drawn. This differs between versions of Paint, so it is tried out once. */ private fills: [1 | 2, 1 | 2] = [2, 1]; private tried = false; private styled = false; private lettered = false; private bad: string[] = [];
   /** Learned from the first line of text: how much wider letters come out than computed, and where the text starts inside its box. */
   private fit = { k: 1, r: 1, dx: 0, dy: 0 };
   constructor(c: ScreenControl, who: Who, note: (s: string) => void = () => {}) { this.c = c; this.note = note; this.who = { ...who, easel: this.easel }; }
   /** The same window again for the next order. False: it was closed, so a new painter is needed. */
-  async resume(who: Who): Promise<boolean> { this.who = { ...who, easel: this.easel }; if (!this.main || !(await this.c.desktop.windows()).windows.some((w) => w.hwnd === this.main!.hwnd)) return false; this.easel.save = this.easel.open = ''; this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; this.lettered = false; /* the way forms are filled stays as it was set in this window */ await this.front(); return true; }
+  async resume(who: Who): Promise<boolean> { this.who = { ...who, easel: this.easel }; const w = this.main && (await this.c.desktop.windows()).windows.find((x) => x.hwnd === this.main!.hwnd); if (!w || this.holds === undefined || pictureIn(w.title) !== this.holds) return false; this.easel.save = this.easel.open = ''; this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; this.lettered = false; /* the way forms are filled stays as it was set in this window */ await this.front(); return true; }
   /** Can it mix any colour by its code? Then a picture begins on Paint's own empty sheet, and nothing is loaded. */
   get mixes(): boolean { return !this.old; }
   private get signal(): AbortSignal { return this.who.signal; }
@@ -38,9 +39,10 @@ export class Painter {
   private async front(): Promise<void> {
     for (let n = 0; ; n++) {
       const w = await this.c.desktop.windows(), m = w.windows.find((x) => x.hwnd === this.main!.hwnd); if (!m) throw new Refused('now', 'The Paint window was closed, so I stopped painting.');
+      if (this.holds !== undefined && pictureIn(m.title) !== this.holds) throw new Refused('now', 'Another picture was opened in the Paint window I was painting in, so I stopped and left it alone.');
       const f = w.windows.find((x) => x.hwnd === w.front), box = w.windows.find((x) => x.hwnd !== m.hwnd && x.pid === m.pid && x.class === '#32770'); if (box) this.mine.add(String(box.hwnd));
       if (f && (f.hwnd === m.hwnd ? !box : f.hwnd === box?.hwnd)) return; if (n > 8) throw new Refused('now', 'Another window stays in front of Paint, so I stopped painting.');
-      if (f || n > 2 || !w.front) await this.c.act({ do: 'focus', windowId: String((box ?? m).hwnd) }, 'desktop', this.who).catch((e: unknown) => { if (!(e instanceof Replan)) throw e; }); await this.nap(120);
+      if (f || n > 2 || !w.front) await this.c.act({ do: 'focus', windowId: String((box ?? m).hwnd) }, 'desktop', this.who).catch((e: unknown) => { if (!(e instanceof Replan || e instanceof OwnerMoved)) throw e; }); await this.nap(120);
     }
   }
   /** One step. When the owner's hands or another window came in between, our window is fetched again and the step is repeated: `whole` = only together with what belongs to it. */
@@ -91,7 +93,10 @@ export class Painter {
   /** Works in one of Paint's own windows, for the size or for a colour. They tell nobody what is in them, and asking makes Paint stand still for seconds, so this goes by place: `spots` are measured from the middle of the Paint window at 100%. Whether it worked is checked afterwards. */
   private async blind(open: Step, fields: [P, string][], ok: P, wait: number, seen?: { at: P; want: number[] }): Promise<void> {
     const r = (await this.c.desktop.windows()).windows.find((w) => w.hwnd === this.main!.hwnd)!.rect, k = Math.round(this.big * 4) / 4, place = ([x, y]: P): P => [r[0]! + r[2]! / 2 + x * k, r[1]! + r[3]! / 2 + (12 + y) * k], spot = (p: P): Step => { const [x, y] = place(p); return { do: 'press', at: { x: Math.round(x), y: Math.round(y) } }; };
-    const once = async (s: Step): Promise<void> => { await this.c.act(s, 'desktop', this.who).catch(async (e: unknown) => { if (await this.back(e)) throw new Again('the helper was started again'); if (!(e instanceof Replan)) throw e; }); }; // nobody sees whether something changed, so nothing is repeated here
+    const once = async (s: Step): Promise<void> => {
+      if (s.do !== 'press' && String((await this.c.desktop.windows()).front) !== String(this.main!.hwnd)) throw new Again('another window came in front'); // a code is never typed into something of the owner
+      await this.c.act(s, 'desktop', this.who).catch(async (e: unknown) => { if (await this.back(e)) throw new Again('the helper was started again'); if (e instanceof Moved || e instanceof OwnerMoved) throw new Again(e.message); if (!(e instanceof Replan)) throw e; });
+    }; // nobody sees whether something changed, so nothing is repeated here
     // Is the window there? The left end of its OK button tells: it looks different as soon as the window is open, and as before once it is closed.
     const mark = place([ok[0] - 105, ok[1]]), was = await this.dot(mark), far = (a: number[], b: number[]): number => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
     const until = async (shown: boolean, ms: number): Promise<boolean> => { if (!was) { await this.nap(wait); return true; } let last: number[] | undefined; for (const end = Date.now() + ms; Date.now() < end; await this.nap(40)) { const d = await this.dot(mark); if (d && (shown ? far(d, was) > 40 && !!last && far(d, last) < 6 : far(d, was) < 12)) return true; last = d; } return false; };
@@ -109,7 +114,7 @@ export class Painter {
   /** Gives the picture this size, in points. What is there stays where it is. */
   private async resize(w: number, h: number): Promise<boolean> {
     const right = async (): Promise<boolean> => new RegExp(`^${w}\\D+${h}\\D`).test(await this.size()); await this.scale(); if (await right()) return true;
-    for (let n = 0; n < 4; n++) { await this.front(); await this.blind({ do: 'keys', chord: 'ctrl+e' }, [[[-163, 191], String(w)], [[35, 191], String(h)]], [-126, 274], 300 + n * 500); for (let i = 0; i < 12; i++) { if (await right()) return true; await this.nap(120); } this.note(`the size is ${await this.size()}, not ${w} x ${h}`); await this.keys('esc'); }
+    for (let n = 0; n < 4; n++) { await this.front(); try { await this.blind({ do: 'keys', chord: 'ctrl+e' }, [[[-163, 191], String(w)], [[35, 191], String(h)]], [-126, 274], 300 + n * 500); } catch (e) { if (!(e instanceof Again)) throw e; this.note(`again: ${e.message}`); await this.front(); } for (let i = 0; i < 12; i++) { if (await right()) return true; await this.nap(120); } this.note(`the size is ${await this.size()}, not ${w} x ${h}`); await this.keys('esc'); }
     return false;
   }
   /** What the middle of this spot looks like now, or nothing when no picture can be taken. */
@@ -133,10 +138,10 @@ export class Painter {
   private async scale(): Promise<void> { const tall = (await this.look()).controls.find((x) => /^slider\b/.test(x.role) && /^zoom/i.test(x.name))?.box?.[3] ?? 32; this.big = this.old ? 1 : Math.max(1, Math.min(4, tall / 32)); } // the slider is 32 high at 100%, so it tells how large Windows shows things
 
   /** An empty sheet of the right size in the Paint window that is open. Nothing is loaded into it. */
-  private async blank(): Promise<void> { this.plain = true; this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); if (!(await this.resize(W, TALL))) throw new Refused('now', 'I could not set the size of the picture in Paint.'); await this.show(); }
+  private async blank(): Promise<void> { this.plain = true; this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); this.holds ??= pictureIn((await this.c.desktop.windows()).windows.find((x) => x.hwnd === this.main!.hwnd)!.title); if (!(await this.resize(W, TALL))) throw new Refused('now', 'I could not set the size of the picture in Paint.'); await this.show(); }
   /** Loads the sheet with the paint pots, shows all of it, and finds out where it lies on the screen. */
   async sheet(file: string): Promise<void> {
-    this.plain = false; this.easel.open = file; await this.front(); await this.keys('ctrl+o'); await this.file(/^open$/i, file); if (!(await this.title(path.parse(file).name))) throw new Refused('now', 'Paint did not open the sheet.'); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.nap(300); await this.front();
+    this.plain = false; this.easel.open = file; await this.front(); this.holds = undefined; await this.keys('ctrl+o'); await this.file(/^open$/i, file); if (!(await this.title(path.parse(file).name))) throw new Refused('now', 'Paint did not open the sheet.'); this.holds = pictureIn(`${path.basename(file)} - Paint`); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.nap(300); await this.front();
     for (let n = 0; !new RegExp(`${W}\\D+${TALL}`).test(await this.size()); n++) { if (n > 30) throw new Refused('now', 'The sheet in Paint has another size than I made it.'); await this.nap(100); }
     await this.show();
   }
@@ -214,8 +219,8 @@ export class Painter {
   /** Saves under the planned name, which is new, so nothing is ever replaced. After that Ctrl+S keeps the same file. */
   private async save(file: string): Promise<ReturnType<typeof readPng>> {
     this.easel.save = file; await this.front(); const was = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-    if (was) await this.keys('ctrl+s'); else { await this.keys('f12'); await this.file(/^save as$/i, file); }
-    let last = -1; for (const end = Date.now() + 20_000; Date.now() < end; await this.nap(120)) { const s = fs.statSync(file, { throwIfNoEntry: false }); if (s && s.mtimeMs > was && s.size > 0 && s.size === last) try { const p = readPng(fs.readFileSync(file)); await this.front(); return p; } catch { /* still being written */ } last = s?.size ?? -1; }
+    if (was) await this.keys('ctrl+s'); else { this.holds = undefined; await this.keys('f12'); await this.file(/^save as$/i, file); }
+    let last = -1; for (const end = Date.now() + 20_000; Date.now() < end; await this.nap(120)) { const s = fs.statSync(file, { throwIfNoEntry: false }); if (s && s.mtimeMs > was && s.size > 0 && s.size === last) try { const p = readPng(fs.readFileSync(file)); if (this.holds === undefined) { if (!(await this.title(path.parse(file).name))) throw new Refused('now', 'Paint saved the picture, but shows another one now.'); this.holds = pictureIn(`${path.basename(file)} - Paint`); } await this.front(); return p; } catch (e) { if (e instanceof Refused || e instanceof Stopped) throw e; /* else it is still being written */ } last = s?.size ?? -1; }
     throw new Refused('now', 'Paint did not save the poster.');
   }
 

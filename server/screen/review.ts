@@ -182,6 +182,8 @@ export function pressing(f: Seen): Verdict {
 
 /** What our painter may touch in the real Paint: tools, colours, the size of the picture, and its own two files. The rest of Paint asks as always. */
 const PAINT_BUTTON = /^(line|rectangle|oval|polygon|text|colou?r picker|(shape )?(outline|fill)|no outline|solid (fill|colou?r)|colou?r ?[12]\b.*|edit colou?rs|font family|font size|richedit control|bold|transparent|pixels|using .+ on canvas|open)$/i, PAINT_KEY = /^(ctrl\+[aeosz]|f12|esc|ctrl\+page(up|down))$/;
+/** The name of the picture in a title of Paint, without the sign for "not saved yet", the ending and the word Paint. */
+export const pictureIn = (title: string): string => title.replace(/\s+[-–]\s+[^-–]*$/, '').replace(/^[\s*•●]+|[\s*•●]+$/g, '').replace(/\.(?:png|jpe?g|bmp|gif|tiff?)$/i, '').toLowerCase();
 const realPaint = (g?: Program): boolean => { const pkg = g?.pkg?.toLowerCase(), path = g?.path?.toLowerCase().replaceAll('/', '\\') ?? ''; return pkg ? pkg === 'microsoft.paint_8wekyb3d8bbwe' : /^[a-z]:\\windows\\system32\\mspaint\.exe$/.test(path); };
 function painting(a: Step, f: Seen & { ticket?: { windowId?: string } }, e: Easel): boolean {
   if (f.secret || f.lane !== 'desktop' || !realPaint(f.program)) return false; if (a.do === 'press' && f.role === 'menuitem' && /^(no outline|solid (fill|colou?r))$/i.test(norm(f.name))) return true; // the older Paint shows this list in a window of its own
@@ -195,7 +197,7 @@ function painting(a: Step, f: Seen & { ticket?: { windowId?: string } }, e: Ease
     return !box && (PAINT_BUTTON.test(name) || (f.role === 'item' && /^\d{1,3}$/.test(name)) || (!name && /^(pane|group|window)$/.test(f.role)) || (f.editable && /^text edit box$/i.test(name))); // no name: the sheet, or the grey around it
   }
   if (a.do === 'type') return box && f.editable && /^file name:?$/i.test(name) && ((/^save as$/i.test(f.title) && a.text === e.save) || (/^open$/i.test(f.title) && a.text === e.open)); // the exact name, also when it has a number in it
-  if (a.do !== 'keys') return false; const k = chord(a.chord); if (PAINT_KEY.test(k)) return !box || k === 'ctrl+a';
+  if (a.do !== 'keys') return false; const k = chord(a.chord); if (PAINT_KEY.test(k)) return k === 'ctrl+s' ? !box && !!e.save && pictureIn(f.title) === pictureIn(`${e.save.split(/[\\/]/).pop()!} - Paint`) : !box || k === 'ctrl+a'; // saving over a file: only when it is the one we paint
   return !box && ((k === 'enter' && /^(edit|textbox|combo|item)$/.test(f.role) && !/^text edit box$/i.test(name)) || (/^([a-z]|\d|tab)$/.test(k) && (/^(combo|item)$/.test(f.role) || (f.editable && /^(font (family|size)|richedit control)$/i.test(name))))); // the font
 }
 

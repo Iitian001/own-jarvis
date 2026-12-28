@@ -47,7 +47,7 @@ export class Skills implements SkillsService {
   constructor(c: ModuleContext) { this.c = c; this.packs = new Packs(c.db, { own: (n) => this.inUse(n), changed: (name, on) => { c.audit.add('owner', on ? 'skill.on' : 'skill.off', { name, pack: true }); c.bus.emit({ type: 'skill.changed', name }); } }); }
 
   /* ---------- ready-made guides. A skill of the owner with the same name wins. ---------- */
-  inUse(name: string): boolean { return !!this.c.db.prepare("select 1 from skills where name=? and state='active'").get(name); }
+  inUse(name: string): boolean { return !!(this.used ??= this.c.db.prepare("select 1 from skills where name=? and state='active'")).get(name); } /** asked once for each guide in every sentence */ private used?: ReturnType<ModuleContext['db']['prepare']>;
   groups(): { id: string; about: string }[] { return this.packs.groups(); }
   hint(text: string): string { return this.packs.hint(text); }
   guide(text: string, place: GuidePlace): string { return this.packs.forAgents(text, place); }

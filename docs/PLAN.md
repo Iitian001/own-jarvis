@@ -431,6 +431,18 @@ One sentence each, no help, screen recorded, the owner's mouse held, questions a
 - [x] When the connection breaks after a sentence was already shown, the work goes on instead of ending (`mended` in `server/brain/loop.ts`)
 - [x] Paint, any picture: new tool `paint_picture`. ChatGPT gives the strokes, looks at the result and paints over it. On an empty sheet of Paint, **nothing is loaded into it**; size and colours are set in Paint's own windows as a person does
 - [x] What the newest Paint (11.2609, British English) does differently, all found by watching: its windows for size and colour tell nobody what is in them, and reading while the colour window is open makes Paint stand still up to 40 s (so the eyes rest then); a pull that begins beside the sheet draws nothing or makes the sheet smaller; a form is filled with the colour that is **not** switched on (tried out once in a strip that is cut off); a menu that closes leaves a cover named "Close"
+- [x] An independent reader checked all of it before `main` and found eight real faults, all fixed and tried:
+  - Paint: when the owner opened a photo in the window Jarvis had painted in, "go on" painted over it and saved it. The painter now compares the name of the picture in the window before every step, and Ctrl+S needs a question for any other picture (`pictureIn`)
+  - Paint: when the owner clicked into another window while a colour was mixed, the code could be typed there. It stops at once and begins that form again
+  - Blender: another file opened there by the owner is never touched; changes made by hand are kept in "... with your changes.blend" before a new scene (tried in the real Blender)
+  - Blender: a slow or stopped start left it behind and the next order opened a second one. The same one is waited for now
+  - Blender: `match` and two ways of writing files got past the word check; a look writes no files, also with a File Output node in the scene
+  - PowerPoint: a slide the owner changed by hand, also only its colour, is not drawn again (tried in the real PowerPoint)
+  - "I told Mom you can't come" at the end of a done order counted as "I can't", and the strong model got the whole order again. Only when nothing was done now. The practice test for this had never reached the small model; it does now
+- [x] Every spoken or typed sentence looked through all guides three times and built hundreds of search patterns each time, about 5 ms on the laptop. They are built once now (`server/skills/packs.ts`)
+- [x] When Jarvis was closed during a mission, the mission wrote into the closed database. Closing waits up to one second for it now (`server/swarm/engine.ts`)
+- [x] `tests/workshop/build.test.ts` never ended on Windows, because it left Jarvis's Windows helper running
+- [ ] `tests/skills/packs.test.ts` asks for a time under 5 ms: green alone, sometimes red while 11 test files run at once
 - [ ] Blender's window was gone once in the middle of work on 28 Dec; no crash record. Its end is now written down with its code (`[blender] Blender ended, code N`)
 - [ ] A click on "Blank Presentation" in PowerPoint had no effect once
 - [x] Fixed: Excel looked one time too many on the laptop, because what was just seen could be used again for 0.4 s only and a step takes 0.5 s there

@@ -33,9 +33,9 @@ export const deckInput = z.object({ title: z.string().trim().min(1).max(110).des
 export type Slide = z.infer<typeof slide>; export type Base = z.infer<typeof base>;
 
 /** The operations of one slide: the drawing, then what the speaker says. */
-export function slideOps(s: Slide, b: Base = {}, at?: number): Op[] {
+export function slideOps(s: Slide, b: Base = {}, at?: number, mark?: string): Op[] {
   const items = s.items.map((q): Item => ({ ...q, ...(FLAT.has(q.kind) || q.kind === 'picture' ? {} : { font: q.font ?? (q.kind === 'title' ? b.titleFont : undefined) ?? b.font, colour: q.colour ?? b.colour }), ...(q.path ? { path: path.win32.normalize(q.path) } : {}) })), back = s.back ?? b.back;
-  return JSON.parse(JSON.stringify([{ op: 'sheet', at, back, back2: s.back2, change: s.change, items }, ...(s.notes?.trim() ? [{ op: 'notes', text: s.notes }] : [])])) as Op[]; // what is not said is left out
+  return JSON.parse(JSON.stringify([{ op: 'sheet', at, mark, back, back2: s.back2, change: s.change, items }, ...(s.notes?.trim() ? [{ op: 'notes', text: s.notes }] : [])])) as Op[]; // what is not said is left out
 }
 const nap = (ms: number, signal: AbortSignal): Promise<void> => new Promise((ok, no) => { const t = setTimeout(ok, ms); signal.addEventListener('abort', () => { clearTimeout(t); no(signal.reason as Error); }, { once: true }); });
 const POWER = /^powerpnt(?:\.exe)?$/i;
@@ -53,7 +53,7 @@ async function window(c: ScreenControl, link: OfficeLink, who: Who): Promise<num
   throw new Refused('now', `PowerPoint does not answer me. ${why}`);
 }
 
-type Deck = { hwnd: number; file: string; base: Base; count: number };
+type Deck = { hwnd: number; file: string; base: Base; count: number; /** how each slide looked when it was drawn */ marks: Map<number, string> };
 const HOW = 'You are the designer: there is no template, and nothing is chosen for you. A slide is an empty sheet, 960 wide and 540 high, 0,0 at the top left; letters are in the same measure. You decide ground, colours, fonts (only ones that Windows has), sizes, places, forms, drawings and tables, to suit this subject and these readers. You get a picture of the slides back. Look at it as a strict designer would: words that are cut, too small or on top of something, crooked arrows, empty or crowded parts, wrong facts. Then draw those slides again.';
 
 export default defineModule({
@@ -75,8 +75,8 @@ export default defineModule({
     const draw = async (h: Hand, d: Deck, list: { number: number; slide: Slide }[], report: (s: string) => void): Promise<ReturnType<typeof output>> => {
       const said: string[] = [], done: number[] = [];
       for (const { number: n, slide: s } of list) {
-        report(`Slide ${n}: ${s.items.find((q) => q.kind === 'title')?.text ?? 'without a title'}`); const r = await h.ask(slideOps(s, d.base, n));
-        if (r.stop && r.stop.at === 0) { said.push(`Slide ${n} was NOT drawn: ${r.stop.say}`); if (n > d.count) break; continue; } done.push(n); d.count = Math.max(d.count, n); if (r.stop) said.push(`Slide ${n}: its notes are missing: ${r.stop.say}`);
+        report(`Slide ${n}: ${s.items.find((q) => q.kind === 'title')?.text ?? 'without a title'}`); const r = await h.ask(slideOps(s, d.base, n, n > d.count || !d.marks.size ? undefined : d.marks.get(n) ?? 'not mine'));
+        if (r.stop && r.stop.at === 0) { said.push(`Slide ${n} was NOT drawn: ${r.stop.say}${r.stop.code === 'changed' ? ' Draw your version as a new slide at the end, or leave it.' : ''}`); if (n > d.count) break; continue; } done.push(n); { const m = (r.did[0] as { mark?: unknown }).mark; if (typeof m === 'string') d.marks.set(n, m); } d.count = Math.max(d.count, n); if (r.stop) said.push(`Slide ${n}: its notes are missing: ${r.stop.say}`);
         const a = r.did[0] as { tight?: string[]; missing?: string[] }; for (const x of [a.tight ?? []].flat()) said.push(`Slide ${n}, ${x}`); for (const x of [a.missing ?? []].flat()) said.push(`Slide ${n}: this laptop has no font "${x}", so it shows another one.`);
       }
       if (!done.length) throw new Refused('now', said.join('\n') || 'Nothing was drawn.'); await h.must([{ op: 'save' }], 'save it');
@@ -91,7 +91,7 @@ export default defineModule({
       run: (a, t) => work(t, `Making the presentation "${a.title.slice(0, 50)}"`, async (h, link) => {
         h.to(await window(h.c, link, h.who)); const hwnd = Number((await h.must([{ op: 'new' }], 'open a new presentation')).did[0]!.hwnd); h.to(hwnd); await front(h, hwnd);
         const dir = places.own; fs.mkdirSync(dir, { recursive: true }); const file = freeFile(dir, a.name, '.pptx'); await h.must([{ op: 'save', path: file }], 'save it');
-        last = { hwnd, file, base: a.base, count: 1 }; return draw(h, last, a.slides.map((s, i) => ({ number: i + 1, slide: s })), t.report);
+        last = { hwnd, file, base: a.base, count: 1, marks: new Map() }; return draw(h, last, a.slides.map((s, i) => ({ number: i + 1, slide: s })), t.report);
       }),
     }));
     ctx.tools.register(defineTool({

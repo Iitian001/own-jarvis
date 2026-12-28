@@ -10,6 +10,9 @@
 
 | Part | State | How |
 |---|---|---|
+| **Whole works from one sentence**, ChatGPT alone, nothing helped: a presentation about "Attention Is All You Need" in PowerPoint, "play Jadugarni" on YouTube, a harbour town in Blender, the Mona Lisa in Paint | ✅ | **Laptop, 28 Dec**, real programs, real ChatGPT plan, screen recorded, mouse blocked, results opened and looked at. Questions were answered by a tester. PowerPoint 3 tries, Blender 5, Paint 3 until all was right; what failed on the way is in `docs/PLAN.md` |
+| Any picture in the newest Paint (`paint_picture`): empty sheet, own colours, look, paint over, save | ✅ | Laptop, 28 Dec, Paint 11.2609 in British English at 125 %. About 2 s for a form. Older Paint only on the pretend one |
+| The screen helper ends in the middle of a painting: it goes on with the same form | ✅ | Laptop, 28 Dec, ended on purpose |
 | Start, stop, sign-in link, keys kept by Windows | ✅ | Windows, every push; laptop on 24 Dec |
 | Jarvis in its own window: set up, page shown, nothing opened in a browser, crash, hang, second start, close, quit, start with Windows on and off, remove | ✅ | Windows (`app-live.ts`, with pictures). Not yet on the laptop |
 | The window lets no other page in; links open in the normal browser; microphone only for our page | ✅ | Windows, with a page that tries to get out and a pretend microphone |

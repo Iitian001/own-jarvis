@@ -8,7 +8,7 @@ MODULES = {'bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys', 'itertools
 NAMES = {'open', 'exec', 'eval', 'compile', 'globals', 'locals', 'vars', 'input', 'breakpoint', 'help', 'exit', 'quit', 'delattr', 'dir', 'memoryview'}
 MEMBERS = {'as_module', 'libraries', 'texts', 'handlers', 'timers', 'driver_namespace', 'save', 'save_render', 'filepath', 'filepath_raw', 'load', 'write', 'preferences', 'user_preferences', 'addons', 'script_directories', 'binary_path', 'online_access', 'keyconfigs'}
 BPY = {'data', 'context', 'ops', 'types', 'props'}
-OPS = {'wm', 'script', 'text', 'preferences', 'file', 'console', 'extensions', 'image', 'sound', 'export_scene', 'import_scene', 'export_mesh', 'import_mesh', 'import_anim', 'export_anim', 'import_curve', 'render', 'screen', 'asset', 'buttons', 'poselib', 'cloth', 'fluid', 'ptcache', 'outliner', 'wm_'}
+OPS = {'wm', 'script', 'text', 'preferences', 'file', 'console', 'extensions', 'image', 'sound', 'export_scene', 'import_scene', 'export_mesh', 'import_mesh', 'import_anim', 'export_anim', 'import_curve', 'render', 'screen', 'asset', 'buttons', 'poselib', 'cloth', 'fluid', 'ptcache', 'outliner', 'wm_', 'uv', 'workspace'}
 
 def check(code):
     """Why these words are not run, or None."""
@@ -26,6 +26,7 @@ def check(code):
             if any(a.name.startswith('_') for a in n.names): return f'line {n.lineno}: hidden names are not allowed'
     for n in ast.walk(tree):
         at = f'line {getattr(n, "lineno", "?")}'
+        if isinstance(n, ast.Match): return f'{at}: use if and elif, not match' # a pattern can read names that are not looked at here
         if isinstance(n, ast.Name):
             if n.id in NAMES or n.id.startswith('__'): return f'{at}: "{n.id}" is not allowed here'
             if n.id in blenders and not isinstance(up.get(n), ast.Attribute): return f'{at}: use bpy only as bpy.data, bpy.context, bpy.ops, bpy.types or bpy.props'
@@ -126,13 +127,19 @@ def all_there():
         except (ReferenceError, RuntimeError): pass
     state.update(new=[], shown=0)
 
+def writes_files():
+    """Has somebody put a part into the compositor that writes files of its own with every picture?"""
+    trees = [t for t in (*(getattr(s, 'node_tree', None) for s in bpy.data.scenes), *(getattr(s, 'compositing_node_group', None) for s in bpy.data.scenes), *bpy.data.node_groups) if t]
+    return any(n.type == 'OUTPUT_FILE' for t in trees for n in t.nodes)
+
 def picture(path, frame):
     """A quick, small picture as the camera sees it. Everything it changes for that is put back."""
     s = bpy.context.scene
     if not s.camera: return 'there is no camera, so no picture'
     if frame is not None: s.frame_set(int(frame))
-    r = s.render; was = (r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath, r.image_settings.file_format, r.use_file_extension); media = getattr(r.image_settings, 'media_type', None); samples = getattr(s.eevee, 'taa_render_samples', None)
+    r = s.render; was = (r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath, r.image_settings.file_format, r.use_file_extension); media = getattr(r.image_settings, 'media_type', None); samples = getattr(s.eevee, 'taa_render_samples', None); mixing = r.use_compositing
     try:
+        if mixing and writes_files(): r.use_compositing = False # a look writes no files
         for e in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
             try: r.engine = e; break
             except TypeError: pass
@@ -141,12 +148,19 @@ def picture(path, frame):
         if media is not None: r.image_settings.media_type = 'IMAGE'
         r.image_settings.file_format = 'JPEG'; r.use_file_extension = False; r.filepath = path; bpy.ops.render.render(write_still=True); return None
     finally:
+        r.use_compositing = mixing
         r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath = was[:5]
         if media is not None: r.image_settings.media_type = media
         r.image_settings.file_format, r.use_file_extension = was[5:]
         if samples is not None: s.eevee.taa_render_samples = samples
 
-state = {'n': 1, 'job': None, 'i': 0, 'out': None}
+state = {'n': 1, 'job': None, 'i': 0, 'out': None, 'loaded': False, 'home': ''}
+@bpy.app.handlers.persistent
+def other_file(*_): state['loaded'] = True # File, New or Open: from then on it may be a scene of the owner
+def theirs():
+    """Is a scene open that is not ours? Then nothing in it is touched. Our own file, loaded once more, is ours."""
+    if state['loaded'] and state['home'] and os.path.normcase(bpy.data.filepath) == os.path.normcase(state['home']): state['loaded'] = False
+    return state['loaded']
 space = {'__name__': 'jarvis_scene', '__builtins__': __builtins__}
 def put(name, data):
     p = os.path.join(SEAT, name)
@@ -171,7 +185,10 @@ def tick():
             for i, s in enumerate(job['steps']):
                 why = check(s['code'])
                 if why: finish(error=f'Nothing was built. Step {i + 1} ("{s["what"]}"), {why}'); return 0.15
+            if theirs(): finish(error='The owner opened another file in this Blender, so I left it alone and did nothing there. Start with "new": that opens a Blender of its own.', theirs=True); return 0.15
             if job.get('clear'):
+                if bpy.data.is_dirty and job.get('aside') and len(bpy.data.objects) and state['n'] > 1: # changes by hand that are in no file yet
+                    bpy.ops.wm.save_as_mainfile(filepath=job['aside'], check_existing=False, copy=True); state['out']['aside'] = job['aside']
                 for o in list(bpy.data.objects): bpy.data.objects.remove(o, do_unlink=True)
                 for c in list(bpy.data.collections): bpy.data.collections.remove(c)
                 bpy.data.orphans_purge(do_recursive=True)
@@ -199,7 +216,7 @@ def tick():
             else: state['out']['pictures'].append({'frame': k, 'path': p})
             return 0.05
         bpy.context.scene.frame_set(bpy.context.scene.frame_start)
-        if job.get('save'): bpy.ops.wm.save_as_mainfile(filepath=job['save'], check_existing=False)
+        if job.get('save'): bpy.ops.wm.save_as_mainfile(filepath=job['save'], check_existing=False); state['home'] = bpy.data.filepath
         finish(facts=facts(), saved=bpy.data.filepath); return 0.15
     except BaseException as e:
         if state['out'] is not None: finish(error=f'{type(e).__name__}: {e}'[:900])
@@ -208,6 +225,6 @@ def tick():
 if SEAT and KEY:
     v = bpy.context.preferences.view; splash = v.show_splash; v.show_splash = False
     def back(): bpy.context.preferences.view.show_splash = splash; bpy.context.preferences.is_dirty = False; put('ready.json', {'version': list(bpy.app.version), 'pid': os.getpid()})
-    bpy.app.timers.register(back, first_interval=1.0); bpy.app.timers.register(tick, first_interval=1.2, persistent=True)
+    bpy.app.timers.register(back, first_interval=1.0); bpy.app.timers.register(tick, first_interval=1.2, persistent=True); bpy.app.handlers.load_post.append(other_file)
 elif '--check' in sys.argv: # only for the tests: which words are let through
     print('CHECK ' + json.dumps([check(c) for c in json.loads(sys.stdin.read())]))

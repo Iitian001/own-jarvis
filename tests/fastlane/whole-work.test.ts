@@ -10,7 +10,7 @@ test('a whole presentation is left to the chat: no page is opened and nothing is
   assert.equal(x.handled, false, JSON.stringify(x)); assert.equal(r.asks.length, 0, 'the fast planner is not asked'); assert.ok(!r.d.log.some((l) => /open|press|click|type|key/.test(l)), r.d.log.join('\n'));
 }, ['open https://docs.google.com/presentation/create', 'press Presentation', 'done']));
 test('"I can\'t" of the small model is no answer: the strong one gets the order, and nothing of it is learned', () => run(async (r) => {
-  const x = await r.say('sort out the little chairs in this thing'); assert.equal(x.handled, false, JSON.stringify(x)); assert.equal(r.app.ctx.db.prepare('select count(*) n from macros').pluck().get(), 0);
+  const x = await r.say('open notepad and put milk on a note'); assert.equal(x.handled, false, JSON.stringify(x)); assert.equal(r.asks.length, 1, 'the small model was asked'); assert.equal(r.app.ctx.db.prepare('select count(*) n from macros').pluck().get(), 0);
 }, ['say I can’t do that, but I can help with something else.', 'done']));
 test('a learned sentence is no way of doing things: it is never saved, and an old one is ignored', async () => {
   const { app } = await testApp([]).then((app) => ({ app })), db = app.ctx.db, m = new Macros(db); try {
@@ -18,3 +18,6 @@ test('a learned sentence is no way of doing things: it is never saved, and an ol
     m.save({ ...ok, steps: ok.steps.replace('"app Paint"', '"app Paint","say I can’t do that"') }); assert.equal(new Macros(db).match('open the garden thing'), null); m.save(ok); assert.deepEqual(new Macros(db).match('open the garden thing')?.lines, ['app Paint']);
   } finally { await app.close(); }
 });
+test('"can\'t" in a sentence after something was done is an answer: the order is not carried out a second time by the strong model', () => run(async (r) => {
+  const x = await r.say('open notepad and put milk on a note'); assert.equal(r.asks.length, 1); assert.equal(x.handled, true, JSON.stringify(x));
+}, ['open https://news.example/', 'say I told Mom you can\'t come tonight', 'done']));

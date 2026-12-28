@@ -9,7 +9,7 @@ import { tempDir, autoAnswer, pairedPage, testApp } from '../helpers.ts';
 
 const home = tempDir(); process.env.HOME = process.env.USERPROFILE = home; delete process.env.OneDrive; for (const d of ['Documents', 'Pictures']) fs.mkdirSync(path.join(home, d), { recursive: true });
 if (fs.existsSync('/opt/pw-browsers/chromium')) process.env.JARVIS_CHECK_BROWSER ??= '/opt/pw-browsers/chromium';
-const { FakeModel } = await import('../fake-model/server.ts'), { parts, wireBrain, until } = await import('../swarm/kit.ts'), swarm = (await import('../../server/swarm/module.ts')).default, workshop = (await import('../../server/workshop/module.ts')).default;
+const { FakeModel } = await import('../fake-model/server.ts'), { parts, wireBrain, until } = await import('../swarm/kit.ts'), swarm = (await import('../../server/swarm/module.ts')).default, workshop = (await import('../../server/workshop/module.ts')).default, { closeLaptop } = await import('../../server/tools/os/os.ts');
 
 const systemOf = (r: Seen) => String((r.body as { messages: { content: unknown }[] }).messages[0]?.content), role = (r: Seen): string => { const s = systemOf(r); return s.startsWith('You plan small') ? 'plan' : s.startsWith('You plan a change to a project') ? 'replan' : s.startsWith('You write one part') ? 'write' : s.startsWith('Something in') ? 'mend' : s.startsWith('You see a picture') ? 'eyes' : s.startsWith('You explain a folder') ? 'read' : s.startsWith('You plan a change to an existing') ? 'folderplan' : s.startsWith('You change files') ? 'folderwrite' : '?'; };
 const j = (x: unknown): Step => ({ chunks: [JSON.stringify(x)] }), file = (p: string, t: string) => `=== FILE: ${p} ===\n${t}\n`, END = '=== END ===', base = { cannot: null, page_checks: [], program_checks: [], drop_checks: [], open: [] as string[] };
@@ -19,7 +19,7 @@ async function shop(answer: (r: Seen, role: string) => Step) {
   const fake = await new FakeModel().start(); fake.script((r: Seen) => answer(r, role(r))); const app = await testApp([parts({ pages: [], saved: [], slowPageMs: 0 }, () => wireBrain(() => fake.url)), swarm, workshop]), page = await pairedPage(app);
   const call = async <T>(m: 'GET' | 'POST', p: string, b?: unknown): Promise<T> => { const r = await page.api<T>(m, p, b); assert.equal(r.status, 200, `${m} ${p}: ${JSON.stringify(r.body)}`); return r.body; };
   const idle = async (id: string): Promise<ProjectDetail> => { for (const t = Date.now(); Date.now() - t < 60_000;) { const p = await call<ProjectDetail>('GET', `/api/workshop/${id}`); if (!p.busy || p.busy.state === 'needs-owner') return p; await new Promise((r) => setTimeout(r, 100)); } throw new Error('it takes too long'); };
-  return { fake, app, page, call, idle, end: async () => { await app.close(); await fake.stop(); } };
+  return { fake, app, page, call, idle, end: async () => { await app.close(); await fake.stop(); closeLaptop(); /* or the file never ends on Windows */ } };
 }
 
 test('a page is written side by side, tried in a real browser, repaired, changed and undone', async () => {
