@@ -13,7 +13,8 @@ const all = pick(fs.readdirSync(path.join(root, 'tests'), { recursive: true }).m
 if (!all.length) { console.error('No test files match.'); process.exit(1); }
 // How long each file took the last time on this machine: the quick look leaves the slow ones to the full run.
 const timesFile = path.join(os.tmpdir(), 'jarvis-test-times.json'), readTimes = () => { try { return JSON.parse(fs.readFileSync(timesFile, 'utf8')); } catch { return {}; } };
-const lanes = e2e ? 2 : Math.max(1, os.availableParallelism() - 1), seconds = Number(args.find((a) => a.startsWith('--seconds='))?.slice(10)) || 120;
+// Also as many as there is free memory for: on a laptop with 1 GB free, 11 at a time stood still for seconds and failed for no reason of their own (28 Dec 2026).
+const lanes = e2e ? 2 : Math.max(2, Math.min(os.availableParallelism() - 1, Math.floor(os.freemem() / 400e6))), seconds = Number(args.find((a) => a.startsWith('--seconds='))?.slice(10)) || 120;
 const files = fast ? quick(all, readTimes()[root] ?? {}, seconds, lanes) : all, tally = new Tally(files, root, !!process.env.CI), t0 = Date.now();
 // tests/home.mjs gives every test file a home of its own. Here it is only asked where the real one is, and what Jarvis has made there.
 globalThis[Symbol.for('jarvis.tests.look')] = true; const guard = await import(pathToFileURL(path.join(root, 'tests', 'home.mjs')).href), before = guard.listing();

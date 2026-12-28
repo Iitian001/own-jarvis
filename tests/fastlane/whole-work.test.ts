@@ -1,0 +1,20 @@
+/** "Make me a presentation about ..." goes to the chat, and nothing on the screen is touched before (laptop, 28 Dec 2026). */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Macros } from '../../server/fastlane/macros.ts';
+import { testApp } from '../helpers.ts';
+import { run } from '../screen/web-rig.ts';
+
+test('a whole presentation is left to the chat: no page is opened and nothing is pressed', () => run(async (r) => {
+  r.d.log.length = 0; const x = await r.say('Make me a presentation in PowerPoint about the attention architecture of LLMs, the paper Attention Is All You Need. Save it as attention.');
+  assert.equal(x.handled, false, JSON.stringify(x)); assert.equal(r.asks.length, 0, 'the fast planner is not asked'); assert.ok(!r.d.log.some((l) => /open|press|click|type|key/.test(l)), r.d.log.join('\n'));
+}, ['open https://docs.google.com/presentation/create', 'press Presentation', 'done']));
+test('"I can\'t" of the small model is no answer: the strong one gets the order, and nothing of it is learned', () => run(async (r) => {
+  const x = await r.say('sort out the little chairs in this thing'); assert.equal(x.handled, false, JSON.stringify(x)); assert.equal(r.app.ctx.db.prepare('select count(*) n from macros').pluck().get(), 0);
+}, ['say I can’t do that, but I can help with something else.', 'done']));
+test('a learned sentence is no way of doing things: it is never saved, and an old one is ignored', async () => {
+  const { app } = await testApp([]).then((app) => ({ app })), db = app.ctx.db, m = new Macros(db); try {
+    assert.equal(m.make('open the garden thing', ['app Paint', 'say I can’t do that']), null); const ok = m.make('open the garden thing', ['app Paint'])!; assert.ok(ok);
+    m.save({ ...ok, steps: ok.steps.replace('"app Paint"', '"app Paint","say I can’t do that"') }); assert.equal(new Macros(db).match('open the garden thing'), null); m.save(ok); assert.deepEqual(new Macros(db).match('open the garden thing')?.lines, ['app Paint']);
+  } finally { await app.close(); }
+});

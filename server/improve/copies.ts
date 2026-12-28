@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { areaOf, changeable, NEW_TESTS } from '../../scripts/changeable.mjs';
-import { again, baseOf, copySource, filesOf, inspect, manifestFile, numbers, pageHash, readManifest, readState, removeCopy, sha, treeOf, writeWhole, type Manifest, type Tree } from '../../scripts/versions.mjs';
+import { again, baseOf, copyCalmly, copySource, filesOf, inspect, manifestFile, numbers, pageHash, readManifest, readState, removeCopy, sha, treeOf, writeWhole, type Manifest, type Tree } from '../../scripts/versions.mjs';
 import type { ImproveFile, ImproveNumbers } from '../../shared/index.ts';
 import { sizeOf, type Change } from './look.ts';
 
@@ -26,6 +26,8 @@ export class Copies {
   private room(): void { const mb = Math.floor(this.free() / 1e6); if (mb < NEED) throw new Error(`There is too little room on the disk (${mb} MB free). I need ${NEED} MB for a copy and the tests. Make some room and start it again.`); }
   /** A finished copy has a mark, so a copy that the power cut in half is made again. */
   make(id: string): string { const w = this.work(id), mark = `${w}.ok`; if (!fs.existsSync(mark) || !fs.existsSync(w)) { this.room(); fs.rmSync(mark, { force: true }); copySource(this.root, w, this.home, this.not); fs.writeFileSync(mark, ''); } return w; }
+  /** The same without standing still in between. */
+  async prepare(id: string, signal?: AbortSignal): Promise<string> { const w = this.work(id), mark = `${w}.ok`; if (!fs.existsSync(mark) || !fs.existsSync(w)) { this.room(); fs.rmSync(mark, { force: true }); await copyCalmly(this.root, w, this.home, this.not, signal); fs.writeFileSync(mark, ''); } return w; }
   drop(id: string): void { for (const d of [this.work(id), this.old(id)]) { fs.rmSync(`${d}.ok`, { force: true }); removeCopy(d); } }
   /** What this copy changed compared with the code that runs now. */
   changes(id: string): Change[] {
@@ -37,7 +39,7 @@ export class Copies {
   private seal(t: { tree: Tree; links: string[] }): string { return sha(JSON.stringify([baseOf(this.homeNow), baseOf(t.tree), t.links])); }
   files(ch: Change[]): ImproveFile[] { return ch.map((c) => { const n = sizeOf(c); return { path: c.path, what: whatIs(c.path), added: n.added, removed: n.removed, isNew: c.before === null }; }); }
   /** The old code with only the new tests, to see that they fail there. */
-  makeOld(id: string, ch: Change[]): string { const o = this.old(id); this.room(); copySource(this.root, o, this.home, this.not); for (const c of ch) if (c.path.startsWith(NEW_TESTS) && c.after !== null) { fs.mkdirSync(path.dirname(path.join(o, c.path)), { recursive: true }); fs.writeFileSync(path.join(o, c.path), c.after); } return o; }
+  async makeOld(id: string, ch: Change[], signal?: AbortSignal): Promise<string> { const o = this.old(id); this.room(); await copyCalmly(this.root, o, this.home, this.not, signal); for (const c of ch) if (c.path.startsWith(NEW_TESTS) && c.after !== null) { fs.mkdirSync(path.dirname(path.join(o, c.path)), { recursive: true }); fs.writeFileSync(path.join(o, c.path), c.after); } return o; }
 
   /** Numbers are never used twice, also not after an old version was cleaned away. */
   nextNumber(): number { const s = readState(this.dir); return Math.max(0, ...numbers(this.dir), s.active, ...s.history.map((h) => h.v), ...Object.keys(s.bad).map(Number)) + 1; }

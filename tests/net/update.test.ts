@@ -11,6 +11,7 @@ import { complete, heal, lacking, renew } from '../../scripts/packages.mjs';
 import { apart, clearCache, folders, registry } from './registry.ts';
 
 let reg: Awaited<ReturnType<typeof registry>>; before(async () => { reg = await registry(); apart(reg.url); }); after(() => reg.close()); beforeEach(() => { reg.mode.now = 'ok'; });
+/** The program and all it started, as when a window is closed. Windows has no groups of processes. */ const endAll = (pid: number): void => { if (process.platform === 'win32') execFileSync('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore' }); else process.kill(-pid, 'SIGKILL'); };
 type F = ReturnType<typeof folders>; const said: string[] = [], o = { say: (s: string) => { said.push(s); }, wait: 20, idle: 2000, show: () => {} };
 const tars = () => reg.asked().filter((u) => u.endsWith('.tgz')), whole = (f: F, code: number, v = code) => { assert.equal(f.code(), `version ${code}`); assert.equal(lacking(f.home), ''); for (const n of ['small', 'big', 'native']) assert.equal(f.use(n), `${v}.0.0`); };
 
@@ -30,10 +31,10 @@ test('a slow download that goes on is never ended', async () => { const f = fold
 test('the window is closed in the middle of an update: the old Jarvis is whole, and running it again works', async () => {
   const f = folders(); f.next(); reg.mode.now = 'silent:big'; const at = pathToFileURL(path.resolve('scripts/packages.mjs')).href;
   const p = spawn(process.execPath, ['--input-type=module', '-e', `import { renew } from ${JSON.stringify(at)}; await renew(${JSON.stringify(f.home)});`], { stdio: 'ignore', detached: true }); for (let i = 0; i < 200 && !fs.existsSync(path.join(f.home, 'node_modules.new/node_modules/big')); i++) await new Promise((r) => setTimeout(r, 50));
-  process.kill(-p.pid!, 'SIGKILL'); await new Promise((r) => p.once('exit', r)); whole(f, 1); reg.mode.now = 'ok'; assert.equal((await renew(f.home, o)).changed, true); whole(f, 2);
+  endAll(p.pid!); await new Promise((r) => p.once('exit', r)); whole(f, 1); reg.mode.now = 'ok'; assert.equal((await renew(f.home, o)).changed, true); whole(f, 2);
 });
 test('an older "npm install" was ended in the middle: it is seen, and "npm run app" repairs it', async () => {
-  const f = folders(); reg.mode.now = 'silent:big'; f.next(); await new Promise<void>((ok) => { const p = spawn('sh', ['-c', 'git pull -q && exec npm install --no-audit --no-fund'], { cwd: f.home, stdio: 'ignore', detached: true }); setTimeout(() => { process.kill(-p.pid!, 'SIGKILL'); p.once('exit', () => ok()); }, 3000); });
+  const f = folders(); reg.mode.now = 'silent:big'; f.next(); await new Promise<void>((ok) => { const p = spawn('sh', ['-c', 'git pull -q && exec npm install --no-audit --no-fund'], { cwd: f.home, stdio: 'ignore', detached: true }); setTimeout(() => { endAll(p.pid!); p.once('exit', () => ok()); }, 3000); });
   assert.notEqual(lacking(f.home), ''); reg.mode.now = 'ok'; assert.equal(await complete(f.home, o), ''); whole(f, 2); assert.deepEqual(fs.readdirSync(f.home).filter((x) => /^node_modules\./.test(x)), []);
 });
 test('something wrote into a package folder later (a tool, a virus scanner): that is no reason to fetch everything again', async () => { const f = folders(); fs.writeFileSync(path.join(f.home, 'node_modules/big/cache.tmp'), 'x'); const later = new Date(Date.now() + 60_000); fs.utimesSync(path.join(f.home, 'node_modules/big'), later, later); assert.equal(lacking(f.home), ''); fs.mkdirSync(path.join(f.home, 'node_modules/.big-Ab12Cd34')); assert.equal(lacking(f.home), 'big', 'npm was ended while it exchanged this one'); });

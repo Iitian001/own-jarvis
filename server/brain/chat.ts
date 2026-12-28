@@ -13,6 +13,7 @@ import { defaultPlan, honestAnswer, Once, planText, textOf, type Plan, type Seen
 import { loop, size, type LoopInput, type LoopResult } from './loop.ts';
 import { context, instructions } from './persona.ts';
 import { Conversations, join } from './store.ts';
+import { jobOf, type Job } from './which.ts';
 
 type SendOptions = Parameters<BrainService['send']>[0] & { pasted?: string[]; clientId?: string; incognito?: boolean };
 /** before: an order that is still at work and goes on beside this one. */
@@ -26,7 +27,7 @@ const readJson = (s: string): unknown => { const t = s.trim().replace(/^```(?:js
 
 export class Chat implements BrainService {
   readonly talks: Conversations; private c: ModuleContext; private p: Providers; private live = new Map<string, Live>(); private found = new Map<string, Set<string>>(); private packing = new Set<string>();
-  readonly plans = new Map<string, Plan>(); private seen = new Map<string, Seen[]>();
+  readonly plans = new Map<string, Plan>(); private seen = new Map<string, Seen[]>(); /** what kind of work a chat was last about, so that "go on" stays with the model that did it */ private jobs = new Map<string, Job>();
   seenOf(runId: string): Seen[] { return this.seen.get(runId) ?? []; }
   constructor(c: ModuleContext, p: Providers) { this.c = c; this.p = p; this.talks = new Conversations(c.db, c.artifacts, c.config.artifactsDir); c.runs.quietWhen((id) => this.talks.isPrivate(id)); }
 
@@ -86,9 +87,10 @@ export class Chat implements BrainService {
         once.saw(c.name, kind, input, r); seen.push({ name: c.name, ok: r.ok, text: textOf(r), refused: r.refused, title: tool?.title, outside: !!f.returnsUntrusted, kind, input }); this.seen.set(run.id, seen); if (this.seen.size > 200) this.seen.delete(this.seen.keys().next().value!); return r;
       };
       const parts: Msg['parts'] = [...pasted.map((x) => ({ type: 'text' as const, text: wrapOutside(x, 'pasted by the owner') })), ...(text ? [{ type: 'text' as const, text }] : []), ...images.map((x) => ({ type: 'image' as const, ...x }))];
-      const kit = this.kit(run, conversationId), chain = await this.p.chainFor(images.length ? 'vision' : spoken ? 'fast' : 'chat', run.signal), g = loop(this.p, {
+      const job = jobOf(text, this.jobs.get(conversationId)), role: Role = images.length ? 'vision' : job === 'quick' && spoken ? 'fast' : job; if (text) { this.jobs.delete(conversationId); this.jobs.set(conversationId, job); if (this.jobs.size > 200) this.jobs.delete(this.jobs.keys().next().value!); }
+      const kit = this.kit(run, conversationId), chain = await this.p.chainFor(role, run.signal), g = loop(this.p, {
         chain, instructions: instructions({ mode: this.mode, settings: settings.get(), skills: services.tryGet('skills')?.summary(), groups: services.tryGet('skills')?.groups(), finder: kit.finder }),
-        before: (full) => [...past.msgs, factsOf(full)], private: () => secret, input: { role: 'user', parts }, tools: kit.tools, exec: act, afterTools: guard, signal: run.signal, effort: spoken ? this.p.spokenEffort(this.p.chain(images.length ? 'vision' : 'fast')[0] ?? this.p.chain('chat')[0]) : settings.get().brain.effort, maxSteps: red ? 80 : 30, cacheKey: conversationId,
+        before: (full) => [...past.msgs, factsOf(full)], private: () => secret, input: { role: 'user', parts }, tools: kit.tools, exec: act, afterTools: guard, signal: run.signal, effort: spoken && (role === 'fast' || role === 'vision') ? this.p.spokenEffort(this.p.chain(role)[0] ?? this.p.chain('chat')[0]) : settings.get().brain.effort, maxSteps: red ? 80 : 30, cacheKey: conversationId,
       });
       // Silence for a while is said, so nobody thinks that Jarvis hangs.
       const still = () => status('thinking', 'Still waiting for the answer. The internet may be slow.'); quiet = setTimeout(still, quietMs());

@@ -12,7 +12,7 @@ import type { ModuleContext } from '../core/module.ts';
 import { GateRefused } from '../core/gate.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { isOwnPage } from '../screen/desktop.ts';
-import { Replan, Stopped } from '../screen/types.ts';
+import { Refused, Replan, Stopped } from '../screen/types.ts';
 import { Unsure } from '../fastlane/web.ts';
 import type { Act } from '../fastlane/grammar.ts';
 import { officeLink, type OfficeLink } from './link.ts';
@@ -56,7 +56,8 @@ export class OfficeHand {
   /** Does the first of these acts, and as many after it as belong to it. */
   async direct(d: Lent, acts: Act[]): Promise<Way> {
     const a = acts[0], [b, c, e] = acts.slice(1); if (a?.do === 'app' && /\b(?:word|excel|powerpoint)\b/i.test(a.name)) this.link()?.warm(); /* the helper starts beside the program */ if (!a || !likes(a, b) || !this.link() || Date.now() < this.deaf || d.control.heldByOwner || !['owner', 'voice'].includes(d.run.origin)) return NONE;
-    this.only = acts.some((x) => x.do === 'work' && x.what === 'office'); if (d.control.coming && (await d.control.landed(d.signal))) return NONE; // a program that was just started has no window yet
+    this.only = acts.some((x) => x.do === 'work' && x.what === 'office'); const what = d.control.coming ? await d.control.landed(d.signal) : undefined; // a program that was just started has no window yet
+    if (what) { if (a.do === 'type' || a.do === 'blank') throw new Refused('now', `I typed nothing: ${what} did not come to the front.`); return NONE; } // the wait is used up here: without this, the words went on to whatever was in front
     let w = await d.control.desktop.windows(); const own = w.windows.find((x) => x.hwnd === w.front); // a typed order comes from Jarvis's own page, which is in front then: the window behind it is meant, as for every key (desktop.ts, aside)
     if (a.do !== 'focus' && own && isOwnPage(own)) { await d.control.clear(d.signal); try { await d.control.desktop.aside(d.signal); } catch (e) { if (e instanceof Replan) return NONE; throw e; } w = await d.control.desktop.windows(); }
     const at = (id: number | string): Win | undefined => { const x = w.windows.find((y) => String(y.hwnd) === String(id)), app = x && !x.admin ? appOf(x.app) : undefined; return x && app && { hwnd: x.hwnd, app }; }, front = at(w.front);

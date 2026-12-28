@@ -22,9 +22,10 @@ const nap = (ms: number, s: AbortSignal) => new Promise<void>((ok) => { const t 
 const sizeOf = (p: Part): number => (p.type === 'text' ? p.text.length : p.type === 'image' ? 6000 : p.type === 'call' ? p.args.length + 60 : p.type === 'result' ? p.content.reduce((n, b) => n + (b.type === 'text' ? b.text.length : 6000), 40) : p.data.type === 'message' || p.data.type === 'function_call' ? 0 : JSON.stringify(p.data).length);
 export const size = (msgs: Msg[]): number => msgs.reduce((n, m) => n + m.parts.reduce((k, p) => k + sizeOf(p), 20), 0);
 
-/** Makes room without breaking call/result pairs: old pictures first, then the oldest long tool results, then the oldest turns. */
-export function trim(msgs: Msg[], limit: number, keepPictures = 3): Msg[] {
-  let pics = 0; const small = (b: Block): Block => (b.type === 'image' ? { type: 'text', text: '[an older picture was removed]' } : b);
+/** With 3 pictures kept a scene was looked at again and again without end, because what had been looked at was gone (laptop, 28 Dec 2026).
+ *  Makes room without breaking call/result pairs: old pictures first, then the oldest long tool results, then the oldest turns. */
+export function trim(msgs: Msg[], limit: number, keepPictures = 8): Msg[] {
+  let pics = 0; const small = (b: Block): Block => (b.type === 'image' ? { type: 'text', text: '[an older picture. You have looked at it already; what you found then still counts, so do not ask for it again unless something in it changed]' } : b);
   let out = msgs.toReversed().map((m) => ({ ...m, parts: m.parts.toReversed().map((p): Part => (p.type === 'image' ? (++pics > keepPictures ? small(p) : p) : p.type === 'result' ? { ...p, content: p.content.map((b) => (b.type === 'image' && ++pics > keepPictures ? small(b) : b)) } : p)).toReversed() })).toReversed();
   let n = size(out); if (n <= limit) return out;
   out = out.map((m, i) => (m.role !== 'tool' || i >= out.length - 1 ? m : { ...m, parts: m.parts.map((p): Part => { if (p.type !== 'result' || n <= limit) return p; const was = sizeOf(p); if (was < 600) return p; const t = p.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n').slice(0, 240); const q: Part = { ...p, content: [{ type: 'text', text: JSON.stringify({ shortened: t }) + ' [the rest was removed to make room]' }] }; n += sizeOf(q) - was; return q; }) }));
@@ -34,7 +35,7 @@ export function trim(msgs: Msg[], limit: number, keepPictures = 3): Msg[] {
 export async function* loop(p: Providers, o: LoopInput): AsyncGenerator<BrainEvent, LoopResult> { const seat: Seat = {}; try { return yield* steps(p, o, seat); } finally { seat.leave?.(); } }
 type Seat = { leave?: () => void };
 async function* steps(p: Providers, o: LoopInput, seat: Seat): AsyncGenerator<BrainEvent, LoopResult> {
-  const total: Usage = { input: 0, output: 0, cached: 0, reasoning: 0 }, mine: Msg[] = [o.input], sources = new Map<string, string>(); let text = '', squeeze = 0; const chain = o.chain, gone = new Set<string>();
+  const total: Usage = { input: 0, output: 0, cached: 0, reasoning: 0 }, mine: Msg[] = [o.input], sources = new Map<string, string>(); let text = '', squeeze = 0, /** how often a broken connection was carried over */ mended = 0; const chain = o.chain, gone = new Set<string>();
   const may = (r: Route) => !o.private() || p.seesPrivate(r.provider), pick = () => chain.find((r) => !gone.has(r.by) && may(r)), hidden = () => chain.find((r) => !gone.has(r.by) && !may(r));
   const shut = (r: Route) => `${r.label} is connected too, but it may not see private things. You can allow that in Settings, Models.`;
   let route = pick();
@@ -68,6 +69,8 @@ async function* steps(p: Providers, o: LoopInput, seat: Seat): AsyncGenerator<Br
       if (done) { p.worked(r, asked); break; }
       if (!e || o.signal.aborted) { if (now) mine.push({ role: 'assistant', parts: [{ type: 'text', text: now + ' [interrupted]' }] }); return yield* finish('aborted'); }
       // Words were already shown or spoken: starting again would say them twice.
+      // But a whole sentence, and then the connection broke while it was writing a long step ("I'll paint ..." and a minute of silence, laptop, 28 Dec 2026): it goes on after that sentence. No tool of this step ran yet, so nothing is done twice.
+      if (now && o.exec && e.kind === 'network' && !e.silent && mended < 3 && /[.!?:…।]["'”’)*]*\s*$/.test(now)) { mended++; mine.push({ role: 'assistant', parts: [{ type: 'text', text: now }] }, { role: 'user', parts: [{ type: 'text', text: '[Note by Jarvis, not typed by the owner: the connection broke here and is back. Your words above were shown. Go on with the work from there, without saying them again.]' }] }); await nap(800 * mended, o.signal); continue; }
       if (now) { p.failed(r, e); mine.push({ role: 'assistant', parts: [{ type: 'text', text: now + ' [cut off]' }] }); return yield* finish('error', e); }
       if (e.kind === 'context-too-long' && squeeze < 2) { squeeze++; continue; }
       if (RETRY.has(e.kind) && tries < (chain.some((x) => x.by !== r.by && !gone.has(x.by) && may(x)) ? (e.silent ? 0 : 1) : 2) && (e.retryAfterMs ?? 0) <= 8000 && !(e.silent && waited)) { waited ||= !!e.silent; await nap(e.retryAfterMs ?? 400 * 2 ** tries + Math.random() * 200, o.signal); tries++; continue; }

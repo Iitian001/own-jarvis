@@ -32,6 +32,25 @@ function Serve($jobs, $after) {
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Globalization; using System.Security.Cryptography; using System.Text; using System.Text.RegularExpressions;
 namespace JarvisOffice {
+  /// Some PowerPoints do not tell the number of their window (16.0 on the owner's laptop, 28 Dec 2026). Then the window itself is asked which presentation it shows.
+  public static class Desk {
+    delegate bool Each(IntPtr h, IntPtr l);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, Each e, IntPtr l);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [System.Runtime.InteropServices.DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.IDispatch)] out object o);
+    public static string Kind(long h) { var s = new StringBuilder(100); GetClassName(new IntPtr(h), s, 100); return s.ToString(); }
+    public static string Title(long h) { var s = new StringBuilder(400); GetWindowText(new IntPtr(h), s, 400); return s.ToString(); }
+    /// The windows of presentations on the screen.
+    public static long[] Decks() { var l = new List<long>(); EnumWindows((h, x) => { if (IsWindowVisible(h) && Kind(h.ToInt64()) == "PPTFrameClass") l.Add(h.ToInt64()); return true; }, IntPtr.Zero); return l.ToArray(); }
+    /// What PowerPoint itself says about this window: its DocumentWindow, or nothing.
+    public static object Of(long top) {
+      object found = null; if (Kind(top) != "PPTFrameClass") return null;
+      EnumChildWindows(new IntPtr(top), (h, x) => { var k = Kind(h.ToInt64()); if (k != "mdiClass" && k != "paneClassDC") return true; var g = new Guid("00020400-0000-0000-C000-000000000046"); object o; if (AccessibleObjectFromWindow(h, 0xFFFFFFF0, ref g, out o) != 0 || o == null) return true; found = o; return false; }, IntPtr.Zero); return found;
+    }
+  }
   /// Work on a whole block of cells at once. A block is what Excel gives: numbers are Double, texts String, an error Int32, empty null, both indexes from 1.
   public static class Grid {
     static readonly Regex Foot = new Regex(@"^\s*((grand|sub|net)[\s-]*)?(total|sum|average|avg|mean|largest|highest|biggest|max(imum)?|smallest|lowest|min(imum)?|count|kul|jod|yog)\b", RegexOptions.IgnoreCase);
@@ -526,9 +545,14 @@ function OfficeSave($x, $o) {
 }
 
 # ---- PowerPoint
+function PpWindow($hwnd) { try { $w = [JarvisOffice.Desk]::Of([int64]$hwnd); if ($w -and $w.Presentation) { return $w } } catch { }; $null } # without the number of the window, see Desk
+function PpShown($app, $hwnd) { # the show in this window, when shows do not tell their number either
+  try { if ([JarvisOffice.Desk]::Kind([int64]$hwnd) -cne 'screenClass') { return $null }; $l = @($app.SlideShowWindows); if ($l.Count -eq 1) { return $l[0] }; $t = [JarvisOffice.Desk]::Title([int64]$hwnd); $l = @($l | Where-Object { $t.EndsWith([string]$_.Presentation.Name) }); if ($l.Count -eq 1) { return $l[0] } } catch { }; $null
+}
 function PpSee($app, $hwnd) {
+  $w = PpShown $app $hwnd; if ($w) { return @{ app = $app; hwnd = $hwnd; deck = $w.Presentation; show = $w } }
   foreach ($w in $app.SlideShowWindows) { if (OfficeSame $w.HWND $hwnd) { return @{ app = $app; hwnd = $hwnd; deck = $w.Presentation; show = $w } } }
-  $win = $null; if ($app.Windows.Count -and (OfficeSame $app.HWND $hwnd)) { $win = $app.ActiveWindow } else { foreach ($w in $app.Windows) { $h = $null; try { $h = $w.HWND } catch { }; if ($null -ne $h -and (OfficeSame $h $hwnd)) { $win = $w } } }
+  $win = $null; if ($app.Windows.Count -and (OfficeSame $app.HWND $hwnd)) { $win = $app.ActiveWindow } else { foreach ($w in $app.Windows) { $h = $null; try { $h = $w.HWND } catch { }; if ($null -ne $h -and (OfficeSame $h $hwnd)) { $win = $w } } }; if (-not $win) { $win = PpWindow $hwnd }
   if (-not $win) { if ($app.Presentations.Count -eq 0) { return @{ app = $app; hwnd = $hwnd } }; OfficeStop 'other' 'That window is not a presentation I can work in.' }
   $x = @{ app = $app; hwnd = $hwnd; win = $win; deck = $win.Presentation }; foreach ($w in $app.SlideShowWindows) { if ([string]$w.Presentation.FullName -eq [string]$x.deck.FullName) { $x.show = $w } }; $x
 }
@@ -580,10 +604,62 @@ function PpTable($x, $o) {
   $c = $null; for ($k = 1; $k -le $wide; $k++) { $q = [int]$h.Table.Cell(1, $k).Shape.TextFrame.TextRange.Font.Color.RGB; if ($null -eq $c) { $c = $q } elseif ($q -ne $c) { OfficeStop 'check' 'The names over the table do not look alike.' } }
   if ([int]$s.Shapes.Count -lt $n -or [int]$h.HasTable -eq 0 -or [string]$h.Table.Cell($rows.Count, $wide).Shape.TextFrame.TextRange.Text -cne (OfficeText @($rows[-1])[$wide - 1] 300).Replace("`n", ' ')) { OfficeStop 'check' 'The table did not come out as it should.' }; @{ undo = (PpKeep $x $rec $s) }
 }
+function PpFile($v) { $p = OfficeText $v 260; if ($p -notmatch '^[A-Za-z]:\\[^:*?"<>|/\n\t]+\.(png|jpe?g|gif|bmp)$' -or $p -match '(^|\\)\.{1,2}(\\|$)') { OfficeStop 'cannot' 'That is not a picture I can put in.' }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { OfficeStop 'cannot' 'I do not find that picture any more.' }; $p }
 function PpPicture($x, $o) {
-  $p = OfficeText $o.path 260; if ($p -notmatch '^[A-Za-z]:\\[^:*?"<>|/\n\t]+\.(png|jpe?g|gif|bmp)$' -or $p -match '(^|\\)\.{1,2}(\\|$)') { OfficeStop 'cannot' 'That is not a picture I can put in.' }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { OfficeStop 'cannot' 'I do not find that picture any more.' }
+  $p = PpFile $o.path
   $s = PpHere $x; $m = PpRoom $x $s; $n = [int]$s.Shapes.Count; $rec = PpRec $x 'shape' $s; PpStart $x $rec; $h = $s.Shapes.AddPicture($p, 0, -1, $m.left, $m.top); $rec.shape = [int]$h.Id; $h.LockAspectRatio = -1; $f = [Math]::Min($m.width / [double]$h.Width, $m.height / [double]$h.Height); $h.Width = [double]$h.Width * $f; $h.Left = $m.left + ($m.width - [double]$h.Width) / 2; $h.Top = $m.top; if (OfficeHas $o 'about') { $h.AlternativeText = OfficeText $o.about 200 }
   if ([int]$s.Shapes.Count -lt $n -or [double]$h.Width -le 0) { OfficeStop 'check' 'The picture is not on the slide.' }; @{ undo = (PpKeep $x $rec $s) }
+}
+# A slide drawn freely: whoever orders it chooses every place, colour, letter and form. The slide counts 960 wide and 540 high, whatever its real size; letters are in points of the same measure.
+$PP_FORMS = @{ box = 1; diamond = 4; round = 5; triangle = 7; oval = 9; hexagon = 10; pointer = 33; chevron = 52 }
+function PpInk($r, $q, $k) { # how letters look
+  if (OfficeHas $q 'font') { $r.Font.Name = PpFont $q.font }; if (OfficeHas $q 'size') { $r.Font.Size = [Math]::Max([double]6, [Math]::Min([double]300, (OfficeNumber $q.size))) * $k }
+  if (OfficeHas $q 'colour') { $r.Font.Color.RGB = OfficeColour $q.colour }; $r.Font.Bold = [int]$(if ($q.bold -eq $true) { -1 } else { 0 }); $r.Font.Italic = [int]$(if ($q.italic -eq $true) { -1 } else { 0 })
+  if (OfficeHas $q 'align') { $r.ParagraphFormat.Alignment = [int]@{ left = 1; middle = 2; right = 3 }[(OfficeWord $q.align @('left', 'middle', 'right'))] }
+}
+function PpFont($v) { # a font this laptop has; another one would come out as something else without a word
+  $f = OfficeText $v 60; if ($null -eq $script:fonts) { $script:fonts = @{}; try { Add-Type -AssemblyName System.Drawing; foreach ($q in (New-Object System.Drawing.Text.InstalledFontCollection).Families) { $script:fonts[[string]$q.Name] = $true } } catch { } }
+  if ($script:fonts.Count -and -not $script:fonts.ContainsKey($f)) { [void]$script:missing.Add($f) }; $f
+}
+function PpFill($h, $q) {
+  if (OfficeHas $q 'fill') { $h.Fill.Visible = -1; $h.Fill.Solid(); $h.Fill.ForeColor.RGB = OfficeColour $q.fill; if (OfficeHas $q 'clear') { $h.Fill.Transparency = [Math]::Max([double]0, [Math]::Min([double]1, (OfficeNumber $q.clear))) } } else { $h.Fill.Visible = 0 }
+  if (OfficeHas $q 'line') { $h.Line.Visible = -1; $h.Line.ForeColor.RGB = OfficeColour $q.line; $h.Line.Weight = [single]$(if (OfficeHas $q 'weight') { [Math]::Max([double]0.25, [Math]::Min([double]30, (OfficeNumber $q.weight))) } else { 1.5 }) } else { $h.Line.Visible = 0 }
+}
+function PpItem($x, $s, $q, $n, $k) {
+  $kind = OfficeWord $q.kind @('title', 'text', 'box', 'round', 'oval', 'triangle', 'diamond', 'hexagon', 'chevron', 'pointer', 'line', 'arrow', 'table', 'picture'); $a = @((OfficeNumber $q.x), (OfficeNumber $q.y)); foreach ($v in $a) { if ($v -lt -960 -or $v -gt 1920) { OfficeStop 'cannot' 'That is not on the slide.' } }; $l = $a[0] * $k; $t = $a[1] * $k
+  if ($kind -ceq 'line' -or $kind -ceq 'arrow') {
+    $h = $s.Shapes.AddConnector([int]$(if ($q.bend -eq $true) { 2 } else { 1 }), [single]$l, [single]$t, [single]((OfficeNumber $q.x2) * $k), [single]((OfficeNumber $q.y2) * $k)); $h.Line.ForeColor.RGB = OfficeColour $q.colour; $h.Line.Weight = [single]$(if (OfficeHas $q 'weight') { [Math]::Max([double]0.25, [Math]::Min([double]30, (OfficeNumber $q.weight))) } else { 2 }); if ($kind -ceq 'arrow') { $h.Line.EndArrowheadStyle = 2 }; return
+  }
+  $w = (OfficeNumber $q.w) * $k; $g = (OfficeNumber $q.h) * $k; if ($w -le 0 -or $g -le 0 -or $w -gt 1920 * $k -or $g -gt 1920 * $k) { OfficeStop 'cannot' 'That size is not possible.' }
+  if ($kind -ceq 'picture') { $p = PpFile $q.path; $h = $s.Shapes.AddPicture([string]$p, 0, -1, [single]$l, [single]$t); $h.LockAspectRatio = -1; $f = [Math]::Min($w / [double]$h.Width, $g / [double]$h.Height); $h.Width = [double]$h.Width * $f; $h.Left = $l + ($w - [double]$h.Width) / 2; $h.Top = $t + ($g - [double]$h.Height) / 2; if (OfficeHas $q 'text') { $h.AlternativeText = OfficeText $q.text 200 }; return }
+  if ($kind -ceq 'table') {
+    $rows = @($q.rows); if ($rows.Count -lt 1 -or $rows.Count -gt 15) { OfficeStop 'cannot' 'That table does not fit on a slide.' }; $wide = @($rows[0]).Count; if ($wide -lt 1 -or $wide -gt 8) { OfficeStop 'cannot' 'That table does not fit on a slide.' }; foreach ($z in $rows) { if (@($z).Count -ne $wide) { OfficeStop 'cannot' 'The rows are not of one length.' } }
+    $h = $s.Shapes.AddTable([int]$rows.Count, [int]$wide, [single]$l, [single]$t, [single]$w, [single]$g); for ($i = 1; $i -le $rows.Count; $i++) { for ($c = 1; $c -le $wide; $c++) {
+      $u = $h.Table.Cell($i, $c).Shape; $r = $u.TextFrame.TextRange; $r.Text = (OfficeText @($rows[$i - 1])[$c - 1] 300).Replace("`n", ' '); $u.TextFrame.VerticalAnchor = 3; PpInk $r $q $k; if ($i -eq 1) { $r.Font.Bold = -1; if (OfficeHas $q 'headColour') { $r.Font.Color.RGB = OfficeColour $q.headColour } }
+      $fill = $(if ($i -eq 1 -and (OfficeHas $q 'headFill')) { $q.headFill } elseif (OfficeHas $q 'fill') { $q.fill } else { $null }); if ($fill) { $u.Fill.Solid(); $u.Fill.ForeColor.RGB = OfficeColour $fill } else { $u.Fill.Visible = 0 } } }
+    if ([double]$h.Height -gt $g * 1.05) { [void]$script:tight.Add("item $n (the table) needs $([Math]::Round([double]$h.Height / $k)) of height instead of $([Math]::Round($g / $k))") }; return
+  }
+  if ($kind -ceq 'title') { $h = $s.Shapes.Title; $h.Left = $l; $h.Top = $t; $h.Width = $w; $h.Height = $g; $h.ZOrder(0) } elseif ($kind -ceq 'text') { $h = $s.Shapes.AddTextbox(1, [single]$l, [single]$t, [single]$w, [single]$g) } else { $h = $s.Shapes.AddShape([int]$PP_FORMS[$kind], [single]$l, [single]$t, [single]$w, [single]$g) }
+  PpFill $h $q; if (-not (OfficeHas $q 'text')) { if ($kind -ceq 'title') { OfficeStop 'cannot' 'The title has no words.' }; return }
+  $f = $h.TextFrame; $f.AutoSize = 0; $f.WordWrap = -1; $pad = [single]$(if ($kind -ceq 'title' -or $kind -ceq 'text') { 2 } else { 8 }) * [single]$k; $f.MarginLeft = $pad; $f.MarginRight = $pad; $f.MarginTop = $pad / 2; $f.MarginBottom = $pad / 2; $words = (OfficeText $q.text 1500).Replace("`n", "`r"); $r = $f.TextRange; $r.Text = $words; if ([string]$r.Text -cne $words) { OfficeStop 'check' 'The slide does not hold what I wrote.' }
+  $f.VerticalAnchor = [int]$(if (OfficeHas $q 'stand') { @{ top = 1; middle = 3; bottom = 4 }[(OfficeWord $q.stand @('top', 'middle', 'bottom'))] } elseif ($kind -ceq 'title' -or $kind -ceq 'text') { 1 } else { 3 }); PpInk $r $q $k; if (OfficeHas $q 'space') { $r.ParagraphFormat.SpaceAfter = [Math]::Max([double]0, [Math]::Min([double]100, (OfficeNumber $q.space))) }
+  if ($q.points -eq $true) { try { $r.ParagraphFormat.Bullet.Visible = -1; $r.ParagraphFormat.Bullet.Character = 8226; $f.Ruler.Levels(1).FirstMargin = 0; $f.Ruler.Levels(1).LeftMargin = 16 * $k } catch { } } elseif ($kind -cne 'title') { try { $r.ParagraphFormat.Bullet.Visible = 0 } catch { } }
+  $h.Left = $l; $h.Top = $t; $h.Width = $w; $h.Height = $g; $z = [double]$r.Font.Size; if ($z -gt 0) { $now = $z; try { while ($now -gt 9 -and [double]$r.BoundHeight -gt $g + 2) { $now -= 1; $r.Font.Size = $now }; if ($now -lt $z -or [double]$r.BoundHeight -gt $g + 2) { [void]$script:tight.Add("item $n has more words than room: its letters went from $([Math]::Round($z / $k)) to $([Math]::Round($now / $k))") } } catch { } }
+}
+function PpSheet($x, $o) {
+  PpOpen $x; $n = [int]$x.deck.Slides.Count; $at = $n + 1; $old = $null; if (OfficeHas $o 'at') { $at = OfficeInt $o.at 1 ($n + 1); if ($at -le $n) { $old = $x.deck.Slides.Item($at) } }; $items = @($o.items); if ($items.Count -lt 1 -or $items.Count -gt 80) { OfficeStop 'cannot' 'That is not a slide I can draw.' }; $heads = @($items | Where-Object { [string]$_.kind -ceq 'title' }).Count; if ($heads -gt 1) { OfficeStop 'cannot' 'A slide has one title.' }
+  $script:tight = New-Object System.Collections.ArrayList; $script:missing = New-Object System.Collections.ArrayList; $script:touched = $true; try { $x.app.StartNewUndoEntry() } catch { }; $s = $x.deck.Slides.Add([int]$at, [int]$(if ($heads) { 11 } else { 12 })); $rec = PpRec $x 'page' $s; $script:way = $rec; PpGo $x $at
+  if (OfficeHas $o 'back') { $s.FollowMasterBackground = 0; if (OfficeHas $o 'back2') { $s.Background.Fill.TwoColorGradient(1, 1); $s.Background.Fill.ForeColor.RGB = OfficeColour $o.back; $s.Background.Fill.BackColor.RGB = OfficeColour $o.back2 } else { $s.Background.Fill.Solid(); $s.Background.Fill.ForeColor.RGB = OfficeColour $o.back } }
+  $k = [double]$x.deck.PageSetup.SlideWidth / 960; $i = 0; foreach ($q in $items) { $i++; PpItem $x $s $q $i $k }; if (OfficeHas $o 'change') { try { $s.SlideShowTransition.EntryEffect = [int]@{ none = 0; fade = 3849; morph = 3954 }[(OfficeWord $o.change @('none', 'fade', 'morph'))] } catch { } }
+  if ([int]$s.Shapes.Count -lt $items.Count) { OfficeStop 'check' 'Not everything is on the slide.' }; if ($old) { $old.Delete(); if ([int]$x.deck.Slides.Count -ne $n) { OfficeStop 'check' 'The old slide is still there.' } }
+  $said = @{ at = $at; tight = @($script:tight); missing = @($script:missing | Select-Object -Unique) }; if ($old) { $script:touched = $false } else { $said.undo = PpKeep $x $rec $s }; $said
+}
+function PpShot($x, $o) { # what slides look like, up to four on one picture, for the eyes of the model
+  PpOpen $x; $l = @($o.slides); if ($l.Count -lt 1 -or $l.Count -gt 4) { OfficeStop 'cannot' 'One to four slides.' }; Add-Type -AssemblyName System.Drawing; $w = 800; $g = 450; $c = $(if ($l.Count -eq 1) { 1 } else { 2 }); $r = [int][Math]::Ceiling($l.Count / $c); $b = New-Object System.Drawing.Bitmap ($w * $c + 8 * ($c - 1)), ($g * $r + 8 * ($r - 1)); $d = [System.Drawing.Graphics]::FromImage($b); $was = [int]$x.deck.Saved
+  try {
+    $d.Clear([System.Drawing.Color]::Gray); for ($i = 0; $i -lt $l.Count; $i++) { $n = OfficeInt $l[$i] 1 ([int]$x.deck.Slides.Count); $f = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), 'jarvis-' + [guid]::NewGuid().ToString('N') + '.png'); try { $x.deck.Slides.Item($n).Export($f, 'PNG', $w, $g); $m = [System.Drawing.Image]::FromFile($f); try { $d.DrawImage($m, ($i % $c) * ($w + 8), [int][Math]::Floor($i / $c) * ($g + 8), $w, $g) } finally { $m.Dispose() } } finally { [System.IO.File]::Delete($f) } }
+    $q = New-Object System.IO.MemoryStream; $b.Save($q, [System.Drawing.Imaging.ImageFormat]::Jpeg); @{ jpeg = [Convert]::ToBase64String($q.ToArray()) }
+  } finally { $d.Dispose(); $b.Dispose(); $x.deck.Saved = $was }
 }
 function PpNotes($x, $o) { $s = PpHere $x; $t = OfficeText $o.text 4000; $h = $null; foreach ($q in $s.NotesPage.Shapes) { if ([int]$q.Type -eq 14 -and [int]$q.PlaceholderFormat.Type -eq 2) { $h = $q } }; if (-not $h) { OfficeStop 'cannot' 'This slide has no place for notes.' }; $r = $h.TextFrame.TextRange; $was = [string]$r.Text; if ($was.Trim() -ne '') { $t = $was.TrimEnd("`r") + "`r" + $t }; $t = $t.Replace("`n", "`r"); $rec = PpRec $x 'notes' $s; $rec.was = $was; $rec.now = $t; PpStart $x $rec; $r.Text = $t; if ([string]$r.Text -cne $t) { OfficeStop 'check' 'The notes do not hold what I wrote.' }; @{ undo = (PpKeep $x $rec $s) } }
 # Colours for the whole deck, by templates of ours: background, words, the lighter words, and three for charts and tables.
@@ -616,7 +692,9 @@ function PpShow($x, $o) {
   PpGo $x $to; if ((PpAt $x) -ne $to) { OfficeStop 'check' 'Another slide is in front.' }; @{ at = $to }
 }
 function PpTwin($x) { $s = PpHere $x; $n = [int]$x.deck.Slides.Count; $script:touched = $true; try { $x.app.StartNewUndoEntry() } catch { }; $t = $s.Duplicate().Item(1); $rec = PpRec $x 'page' $t; $script:way = $rec; if ([int]$x.deck.Slides.Count -ne $n + 1) { OfficeStop 'check' 'The copy is not there.' }; PpGo $x ([int]$t.SlideIndex); @{ undo = (PpKeep $x $rec $t); at = [int]$t.SlideIndex } }
-function PpNew($x) { $script:touched = $true; $d = $x.app.Presentations.Add(-1); [void]$d.Slides.Add(1, 1); $x.deck = $d; $x.win = $d.Windows.Item(1); $x.show = $null; $h = $null; try { $h = $x.win.HWND } catch { }; if ($null -eq $h) { $h = $x.app.HWND }; $x.hwnd = [int64]$h; $script:touched = $false; @{ hwnd = $x.hwnd } }
+function PpNew($x) { $script:touched = $true; $d = $x.app.Presentations.Add(-1); [void]$d.Slides.Add(1, 1); $x.deck = $d; $x.win = $d.Windows.Item(1); $x.show = $null; $h = $null; try { $h = $x.win.HWND } catch { }; if ($null -eq $h) { $h = $x.app.HWND }
+  for ($n = 0; $n -lt 40 -and $null -eq $h; $n++) { foreach ($q in [JarvisOffice.Desk]::Decks()) { $w = PpWindow $q; if ($w -and [string]$w.Presentation.FullName -ceq [string]$d.FullName) { $h = $q } }; if ($null -eq $h) { Start-Sleep -Milliseconds 50 } }; if ($null -eq $h) { OfficeStop 'other' 'The window of the new presentation does not answer.' }
+  $x.hwnd = [int64]$h; $script:touched = $false; @{ hwnd = $x.hwnd } }
 function PpBack($x, $rec, $sure) {
   if (-not $x.deck -or [string]$x.deck.Name -ne $rec.deck) { OfficeStop 'changed' 'That was in another presentation.' }; $s = $null; foreach ($q in $x.deck.Slides) { if ([int]$q.SlideID -eq $rec.slide) { $s = $q } }; if (-not $s) { OfficeStop 'changed' 'That slide is not there any more.' }
   if (-not $sure -and $rec.kind -cne 'theme' -and (PpSeal $s) -ne $rec.after) { OfficeStop 'changed' 'You changed that slide since.' }; $n = [int]$s.Shapes.Count
@@ -674,6 +752,8 @@ function OfficeRun($x, $o) {
     'powerpoint dress' { PpDress $x $o }
     'powerpoint table' { PpTable $x $o }
     'powerpoint picture' { PpPicture $x $o }
+    'powerpoint sheet' { PpSheet $x $o }
+    'powerpoint shot' { PpShot $x $o }
     'powerpoint notes' { PpNotes $x $o }
     'powerpoint theme' { PpTheme $x $o }
     'powerpoint show' { PpShow $x $o }

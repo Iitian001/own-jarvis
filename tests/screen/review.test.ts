@@ -53,3 +53,8 @@ test('saving, pasting, folder names and dragging on the desktop: free only when 
   assert.equal(v(key('ctrl+shift+n'), folder({ editable: false })), 'go'); assert.equal(v(key('enter'), folder(), { naming: true }), 'go'); assert.match(v(key('enter'), folder()), /^ask/); assert.match(v(key('enter'), folder({ name: 'Address bar' }), { naming: true }), /^ask/); assert.match(v(key('enter'), pad(), { naming: true }), /^ask/);
   const drag: Step = { do: 'drag', from: { x: 10, y: 10 }, to: { x: 90, y: 90 } } as Step; assert.match(v(drag, folder({ role: 'item', name: 'taxes', editable: false })), /^ask/, 'a file that is dragged moves');
 });
+test('Enter in the window for opening a file asks, but not as if a message left', () => { // laptop, 28 Dec 2026: "Insert Outline" in PowerPoint was refused as sending
+  const file = (o: Partial<Found> = {}) => field({ lane: 'desktop', app: 'POWERPNT.EXE', title: 'Insert Outline', url: undefined, role: 'edit', name: 'File name:', automationId: '1148', ...o });
+  for (const id of ['1148', '1001']) assert.equal(v(key('enter'), file({ automationId: id })), 'ask:unclear');
+  for (const o of [{ automationId: 'body' }, { automationId: undefined }, { name: 'Message' }, { app: 'WhatsApp.exe' }, { app: 'OUTLOOK.EXE' }, { url: 'https://shop.example/', lane: 'browser' as const }]) assert.equal(v(key('enter'), file(o)), 'ask:send', JSON.stringify(o));
+});

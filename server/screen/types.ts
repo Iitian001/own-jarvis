@@ -18,13 +18,13 @@ export type Step =
   /** Press at one place, move, let go at another: drawing, moving a slider, marking text. */
   | { do: 'drag'; from: At; to: At; /** how long it takes, 250 when left out */ ms?: number };
 /** Jarvis's own painter (server/poster) in a Paint window that it opened itself. Only its code makes one; no tool input and no plan line can. `windows`: that window and its dialogs. `save`, `open`: the one file it may write and the one it may load. */
-export type Easel = { windows: ReadonlySet<string>; save: string; open: string };
+export type Easel = { windows: ReadonlySet<string>; save: string; open: string; /** Paint's own window for a colour or the size is open. It tells nobody what is in it, so the painter works there by place. */ blind?: boolean };
 export const WINDOW_DO = ['min', 'max', 'restore', 'close', 'desktop', 'left', 'right', 'top', 'bottom', 'topleft', 'topright', 'bottomleft', 'bottomright', 'center', 'next'] as const;
 /** min to desktop as in Windows; left to bottomright = that half or quarter of the screen; next = the other screen. */
 export type WindowDo = (typeof WINDOW_DO)[number];
 /** Who wrote the step. Decided by code: grammar rules = owner, plan lines = model, saved lines = macro. */
 export type By = 'owner' | 'model' | 'macro';
-export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSignal; /** The steps that are planned after this one, so one question can cover all of them. */ ahead?: () => Promise<Step[]>; easel?: Easel; /** together() only: these keys and words are one chain of our own that stays in the field which has the cursor */ chain?: true; /** A menu closes when the owner clicks "Allow" somewhere else. This opens it again and gives the ref of the same entry; the yes still fits only what it was given for. */ again?: () => Promise<string> };
+export type Who = { run: RunHandle; by: By; ownerText: string; signal: AbortSignal; /** The owner's sentence ordered one button press, and the picker only found which button is meant. Set by our own picker, never for a model that works on its own. */ picked?: boolean; /** The steps that are planned after this one, so one question can cover all of them. */ ahead?: () => Promise<Step[]>; easel?: Easel; /** together() only: these keys and words are one chain of our own that stays in the field which has the cursor */ chain?: true; /** A menu closes when the owner clicks "Allow" somewhere else. This opens it again and gives the ref of the same entry; the yes still fits only what it was given for. */ again?: () => Promise<string> };
 
 /**
  * Which program a window really belongs to, read by the helper from the running process, never from the title.

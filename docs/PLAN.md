@@ -321,7 +321,7 @@ The open points are changed in the code; a point is done when it works on the la
 **Skill packs** (branch `work/skills`, joined in `work/join`; how to write one: `skills/packs/README.md`)
 - [x] 37 ready-made guides in four groups, as files of the code, loaded only when needed, on and off by sentence and on the Skills page; missions, council and workshop get one fitting guide as text
   - Developer (11): `code-review`, `find-the-cause`, `plan-a-feature`, `tests-that-catch`, `check-a-page`, `ship-and-watch`, `speed-check`, `data-and-api-design`, `cloudflare-choice`, `cloudflare-state`, `cloudflare-deploy`
-  - Designer (6): `design-craft` (the owner's own, whole, 12 parts), `design-review`, `accessibility-check`, `posters-and-pictures`, `small-design-system`, `interface-texts`
+  - Designer (6): `design-craft` (the owner's own, whole, 12 parts), `design-review`, `accessibility-check`, `posters-and-pictures`, `blender-scenes`, `small-design-system`, `interface-texts`
   - Security (11): `secure-code-review`, `threat-model`, `dependency-check`, `leaked-secrets`, `web-app-check`, `static-analysis`, `security-report`, `phishing-check`, `incident-first-hour`, `harden-laptop`, `insecure-defaults`
   - Founder (9): `idea-check`, `plan-review`, `customer-talks`, `pricing-check`, `pitch-and-investors`, `launch-planner`, `weekly-review`, `first-hires`, `competitor-research`
 - [x] All of them read again line by line by a second agent, licences and `design-craft` compared with the sources, tools checked against the code. Repaired: a password is never shown, also not its first letters; two design rules that gstack has from another author are out; searches in code say what they leave out, and `find_files` now also reads Vue, Svelte, Terraform, Docker and similar files; many more sayings, words such as website/site and laptop/computer count as one, web addresses in a sentence no longer disturb
@@ -408,6 +408,50 @@ Node 24 and Git are enough for everything except `native/`. For Rust parts also:
 - [ ] On the laptop, with made-up files: sort + total + chart in Excel, a figure from Excel into Word (it may stand there without being bold, Jarvis says so), a house in Paint. Most likely faults and what Jarvis says then: no button for sorting, no Name Box, "I see no chart" although there is one, "I cannot find the paint pot", "The window for saving did not open".
 - [ ] Open: a table by one paste of plain cells (`sheets.ts` `grid`, `stats`). On the stage LibreOffice opens its own "Text Import" window for such a paste, so chain `budget` stops at step 2 and the later steps prove nothing. Excel should take the cells at once, but this was never tried on Windows; the direct route (`server/office`) does not paste. The clipboard part (`clip.rich`, `clip.back` in `host.ps1`) never ran on Windows either.
 - [ ] Names that were heard (`server/fastlane/sounds.ts`): a folder or file that exists, or for saving a name the owner said before or the document in front, wins when exactly one sounds the same. Unit tests only; not yet heard with a real voice.
+
+### Found by running every test on the laptop, 28 Dec 2026
+The first full run on a real Windows since the cloud built the new parts: 209 test files.
+- [x] Fixed: "npm run doctor" and the updates said "no internet" although it was there. The small program that asks was ended while its connection still closed; Node 24 on Windows breaks off then (`scripts/way.mjs`)
+- [x] Fixed: "open Notepad and type hello" while Notepad does not come: the direct way into Office used up the wait and said nothing, so the words went on to the letter in Word that was in front; only the question before overwriting stopped it. Now nothing is typed and Jarvis says so (`server/office/hand.ts`, `tests/office/not-there.test.ts`)
+- [x] The test runner starts as many files at a time as there is free memory for. 11 at a time on 12 GB with 1 GB free stood still for seconds, and tests failed for no reason of their own
+- [x] Tests that could never pass on Windows: paths (`net/proxy`), ending a program with its children (`net/update`), Ctrl+C (`windows/lib/laptop`), the real Impact font (`poster`), a file still open (`journal`)
+- [x] Fixed: Jarvis stood still for 2 to 5 seconds while it copied its own code for an improvement. It copies in small steps now, and Stop works in between (`copyCalmly`, `tests/improve/calm.test.ts`)
+- [ ] The tests of "improves its own code" need a real `node_modules`; with a link to another folder they wait for ten minutes each. They should say so at once
+
+### Whole jobs given to Jarvis on the laptop, 28 Dec 2026
+One sentence each, no help, screen recorded, the owner's mouse held, questions answered by a tester. Results opened and checked.
+- [x] YouTube: "play Jadugarni" finds and plays it
+- [x] PowerPoint "Attention Is All You Need": passed, then once more with ChatGPT designing every slide alone (`draw_slides`: our tool is only a pen). An order for a whole work ("make a presentation ...") goes to the strong model at once, never to a learned short way (`wholeWork` in `server/brain/which.ts`)
+- [x] Blender: a harbour town with camera flight, four times (`build_in_blender`). The scene grows on the screen piece by piece. With the new guide "3D scenes in Blender" (`skills/packs/designer/blender-scenes.md`) it is clearly better; the last run took 170 s with 3 questions and ended by itself
+- [x] Blender stuck: its view with real materials takes 1.8 GB more, even for one cube, and with 0.5 GB free Blender did not answer for 14 s (Windows closed it once on 27 Dec as "not answering"). Building is now shown in the light view in the same colours (1.3 GB instead of 3), the real light comes at the end, when memory is free. The first start of Blender takes 25 s and more when memory is short (4 s after that): Jarvis waits up to 3 minutes and says so
+- [x] Jarvis looked at a finished scene 25 times, each time with a question, until its steps ran out: only the last 3 pictures were kept, so it forgot what it had seen. Now 8 are kept, and `look_in_blender` looks without a question because it changes nothing
+- [x] Paint: "Open Paint and draw a painting of the Mona Lisa": 39 strokes on an empty sheet, looked at and painted over, 286 s, no question
+- [x] The screen helper crashed once in the middle of that painting (0xC0000409), reading a button that was just vanishing. Not seen again in 300 tries, so the cause is not proven. The painter presses Enter there now, and when the helper ends it waits for the new one and draws only that form again (tried by ending it on purpose)
+- [x] A refusal of the small model ("say I can't ...") is never learned as a short way, and is passed to the strong model instead
+- [x] When the connection breaks after a sentence was already shown, the work goes on instead of ending (`mended` in `server/brain/loop.ts`)
+- [x] Paint, any picture: new tool `paint_picture`. ChatGPT gives the strokes, looks at the result and paints over it. On an empty sheet of Paint, **nothing is loaded into it**; size and colours are set in Paint's own windows as a person does
+- [x] What the newest Paint (11.2609, British English) does differently, all found by watching: its windows for size and colour tell nobody what is in them, and reading while the colour window is open makes Paint stand still up to 40 s (so the eyes rest then); a pull that begins beside the sheet draws nothing or makes the sheet smaller; a form is filled with the colour that is **not** switched on (tried out once in a strip that is cut off); a menu that closes leaves a cover named "Close"
+- [ ] Blender's window was gone once in the middle of work on 28 Dec; no crash record. Its end is now written down with its code (`[blender] Blender ended, code N`)
+- [ ] A click on "Blank Presentation" in PowerPoint had no effect once
+- [x] Fixed: Excel looked one time too many on the laptop, because what was just seen could be used again for 0.4 s only and a step takes 0.5 s there
+
+### Whole jobs given to Jarvis on the laptop, 27 Dec 2026. On `main` since 28 Dec
+One order each, screen recorded, questions answered by a tester. Results opened and checked, not taken from what Jarvis said.
+- [x] Blender 5.2.2: Jarvis wrote its own script and started Blender with it: castle on an island, 310 things, 21 materials, camera flight, boat and flags move, `castle.blend` and a picture. 142 s, about 20 s of it Blender. It took three stopped rounds before: the way (start Blender with `--python`) had to be told
+- [x] PowerPoint: 8 slides with table, real chart, timeline, notes and transitions, then the show. 240 s
+- [ ] PowerPoint: the numbers and words of the chart are dark on dark, and Jarvis said it had checked every slide: it checks for overlap, not for contrast
+- [ ] **Paint: not finished** (orange sky and a sun, nothing saved). `screen_look` gives a picture only when asked for it or when the list of controls is thin; Paint has many buttons, so the model never saw the sheet. And a click on the sheet that worked ("cannot see whether it worked") ends the whole list of steps
+- [ ] `screen_task` answered twice "I can't control the laptop's screen in this chat"; that must count as failed, not as done
+- [ ] Blender: a click in its window cannot be confirmed (it shows Windows no controls), so Jarvis gives up; it should start Blender with its own script by itself
+- [ ] Jarvis stops early and says a question is still open although it was answered
+- [ ] The first picture after the helper starts is black (`cap.rs`, first frame of Desktop Duplication). The painter does not believe a black one and looks again
+- [ ] "Open Blender" did not find the program on the `main` of 27 Dec, morning; the Blender code is on `main` since then: look once more
+- [x] Fixed: pictures from Windows could not be read by `server/blender/jpeg.ts` (size comes before the tables), `tests/blender/jpeg.test.ts`
+- [x] Fixed: a field whose text is empty is read by its value (Edge's address field); unreadable is now an error, not "empty". Helper rebuilt on the laptop
+- [ ] Try again live: "open YouTube" in an incognito window (it failed because of that field)
+- [x] `npm run update` hung when git asked a question; the new updater of `main` replaced that code, look at it once more on the laptop
+- [x] Stricter: a button the model picked in a desktop program asks, except in the known Office, Paint and Notepad windows; "New email" is free
+- [x] Each kind of work has its own ChatGPT model (`server/brain/which.ts`): everyday typed chat Terra, voice and small things Luna, making things Sol, Blender and 3D Astra; "go on" stays with the model that did the work; changeable in Settings, Accounts. Before, everything typed went to Sol
 
 ### Facts about the real Windows programs. Branch `work/w-facts`
 Read from Microsoft, NVDA, PowerToys and drivers that were tested on real Windows 11; facts, sources and what only the laptop can show: `docs/research/windows-apps.md`. All of it on the pretend desk only.

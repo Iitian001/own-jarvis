@@ -8,7 +8,7 @@ import { Providers, type Options } from './service.ts';
 const name = z.string().trim().max(200).optional();
 const Draft = z.object({
   label: z.string().max(80).default(''), kind: z.enum(['chatgpt-plan', 'openai-responses', 'openai-chat', 'anthropic', 'google']), baseUrl: z.string().max(500).optional(), key: z.string().max(4000).optional(),
-  models: z.object({ fast: name, smart: name, vision: name, swarm: name }).optional(), enabled: z.boolean().optional(), order: z.number().int().min(0).max(10_000).optional(),
+  models: z.object({ fast: name, smart: name, quick: name, build: name, vision: name, swarm: name }).optional(), enabled: z.boolean().optional(), order: z.number().int().min(0).max(10_000).optional(),
 });
 /** Set when the module registers; server/brain uses the full object, everyone else the service. */
 const made = new WeakMap<ServiceMap, Providers>();

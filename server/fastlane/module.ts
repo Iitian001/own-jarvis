@@ -18,6 +18,7 @@ import { Places } from '../tools/places.ts';
 import { Direct } from './direct.ts';
 import { corrected, orders, takesBack } from './orders.ts';
 import { PAPER } from './programs.ts';
+import { wholeWork } from '../brain/which.ts';
 import { appNames, instant, notPlan, PLANISH, STOP, STOPPISH, windowNames, type Act, type Contact, type Ctx, type Hit } from './grammar.ts';
 import { Macros } from './macros.ts';
 import { nameProblem, Names, target } from './names.ts';
@@ -89,6 +90,7 @@ export function people(ctx: ModuleContext, name: string): Contact[] {
 export const lanes = new WeakMap<object, { context(fresh: boolean): Promise<Ctx>; job(run: RunHandle, text: string, signal: AbortSignal): Job }>();
 type Spec = { key: string; lines: AsyncIterable<string>; ctl: AbortController };
 
+/** The small model gives up: that is no answer for the owner, the strong one gets the order. */ const CANNOT = /^say\b.*\b(?:can(?:no|['’]?)t|unable to|not able to|won['’]?t)\b/i;
 export default defineModule({
   id: 'fastlane',
   migrations: [{ id: 'fastlane-web-1', sql: "create table web_choice(id text primary key, how text not null check(how in ('app','web'))) without rowid;" }, { id: 'fastlane-names-1', sql: 'create table own_names(key text primary key, name text not null, url text, target text, check((url is null) <> (target is null))) without rowid;' }],
@@ -210,10 +212,10 @@ export default defineModule({
       const usual: Hit = voice && first?.kind === 'do' ? { ...first, acts: first.acts.map((a) => (a.do === 'saveAs' ? { ...a, name: saveLike(a.name, papers, before) } : a.do === 'work' && a.what === 'office' && a.order.what === 'pdf' && a.order.name ? { ...a, order: { ...a.order, name: saveLike(a.order.name, papers, before) } } : a)) } : first;
       // "Click on the second one", "write Sam in the name": about the page in front, when it has such a thing (page-hand.ts).
       const wish = side || queue || here || !BROWSERS.test(wins.find((w) => !w.mine)?.app ?? '') ? undefined : await hand.wish(o, () => c!.look('desktop', { signal: o.signal, bare: true }).catch(() => undefined), usual?.kind === 'which' || (usual?.kind === 'do' && !['click', 'type'].includes(usual.tag)));
-      const known: Hit = wish ? { kind: 'do', lane: 'instant', acts: [wish], tag: 'page' } : usual, mac = queue || known || side ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
+      const known: Hit = wish ? { kind: 'do', lane: 'instant', acts: [wish], tag: 'page' } : usual, mac = queue || known || side || wholeWork(o.text) ? null : macros.match(o.text), brain = ctx.services.tryGet('brain');
       // No rule knows it. When the owner turned the picker on, it may choose a command or a button that exists. Its steps are a model's, never the owner's (job.act with 'model').
       const picked = !side && !queue && !mixed && !known && !mac && picker.on && !shop?.near(o.text, o.conversationId) ? await pick(o.text, key, o.signal) : undefined, hit: Hit = known ?? picked?.hit ?? null; o.signal.throwIfAborted();
-      const planned = !side && !queue && !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !shop?.near(o.text, o.conversationId); if (!side && !queue && !hit && !mac && !planned) { drop(); return mixed ? apart() : no; }
+      const planned = !side && !queue && !hit && !mac && brain && PLANISH.test(key) && !notPlan(key) && !wholeWork(o.text) && !shop?.near(o.text, o.conversationId); if (!side && !queue && !hit && !mac && !planned) { drop(); return mixed ? apart() : no; }
       if (hit?.kind === 'which') { drop(); return { handled: true, lane: 'instant', say: `Which one do you mean: ${hit.choices.join(', ')}?`, ok: false, why: 'unclear', ms: ms() }; }
       const lane: 'instant' | 'recipe' | 'macro' | 'plan' = queue || side ? 'recipe' : hit?.kind === 'do' ? hit.lane : mac ? 'macro' : 'plan';
       const run = ctx.runs.create({ origin: o.source === 'voice' ? 'voice' : 'owner', conversationId: o.conversationId, ownerText: o.text, title: o.text.slice(0, 80), signal: o.signal, maxToolCalls: 20 });
@@ -236,7 +238,7 @@ export default defineModule({
           return;
         }
         const job = makeJob();
-        const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass') { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
+        const plan = async (first?: AsyncIterable<string>) => { const made = run.labels, r = await job.plan(first, facts()); if (r.status === 'pass' || r.lines.some((l) => CANNOT.test(l))) { pass = true; return; } say = r.say; if (!r.blind || job.fromPage) saw = true; if (r.blind) await learn(run, o.text, r.lines, made); };
         if (hit?.kind === 'do') { const soon = hit.tag === 'click' && picker.buttons ? nearly(o.text, signal) : undefined; try { if (picked?.saw) c!.labels(run, picked.saw); const missed = picked ? await job.modelActions(hit.acts) : await job.ownerActions(hit.acts); if (hit.acts.some((a) => ['app', 'path', 'folder', 'front'].includes(a.do))) { const what = await c!.landed(signal); if (what) throw new Refused('now', `${what} did not come to the front. It may still be starting.`); } const page = await job.confirm(); say = job.saidBack ?? ([hit.say, page].filter(Boolean).join(' ') || undefined); saw ||= job.fromPage || !!picked?.saw; if (picked && job.saidBack) say = `${hit.say} ${job.saidBack}`; if (missed) throw new Refused('now', `${missed} The rest is done.`); } catch (e) { const near = e instanceof Replan ? await soon?.take() : undefined; if (near) { c!.labels(run, near.look); await job.modelActions([button(near.control)]); say = took(near.control); saw = true; return; } if (!(e instanceof Replan) || !brain || !['click', 'type', 'page', 'work', 'sum', 'save', 'paste', 'folder', 'play', 'pick'].includes(hit.tag) || ctx.services.tryGet('providers')?.ready() === false) throw e; ctx.log.info(`[fastlane] thinking again after "${hit.tag}"`); /* not why: that sentence can hold words from the screen */ await plan(); } finally { soon?.stop(); } return; }
         if (mac) { try { const r = await job.lines((async function* () { yield* mac.lines; })(), 'macro'); say = r.say; saw ||= job.fromPage; macros.used(mac.name, true); } catch (e) { if (e instanceof Replan || e instanceof Unsure) macros.used(mac.name, false); if (!(e instanceof Replan) || !brain) throw e; await plan(); } return; }
         const s = spec?.key === key ? spec : undefined; if (s) { spec = undefined; const end = () => s.ctl.abort(new Stopped()); signal.addEventListener('abort', end, { once: true }); await plan(s.lines); } else { drop(); await plan(); }
@@ -280,7 +282,7 @@ export default defineModule({
       /** Words so far. Prepares: fresh control list, window list, and a plan once the words rest for 150 ms. The only thing it does by itself is stop. */
       preview(partial) {
         const c = control(); if (!c) return; if ((STOP.test(partial.trim()) || STOP.test(command(partial)) || takesBack(partial)) && c.busy) { c.stop('You said stop.'); return; } c.warm(); if (Date.now() - winsAt > 1500) { winsAt = Date.now(); void windows(); }
-        const key = command(partial); if (key === heard) return; heard = key; if (spec && spec.key !== key) drop(); clearTimeout(timer); if (!ready() || webTasks(partial)?.length || key.split(' ').length < 3 || !PLANISH.test(key) || notPlan(key) || mails(key)) return;
+        const key = command(partial); if (key === heard) return; heard = key; if (spec && spec.key !== key) drop(); clearTimeout(timer); if (!ready() || webTasks(partial)?.length || key.split(' ').length < 3 || !PLANISH.test(key) || notPlan(key) || wholeWork(partial) || mails(key)) return;
         timer = setTimeout(() => {
           const brain = ctx.services.tryGet('brain'); if (!brain || spec?.key === key || ctx.safety.state.halted || instant(partial, context()) || macros.match(partial)) return;
           const ctl = new AbortController(), q: string[] = []; let end = false, err: unknown, wake = () => {};

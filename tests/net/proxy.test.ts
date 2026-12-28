@@ -6,6 +6,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, before, beforeEach, test } from 'node:test';
 import { serverWay } from '../../scripts/way.mjs';
 import { tempDir } from '../helpers.ts';
@@ -21,7 +22,7 @@ before(async () => {
 after(() => { for (const s of [site, local, proxy]) { s.closeAllConnections(); s.close(); } }); beforeEach(() => { seen = []; });
 /** Runs as the server does: a Node of its own, started by the starter. */
 const run = (code: string, trust = true, on = true): Promise<string> => new Promise((ok) => {
-  const f = path.join(dir, `t${Math.random()}.mts`), root = path.resolve(import.meta.dirname, '../..'); fs.writeFileSync(f, `import { takeWay } from '${root}/server/core/way.ts'; takeWay(); const { Origin, networkOf } = await import('${root}/server/providers/net.ts'), { safeGet, getJson } = await import('${root}/server/tools/net.ts'); const signal = AbortSignal.timeout(8000), out: string[] = []; const say = async (f: () => Promise<unknown>) => { try { out.push(String(await f())); } catch (e) { out.push('ERR ' + (e as Error).message); } };\n${code}\nconsole.log(out.join('\\n')); process.exit(0);`);
+  const f = path.join(dir, `t${Math.random()}.mts`), root = path.resolve(import.meta.dirname, '../..'), at = pathToFileURL(root).href; fs.writeFileSync(f, `import { takeWay } from '${at}/server/core/way.ts'; takeWay(); const { Origin, networkOf } = await import('${at}/server/providers/net.ts'), { safeGet, getJson } = await import('${at}/server/tools/net.ts'); const signal = AbortSignal.timeout(8000), out: string[] = []; const say = async (f: () => Promise<unknown>) => { try { out.push(String(await f())); } catch (e) { out.push('ERR ' + (e as Error).message); } };\n${code}\nconsole.log(out.join('\\n')); process.exit(0);`);
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/proxy/i.test(k) && k !== 'NODE_EXTRA_CA_CERTS')), p = spawn(process.execPath, ['--import', 'tsx', f], { cwd: root, env: { ...env, ...(on ? serverWay({ url: `http://127.0.0.1:${port(proxy)}`, no: ['*.inside.example'] }) : {}), ...(trust ? { NODE_EXTRA_CA_CERTS: path.join(dir, 'c.pem') } : {}), NODE_NO_WARNINGS: '1' } }); let s = ''; p.stdout.on('data', (d) => { s += d; }); p.stderr.on('data', (d) => { s += d; }); p.on('close', () => ok(s.trim()));
 });
 const ALL = `const o = new Origin(new URL('https://api.far.example/v1'), 'public'); await say(async () => (await o.request('/models')).text()); await say(async () => (await safeGet('https://api.far.example/page', { signal })).body); await say(async () => JSON.stringify(await getJson('https://api.far.example/json', { signal }))); await say(() => networkOf(new URL('https://api.far.example/v1')));`;

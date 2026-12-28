@@ -68,7 +68,7 @@ const written = (items: Item[], p: Item, url: string): boolean => { let u = url;
 export type AppEntry = { name: string; target: string };
 
 export class Desktop implements Driver {
-  readonly lane = 'desktop' as const; private h: HandsApi; private epoch = 0; private index: { at: number; apps: AppEntry[] } = { at: 0, apps: [] };
+  readonly lane = 'desktop' as const; /** Our painter switched the eyes off for a moment: then no list is waited for. */ resting = false; private h: HandsApi; private epoch = 0; private index: { at: number; apps: AppEntry[] } = { at: 0, apps: [] };
   /** Which task a piece of work belongs to. Bound when it first touches the screen and never changed: finished or replaced work keeps its old number, and the helper refuses that. */
   private owner = new WeakMap<AbortSignal, number>();
   constructor(h: HandsApi) { this.h = h; }
@@ -189,7 +189,7 @@ export class Desktop implements Driver {
   async sheet(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; tabs: number[]; on?: number; ref?: string; text?: string }> {
     await this.aside(signal); const r = await this.items(signal), pad = /^(notepad|wordpad)(\.exe)?$/i.test(String(r.app)) /* there a text that begins with an address is still a text, not a web page */, all = r.items.filter((i) => !(i[5] & (F.password | F.readonly)) && (i[1] === 'document' ? pad || !/^https?:/.test(i[3]) : i[1] === 'edit' && SHEET.test(i[2]))), on = all.filter((i) => i[5] & F.focus);
     const tabs = r.items.filter((i) => i[1] === 'tab'), now = tabs.find((i) => /selected/.test(i[4])), base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string), tabs: tabs.map((i) => i[0]), ...(now ? { on: now[0] } : {}) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
-    const t = await this.h.ask('text', { id: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // the helper says "" also when it could not read: then the list of controls may still know
+    const t = await this.h.ask('text', { id: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // an older helper said "" also when it could not read: then the list of controls may still know. Now it says "unreadable", and nothing is called empty
   }
   /** The one control that has the cursor, and its window: a single question to the program, where a look reads everything in it. The question is what a harmless key would hit, so it needs no ticket and touches nothing. undefined: it cannot be told now. */
   async cursor(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; control?: Control } | undefined> {
@@ -241,7 +241,7 @@ export class Desktop implements Driver {
     if (s.do !== 'focus' && !(s.do === 'window' && (s.windowId || s.what === 'desktop'))) await this.aside(signal);
     if (s.do === 'focus' || s.do === 'scroll') { const w = await this.windows(), x = w.windows.find((x) => String(x.hwnd) === (s.do === 'focus' ? s.windowId : String(w.front))); if (!x && s.do === 'focus') throw new Replan('That window is gone.'); return { ...nothing('desktop', x?.app, x?.title), opaque: false, id: String(x?.hwnd ?? 0), ticket: { windowId: String(x?.hwnd ?? 0) } }; }
     let spot: Step = s; if (s.do === 'drag') { const at = async (a: At): Promise<At> => { if (!('ref' in a)) return a; const i = (await this.items(signal, MANY)).items.find((i) => `d${i[0]}` === a.ref); if (!i) throw new Replan('That is no longer on the screen.'); return { x: i[6] + i[8] / 2, y: i[7] + i[9] / 2 }; }; spot = { ...s, from: await at(s.from), to: await at(s.to) }; }
-    const step = this.step(spot); if (s.do === 'type' || (s.do === 'press' && 'ref' in s.at)) await this.items(signal, 1); // the list must belong to the window in front; a place on the screen needs no list, the helper asks Windows what lies there
+    const step = this.step(spot); if (!this.resting && (s.do === 'type' || (s.do === 'press' && 'ref' in s.at))) await this.items(signal, 1); // the list must belong to the window in front; a place on the screen needs no list, the helper asks Windows what lies there
     const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); const f = this.read(s, step, r);
     if (s.do === 'press' && f.class === '#32770' && /^(save as|open)$/i.test(f.title)) { const v = (await this.items(signal, MANY)).items.filter((i) => i[1] === 'edit' && /^file name:?$/i.test(i[2])); if (v.length === 1) f.saveAs = v[0]![3]; } return f;
   }

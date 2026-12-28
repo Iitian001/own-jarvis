@@ -57,10 +57,13 @@ export function linkModules(dir, home) {
 }
 export const linked = (dir, home) => { try { return fs.lstatSync(path.join(dir, 'node_modules')).isSymbolicLink() && fs.realpathSync(path.join(dir, 'node_modules')) === fs.realpathSync(path.join(home, 'node_modules')); } catch { return false; } };
 /** A full copy of the source: no packages, no git, no data, no keys. */
-export function copySource(from, to, home, not = []) {
-  if (fs.existsSync(to)) removeCopy(to); fs.mkdirSync(to, { recursive: true, mode: 0o700 }); const { files } = filesOf(from, { not });
-  for (const [r, abs] of files) { const t = path.join(to, r), st = fs.statSync(abs); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.copyFileSync(abs, t); fs.utimesSync(t, st.atime, st.mtime); }
-  linkModules(to, home);
+export function copySource(from, to, home, not = []) { for (const one of copying(from, to, home, not)) one(); }
+/** The same, but the program can do other things in between: in one go it took 2 to 5 seconds on the laptop, without voice and without Stop (28 Dec 2026). */
+export async function copyCalmly(from, to, home, not = [], signal) { let t = performance.now(); for (const one of copying(from, to, home, not)) { one(); if (performance.now() - t > 10) { await new Promise((ok) => setImmediate(ok)); signal?.throwIfAborted(); t = performance.now(); } } }
+function* copying(from, to, home, not) {
+  yield () => { if (fs.existsSync(to)) removeCopy(to); fs.mkdirSync(to, { recursive: true, mode: 0o700 }); }; const { files } = filesOf(from, { not });
+  for (const [r, abs] of files) yield () => { const t = path.join(to, r), st = fs.statSync(abs); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.copyFileSync(abs, t); fs.utimesSync(t, st.atime, st.mtime); };
+  yield () => linkModules(to, home);
 }
 /** One hash for a built page, so a page that somebody changed is built again. */
 export function pageHash(dist) {

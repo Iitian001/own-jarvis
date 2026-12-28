@@ -22,7 +22,7 @@ export const serverWay = (p = systemProxy()) => (p ? { ...wayEnv(p), NODE_USE_EN
 
 /** Can this address be reached, the way the server would do it? '' = yes, else one sentence. Sends nothing but the question itself; any real answer counts, also "no such page". */
 export const reach = (url, p = systemProxy()) => new Promise((done) => {
-  const code = "fetch(process.argv[1],{method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(12000)}).then((r)=>{if(r.status===407||r.status===511)throw Error('proxy auth 407');process.exit(0)}).catch((e)=>{for(let x=e;x;x=x.cause)console.log(x.code??'',x.message);process.exit(1)})";
+  const code = "fetch(process.argv[1],{method:'HEAD',redirect:'manual',signal:AbortSignal.timeout(12000)}).then((r)=>{if(r.status===407||r.status===511)throw Error('proxy auth 407')}).catch((e)=>{for(let x=e;x;x=x.cause)console.log(x.code??'',x.message);process.exitCode=1})"; // never process.exit() here: on Windows Node 24 breaks off when it is ended while the connection still closes, and that looked like "no internet" (laptop, 28 Dec 2026)
   execFile(process.execPath, ['-e', code, url], { env: { ...process.env, ...serverWay(p), NODE_NO_WARNINGS: '1' }, windowsHide: true, timeout: 20_000, encoding: 'utf8' }, (e, out) => done(e ? netWords(out || 'timed out') ?? 'It did not answer in the right way.' : ''));
 });
 

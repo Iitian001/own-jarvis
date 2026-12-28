@@ -15,6 +15,7 @@ export function removeCopy(dir: string): void;
 export function linkModules(dir: string, home: string): void;
 export function linked(dir: string, home: string): boolean;
 export function copySource(from: string, to: string, home: string, not?: string[]): void;
+export function copyCalmly(from: string, to: string, home: string, not?: string[], signal?: AbortSignal): Promise<void>;
 export function pageHash(dist: string): string;
 export function stateFile(dir: string): string;
 export function readState(dir: string): State;

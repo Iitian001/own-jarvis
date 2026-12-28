@@ -4,6 +4,8 @@
  */
 import * as z from 'zod';
 
+/** One thing on a slide of 960 by 540. The form of it is checked in module.ts and once more in host.ps1. */
+export interface Item { kind: string; x: number; y: number; w?: number; h?: number; x2?: number; y2?: number; text?: string; size?: number; font?: string; colour?: string; bold?: boolean; italic?: boolean; align?: 'left' | 'middle' | 'right'; stand?: 'top' | 'middle' | 'bottom'; points?: boolean; space?: number; fill?: string; clear?: number; line?: string; weight?: number; bend?: boolean; rows?: string[][]; headFill?: string; headColour?: string; path?: string }
 export type OfficeApp = 'excel' | 'word' | 'powerpoint';
 /** first row, first column, last row, last column; from 1 */
 export type Area = [number, number, number, number];
@@ -33,7 +35,8 @@ export type Op =
   | { op: 'table'; rows: string[][]; head?: boolean }
   /** PowerPoint */
   | { op: 'page'; title: string; lines?: string[]; end?: boolean; first?: boolean } | { op: 'words'; where: Field; lines: string[]; add?: boolean; over?: boolean } | ({ op: 'dress'; where: Field; bigger?: boolean } & Looks)
-  | { op: 'picture'; path: string; about?: string } | { op: 'notes'; text: string } | { op: 'theme'; look: Theme } | { op: 'show'; how: 'start' | 'here' | 'end' | 'next' | 'back' | 'to'; to?: number } | { op: 'twin' }
+  | { op: 'picture'; path: string; about?: string }
+  | /** a slide drawn freely: at the end, or instead of slide `at` */ { op: 'sheet'; at?: number; back?: string; back2?: string; change?: 'none' | 'fade' | 'morph'; items: Item[] } | /** how up to four slides look, as one jpeg */ { op: 'shot'; slides: number[] } | { op: 'notes'; text: string } | { op: 'theme'; look: Theme } | { op: 'show'; how: 'start' | 'here' | 'end' | 'next' | 'back' | 'to'; to?: number } | { op: 'twin' }
   /** a new, empty workbook, document or deck; the answer holds the number of its window */
   | { op: 'new' }
   /** without `path`: the same file again. `over`: another file with that name may be lost, and the owner said yes to that */

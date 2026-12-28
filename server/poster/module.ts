@@ -2,14 +2,16 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod';
-import { defineTool, type RunHandle } from '../../shared/index.ts';
+import { defineTool, output, type RunHandle } from '../../shared/index.ts';
 import { GateRefused } from '../core/gate.ts';
 import { defineModule } from '../core/module.ts';
 import { controlOf } from '../screen/control.ts';
 import { ownerWords } from '../screen/module.ts';
 import { OwnerMoved, Refused, Replan, Stopped, type Who } from '../screen/types.ts';
 import { Places } from '../tools/places.ts';
-import { Painter, POT, pots, STRIP, TALL } from './paint.ts';
+import { freeFile, TAKEN, tookAnother } from '../tools/free-file.ts';
+import { picture as drawn, stroke, COLOURS, MOST_FORMS, type Stroke } from './canvas.ts';
+import { EDGE, Painter, POT, pots, STRIP, TALL } from './paint.ts';
 import { block, font, readPng, writePng, type Pixels } from './picture.ts';
 import { design, H, LAYOUTS, MOODS, W, type Ask, type Poster } from './scene.ts';
 import { hear, MOST, ownTitle, sceneIn, titled, toneIn, type Wish } from './words.ts';
@@ -77,6 +79,33 @@ export default defineModule({
         catch (e) { const known = e instanceof Refused || e instanceof Replan || e instanceof Stopped || e instanceof OwnerMoved || e instanceof GateRefused; if (!known && !run.signal.aborted) ctx.log.error('[poster]', e); const say = known ? (e as Error).message : run.signal.aborted ? 'Stopped.' : 'That did not work.'; run.finish(run.signal.aborted ? 'stopped' : 'failed', say); return { ok: false, ...whyNot(e, run.signal), say }; }
       },
     });
+    /** The free picture that is being painted: only that one is ever painted over. */ let open: { file: string; hand: Painter } | undefined;
+    const free = async (a: { name: string; start: 'new' | 'go on'; strokes: Stroke[] }, run: RunHandle, stop: AbortSignal, report: (s: string) => void) => {
+      const c = controlOf(ctx.services); if (!c?.able) throw new Error(`I cannot paint now: ${c?.status().note ?? 'screen control is not running.'}`); if (a.start === 'go on' && (!open || !fs.existsSync(open.file))) throw new Error('There is no picture of mine to go on with. Use start "new".');
+      const { poster: p, left } = drawn(a.strokes); if (!p.shapes.length) throw new Error(`Nothing of this can be painted: ${left.slice(0, 6).join('; ')}.`);
+      await (learned ??= places.learn()); const dir = places.expand('Pictures/Jarvis'), work = path.join(ctx.config.dataDir, 'posters');
+      return c.use(run, `Painting "${a.name.slice(0, 50)}" in Paint`, stop, async (signal) => {
+        fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(work, { recursive: true }); const who: Who = { run, by: 'model', ownerText: ownerWords(ctx, run), signal }, on = a.start === 'go on' ? open! : undefined, t0 = Date.now(), trace = (s: string): void => ctx.log.info('[painting]', s);
+        let hand = on?.hand; const same = !!hand && (await hand.resume(who)); if (!hand || !same) { hand = new Painter(c, who, trace); await hand.open(); }
+        // A picture begins on Paint's own empty sheet and goes on where it stands, with every colour mixed by its code. Only the older Paint, or a picture whose window was closed, is loaded with a strip of paint pots under it. When painting over it fails, the file is put back as it was.
+        const file = on?.file ?? freeFile(dir, a.name, '.png'), was = on && fs.readFileSync(file), base = on ? file : path.join(work, `Jarvis sheet ${run.id.replace(/\W/g, '').slice(0, 12)}.png`); let old: Pixels | undefined;
+        if (was) { const q = readPng(was); old = { w: W, h: H, data: new Uint8Array(W * H * 3).fill(255) }; for (let y = 0; y < Math.min(H, q.h); y++) for (let x = 0; x < W; x++) { const i = (y * q.w + Math.min(x, q.w - 1)) * 3; old.data.set(q.data.subarray(i, i + 3), (y * W + x) * 3); } }
+        const load = !hand.mixes || (!!on && !same); if (load) fs.writeFileSync(base, sheet(p, old)); let bad: string[]; open = { file, hand };
+        try { bad = await hand.paint(p, load ? base : '', file, '', undefined, report); } catch (e) { if (was) fs.writeFileSync(file, was); throw e; } finally { if (!on) fs.rmSync(base, { force: true }); }
+        trace(`${path.basename(file)}: ${p.shapes.length} strokes in ${Math.round((Date.now() - t0) / 1000)} s`);
+        return output([{ type: 'text', text: [`Painted and saved: ${file} (${p.shapes.length} strokes).${tookAnother(file) ? TAKEN : ''}`, ...bad.map((b) => `Mind: ${b}.`), ...(left.length ? [`Left out: ${left.slice(0, 12).join('; ')}.`] : []), 'This is how it looks in Paint now:'].join('\n') }, { type: 'image', mediaType: 'image/png', data: fs.readFileSync(file).toString('base64') }], `Painted ${p.shapes.length} strokes of ${path.basename(file)}`);
+      });
+    };
+    ctx.tools.register(defineTool({
+      name: 'paint_picture', title: 'Paint a picture in Paint', core: true,
+      description: `Paints any picture in the real Microsoft Paint with the mouse, stroke by stroke, while the owner watches, saves it as PNG in Pictures/Jarvis and gives you a picture of it. For every wish to paint or draw something that is more than one simple shape; never press through Paint for that. You are the painter: there is no template. Famous old paintings belong to everybody and may be painted as a study.
+The sheet is white, ${W - EDGE} wide and ${H} high, x to the right, y down. Strokes are painted in your order, later ones cover earlier ones, each in one flat colour: "form" (filled outline), "line" (with a thickness, may run out thin), "oval", "box". "soft" makes a curve through your points. Shades come from several forms of near colours on top of each other. Up to ${MOST_FORMS} strokes and ${COLOURS} colours in one call.
+Work like a painter, in several calls: first the large areas and the whole composition, then look at the picture that comes back, then with start "go on" the shades and forms, then the small things and what looked wrong. Go on until it is really good; a face needs the most care. Points nearer together than 14 are joined, so give small things as ovals.`,
+      input: z.object({ name: z.string().min(1).max(80).describe('name of the picture and its file'), start: z.enum(['new', 'go on']).describe('"go on" paints over the picture you made just now'), strokes: z.array(stroke).min(1).max(MOST_FORMS) }),
+      risk: 1, kind: 'local', reversible: true, timeoutMs: 30 * 60_000, available: () => (process.platform === 'win32' || (controlOf(ctx.services)?.hands.watching ?? false) ? true : 'Painting works on Windows only.'),
+      preview: (a) => `${a.start === 'new' ? 'Paint' : 'Go on painting'} "${a.name}" in Paint, ${a.strokes.length} strokes`,
+      run: async (a, t) => { const run = ctx.runs.get(t.runId); if (!run) throw new Error('This work has already ended.'); return free(a, run, t.signal, (s) => t.report(s)); },
+    }));
     ctx.tools.register(defineTool({
       name: 'paint_poster', title: 'Paint a poster in Paint', description: 'Paint posters with an end-of-the-world mood (burning sky, meteors, storm, black sun, ruined city) in the real Microsoft Paint on the screen, with a big title, and save them as PNG in Pictures/Jarvis Posters. Takes 1 to 3 minutes for each. Give a title and second line of your own that fit what the owner wants; never the title of a film. The background can be a picture the owner has, by its name; "latest" is the newest one.',
       input: z.object({ title: z.string().max(60).optional(), second: z.string().max(80).optional().describe('small line'), count: z.number().int().min(1).max(MOST).default(1), layout: z.enum(LAYOUTS).optional(), mood: z.enum(MOODS).optional().describe('colours: fire red, ash grey, toxic green, ice blue, night purple'), colours: z.array(z.string().regex(/^#[\da-fA-F]{6}$/)).max(6).optional().describe('sky from the top down, instead of a mood'), picture: z.string().max(120).optional() }),

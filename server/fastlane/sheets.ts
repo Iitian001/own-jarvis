@@ -88,7 +88,7 @@ const one = (s: string): string => s.replace(/\s+/g, ' ').trim(), on = (c?: Cont
 /** What was seen last, for the next order of the same sentence: nothing was done since, so the window is not read twice. */
 let glance: { l: Look; at: number; run: AbortSignal } | undefined;
 const glanced = (b: Bench, l: Look): void => { glance = { l, at: Date.now(), run: b.signal }; };
-async function sight(b: Bench): Promise<Look> { const g = glance; glance = undefined; return g && g.run === b.signal && Date.now() - g.at < 400 && String((await b.control.desktop.windows()).front) === g.l.windowId ? g.l : b.look(); }
+async function sight(b: Bench): Promise<Look> { const g = glance; glance = undefined; return g && g.run === b.signal && Date.now() - g.at < 800 && String((await b.control.desktop.windows()).front) === g.l.windowId ? g.l : b.look(); }
 /** A file from the internet is open only for reading until the owner allows more. That yes is theirs alone. */
 export function locked(l: Look): void { if (/\bprotected view\b|\bgeschützte ansicht\b/i.test(l.title)) throw new Unsure('This file is open in Protected View, only for reading. Press "Enable Editing" yourself if you trust it, then say it again.'); }
 

@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { Control, Look } from '../../shared/index.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import type { Win } from '../screen/desktop.ts';
-import { Refused, Replan, sleep, Stopped, type Found, type Step, type Who } from '../screen/types.ts';
+import { readJpeg } from '../blender/jpeg.ts';
+import { Refused, Replan, sleep, Stopped, nothing, type Easel, type Found, type Step, type Who } from '../screen/types.ts';
 import { find, missing, readPng, type font } from './picture.ts';
 import { H, W, type Line, type P, type Poster, type Shape } from './scene.ts';
 
@@ -20,11 +21,15 @@ class Again extends Error {}
 const exact = (s: string): string => s.replace(/[\u200b-\u200f\u202a-\u202e]/g, '').trim();
 
 export class Painter {
-  private c: ScreenControl; private who: Who; private note: (s: string) => void; private mine = new Set<string>(); private easel = { windows: this.mine as ReadonlySet<string>, save: '', open: '' }; private main?: Win; private old = false;
-  private spots = new Map<string, P>(); private at: P = [0, 0]; private zoom = 0.5; private rest: P = [0, 0]; /** 1.5 when Windows shows everything at 150% */ private big = 1; /** the largest letters this Paint takes, once it refused a size */ private most = Infinity; private dipped = ''; private tool = ''; private second?: boolean; private styled = false; private lettered = false; private bad: string[] = [];
+  private c: ScreenControl; private who: Who; private note: (s: string) => void; private mine = new Set<string>(); private easel: Easel = { windows: this.mine, save: '', open: '' }; /** no paint pots under the sheet: colours are mixed by their code */ private plain = false; private main?: Win; private old = false;
+  private spots = new Map<string, P>(); private at: P = [0, 0]; private zoom = 0.5; private rest: P = [0, 0]; /** 1.5 when Windows shows everything at 150% */ private big = 1; /** the largest letters this Paint takes, once it refused a size */ private most = Infinity; private dipped = ''; private tool = ''; /** which of Paint's two colours is switched on */ private slot?: 1 | 2; /** Which of the two fills a form, and which has to be on while it is drawn. This differs between versions of Paint, so it is tried out once. */ private fills: [1 | 2, 1 | 2] = [2, 1]; private tried = false; private styled = false; private lettered = false; private bad: string[] = [];
   /** Learned from the first line of text: how much wider letters come out than computed, and where the text starts inside its box. */
   private fit = { k: 1, r: 1, dx: 0, dy: 0 };
   constructor(c: ScreenControl, who: Who, note: (s: string) => void = () => {}) { this.c = c; this.note = note; this.who = { ...who, easel: this.easel }; }
+  /** The same window again for the next order. False: it was closed, so a new painter is needed. */
+  async resume(who: Who): Promise<boolean> { this.who = { ...who, easel: this.easel }; if (!this.main || !(await this.c.desktop.windows()).windows.some((w) => w.hwnd === this.main!.hwnd)) return false; this.easel.save = this.easel.open = ''; this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; this.lettered = false; /* the way forms are filled stays as it was set in this window */ await this.front(); return true; }
+  /** Can it mix any colour by its code? Then a picture begins on Paint's own empty sheet, and nothing is loaded. */
+  get mixes(): boolean { return !this.old; }
   private get signal(): AbortSignal { return this.who.signal; }
   private nap(ms: number): Promise<void> { return sleep(ms, this.signal); }
 
@@ -41,10 +46,13 @@ export class Painter {
   /** One step. When the owner's hands or another window came in between, our window is fetched again and the step is repeated: `whole` = only together with what belongs to it. */
   private async do(s: Step, whole = false): Promise<Found> {
     for (let n = 0; ; n++) try { return await this.c.act(s, 'desktop', this.who); } catch (e) {
-      if (e instanceof Stopped || e instanceof Refused || this.signal.aborted || !(e instanceof Error) || !/^(Replan|OwnerMoved)$/.test(e.name) || n > 12) throw e; this.note(`${s.do}: ${e.message}`);
+      if (await this.back(e)) { await this.front(); if (whole) throw new Again('the helper was started again'); if (n < 12) continue; }
+      if (e instanceof Stopped || e instanceof Refused || this.signal.aborted || !(e instanceof Error) || !/^(Replan|OwnerMoved)$/.test(e.name) || n > 12) throw e; if (whole && s.do === 'press' && (e as { code?: string }).code === 'unchanged') return nothing('desktop', 'mspaint.exe', '') as Found; // a corner on the very edge of the sheet, or the grey beside it: it was pressed, only nothing can be seen this.note(`${s.do}: ${e.message}`);
       await this.front(); if (whole) throw new Again(e.message); if (n > 2) await this.nap(200);
     }
   }
+  /** The helper for screen, mouse and keyboard ended in the middle: it is started again by itself, and only the form that was being drawn is drawn once more. */
+  private async back(e: unknown): Promise<boolean> { if ((e as { code?: string }).code !== 'helper_gone' || this.signal.aborted) return false; this.note('the helper ended, waiting for the new one'); for (const end = Date.now() + 15_000; Date.now() < end; await this.nap(150)) if (this.c.able) { await this.nap(300); return true; } return false; }
   private async look(): Promise<Look> { for (let n = 0; ; n++) try { return await this.c.look('desktop', { signal: this.signal, run: this.who.run }); } catch (e) { if (!(e instanceof Replan) || n > 20) throw e; await this.nap(120); } }
   private find(l: Look, name: RegExp, role: Role): Control | undefined { return l.controls.find((c) => name.test(exact(c.name)) && role.test(c.role)); }
   /** A control, waited for. */
@@ -72,7 +80,7 @@ export class Painter {
   private async file(title: RegExp, name: string): Promise<void> {
     for (let n = 0; ; n++) { // the window takes a moment, and tells its fields a little later
       await this.front(); const l = await this.look(), f = title.test(l.title) ? l.controls.find((c) => /^edit\b/.test(c.role) && /^file name:?$/i.test(c.name)) : undefined; if (!f?.box) { if (n > 60) throw new Refused('now', 'The window for choosing a file did not open in Paint.'); await this.nap(100); continue; }
-      await this.front(); /* now it is known as ours */ const [x, y, w, h] = f.box; await this.click(x + Math.min(w / 2, 200), y + h / 2); await this.keys('ctrl+a'); await this.do({ do: 'type', text: name }); await this.nap(150);
+      await this.front(); /* now it is known as ours */ const [x, y, w, h] = f.box; await this.c.act({ do: 'press', at: { x: Math.round(x + Math.min(w / 2, 200)), y: Math.round(y + h / 2) } }, 'desktop', this.who).catch((e: unknown) => { if (!(e instanceof Replan)) throw e; }); /* it often has the cursor already, and then nothing changes */ await this.keys('ctrl+a'); await this.do({ do: 'type', text: name }); await this.nap(150);
       const now = await this.look(), value = now.controls.find((c) => /^edit\b/.test(c.role) && /^file name:?$/i.test(c.name))?.value ?? ''; if (value.toLowerCase() !== name.slice(0, value.length).toLowerCase() || !value) { if (n > 4) throw new Refused('now', 'Paint did not take the file name.'); continue; }
       const b = now.controls.filter((c) => /^(button|splitbutton)\b/.test(c.role) && title.test(c.name === 'Save' ? 'Save as' : c.name) && c.box && c.box[2] > 60).sort((a, z) => z.box![1] - a.box![1])[0]; if (!b) throw new Refused('now', 'I cannot find the button in the window for files.');
       const [a, t, p, q] = b.box!; await this.click(a + p / 2, t + q / 2); return;
@@ -80,13 +88,62 @@ export class Painter {
   }
   private async title(has: string, ms = 12_000): Promise<boolean> { for (const end = Date.now() + ms; Date.now() < end; await this.nap(100)) { const w = (await this.c.desktop.windows()).windows; if (w.find((x) => x.hwnd === this.main!.hwnd)?.title.toLowerCase().includes(has.toLowerCase()) && !w.some((x) => x.pid === this.main!.pid && x.class === '#32770')) return true; } return false; }
 
+  /** Works in one of Paint's own windows, for the size or for a colour. They tell nobody what is in them, and asking makes Paint stand still for seconds, so this goes by place: `spots` are measured from the middle of the Paint window at 100%. Whether it worked is checked afterwards. */
+  private async blind(open: Step, fields: [P, string][], ok: P, wait: number, seen?: { at: P; want: number[] }): Promise<void> {
+    const r = (await this.c.desktop.windows()).windows.find((w) => w.hwnd === this.main!.hwnd)!.rect, k = Math.round(this.big * 4) / 4, place = ([x, y]: P): P => [r[0]! + r[2]! / 2 + x * k, r[1]! + r[3]! / 2 + (12 + y) * k], spot = (p: P): Step => { const [x, y] = place(p); return { do: 'press', at: { x: Math.round(x), y: Math.round(y) } }; };
+    const once = async (s: Step): Promise<void> => { await this.c.act(s, 'desktop', this.who).catch(async (e: unknown) => { if (await this.back(e)) throw new Again('the helper was started again'); if (!(e instanceof Replan)) throw e; }); }; // nobody sees whether something changed, so nothing is repeated here
+    // Is the window there? The left end of its OK button tells: it looks different as soon as the window is open, and as before once it is closed.
+    const mark = place([ok[0] - 105, ok[1]]), was = await this.dot(mark), far = (a: number[], b: number[]): number => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
+    const until = async (shown: boolean, ms: number): Promise<boolean> => { if (!was) { await this.nap(wait); return true; } let last: number[] | undefined; for (const end = Date.now() + ms; Date.now() < end; await this.nap(40)) { const d = await this.dot(mark); if (d && (shown ? far(d, was) > 40 && !!last && far(d, last) < 6 : far(d, was) < 12)) return true; last = d; } return false; };
+    // The eyes read a window again after every change. With the window for colours open that makes Paint stand still for many seconds (laptop, 28 Dec 2026), so they rest until it is closed.
+    this.easel.blind = true; try {
+      await this.c.hands.ask('watch', { on: false }); this.c.desktop.resting = true; await once(open); if (!(await until(true, 2500))) { this.note('the window did not open'); return; }
+      await this.nap(120); for (let n = 0; n < 4; n++) {
+        for (const [at, text] of fields) { await once(spot(at)); await this.nap(60); await once({ do: 'keys', chord: 'ctrl+a' }); await once({ do: 'type', text }); await this.nap(80); }
+        const now = seen && (await this.dot(place(seen.at))); if (!now || far(now, seen.want) < 24) break; this.note(`the code did not arrive: ${now.join(' ')}`); await this.nap(200); // the bar in the window shows the colour as soon as the code is in
+      }
+      await once({ do: 'keys', chord: 'enter' }); /* not a click on OK: reading a button that is just vanishing ended the helper once */ if (await until(false, 3000)) return; this.note('the window did not close'); await once({ do: 'keys', chord: 'esc' }); await until(false, 3000);
+    } finally { this.easel.blind = this.c.desktop.resting = false; await this.c.hands.ask('watch', { on: true }).catch(() => {}); }
+  }
+  private size(): Promise<string> { return this.look().then((l) => l.controls.map((c) => exact(c.name)).find((n) => /^\d+ ?[×x] ?\d+ ?px$/.test(n) && !/^\d+,/.test(n)) ?? ''); }
+  /** Gives the picture this size, in points. What is there stays where it is. */
+  private async resize(w: number, h: number): Promise<boolean> {
+    const right = async (): Promise<boolean> => new RegExp(`^${w}\\D+${h}\\D`).test(await this.size()); await this.scale(); if (await right()) return true;
+    for (let n = 0; n < 4; n++) { await this.front(); await this.blind({ do: 'keys', chord: 'ctrl+e' }, [[[-163, 191], String(w)], [[35, 191], String(h)]], [-126, 274], 300 + n * 500); for (let i = 0; i < 12; i++) { if (await right()) return true; await this.nap(120); } this.note(`the size is ${await this.size()}, not ${w} x ${h}`); await this.keys('esc'); }
+    return false;
+  }
+  /** What the middle of this spot looks like now, or nothing when no picture can be taken. */
+  private async dot([x, y]: P): Promise<[number, number, number] | undefined> {
+    for (let n = 0; ; n++) { // the first picture after a pause can be all black: that one is not believed
+      const s = await this.c.hands.ask('shot', { rect: [Math.round(x) - 8, Math.round(y) - 8, 16, 16], q: 95 }); if (typeof s.jpeg !== 'string') return undefined;
+      try { const p = readJpeg(Buffer.from(s.jpeg, 'base64')), i = ((p.h >> 1) * p.w + (p.w >> 1)) * 3, c: [number, number, number] = [p.d[i]!, p.d[i + 1]!, p.d[i + 2]!]; if (n > 2 || c.some((v) => v > 6)) return c; } catch { return undefined; } // the saved picture is looked at in the end anyway
+      await this.nap(80);
+    }
+  }
+  /** Mixes a colour by its code, as a person does under "Edit colours". */
+  private async mix(c: string): Promise<void> {
+    const want = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    for (let n = 0; ; n++) {
+      const which = this.fills[0]; this.slot = undefined; await this.colour(which); if (!this.spots.has('^Edit colou?rs')) { const [x, y, w, h] = (await this.see(/^Edit colou?rs/, BUTTON)).box!; this.spots.set('^Edit colou?rs', [x + w / 2, y + h / 2]); } const [ex, ey] = this.spots.get('^Edit colou?rs')!; await this.blind({ do: 'press', at: { x: Math.round(ex), y: Math.round(ey) } }, [[[118, -241], c.toUpperCase()]], [-157, 284], 300 + n * 500, { at: [-18, -129], want });
+      const sample = this.spots.get(`^Colou?r ?${which}\\b`)!, good = (d?: number[]): boolean => !d || want.every((v, i) => Math.abs(v - d[i]!) < 24); let got = await this.dot(sample); for (let i = 0; i < 12 && !good(got); i++) { await this.nap(60); got = await this.dot(sample); } /* Paint shows it a moment later */ if (!got || good(got)) break; this.note(`colour ${c} came out as ${got.join(' ')}`); if (n > 3) throw new Refused('now', 'Paint did not take the colour.'); await this.keys('esc'); this.spots.clear();
+    }
+    await this.colour(this.fills[1]); this.dipped = c;
+  }
+  private async colour(slot: 1 | 2): Promise<void> { if (this.slot === slot) return; await this.button(slot === 1 ? /^Colou?r ?1\b/ : /^Colou?r ?2\b/); this.slot = slot; }
+  private async scale(): Promise<void> { const tall = (await this.look()).controls.find((x) => /^slider\b/.test(x.role) && /^zoom/i.test(x.name))?.box?.[3] ?? 32; this.big = this.old ? 1 : Math.max(1, Math.min(4, tall / 32)); } // the slider is 32 high at 100%, so it tells how large Windows shows things
+
+  /** An empty sheet of the right size in the Paint window that is open. Nothing is loaded into it. */
+  private async blank(): Promise<void> { this.plain = true; this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); if (!(await this.resize(W, TALL))) throw new Refused('now', 'I could not set the size of the picture in Paint.'); await this.show(); }
   /** Loads the sheet with the paint pots, shows all of it, and finds out where it lies on the screen. */
   async sheet(file: string): Promise<void> {
-    this.easel.open = file; await this.front(); await this.keys('ctrl+o'); await this.file(/^open$/i, file); if (!(await this.title(path.parse(file).name))) throw new Refused('now', 'Paint did not open the sheet.'); this.spots.clear(); this.dipped = this.tool = ''; this.second = undefined; await this.nap(300); await this.front();
-    const size = (): Promise<string> => this.look().then((l) => l.controls.map((c) => exact(c.name)).find((n) => /^\d+ ?[×x] ?\d+ ?px$/.test(n) && !/^\d+,/.test(n)) ?? '');
-    for (let n = 0; !new RegExp(`${W}\\D+${TALL}`).test(await size()); n++) { if (n > 30) throw new Refused('now', 'The sheet in Paint has another size than I made it.'); await this.nap(100); }
+    this.plain = false; this.easel.open = file; await this.front(); await this.keys('ctrl+o'); await this.file(/^open$/i, file); if (!(await this.title(path.parse(file).name))) throw new Refused('now', 'Paint did not open the sheet.'); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.nap(300); await this.front();
+    for (let n = 0; !new RegExp(`${W}\\D+${TALL}`).test(await this.size()); n++) { if (n > 30) throw new Refused('now', 'The sheet in Paint has another size than I made it.'); await this.nap(100); }
+    await this.show();
+  }
+  /** Shows all of the sheet, and finds out where it lies on the screen. */
+  private async show(): Promise<void> {
     const canvas = (await this.c.desktop.windows()).windows.find((x) => x.hwnd === this.main!.hwnd)!.rect, slider = async (): Promise<Control | undefined> => (await this.look()).controls.find((x) => /^slider\b/.test(x.role) && /^zoom/i.test(x.name)), zoom = async (): Promise<number> => parseFloat((await slider())?.value ?? '0');
-    const tall = (await slider())?.box?.[3] ?? 32; this.big = this.old ? 1 : Math.max(1, Math.min(4, tall / 32)); // the slider is 32 high at 100%, so it tells how large Windows shows things
+    await this.scale();
     // As large as fits: half size on a normal screen, smaller on a small one. What Paint really shows is measured, because a scaled screen can show the sheet larger than the number says.
     const room = canvas[3]! - (this.old ? 175 : 211 * this.big), steps = (this.old ? [100, 50, 25] : [100, 50, 40, 30, 25]).filter((k) => this.fits(room, (TALL * k) / 100, k / 100) || k === 25);
     for (const [i, want] of steps.entries()) {
@@ -104,38 +161,54 @@ export class Painter {
     for (let n = 0; n < 20; n++) { f = await this.c.desktop.fact({ do: 'drag', from: { x: mid[0], y: mid[1] + n * 7 }, to: { x: mid[0] + 9, y: mid[1] + n * 7 + 9 } }, this.signal).catch(() => undefined); const b = f?.ticket.box; if (b && /on canvas$/i.test(f!.name) && (this.old || Math.abs(b[3] / b[2] - TALL / W) < 0.02)) break; f = undefined; await this.nap(80); }
     const b = f?.ticket.box; if (b && !this.old) { this.zoom = b[2] / W; if (!this.fits(room, b[3], this.zoom) && (!last || b[3] > room - 8)) return false; } else if (!b && !this.old && this.big > 1.01) { if (last) throw new Refused('now', 'I cannot see where the sheet lies in Paint.'); return false; }
     this.at = b ? (this.old ? [b[0] + 5, b[1] + 5] : [b[0], b[1]]) : this.old ? [x! + 5, y! + 144] : [Math.round(mid[0] - (W * this.zoom) / 2), Math.round(y! + 173 + (h! - 173 - 38 - TALL * this.zoom) / 2)];
-    this.rest = [x! + w! - (this.old ? 200 : 160), y! + h! - 130 * this.big]; this.note(`sheet at ${this.at.join(',')} size ${b?.join(',') ?? 'not read'} zoom ${this.zoom} scale ${this.big}`); return true;
+    this.rest = [this.old ? x! + w! - 200 : x! + 190 * this.big /* on the left: at the right edge the notes of Windows come up, also our own */, y! + h! - 130 * this.big]; this.note(`sheet at ${this.at.join(',')} size ${b?.join(',') ?? 'not read'} zoom ${this.zoom} scale ${this.big}`); return true;
   }
   private on(x: number, y: number): P { return [this.at[0] + x * this.zoom, this.at[1] + y * this.zoom]; }
   /** Is this close to one of the small squares with which the sheet itself is made larger or smaller? */
-  private handle(x: number, y: number): boolean { const near = (10 * this.big) / this.zoom; return [0, W / 2, W].some((a) => Math.abs(x - a) < near) && [0, TALL / 2, TALL].some((b) => Math.abs(y - b) < near); }
+  private handle(x: number, y: number, far = 10): boolean { const near = (far * this.big) / this.zoom; return [0, W / 2, W].some((a) => Math.abs(x - a) < near) && [0, TALL / 2, TALL].some((b) => Math.abs(y - b) < near); }
   /** A click on the grey around the sheet: it finishes what was drawn. */
   private settle(whole = false): Promise<Found> { return this.click(...this.rest, whole); }
 
   /** Dips the brush into the pot with this colour. `text`: letters take the first colour, filled shapes the second. */
   private async dip(c: string, map: Map<string, P>, text = false): Promise<void> {
-    if (this.dipped === c && this.second === !text) return; if (this.second !== !text) { await this.button(text ? /^Color ?1\b/ : /^Color ?2\b/); this.second = !text; }
-    await this.button(/^Color picker$/); this.tool = ''; await this.click(...this.on(...map.get(c)!)); this.dipped = c;
+    const [into, on] = text ? [1, 1] as const : this.fills; if (this.dipped === c && this.slot === on) return; if (this.plain) return this.mix(c); await this.colour(into);
+    await this.button(/^Colou?r picker$/); this.tool = ''; await this.click(...this.on(...map.get(c)!)); await this.colour(on); this.dipped = c;
   }
   private async take(name: 'Rectangle' | 'Oval' | 'Polygon' | 'Text'): Promise<void> { if (this.tool === name) return; await this.button(new RegExp(`^${name}$`), name === 'Text' ? /^button\b/ : /^(button|item)\b/); this.tool = name; }
+  /** Waits until a menu that is closing no longer lies over this spot. In the new Paint its cover is a button called "Close", and pressing that asked the owner. */
+  private async free(x: number, y: number): Promise<boolean> { for (let n = 0; n < 25; n++) { const f = await this.c.desktop.fact({ do: 'press', at: { x: Math.round(x), y: Math.round(y) } }, this.signal).catch(() => undefined); if (f && !/^close$/i.test(exact(f.name))) return true; await this.nap(80); } return false; }
   /** Shapes without a line around them, filled with one colour. */
   private async style(): Promise<void> {
     if (this.styled) return; await this.take('Rectangle'); await this.nap(200);
-    for (const [menu, item] of [[this.old ? /^outline$/i : /^shape outline$/i, /^no outline$/i], [this.old ? /^fill$/i : /^shape fill$/i, /^solid (fill|color)$/i]] as const) for (let n = 0; ; n++) try { const [x, y, w, h] = (await this.see(menu, /^(split)?button\b/)).box!; await this.click(x + w / 2, y + h / 2); await this.nap(250); const i = (await this.see(item, /^menuitem\b/, 2000)).box!; await this.click(i[0] + i[2] / 2, i[1] + i[3] / 2); await this.nap(250); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await this.front(); }
+    for (const [menu, item] of [[this.old ? /^outline$/i : /^shape outline$/i, /^no outline$/i], [this.old ? /^fill$/i : /^shape fill$/i, /^solid (fill|colou?r)$/i]] as const) for (let n = 0; ; n++) try { if (!this.find(await this.look(), item, /^menuitem\b/)?.box) { const [x, y, w, h] = (await this.see(menu, /^(split)?button\b/)).box!; if (!(await this.free(x + w / 2, y + h / 2))) { await this.keys('esc'); throw new Replan('A menu lies over it.'); } await this.click(x + w / 2, y + h / 2); } await this.nap(250); const i = (await this.see(item, /^menuitem\b/, 2000)).box!; await this.click(i[0] + i[2] / 2, i[1] + i[3] / 2); await this.nap(250); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await this.front(); }
     this.styled = true;
+  }
+  /** One small box in the strip that is cut off at the end: does it get the colour that was dipped? If not, the other of Paint's two colours is taken. */
+  private async learn(map: Map<string, P>): Promise<void> {
+    if (this.tried) return; const grey = (c: string): number => Math.abs([1, 3, 5].reduce((a, i) => a + parseInt(c.slice(i, i + 2), 16), 0) - 382), some = this.plain ? ['#3a7bd5', '#d5563a', '#3ab56b', '#a23ad5'] : [...map.keys()].sort((a, b) => grey(a) - grey(b));
+    for (const [n, way] of ([[2, 1], [2, 2], [1, 2], [1, 1]] as const).entries()) { // each time another colour, so that one left over from the try before cannot look right
+      const c = some[n % some.length]!, want = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); this.fills = [...way]; this.dipped = ''; await this.shape({ k: 'rect', c, at: [650, H + 6, 90, STRIP - 12] }, map); await this.nap(200); const got = await this.dot(this.on(695, H + STRIP / 2)); if (!got || want.every((v, i) => Math.abs(v - got[i]!) < 30)) { this.tried = true; this.note(`forms take colour ${way[0]}, with colour ${way[1]} on`); return; } this.note(`with colour ${way.join(' and ')} a form came out as ${got.join(' ')}, not ${want.join(' ')}`);
+    }
+    throw new Refused('now', 'Paint does not fill forms with the colour I choose.');
   }
   private async stroke(s: Shape): Promise<void> {
     // In the new Paint a sheet has handles at its corners and in the middle of its sides, so a rectangle that reaches the edge begins well outside. The corners of other shapes stay inside: a click beside the sheet would end them.
     const out = (16 * this.big) / this.zoom, edge = ([x, y]: P): P => (this.old ? [x, y] : [x <= 0 ? -out : x >= W ? W + out : x, y <= 0 ? -out : y]), inside = ([x, y]: P): P => [Math.max(0, Math.min(W - EDGE, x)), Math.max(1 / this.zoom, y)], pull = async (a: P, b: P, ms: number): Promise<Found> => { const [p, q] = [this.on(...a), this.on(...b)]; return this.do({ do: 'drag', from: { x: p[0], y: p[1] }, to: { x: q[0], y: q[1] }, ms }, true); };
     const right = (f: Found): void => { const t = /^using (\w+) tool on canvas$/i.exec(exact(f.name))?.[1]; if (t && t.toLowerCase() !== this.tool.toLowerCase()) { this.tool = ''; throw new Again(`Paint holds the ${t} tool.`); } };
+    // The newest Paint draws nothing when a pull begins beside the sheet, and near a corner it makes the sheet smaller instead (laptop, 28 Dec 2026). So a box is pulled from a point inside, over the edge where it reaches it: at once, or in two or four parts when both sides reach an edge.
+    if (s.k === 'rect' && !this.old) {
+      const [x, y, w, h] = s.at, free = (v: number, max: number): boolean => v > 8 && v < max - 8, from = (a: number, len: number, max: number, split = false): [number, number[]] => (!split && free(a, max) ? [a, [a + len]] : !split && free(a + len, max) ? [a + len, [a]] : [Math.round(a + len * 0.4), [a, a + len]]);
+      let [sx, ex] = from(x, w, W); const [sy, ey] = from(y, h, TALL); if (this.handle(sx, sy, 26)) [sx, ex] = from(x, w, W, true); for (const a of ex) for (const b of ey) { right(await pull([sx, sy], edge([a, b]), 70)); await this.settle(true); }
+      return;
+    }
     if (s.k !== 'poly') { const [x, y, w, h] = s.at, c: P[] = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]], free = c.findIndex(([a, b]) => a >= 0 && b >= 0 && a < W - EDGE && b < H && !this.handle(a, b)), i = Math.max(0, free); right(await pull(s.k === 'rect' ? edge(c[i]!) : c[i]!, s.k === 'rect' ? edge(c[3 - i]!) : c[3 - i]!, 70)); }
-    else { const p = s.p.map(inside); right(await pull(p[0]!, p[1]!, 50)); for (const q of p.slice(2, -1)) await this.click(...this.on(...q), true); const z = this.on(...p.at(-1)!); if (this.old) await this.click(...z, true, 2); else { await this.click(...z, true); await this.click(...this.on(...p[0]!), true); } }
+    else { const in0 = s.p.map(inside), first = this.old ? 0 : Math.max(0, in0.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...in0.slice(first), ...in0.slice(0, first)]; right(await pull(p[0]!, p[1]!, 50)); for (const q of p.slice(2, -1)) await this.click(...this.on(...q), true); const z = this.on(...p.at(-1)!); if (this.old) await this.click(...z, true, 2); else { await this.click(...z, true); await this.click(...this.on(...p[0]!), true); } }
     await this.settle(true);
   }
   /** Draws one shape, from its colour to its last corner, and once more from the start when something came in between. */
   private async shape(s: Shape, map: Map<string, P>): Promise<void> {
     for (let n = 0; ; n++) try { await this.dip(s.c.toLowerCase(), map); await this.take(s.k === 'rect' ? 'Rectangle' : s.k === 'oval' ? 'Oval' : 'Polygon'); await this.stroke(s); return; } catch (e) {
-      if (!(e instanceof Again) || n > 6) throw e; this.note(`again: ${e.message}`); this.spots.clear(); this.dipped = this.tool = ''; this.second = undefined; await this.front(); await this.keys('esc'); await this.settle();
+      if (!(e instanceof Again) || n > 6) throw e; this.note(`again: ${e.message}`); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); await this.keys('esc'); await this.settle();
     }
   }
   /** Saves under the planned name, which is new, so nothing is ever replaced. After that Ctrl+S keeps the same file. */
@@ -185,15 +258,16 @@ export class Painter {
   /** Where the picture changed: that is the line that was just written. */
   private wrote(a: ReturnType<typeof readPng>, b: ReturnType<typeof readPng>, t: Line): ReturnType<typeof find> { const m = { w: b.w, h: b.h, data: new Uint8Array(b.data.length) }; for (let i = 0; i < b.data.length; i += 3) if (Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) > 40) m.data[i] = 255; void t; return find(m, '#ff0000', [0, 0, W, H]); }
 
-  /** The whole poster. Gives back what is not as planned, in plain words; empty when all is right. */
+  /** The whole poster. No `sheet`: on an empty sheet, or on what is already there, with colours mixed by their code. Gives back what is not as planned, in plain words; empty when all is right. */
   async paint(p: Poster, sheet: string, file: string, face: string, letters: Letters, say: (s: string) => void = () => {}): Promise<string[]> {
-    const map = pots(p), bad: string[] = (this.bad = []); await this.sheet(sheet); await this.style(); let n = 0; for (const s of p.shapes) { await this.shape(s, map); if (++n % 10 === 0) say(`${n} of ${p.shapes.length} shapes`); }
+    const map = pots(p), bad: string[] = (this.bad = []); await (sheet ? this.sheet(sheet) : this.blank()); await this.style(); await this.learn(map); let n = 0; for (const s of p.shapes) { await this.shape(s, map); if (++n % 10 === 0) say(`${n} of ${p.shapes.length} shapes`); }
     let pic = await this.save(file); for (let tries = 0; ; tries++) {
       const gone = missing(pic, p.shapes); if (!gone.length) break; this.note(`not as planned: ${gone.map((i) => `${i}:${p.shapes[i]!.k}`).join(' ')}`); if (tries === 2) { bad.push(`${gone.length} of ${p.shapes.length} shapes look a little different than planned`); break; }
       this.styled = tries < 1 && gone.length < p.shapes.length / 2; this.dipped = this.tool = ''; await this.style(); for (const s of p.shapes.slice(gone[0])) await this.shape(s, map); pic = await this.save(file); // what lies on top of it is drawn again too
     }
     say('the title'); for (const t of p.lines) pic = await this.line(t, map, face, letters, file, pic);
     // The strip with the pots is cut off by giving the picture its final height.
+    if (!this.old) { if (!(await this.resize(W - EDGE, H))) bad.push('the strip under it is still there'); this.spots.clear(); await this.front(); await this.save(file); return bad; }
     await this.keys('ctrl+e'); for (const [name, n] of [[/^width/i, W - EDGE], [/^height/i, H]] as const) { const f = await this.see(name, /^edit\b/, 6000); await this.do({ do: 'type', into: { ref: f.ref }, text: String(n) }); } await this.button(/^OK$/, /^button\b/); this.spots.clear(); await this.nap(500); await this.front(); pic = await this.save(file); if (pic.w !== W - EDGE || pic.h !== H) bad.push('the strip with the colours is still under it'); return bad;
   }
 }

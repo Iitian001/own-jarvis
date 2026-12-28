@@ -86,7 +86,7 @@ export class Improver {
   };
 
   private async write(r: Row, signal: AbortSignal): Promise<void> {
-    this.save(r, { doing: 'Making a separate copy' }); this.copies.make(r.id);
+    this.save(r, { doing: 'Making a separate copy' }); await this.copies.prepare(r.id, signal);
     if (r.carry && r.hints === undefined) {
       const list = this.copies.carry(r.carry), no = list.filter((c) => !c.fits); for (const c of list) if (c.fits) this.copies.put(r.id, c.path, c.text);
       this.save(r, { titles: this.titlesOf(r.carry), hints: no.length ? `EARLIER CHANGES THAT DO NOT FIT ANY MORE, because the owner's newer download changed the same files. Do the same thing again in the new files. The other earlier changes are in the copy already.\n${asText(no.map((c) => ({ path: c.path, before: c.before, after: c.text })), 3)}` : '' });
@@ -142,7 +142,7 @@ export class Improver {
     const { copies } = this; if (!r.yes || r.yes.sha !== r.sha) return this.fail(r, 'There is no yes for these files.');
     if (r.tested !== r.yes.sha) {
       const intact = () => { copies.fresh(); return copies.shaOf(r.id) === r.yes!.sha; }; if (!fs.existsSync(copies.work(r.id)) || !intact()) return this.fail(r, 'The files changed after your yes, so I did not run them.');
-      const ch = copies.changes(r.id), rules = r.checks.filter((c) => ['Types', 'Safety rules', 'Second reader'].includes(c.name)); this.save(r, { doing: 'Making a second copy with the old code' }); const old = copies.makeOld(r.id, ch);
+      const ch = copies.changes(r.id), rules = r.checks.filter((c) => ['Types', 'Safety rules', 'Second reader'].includes(c.name)); this.save(r, { doing: 'Making a second copy with the old code' }); const old = await copies.makeOld(r.id, ch, signal);
       const x = await trial(this.ctx, { work: copies.work(r.id), old, changes: ch, goal: r.goal, webDist: this.ctx.config.webDist, was: r.was, signal, intact, note: (doing, checks) => this.save(r, { doing, checks: [...rules, ...checks] }) }); signal.throwIfAborted();
       if (!x.ok) {
         this.save(r, { checks: [...rules, ...x.checks], numbers: x.numbers }); const last = x.checks.at(-1); if (r.fixes >= FIXES || !intact()) return this.fail(r, `${last?.name ?? 'A test'}: ${last?.detail ?? 'failed'}`);

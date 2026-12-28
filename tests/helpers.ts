@@ -26,7 +26,7 @@ export function autoAnswer(app: App, yes: boolean | ((a: Approval) => boolean)):
 /** A paired page: session key, fetch helper and socket, the same way the browser does it. */
 export async function pairedPage(app: App) {
   const ticket = app.link().split('#ticket=')[1]!; const r = await fetch(`${app.url}/pair`, { method: 'POST', headers: { origin: app.url }, body: JSON.stringify({ ticket }) });
-  const { key } = (await r.json()) as { key: string }, headers = { 'x-jarvis-key': key };
+  const { key } = (await r.json()) as { key: string }, headers = { 'x-jarvis-key': key, connection: 'close' /* a connection kept open is closed by the server after 5 s; when the whole test process stood still that long, the next call ran into it */ };
   const api = async <T = unknown>(method: string, p: string, body?: unknown): Promise<{ status: number; body: T }> => { const x = await fetch(app.url + p, { method, headers: { ...headers, ...(method === 'GET' ? {} : { origin: app.url }) }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: x.status, body: (await x.json()) as T }; };
   const open = async () => {
     const ws = new WebSocket(app.url.replace('http', 'ws') + '/ws', { origin: app.url }); const events: Wire[] = []; const waiters = new Set<() => void>();

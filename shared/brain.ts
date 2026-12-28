@@ -78,7 +78,7 @@ export interface Brain {
 /** What the settings page shows for each way of thinking Jarvis has. Never contains a key. */
 export type ProviderKind = 'chatgpt-plan' | 'openai-responses' | 'openai-chat' | 'anthropic' | 'google';
 /** fast: voice and quick work. smart: typed chat. vision and swarm are optional; they fall back to smart and fast. */
-export type ProviderModels = { fast?: string; smart?: string; vision?: string; swarm?: string };
+export type ProviderModels = { fast?: string; smart?: string; /** everyday typed chat */ quick?: string; /** Blender and other 3D work */ build?: string; vision?: string; swarm?: string };
 /** How Jarvis talks and what it pays attention to. It never changes what is allowed. `red` = working alone, and is on exactly while the safety mode is `auto`. */
 export type BrainMode = 'calm' | 'live' | 'watch' | 'coach' | 'red';
 export type ProviderInfo = {

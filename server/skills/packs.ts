@@ -72,7 +72,7 @@ export function readPacks(dir = PACKS_DIR, tools?: ReadonlySet<string>): { index
         if (partTexts.length > LIMITS.parts) say(`it has ${partTexts.length} parts, at most ${LIMITS.parts}`);
         for (const t of new Set([...uses, ...toolsIn([h.body, ...partTexts.map((y) => y.text)].join('\n\n'))])) { if (tools && !tools.has(t)) say(`there is no tool "${t}"`); else if (!uses.includes(t)) say(`the text names the tool "${t}", but "tools" in the header does not`); }
         if (bad.length) { problems.push(...[...new Set(bad)].map((b) => `${file}: ${b}`)); continue; }
-        guides.push({ name, title, pack: p.id, description, gives, example, tools: uses, parts: partTexts.map((y) => ({ name: y.name, about: y.about, size: y.text.length })), sources: from, licence: o.licence!, changed, size: h.body.length, body: h.body, partTexts, agents, phrases: [...new Map([...phrases, title].map((p) => stems(p)).map((p) => [p.join(' '), p])).values()], names: [...new Set([title.toLowerCase(), name.replaceAll('-', ' '), name])], sha: createHash('sha256').update(JSON.stringify([o, h.sources, h.body, partTexts])).digest('hex') });
+        guides.push({ name, title, pack: p.id, description, gives, example, tools: uses, parts: partTexts.map((y) => ({ name: y.name, about: y.about, size: y.text.length })), sources: from, licence: o.licence!, changed, size: h.body.length, body: h.body, partTexts, agents, phrases: [...new Map([...phrases, title].map((p) => parts(p)).map((p) => [p.join(' '), p])).values()], names: [...new Set([title.toLowerCase(), name.replaceAll('-', ' '), name])], sha: createHash('sha256').update(JSON.stringify([o, h.sources, h.body, partTexts])).digest('hex') });
       } catch (e) { problems.push(`${file}: cannot be read: ${String(e)}`); }
     }
   }
@@ -85,7 +85,9 @@ export function readPacks(dir = PACKS_DIR, tools?: ReadonlySet<string>): { index
 const SAME: Record<string, string> = { websit: 'sit', homepag: 'pag', webpag: 'pag', email: 'mail', computer: 'laptop', pc: 'laptop', karo: 'kar', kardo: 'kar', banao: 'bana', banado: 'bana', yeh: 'ye', hain: 'hai', meri: 'mera', mere: 'mera', mer: 'mera' };
 const stems = (s: string): string[] => (s.toLowerCase().normalize('NFKC').replace(/['’]/g, '').match(/[\p{L}\p{M}\p{N}+#]+/gu) ?? []).map((w) => (/^[a-z]+$/.test(w) ? w.replace(/(?<=\w{3})(?:ing|ed)$/, '').replace(/(?<=\w{2}[^s])s$/, '').replace(/(?<=\w{2})e$/, '') : w)).map((w) => SAME[w] ?? w);
 /** The words of a saying stand in the text in this order, with at most three others between two of them. */
+/** A saying with ".." in it: the parts come in this order, with anything between them ("build .. in blender"). */ const FAR = '..', parts = (p: string): string[] => p.split(' .. ').flatMap((x, i) => (i ? [FAR, ...stems(x)] : stems(x)));
 export function says(text: string[], phrase: string[]): boolean {
+  const f = phrase.indexOf(FAR); if (f > 0) { const a = phrase.slice(0, f), b = phrase.slice(f + 1); for (let i = 1; i < text.length; i++) if (says(text.slice(0, i), a) && says(text.slice(i), b)) return true; return false; }
   const from = (i: number, k: number): boolean => { if (k === phrase.length) return true; for (let n = i; n < Math.min(text.length, i + (k ? 4 : text.length)); n++) if (text[n] === phrase[k] && from(n + 1, k + 1)) return true; return false; }; return phrase.length > 0 && from(0, 0);
 }
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

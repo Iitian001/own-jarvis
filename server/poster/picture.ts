@@ -37,7 +37,7 @@ const box = (s: Shape): [number, number, number, number] => { if (s.k !== 'poly'
 export function missing(p: Pixels, shapes: Shape[], off = 10): number[] {
   const bad: number[] = [];
   for (const [i, s] of shapes.entries()) {
-    const [x0, y0, w, h] = box(s), step = Math.max(2, Math.floor(Math.sqrt((w * h) / 900))); let ok = 0, all = 0;
+    const [x0, y0, w, h] = box(s); if (Math.min(w, h) < 18) continue; /* a small dot is mostly edge, and painting it again changes nothing */ const step = Math.max(2, Math.floor(Math.sqrt((w * h) / 900))); let ok = 0, all = 0;
     for (let y = Math.max(1, Math.round(y0)); y < Math.min(p.h - 1, y0 + h); y += step) for (let x = Math.max(1, Math.round(x0)); x < Math.min(p.w - 1, x0 + w); x += step) { if (!covers(s, x, y, 3) || shapes.some((o, k) => k > i && covers(o, x, y, -3))) continue; all++; if (near(p, x, y, s.c, off)) ok++; }
     if (all >= 3 && ok < all * 0.8) bad.push(i);
   }

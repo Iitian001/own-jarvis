@@ -52,6 +52,7 @@ test('all groups together: natural sentences in English and Hinglish find the ri
     'cloudflare-choice': ['should I use Cloudflare or Vercel for my app', 'is Cloudflare good for a small shop'],
     'cloudflare-state': ['build a chat room with durable objects'],
     'cloudflare-deploy': ['deploy this worker to Cloudflare', 'my worker throws a wrangler error'],
+    'blender-scenes': ['create a snowy mountain village with a train in Blender', 'design a 3d chess set'],
     'design-craft': ['make me a beautiful portfolio website', 'mere liye website bana do', 'my homepage looks ugly, make it nicer', 'create a landing page for my gym', 'redesign my homepage', 'mujhe apni dukaan ki website chahiye', 'ek acchi si site bana do meri dukaan ke liye'],
     'design-review': ['how good does my landing page look, give it a score', 'meri website kaisi lag rahi hai', 'give me honest feedback on my design', 'does my homepage look good'],
     'accessibility-check': ['can blind people use my website', 'is the contrast of my text good enough', 'is my website easy to use for disabled people'],

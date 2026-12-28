@@ -67,7 +67,7 @@ test('nothing is learned from a plan that saw the screen, or from words that go 
 });
 test('partial speech: plans ahead but touches nothing; the finished sentence uses that plan; "stop" stops', async () => {
   const r = await rig(() => ['app Paint', 'done'], 60); try {
-    r.fast.preview!('open paint and draw a spaceship'); await sleep(260); assert.equal(r.asks.length, 1); assert.deepEqual(r.d.opened, []); const x = await r.say('Open Paint and draw a spaceship.'); assert.ok(x.handled && x.ok); assert.equal(r.asks.length, 1, 'no second model call'); assert.equal(r.d.opened.length, 1);
+    r.fast.preview!('open paint and pick the spray can'); await sleep(260); assert.equal(r.asks.length, 1); assert.deepEqual(r.d.opened, []); const x = await r.say('Open Paint and pick the spray can.'); assert.ok(x.handled && x.ok); assert.equal(r.asks.length, 1, 'no second model call'); assert.equal(r.d.opened.length, 1);
   } finally { await r.app.close(); }
   const s = await rig(() => ['app Paint', 'app Word', 'app Excel', 'done'], 200); try { const p = s.say('open paint then do the rest of the job in excel'); await sleep(300); s.fast.preview!('stop'); const x = await p; assert.ok(x.handled && !x.ok); const n = s.d.opened.length; await sleep(300); assert.equal(s.d.opened.length, n); assert.ok(n <= 1); } finally { await s.app.close(); }
 });

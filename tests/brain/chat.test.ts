@@ -60,6 +60,10 @@ test('a new message interrupts; what was said is kept and marked', async () => {
 test('a short failure is tried again; words already shown are never repeated', async () => {
   says({ error: { status: 503 } }, { text: 'Here.' }); assert.equal((await ask('Hi')).end.text, 'Here.'); says({ text: 'This is cut', dropAfter: 2, gapMs: 25 }); const r = await ask('Hi'); assert.equal(r.end.reason, 'error'); assert.equal(r.end.error?.kind, 'network'); assert.equal(plan.requests.length, 3); app.ctx.bus.emit({ type: 'auth', signedIn: true });
 });
+test('the connection breaks after a whole sentence, while the next step is being written: it goes on, once said', async () => {
+  says({ text: 'I will look it up.', dropAfter: 6, gapMs: 25 }, { text: 'It is done.' }); const r = await ask('Do the long thing'); assert.equal(r.end.reason, 'done', JSON.stringify(r.end)); assert.equal(plan.requests.length, 2); const sent = JSON.stringify(plan.requests[1]!.body.input); assert.match(sent, /I will look it up\./); assert.match(sent, /connection broke here/); assert.match(r.end.text!, /It is done\./); assert.equal(r.end.text!.split('look it up').length, 2);
+  app.ctx.bus.emit({ type: 'auth', signedIn: true });
+});
 test('fields a server refuses are left out by itself', async () => { plan.script((r) => (r.body.reasoning?.summary ? { error: { status: 400, message: 'Your organization must be verified to use reasoning.summary' } } : { text: 'Fine.' })); assert.equal((await ask('Hi')).end.text, 'Fine.'); await ask('Hi'); assert.equal(plan.requests.length, 3); });
 
 test('adding a provider: key stays hidden, the Test button makes real requests', async () => {

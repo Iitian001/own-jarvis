@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { after, test } from 'node:test';
+import { after, mock, test } from 'node:test';
 import type { ModuleContext } from '../../server/core/module.ts';
 import fastlane from '../../server/fastlane/module.ts';
 import poster, { freeName } from '../../server/poster/module.ts';
 import { readPng, writePng } from '../../server/poster/picture.ts';
 import { design, H, LAYOUTS, MOODS, W, wrap } from '../../server/poster/scene.ts';
+import { picture, shapeOf } from '../../server/poster/canvas.ts';
 import { hear, ownTitle } from '../../server/poster/words.ts';
 import { review } from '../../server/screen/review.ts';
 import { nothing, type Easel, type Found, type Step } from '../../server/screen/types.ts';
@@ -16,6 +17,8 @@ import tools from '../../server/tools/module.ts';
 import { testApp } from '../helpers.ts';
 import { FakePaint } from './fake-paint.ts';
 
+// The pretend Paint writes with letters of its own. Windows has the real Impact and the cloud has not: without this the test measured other letters than were painted, only on Windows.
+const readFile = fs.readFileSync; mock.method(fs, 'readFileSync', ((f: Parameters<typeof readFile>[0], ...a: unknown[]) => { if (/impact\.ttf$/i.test(String(f))) throw new Error('no such font here'); return (readFile as (...x: unknown[]) => unknown)(f, ...a); }) as typeof readFile);
 const ends: (() => unknown)[] = []; after(async () => { for (const f of ends) await f(); });
 const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'poster-home-'))), was = [process.env.HOME, process.env.USERPROFILE]; process.env.HOME = process.env.USERPROFILE = home; /* Windows takes the home from USERPROFILE: with HOME alone the posters of this test went into the owner's real Pictures */ ends.push(() => { [process.env.HOME, process.env.USERPROFILE] = was; fs.rmSync(home, { recursive: true, force: true }); });
 async function rig(old: boolean) {
@@ -56,11 +59,14 @@ test('two posters in a row', { timeout: 240_000 }, async () => { const { d, say,
 test('what the painter may touch: tools and its own two files, in its own window', () => {
   const NEW = { path: 'C:\\Program Files\\WindowsApps\\Microsoft.Paint_11\\PaintApp\\mspaint.exe', pkg: 'Microsoft.Paint_8wekyb3d8bbwe' }, easel = { windows: new Set(['5']), save: 'C:\\p\\a.png', open: 'C:\\w\\s.png' }, press: Step = { do: 'press', at: { x: 1, y: 1 } };
   const v = (s: Step, o: Partial<Found>, e: Easel | undefined = easel): string => review(s, { ...nothing('desktop', 'mspaint.exe', 'a - Paint'), role: 'button', opaque: false, id: '1', program: NEW, ticket: { windowId: '5' }, ...o }, { ownerText: '', by: 'model', ownPort: 1, ...(e ? { easel: e } : {}) }).level, save = { name: 'Save', class: '#32770', title: 'Save As' };
-  assert.equal(v(press, { name: 'Open', class: '#32770', title: 'Open', saveAs: 'C:\\w\\s.png' }), 'go'); assert.equal(v(press, { ...save, saveAs: 'C:\\p\\a.png' }), 'go'); assert.equal(v(press, { name: 'Shape fill' }), 'go'); assert.equal(v({ do: 'keys', chord: 'ctrl+s' }, { role: 'group' }), 'go');
+  assert.equal(v(press, { name: 'Open', class: '#32770', title: 'Open', saveAs: 'C:\\w\\s.png' }), 'go'); assert.equal(v(press, { ...save, saveAs: 'C:\\p\\a.png' }), 'go'); assert.equal(v(press, { name: 'Open', role: 'splitbutton', class: '#32770', title: 'Open', saveAs: 'C:\\w\\s.png' }), 'go'); assert.equal(v(press, { name: 'Open', role: 'splitbutton', class: '#32770', title: 'Open', saveAs: 'C:\\w\\other.png' }), 'ask'); for (const name of ['Colour picker', 'Colour 2: White', 'Color 2: White', 'Solid colour']) assert.equal(v(press, { name }), 'go', name); assert.equal(v(press, { name: 'Shape fill' }), 'go'); assert.equal(v({ do: 'keys', chord: 'ctrl+s' }, { role: 'group' }), 'go');
   const field = { name: 'File name:', role: 'edit', editable: true, class: '#32770', title: 'Save As' }, type = (text: string): Step => ({ do: 'type', text }), num: Easel = { ...easel, save: 'C:\\p\\Day 4111 1111 (2).png' }; assert.equal(v(type(num.save), field, num), 'go'); assert.equal(v(type('C:\\p\\Day 4111 1111 (3).png'), field, num), 'ask'); assert.equal(v(type(num.save), { ...field, title: 'Open' }, num), 'ask');
   // Being the painter opens no other door: there the answer is the same as for anybody.
   const same = (s: Step, o: Partial<Found>): void => { assert.equal(v(s, o), v(s, o, undefined), JSON.stringify([s, o.name])); }; same(press, { ...save, saveAs: 'C:\\p\\holiday.png' }); same(press, save); same(press, { name: 'Yes', class: '#32770', title: 'Confirm Save As' }); same({ do: 'keys', chord: 'delete' }, { role: 'group' });
   assert.equal(v(press, { name: 'Open', class: '#32770', title: 'Open', saveAs: 'C:\\w\\other.png' }), 'ask'); assert.equal(v(press, { name: 'Yes', class: '#32770', title: 'Confirm Save As' }), 'ask'); assert.equal(v({ do: 'keys', chord: 'ctrl+s' }, { role: 'group', ticket: { windowId: '6' } }), 'ask', 'the picture of the owner');
+  // Paint's own window for a colour or the size tells nobody what is in it: only while the painter has it open, only in its own window, only a code or a number.
+  const none = { role: 'none', name: '', opaque: true }, dark: Easel = { ...easel, blind: true }; assert.equal(v(press, none, dark), 'go'); assert.equal(v(type('#C9A26B'), none, dark), 'go'); assert.equal(v(type('1240'), none, dark), 'go'); assert.equal(v({ do: 'keys', chord: 'enter' }, none, dark), 'go'); assert.notEqual(v({ do: 'keys', chord: 'delete' }, none, dark), 'go'); assert.notEqual(v({ do: 'keys', chord: 'enter' }, { name: 'Yes', class: '#32770', title: 'Confirm Save As' }, dark), 'go'); assert.notEqual(v(press, none), 'go'); assert.notEqual(v(type('#C9A26B'), none), 'go'); for (const t of ['hello', '#C9A26', '12345', 'ctrl 900']) assert.notEqual(v(type(t), none, dark), 'go', t);
+  assert.notEqual(v(press, { ...none, ticket: { windowId: '6' } }, dark), 'go', 'not in another window'); assert.notEqual(v(press, { name: 'Yes', class: '#32770', title: 'Confirm Save As' }, dark), 'go'); assert.notEqual(v(press, { ...none, program: { path: 'C:\\x\\mspaint.exe', pkg: '' } }, dark), 'go');
   assert.equal(v(press, { name: 'Open', class: '#32770', title: 'Open', saveAs: 'C:\\w\\s.png', program: { path: 'C:\\x\\mspaint.exe', pkg: '' } }), 'ask', 'another program with that name');
 });
 test('the chat model has the same as a tool', { timeout: 240_000 }, async () => {
@@ -73,4 +79,21 @@ test('nothing is read, copied or made before the gate allowed the poster', async
   const { x, say } = await rig(false) as never as { x: { gate: { execute: unknown }; config: { dataDir: string } }; say(t: string): Promise<{ ok: boolean }> };
   const gate = x.gate as { execute(a: { tool: string }, ...o: unknown[]): Promise<unknown> }, real = gate.execute.bind(gate); let before: boolean | undefined; const work = path.join(x.config.dataDir, 'posters'); gate.execute = async (a, ...o) => { if (a.tool === 'poster') { before = fs.existsSync(work); throw new Error('no'); } return real(a, ...o); };
   fs.mkdirSync(path.join(home, 'Pictures'), { recursive: true }); fs.writeFileSync(path.join(home, 'Pictures', 'mine.png'), 'x'); await say('make a poster in paint from my picture with the title NO TOMORROW'); assert.equal(before, false); assert.equal(fs.existsSync(work), false);
+});
+
+test('a free picture: curves, lines and ovals become corners that Paint can take', () => {
+  const far = (p: number[][]): number => Math.min(...p.map((a, i) => { const b = p[(i + 1) % p.length]!; return Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!); }));
+  const face = shapeOf({ what: 'face', kind: 'form', colour: '#D9B27C', soft: true, points: [450, 200, 560, 330, 520, 480, 450, 540, 380, 480, 340, 330] }); assert.ok(typeof face !== 'string' && face.k === 'poly'); assert.ok(face.p.length > 8 && face.p.length < 40, String(face.p.length)); assert.ok(far(face.p) >= 13.9);
+  const hair = shapeOf({ what: 'hair', kind: 'line', colour: '#201510', soft: true, width: 30, end: 4, points: [400, 200, 330, 330, 340, 500, 300, 640] }); assert.ok(typeof hair !== 'string' && hair.k === 'poly' && hair.p.length >= 6 && far(hair.p) >= 13.9);
+  assert.match(String(shapeOf({ what: 'dot', kind: 'form', colour: '#000000', points: [10, 10, 12, 10, 12, 12] })), /too small/); assert.match(String(shapeOf({ what: 'eye', kind: 'oval', colour: '#000000' })), /"at" is missing/); assert.match(String(shapeOf({ what: 'x', kind: 'line', colour: '#000000', points: [1, 2, 30] })), /y is missing/);
+  const edge = shapeOf({ what: 'cloud', kind: 'oval', colour: '#ffffff', at: [-100, 100, 300, 200] }); assert.ok(typeof edge !== 'string' && edge.k === 'poly' && edge.p.every(([x]) => x >= 0));
+  assert.throws(() => picture(Array.from({ length: 60 }, (_, i) => ({ what: 'c', kind: 'box' as const, colour: `#0000${(i + 16).toString(16)}`, at: [0, i * 10, 50, 10] }))), /too many/);
+});
+test('the chat model paints a picture of its own, looks at it, and paints over it in the same window', { timeout: 240_000 }, async () => {
+  const { d, x } = await rig(false), dir = path.join(home, 'Pictures', 'Jarvis'); d.british = true; const go = async (input: unknown) => { const run = x.runs.create({ origin: 'owner', conversationId: 'c', ownerText: 'paint a sunset at the sea', title: 't' }), r = await run.exec({ callId: 'p1', name: 'paint_picture', input }); run.finish('done'); return r; };
+  const at = (px: ReturnType<typeof readPng>, a: number, b: number): string => `#${[0, 1, 2].map((i) => px.data[(b * px.w + a) * 3 + i]!.toString(16).padStart(2, '0')).join('')}`;
+  const a = await go({ name: 'Sea', start: 'new', strokes: [{ what: 'sky', kind: 'box', colour: '#F2A65A', at: [0, 0, 900, 700] }, { what: 'sea', kind: 'box', colour: '#1F4E79', at: [0, 700, 900, 500] }, { what: 'sun', kind: 'oval', colour: '#FFE08A', at: [350, 420, 200, 200] }] });
+  assert.match(JSON.stringify(a).slice(0, 900), /Painted and saved: .*Sea\.png \(3 strokes\)/); assert.match(JSON.stringify(a), /image\/png/); const file = path.join(dir, 'Sea.png'); let px = readPng(fs.readFileSync(file)); assert.deepEqual([px.w, px.h], [W - 4, H]); assert.deepEqual([at(px, 40, 40), at(px, 40, 900), at(px, 450, 520)], ['#f2a65a', '#1f4e79', '#ffe08a']);
+  const wins = d.wins.length, b = await go({ name: 'Sea', start: 'go on', strokes: [{ what: 'boat', kind: 'form', colour: '#3B2314', points: [300, 800, 600, 800, 540, 880, 360, 880] }] }); assert.match(JSON.stringify(b).slice(0, 900), /Sea\.png \(1 strokes\)/); assert.equal(d.wins.length, wins, 'no second Paint');
+  px = readPng(fs.readFileSync(file)); assert.deepEqual([px.w, px.h], [W - 4, H]); assert.deepEqual([at(px, 40, 40), at(px, 450, 520), at(px, 450, 840)], ['#f2a65a', '#ffe08a', '#3b2314']); assert.deepEqual(d.spoiled, []); assert.deepEqual(d.asks, []); assert.deepEqual(d.loaded, [], 'nothing is loaded: an empty sheet, and it goes on where it stands'); assert.deepEqual(fs.readdirSync(dir), ['Sea.png']);
 });

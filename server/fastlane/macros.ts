@@ -12,6 +12,8 @@ const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const JOIN = /\b(and|then|after|unless|except|if|but|aur|not|dont|never)\b/;
 /** Words whose meaning changes with time. A plan made for them is only reusable if it kept the day symbolic (when="tomorrow 17:00"). */
 const STALE = /\b(latest|newest|last|first|today|tomorrow|tonight|yesterday|kal|aaj|now|next|this (week|month|morning|evening)|(mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december)\b/;
+/** A plan that tells the owner something is an answer to that one moment, no way of doing things. "I can't recreate the Mona Lisa" was learned like this and came back every time without anybody thinking (laptop, 28 Dec 2026). */
+const talks = (lines: string[]): boolean => lines.some((l) => /^say\b/i.test(l));
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const A = '\u0001', Z = '\u0002';
 
@@ -19,11 +21,11 @@ export class Macros {
   private db: Db; private list: Macro[] = [];
   constructor(db: Db) { this.db = db; this.load(); }
   private load(): void {
-    this.list = (this.db.prepare('select * from macros').all() as { name: string; phrase: string; steps: string; sha: string; uses: number }[]).flatMap((r) => { if (sha(r.phrase + r.steps) !== r.sha) return []; try { const s = JSON.parse(r.steps) as Saved; return [{ ...s, name: r.name, said: r.phrase, uses: r.uses, rx: new RegExp(s.re) }]; } catch { return []; } });
+    this.list = (this.db.prepare('select * from macros').all() as { name: string; phrase: string; steps: string; sha: string; uses: number }[]).flatMap((r) => { if (sha(r.phrase + r.steps) !== r.sha) return []; try { const s = JSON.parse(r.steps) as Saved; if (talks(s.lines)) return []; return [{ ...s, name: r.name, said: r.phrase, uses: r.uses, rx: new RegExp(s.re) }]; } catch { return []; } });
   }
   /** What would be saved for this sentence, or null when it is not safe to reuse. */
   make(said: string, lines: string[]): { name: string; phrase: string; steps: string } | null {
-    const t = command(said); if (!lines.length || t.length > 300 || (STALE.test(t) && !(lines.some((l) => / when="/.test(l)) && !lines.some((l) => /\b20\d\d/.test(l))))) return null;
+    const t = command(said); if (!lines.length || talks(lines) || t.length > 300 || (STALE.test(t) && !(lines.some((l) => / when="/.test(l)) && !lines.some((l) => /\b20\d\d/.test(l))))) return null;
     if (this.list.some((m) => m.said === t)) return null; const vals = new Set<string>();
     for (const l of lines) { for (const m of l.matchAll(/="([^"]*)"/g)) vals.add(m[1]!); const m = /^(?:fill|site) [^=]+ = (.+)$/.exec(l) ?? /^play (.+)$/.exec(l); if (m) vals.add(m[1]!); }
     let n = 0, pat = t, out = lines.slice();
