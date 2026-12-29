@@ -263,7 +263,7 @@ impl Top {
         let say = self.g.sent.clone().unwrap_or_else(|| if self.deaf.is_some() { "Answer this in the window of Jarvis.".into() } else { String::new() }); let f = front(); let (home, area, _, s) = if self.b.on { monitor(HWND(self.b.was as _)) } else { monitor(f) };
         // The first drawing tells how long the text is, and whether all of it is in sight.
         let seen = (v, clock, self.g.scroll, format!("{say}{}{:?}", self.work.theme(), self.work.mark.as_ref().map(|m| m.rect)), home, self.g.read); if self.g.on && self.g.seen.as_ref() == Some(&seen) { return }
-        let look = glow::look(self.work.theme()); self.gcore.show(seen.0.shape, self.work.calm); let room = (area[3] - area[1]) as f32 / s - 2.0 * EDGE;
+        let look = glow::look(self.work.theme()); self.gcore.show(seen.0.shape, self.work.calm); self.gcore.step_no(seen.0.earlier + seen.0.steps.len(), self.work.calm); let room = (area[3] - area[1]) as f32 / s - 2.0 * EDGE;
         let draw = |may: bool, old: Option<Pic>| draw::glass(&self.art, old, s, &look, &seen.0, ask.as_ref().map(|a| (a, seen.1.as_str())), self.g.scroll, room, (!say.is_empty()).then_some(say.as_str()), may);
         let mut o = match draw(self.g.read, self.g.pic.take()) { Ok(o) => o, Err(e) => { log(&format!("the glass display could not be drawn: {e}")); self.g.on = false; hide(self.glass); self.g.seen = Some(seen); if ask.is_some() { side::main_window(1) } return } };
         if ask.is_some() && !self.g.read && o.max < 1.0 { self.g.read = true; if let Ok(n) = draw(true, None) { o = n } }
