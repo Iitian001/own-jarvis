@@ -15,7 +15,7 @@ import { Unsure } from '../fastlane/web.ts';
 import { freeFile, TAKEN, tookAnother } from '../tools/free-file.ts';
 import { Places } from '../tools/places.ts';
 import { officeLink, type OfficeLink } from './link.ts';
-import { deckFacts, sheetFacts, type Answer, type Item, type Op } from './ops.ts';
+import { deckFacts, paperFacts, sheetFacts, type Answer, type Item, type Line, type Op } from './ops.ts';
 import { sheetParts, type Work } from './sheet.ts';
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'a colour like #1A2B3C'), num = (lo: number, hi: number) => z.number().min(lo).max(hi), spot = num(-960, 1920);
@@ -41,9 +41,9 @@ export function slideOps(s: Slide, b: Base = {}, at?: number, mark?: string): Op
   return JSON.parse(JSON.stringify([{ op: 'sheet', at, mark, back, back2: s.back2, change: s.change, items }, ...(s.notes?.trim() ? [{ op: 'notes', text: s.notes }] : [])])) as Op[]; // what is not said is left out
 }
 const nap = (ms: number, signal: AbortSignal): Promise<void> => new Promise((ok, no) => { const t = setTimeout(ok, ms); signal.addEventListener('abort', () => { clearTimeout(t); no(signal.reason as Error); }, { once: true }); });
-const PROGRAM = { powerpoint: { exe: /^powerpnt(?:\.exe)?$/i, menu: /^(?:microsoft )?powerpoint(?: \d+)?$/i, name: 'PowerPoint', what: 'the presentation' }, excel: { exe: /^excel(?:\.exe)?$/i, menu: /^(?:microsoft )?excel(?: \d+)?$/i, name: 'Excel', what: 'the table' } } as const;
+const PROGRAM = { powerpoint: { exe: /^powerpnt(?:\.exe)?$/i, menu: /^(?:microsoft )?powerpoint(?: \d+)?$/i, name: 'PowerPoint', what: 'the presentation' }, excel: { exe: /^excel(?:\.exe)?$/i, menu: /^(?:microsoft )?excel(?: \d+)?$/i, name: 'Excel', what: 'the table' }, word: { exe: /^winword(?:\.exe)?$/i, menu: /^(?:microsoft )?word(?: \d+)?$/i, name: 'Word', what: 'the document' } } as const;
 type Program = keyof typeof PROGRAM;
-/** The window of PowerPoint or Excel that answers. It is started when it is not open; what the owner has open there stays as it is. */
+/** The window of PowerPoint, Excel or Word that answers. It is started when it is not open; what the owner has open there stays as it is. */
 async function window(c: ScreenControl, link: OfficeLink, who: Who, app: Program = 'powerpoint'): Promise<number> {
   const P = PROGRAM[app], d = c.desktop, find = async (): Promise<number | undefined> => (await d.windows()).windows.find((w) => P.exe.test(w.app) && !w.admin && w.title)?.hwnd; let started = false;
   if (!(await find())) {
@@ -51,7 +51,7 @@ async function window(c: ScreenControl, link: OfficeLink, who: Who, app: Program
     for (let n = 0; ; n++) try { await c.act({ do: 'app', name: it.name }, 'desktop', who); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await nap(300, who.signal); }
   }
   let why = 'It did not open.'; for (const end = Date.now() + 60_000; Date.now() < end; await nap(400, who.signal)) {
-    const w = await find(); if (!w) continue; if (app === 'excel') await takePaper({ look: () => c.look('desktop', { signal: who.signal, run: who.run, bare: true }), act: (s) => c.act(s, 'desktop', who), signal: who.signal }); // on its first page Excel answers nobody
+    const w = await find(); if (!w) continue; if (app !== 'powerpoint') await takePaper({ look: () => c.look('desktop', { signal: who.signal, run: who.run, bare: true }), act: (s) => c.act(s, 'desktop', who), signal: who.signal }); // on their first page Excel and Word answer nobody
     const r = await link.ask(app, w, [{ op: 'facts' }], 15_000).catch((e: unknown) => ({ did: [], stop: { at: 0, code: 'closed', say: (e as Error).message, left: false } }) as Answer); if (!r.stop) return w; why = r.stop.say;
     if (r.stop.code === 'busy' && !started) throw new Refused('now', `${P.name} has a window open that waits for an answer. Close it, then I make ${P.what}.`);
   }
@@ -64,6 +64,18 @@ export const tableInput = z.object({
   sort: z.object({ by: label.describe('name of the column'), down: z.boolean().optional().describe('largest first') }).optional(), total: label.optional().describe('name of the column that gets a total under it'),
   chart: z.object({ of: label.describe('name of the column with the figures'), kind: z.enum(['column', 'bar', 'line', 'pie']).optional() }).optional(),
 }).refine((a) => a.rows.every((r) => r.length === a.rows[0]!.length), 'All rows are equally long.').refine((a) => a.rows[0]!.every((h) => typeof h === 'string' && h.trim()), 'Every column needs a name.');
+
+const part = z.object({
+  style: z.enum(['title', 'subtitle', 'heading', 'heading2', 'plain', 'bullet', 'number']).optional().describe('plain when left out'), text: z.string().max(6000).optional(), rows: z.array(z.array(z.string().max(300)).min(1).max(8)).min(2).max(40).optional().describe('a table instead of text; the first row holds the names'),
+  page: z.boolean().optional().describe('begins a new page'), bold: z.boolean().optional(), italic: z.boolean().optional(), colour: hex.optional(), size: z.number().int().min(6).max(72).optional(), align: z.enum(['left', 'centre', 'right']).optional(),
+}).refine((q) => !!q.text?.trim() !== !!q.rows, 'Each part has either text or rows.').refine((q) => !q.rows || q.rows.every((r) => r.length === q.rows![0]!.length), 'All rows of a table are equally long.').refine((q) => !q.rows || !q.page, 'A table cannot begin a page: give that to the heading before it.');
+export const paperInput = z.object({ name: z.string().trim().min(1).max(80).describe('name of the file, without .docx'), parts: z.array(part).min(1).max(150).describe('the whole document from top to bottom, one part for each paragraph, bullet or table'), pages: z.number().int().min(1).max(60).optional().describe('how many pages it must have, when the owner said so') });
+/** The operations of a document: a few paragraphs at a time, so that it grows before the owner's eyes; a table is one of its own. */
+export function paperOps(parts: z.infer<typeof paperInput>['parts']): Op[] {
+  const l: Op[] = []; let lines: Line[] = []; const end = (): void => { if (lines.length) l.push({ op: 'write', lines }); lines = []; };
+  for (const { rows, text, style, ...looks } of parts) if (rows) { end(); l.push({ op: 'table', rows, head: true }); } else { if (lines.length && (lines.length >= 5 || style === 'heading' || looks.page)) end(); lines.push({ text: text!.trim(), style: style ?? 'plain', ...looks }); }
+  end(); return JSON.parse(JSON.stringify(l)) as Op[];
+}
 
 type Deck = { hwnd: number; file: string; base: Base; count: number; /** how each slide looked when it was drawn */ marks: Map<number, string> };
 const HOW = 'You are the designer: there is no template, and nothing is chosen for you. A slide is an empty sheet, 960 wide and 540 high, 0,0 at the top left; letters are in the same measure. You decide ground, colours, fonts (only ones that Windows has), sizes, places, forms, drawings and tables, to suit this subject and these readers. You get a picture of the slides back. Look at it as a strict designer would: words that are cut, too small or on top of something, crooked arrows, empty or crowded parts, wrong facts. Then draw those slides again.';
@@ -89,7 +101,7 @@ export default defineModule({
       const said: string[] = [], done: number[] = [];
       for (const { number: n, slide: s } of list) {
         report(`Slide ${n}: ${s.items.find((q) => q.kind === 'title')?.text ?? 'without a title'}`); const r = await h.ask(slideOps(s, d.base, n, n > d.count || !d.marks.size ? undefined : d.marks.get(n) ?? 'not mine'));
-        if (r.stop && r.stop.at === 0) { said.push(`Slide ${n} was NOT drawn: ${r.stop.say}${r.stop.code === 'changed' ? ' Draw your version as a new slide at the end, or leave it.' : ''}`); if (n > d.count) break; continue; } done.push(n); { const m = (r.did[0] as { mark?: unknown }).mark; if (typeof m === 'string') d.marks.set(n, m); } d.count = Math.max(d.count, n); if (r.stop) said.push(`Slide ${n}: its notes are missing: ${r.stop.say}`);
+        if (r.stop && r.stop.at === 0) { said.push(`Slide ${n} was NOT drawn: ${r.stop.say}${r.stop.code === 'changed' ? ' Draw your version as a new slide at the end, or leave it.' : ''}`); if (n > d.count) break; if (!d.marks.has(n) && r.stop.code !== 'changed') d.marks.set(n, 'empty'); continue; } done.push(n); { const m = (r.did[0] as { mark?: unknown }).mark; if (typeof m === 'string') d.marks.set(n, m); } d.count = Math.max(d.count, n); if (r.stop) said.push(`Slide ${n}: its notes are missing: ${r.stop.say}`);
         const a = r.did[0] as { tight?: string[]; missing?: string[] }; for (const x of [a.tight ?? []].flat()) said.push(`Slide ${n}, ${x}`); for (const x of [a.missing ?? []].flat()) said.push(`Slide ${n}: this laptop has no font "${x}", so it shows another one.`);
       }
       if (!done.length) throw new Refused('now', said.join('\n') || 'Nothing was drawn.'); await h.must([{ op: 'save' }], 'save it');
@@ -115,6 +127,19 @@ export default defineModule({
         h.to(d.hwnd); const f = deckFacts.safeParse((await h.must([{ op: 'facts' }], 'answer')).did[0]); if (!f.success || path.win32.basename(f.data.path).toLowerCase() !== path.basename(d.file).toLowerCase()) throw new Refused('now', 'My presentation is not open in that window any more.');
         d.count = f.data.slides; const list = [...a.slides].sort((x, y) => x.number - y.number); let n = d.count; for (const s of list) if (s.number > n) { if (s.number !== n + 1) throw new Error(`The next slide is number ${n + 1}.`); n++; } await front(h, d.hwnd); return draw(h, d, list, t.report);
       }); },
+    }));
+    ctx.tools.register(defineTool({
+      name: 'make_document', title: 'Write a document in Word', core: true,
+      description: 'Writes a whole new document in the real Word while the owner watches, with real headings, lists and tables, and saves it as .docx in Documents/Jarvis. For every wish for a Word document, letter, plan or report; never type it through the screen and never write an .rtf for that. Give the whole text, finished and in good order. How many pages Word counts comes back: about 450 words fill a page. When it is not as many as the owner wants, make it again with more or less text.',
+      input: paperInput, risk: 1, kind: 'local', reversible: true, timeoutMs: 5 * 60_000, available, preview: (a) => `Write a document in Word: ${(a.parts.find((q) => q.text)?.text ?? a.name).slice(0, 80)} (${a.parts.length} parts)\nSaved as ${a.name}.docx in Documents/Jarvis`,
+      run: (a, t) => work(t, `Writing "${a.name.slice(0, 50)}"`, async (h, link) => {
+        let hwnd = await window(h.c, link, h.who, 'word'); h.to(hwnd); const facts = async () => { const f = paperFacts.safeParse((await h.must([{ op: 'facts', pages: true }], 'answer')).did[0]); if (!f.success) throw new Error('Word gave no answer that I understand.'); return f.data; };
+        // The empty page Word has just opened is taken as it is; otherwise a new document, and what is open stays.
+        const at = paperFacts.safeParse((await h.ask([{ op: 'facts' }])).did[0]).data, fresh = !!at && !at.filed && at.saved && at.size === 0 && !at.tables; if (!fresh) { hwnd = Number((await h.must([{ op: 'new' }], 'open a new document')).did[0]!.hwnd); h.to(hwnd); } await front(h, hwnd);
+        const dir = places.own; fs.mkdirSync(dir, { recursive: true }); const file = freeFile(dir, a.name, '.docx'), ops = paperOps(a.parts); for (const [i, o] of ops.entries()) { t.report(`Part ${i + 1} of ${ops.length}`); await h.must([o], 'take the text'); } await h.must([{ op: 'save', path: file }], 'save it');
+        const f = await facts(); if (!f.saved || !fs.existsSync(file) || f.tables !== a.parts.filter((q) => q.rows).length) throw new Error('It is not as planned: Word shows another document than I wrote.');
+        return output([{ type: 'text', text: [`Written and saved: ${file}${tookAnother(file) ? `.${TAKEN}` : ''}`, `Word counts ${f.pages ?? '?'} ${f.pages === 1 ? 'page' : 'pages'}.${a.pages && f.pages && f.pages !== a.pages ? ` The owner wants ${a.pages}: NOT as wanted yet.` : ''}`].join('\n') }], `Wrote ${path.basename(file)} in Word`);
+      }, 'word'),
     }));
     ctx.tools.register(defineTool({
       name: 'make_table', title: 'Make a table in Excel', core: true,

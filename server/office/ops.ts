@@ -12,7 +12,7 @@ export type Area = [number, number, number, number];
 export type Stat = 'sum' | 'average' | 'max' | 'min' | 'count';
 export type ChartKind = 'column' | 'bar' | 'line' | 'pie';
 export type Op =
-  | { op: 'facts' } | { op: 'undo'; id: number } | { op: 'read'; r: number; c: number }
+  | { op: 'facts'; /** Word: count the pages too */ pages?: boolean } | { op: 'undo'; id: number } | { op: 'read'; r: number; c: number }
   | { op: 'sort'; area: Area; by: number; down: boolean }
   | { op: 'sum'; fn: Stat; col: number; from: number; to: number; row: number; label?: string; labelCol?: number; strong?: boolean }
   | { op: 'chart'; kind: ChartKind; labels?: number; values: number[]; /** the row with the names, 0: none */ head: number; from: number; to: number; right: number; top: number; title: string }
@@ -44,14 +44,14 @@ export type Op =
 export type Make = 'percent' | 'with' | 'less' | 'add' | 'subtract' | 'multiply' | 'divide' | 'share'; export type Test = 'over' | 'under' | 'atleast' | 'atmost' | 'is' | 'not'; export type Field = 'title' | 'subtitle' | 'points';
 export type Money = 'rupees' | 'dollars' | 'euros' | 'pounds' | 'number' | 'whole' | 'percent' | 'date' | 'plain'; export type Theme = 'blue' | 'green' | 'red' | 'orange' | 'purple' | 'dark';
 export type Looks = { bold?: boolean; italic?: boolean; underline?: boolean; size?: number; colour?: string; align?: 'left' | 'centre' | 'right' };
-export type Line = { text: string; style: 'plain' | 'title' | 'subtitle' | 'heading' | 'heading2' | 'bullet' | 'number' } & Looks;
+export type Line = { text: string; style: 'plain' | 'title' | 'subtitle' | 'heading' | 'heading2' | 'bullet' | 'number'; /** begins a new page */ page?: boolean } & Looks;
 
 const n = z.number(), column = z.object({ c: n, name: z.string(), kind: z.enum(['number', 'text', 'date', 'mixed', 'empty']), loose: n, gaps: n, format: z.string().optional() });
 const tableFacts = z.object({ top: n, head: n, from: n, to: n, end: n, left: n, right: n, cols: z.array(column), feet: z.array(z.object({ r: n, name: z.string(), full: z.array(n) })) });
 export const sheetFacts = z.object({ app: z.literal('excel'), open: z.literal(true), name: z.string(), path: z.string(), saved: z.boolean(), filed: z.boolean(), locked: z.boolean(), readonly: z.boolean(), sheet: z.string(), pages: z.array(z.string()), cell: z.array(n).nullish(), used: z.array(n).length(4), big: z.boolean(), filtered: z.boolean(), charts: n, tables: z.array(tableFacts) });
 export type SheetFacts = z.infer<typeof sheetFacts>; export type TableFacts = z.infer<typeof tableFacts>; export type Column = z.infer<typeof column>;
 
-export const paperFacts = z.object({ app: z.literal('word'), open: z.literal(true), name: z.string(), path: z.string(), filed: z.boolean(), saved: z.boolean(), readonly: z.boolean(), locked: z.boolean(), size: n, paragraphs: n, tables: n, first: z.string(), /** the last 2000 letters */ tail: z.string(), whole: z.boolean(), selected: n, /** the cursor stands at the end */ atEnd: z.boolean() });
+export const paperFacts = z.object({ app: z.literal('word'), open: z.literal(true), name: z.string(), path: z.string(), filed: z.boolean(), saved: z.boolean(), readonly: z.boolean(), locked: z.boolean(), size: n, paragraphs: n, tables: n, first: z.string(), /** the last 2000 letters */ tail: z.string(), whole: z.boolean(), selected: n, /** the cursor stands at the end */ atEnd: z.boolean(), pages: n.nullish() });
 export type PaperFacts = z.infer<typeof paperFacts>;
 
 export const deckFacts = z.object({ app: z.literal('powerpoint'), open: z.literal(true), name: z.string(), path: z.string(), filed: z.boolean(), saved: z.boolean(), readonly: z.boolean(), slides: n, /** the slide in front, from 1 */ at: n, showing: z.boolean(), shapes: z.array(z.object({ kind: z.enum(['title', 'subtitle', 'points', 'table', 'chart', 'picture', 'text', 'other']), text: z.string() })) });

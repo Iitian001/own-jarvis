@@ -137,6 +137,7 @@ All ticks of one sentence are one question; the yes counts once, for these boxes
 
 ## 27 Dec, night: Office directly, Blender, fewer questions
 **Excel, Word and PowerPoint directly (`server/office`).** Orders go to the running Office as named operations (`host.ps1 -Office`), are read back and can be taken back; the keys stay as the fallback. On the Linux stage with LibreOffice behind a stand-in: office 8 of 8, deck 15 of 15; sort + total + chart about 1.5 s after the last word (the work 0.4 s) instead of about 8.6 s. Never run with a real Microsoft Office. Most likely to fail on the laptop: Office not found right after it starts (`GetActiveObject` may see it only after its window lost the front once; the proposal then is `AccessibleObjectFromWindow` with `OBJID_NATIVEOM`), layouts and theme colours of PowerPoint, folders of OneDrive.
+- Word: `make_document` (server/office/module.ts) writes a whole .docx in the real Word: headings, lists, tables, new pages; the page count comes back.
 
 **Blender (`server/blender`, `docs/research/blender.md`).** Fixed lines from `lines.ts` go into Blender's console; values are checked, and no text of a model or a page can get into them. One line may write a file: a new .blend in the owner's Documents, never over another one without a question. Tried with Blender 4.0.2 and 5.2.6, on Linux only.
 

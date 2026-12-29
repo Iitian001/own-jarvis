@@ -451,11 +451,12 @@ function WdSee($app, $hwnd) {
 function WdOpen($x) { if (-not $x.doc) { OfficeStop 'closed' 'No document is open.' }; if ($x.doc.ReadOnly -and $x.doc.Path -eq '') { OfficeStop 'cannot' 'This document can only be read.' }; if ([int]$x.doc.ProtectionType -ne -1) { OfficeStop 'cannot' 'This document is protected.' } }
 function WdText($r) { ([string]$r.Text).Replace("`r`a", "`t").Replace("`r", "`n").Replace("`v", "`n").Replace("`a", '') }
 function WdSeal($x) { [JarvisOffice.Grid]::SealText([string]$x.doc.Content.Text) }
-function WdFacts($x) {
+function WdFacts($x, $o) {
   if (-not $x.doc) { return @{ app = 'word'; open = $false } }
   $d = $x.doc; $end = [int]$d.Content.End; $tail = WdText $d.Range([Math]::Max(0, $end - 2000), $end); if ($tail.EndsWith("`n")) { $tail = $tail.Substring(0, $tail.Length - 1) }
   $first = WdText $d.Paragraphs.Item(1).Range; if ($first.Length -gt 200) { $first = $first.Substring(0, 200) }; $s = $x.win.Selection
-  @{ app = 'word'; open = $true; name = [string]$d.Name; path = [string]$d.FullName; filed = ([string]$d.Path -ne ''); saved = [bool]$d.Saved; readonly = [bool]$d.ReadOnly; locked = ([int]$d.ProtectionType -ne -1); size = ($end - 1); paragraphs = [int]$d.Paragraphs.Count; tables = [int]$d.Tables.Count; first = $first.Trim(); tail = $tail; whole = ($end -le 2000); selected = ([int]$s.End - [int]$s.Start); atEnd = ([int]$s.End -ge $end - 1) }
+  $pages = $null; if ($o.pages -eq $true) { $d.Repaginate(); $pages = [int]$d.ComputeStatistics(2) }
+  @{ pages = $pages; app = 'word'; open = $true; name = [string]$d.Name; path = [string]$d.FullName; filed = ([string]$d.Path -ne ''); saved = [bool]$d.Saved; readonly = [bool]$d.ReadOnly; locked = ([int]$d.ProtectionType -ne -1); size = ($end - 1); paragraphs = [int]$d.Paragraphs.Count; tables = [int]$d.Tables.Count; first = $first.Trim(); tail = $tail; whole = ($end -le 2000); selected = ([int]$s.End - [int]$s.Start); atEnd = ([int]$s.End -ge $end - 1) }
 }
 # Everything one order does to the letter is one step in Word's own list, so one Ctrl and Z takes it back too.
 function WdChange($x, $myWhat, $myDo) { # the names in here are its own: PowerShell shows them to the block it calls
@@ -494,7 +495,7 @@ function WdWrite($x, $o) {
       $e = [int]$d.Content.End - 1; $d.Range($e, $e).InsertAfter($q.text); $text += $q.text; $r = $d.Range($e, [int]$d.Content.End - 1)
       if (-not ($i -eq 0 -and $go)) {
         $style = [int]$r.ParagraphFormat.OutlineLevel; if ($q.style -ne 'plain') { $r.Style = $WD_STYLE[$q.style] } elseif ($style -ne 10 -or [int]$r.ListFormat.ListType -ne 0 -or $i -gt 0) { $r.Style = $WD_PLAIN }
-        $r.Font.Reset(); WdDress $r $q.o
+        $r.Font.Reset(); WdDress $r $q.o; if ($q.o.page -eq $true) { $r.ParagraphFormat.PageBreakBefore = -1 } elseif ([int]$r.ParagraphFormat.PageBreakBefore -ne 0) { $r.ParagraphFormat.PageBreakBefore = 0 }
       }
     }
     $now = $d.Range($from, [int]$d.Content.End - 1); if ([string]$now.Text -cne $text -and $text -ne '') { OfficeStop 'check' 'The letter does not hold what I wrote.' }
@@ -669,13 +670,14 @@ function PpItem($x, $s, $q, $n, $k) {
   }
   if ($kind -ceq 'title') { $h = $s.Shapes.Title; [JarvisOffice.Desk]::Set($h, 'Left', $l); [JarvisOffice.Desk]::Set($h, 'Top', $t); [JarvisOffice.Desk]::Set($h, 'Width', $w); [JarvisOffice.Desk]::Set($h, 'Height', $g); $h.ZOrder(0) } elseif ($kind -ceq 'text') { $h = $s.Shapes.AddTextbox(1, [single]$l, [single]$t, [single]$w, [single]$g) } else { $h = $s.Shapes.AddShape([int]$PP_FORMS[$kind], [single]$l, [single]$t, [single]$w, [single]$g) }
   PpFill $h $q; if (-not (OfficeHas $q 'text')) { if ($kind -ceq 'title') { OfficeStop 'cannot' 'The title has no words.' }; return }
-  $f = $h.TextFrame; $f.AutoSize = 0; $f.WordWrap = -1; $pad = [single]$(if ($kind -ceq 'title' -or $kind -ceq 'text') { 2 } else { 8 }) * [single]$k; $f.MarginLeft = $pad; $f.MarginRight = $pad; $f.MarginTop = $pad / 2; $f.MarginBottom = $pad / 2; $words = (OfficeText $q.text 1500).Replace("`n", "`r"); $r = $f.TextRange; $r.Text = $words; if ([string]$r.Text -cne $words) { OfficeStop 'check' 'The slide does not hold what I wrote.' }
+  $f = $h.TextFrame; $f.AutoSize = 0; $f.WordWrap = -1; $pad = [single]$(if ($kind -ceq 'title' -or $kind -ceq 'text') { 2 } else { 8 }) * [single]$k; $f.MarginLeft = $pad; $f.MarginRight = $pad; $f.MarginTop = $pad / 2; $f.MarginBottom = $pad / 2; $words = (OfficeText $q.text 1500).Replace("`n", "`r"); $r = $f.TextRange; if ($kind -ceq 'title') { $words = $words.Replace("`r", "`v") }; $r.Text = $words; if (([string]$r.Text).Replace("`v", "`r") -cne $words.Replace("`v", "`r")) { OfficeStop 'check' 'The slide does not hold what I wrote.' } # in a title PowerPoint keeps a line break as another sign
   [JarvisOffice.Desk]::Set($f, 'VerticalAnchor', ([int]$(if (OfficeHas $q 'stand') { @{ top = 1; middle = 3; bottom = 4 }[(OfficeWord $q.stand @('top', 'middle', 'bottom'))] } elseif ($kind -ceq 'title' -or $kind -ceq 'text') { 1 } else { 3 }))); PpInk $r $q $k; if (OfficeHas $q 'space') { [JarvisOffice.Desk]::Set($r.ParagraphFormat, 'SpaceAfter', ([Math]::Max([double]0, [Math]::Min([double]100, (OfficeNumber $q.space))))) }
   if ($q.points -eq $true) { try { $r.ParagraphFormat.Bullet.Visible = -1; $r.ParagraphFormat.Bullet.Character = 8226; $f.Ruler.Levels(1).FirstMargin = 0; $f.Ruler.Levels(1).LeftMargin = 16 * $k } catch { } } elseif ($kind -cne 'title') { try { $r.ParagraphFormat.Bullet.Visible = 0 } catch { } }
   [JarvisOffice.Desk]::Set($h, 'Left', $l); [JarvisOffice.Desk]::Set($h, 'Top', $t); [JarvisOffice.Desk]::Set($h, 'Width', $w); [JarvisOffice.Desk]::Set($h, 'Height', $g); $z = [double]$r.Font.Size; if ($z -gt 0) { $now = $z; try { while ($now -gt 9 -and [double]$r.BoundHeight -gt $g + 2) { $now -= 1; [JarvisOffice.Desk]::Set($r.Font, 'Size', $now) }; if ($now -lt $z -or [double]$r.BoundHeight -gt $g + 2) { [void]$script:tight.Add("item $n has more words than room: its letters went from $([Math]::Round($z / $k)) to $([Math]::Round($now / $k))") } } catch { } }
 }
+function PpEmpty($s) { foreach ($h in $s.Shapes) { if ([int]$h.Type -ne 14 -or (PpText $h).Trim() -ne '') { return $false } }; $true } # nothing on it but places nobody has filled
 function PpSheet($x, $o) {
-  PpOpen $x; $n = [int]$x.deck.Slides.Count; $at = $n + 1; $old = $null; if (OfficeHas $o 'at') { $at = OfficeInt $o.at 1 ($n + 1); if ($at -le $n) { $old = $x.deck.Slides.Item($at) } }; if ($old -and (OfficeHas $o 'mark') -and (PpMark $old) -cne [string]$o.mark) { OfficeStop 'changed' 'That slide was changed by hand, or somebody else made it, so I leave it as it is.' }; $items = @($o.items); if ($items.Count -lt 1 -or $items.Count -gt 80) { OfficeStop 'cannot' 'That is not a slide I can draw.' }; $heads = @($items | Where-Object { [string]$_.kind -ceq 'title' }).Count; if ($heads -gt 1) { OfficeStop 'cannot' 'A slide has one title.' }
+  PpOpen $x; $n = [int]$x.deck.Slides.Count; $at = $n + 1; $old = $null; if (OfficeHas $o 'at') { $at = OfficeInt $o.at 1 ($n + 1); if ($at -le $n) { $old = $x.deck.Slides.Item($at) } }; if ($old -and (OfficeHas $o 'mark') -and -not ([string]$o.mark -ceq 'empty' -and (PpEmpty $old)) -and (PpMark $old) -cne [string]$o.mark) { OfficeStop 'changed' 'That slide was changed by hand, or somebody else made it, so I leave it as it is.' }; $items = @($o.items); if ($items.Count -lt 1 -or $items.Count -gt 80) { OfficeStop 'cannot' 'That is not a slide I can draw.' }; $heads = @($items | Where-Object { [string]$_.kind -ceq 'title' }).Count; if ($heads -gt 1) { OfficeStop 'cannot' 'A slide has one title.' }
   $script:tight = New-Object System.Collections.ArrayList; $script:missing = New-Object System.Collections.ArrayList; $script:touched = $true; try { $x.app.StartNewUndoEntry() } catch { }; $s = $x.deck.Slides.Add([int]$at, [int]$(if ($heads) { 11 } else { 12 })); $rec = PpRec $x 'page' $s; $script:way = $rec; PpGo $x $at
   if (OfficeHas $o 'back') { $s.FollowMasterBackground = 0; if (OfficeHas $o 'back2') { $s.Background.Fill.TwoColorGradient(1, 1); [JarvisOffice.Desk]::Set($s.Background.Fill.ForeColor, 'RGB', (OfficeColour $o.back)); [JarvisOffice.Desk]::Set($s.Background.Fill.BackColor, 'RGB', (OfficeColour $o.back2)) } else { $s.Background.Fill.Solid(); [JarvisOffice.Desk]::Set($s.Background.Fill.ForeColor, 'RGB', (OfficeColour $o.back)) } }
   $k = [double]$x.deck.PageSetup.SlideWidth / 960; $i = 0; foreach ($q in $items) { $i++; PpItem $x $s $q $i $k }; if (OfficeHas $o 'change') { try { $s.SlideShowTransition.EntryEffect = [int]@{ none = 0; fade = 3849; morph = 3954 }[(OfficeWord $o.change @('none', 'fade', 'morph'))] } catch { } }
@@ -765,7 +767,7 @@ function OfficeRun($x, $o) {
     'excel picture' { XlPicture $x $o }
     'excel new' { XlNew $x }
     'excel save' { OfficeSave $x $o }
-    'word facts' { WdFacts $x }
+    'word facts' { WdFacts $x $o }
     'word write' { WdWrite $x $o }
     'word slip' { WdSlip $x $o }
     'word seek' { WdSeek $x $o }

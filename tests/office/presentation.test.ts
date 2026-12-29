@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { deckInput, slideOps, tableInput } from '../../server/office/module.ts';
+import { deckInput, paperInput, paperOps, slideOps, tableInput } from '../../server/office/module.ts';
 import { freeFile } from '../../server/tools/free-file.ts';
 import { tempDir } from '../helpers.ts';
 
@@ -24,4 +24,9 @@ test('a table for Excel: figures and names as they are, and what is no table is 
   const rows = [['Item', 'Cost'], ['Train', 1660], ['Food', 2400]], ok = (more: object): boolean => tableInput.safeParse({ name: 'prices', rows, ...more }).success;
   assert.deepEqual(tableInput.parse({ name: 'prices', rows }).rows, rows); assert.ok(ok({ sort: { by: 'Cost', down: true }, total: 'Cost', chart: { of: 'Cost' } }));
   for (const no of [{ name: ' ' }, { rows: [['Item', 'Cost']] }, { rows: [['Item', 'Cost'], ['Train']] }, { rows: [['Item', ''], ['Train', 1]] }, { rows: [[1, 2], [3, 4]] }, { chart: { of: 'Cost', kind: 'cake' } }]) assert.ok(!ok(no), JSON.stringify(no));
+});
+test('a document for Word: its parts go there in order, a few at a time, tables on their own; what is no document is refused before Word opens', () => {
+  const parts = [{ style: 'title', text: 'Plan' }, { text: 'One.' }, { style: 'heading', text: 'Costs', page: true, colour: '#123456' }, { rows: [['Item', 'Cost'], ['Rent', '1']] }, { style: 'bullet', text: 'Last' }], ok = (more: object): boolean => paperInput.safeParse({ name: 'plan', parts, ...more }).success;
+  assert.deepEqual(paperOps(paperInput.parse({ name: 'plan', parts }).parts), [{ op: 'write', lines: [{ text: 'Plan', style: 'title' }, { text: 'One.', style: 'plain' }] }, { op: 'write', lines: [{ text: 'Costs', style: 'heading', page: true, colour: '#123456' }] }, { op: 'table', rows: [['Item', 'Cost'], ['Rent', '1']], head: true }, { op: 'write', lines: [{ text: 'Last', style: 'bullet' }] }]);
+  for (const no of [{ name: ' ' }, { parts: [] }, { parts: [{ text: ' ' }] }, { parts: [{ text: 'a', rows: [['a'], ['b']] }] }, { parts: [{ rows: [['a', 'b'], ['c']] }] }, { parts: [{ rows: [['a'], ['b']], page: true }] }, { parts: [{ text: 'a', colour: 'red' }] }]) assert.ok(!ok(no), JSON.stringify(no));
 });
