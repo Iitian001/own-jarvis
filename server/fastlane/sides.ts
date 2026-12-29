@@ -93,7 +93,7 @@ export class Sides {
   /** A browser window of its own for a side: that browser started once more. undefined: no browser is open yet, and the address itself starts the owner's own one. */
   private async fresh(d: Deps): Promise<Win | undefined> {
     const { signal } = d.who, c = d.control, w = await c.desktop.windows(), b = w.windows.filter((x) => BROWSERS.test(x.app)), exe = (b.find((x) => !isOwnPage(x)) ?? b[0])?.app; if (!exe) return undefined; const name = STARTS.find(([r]) => r.test(exe))?.[1], app = name && (await c.desktop.apps()).find((x) => name.test(x.name))?.name; if (!app) throw new Refused('now', 'I do not know how to open a second window of your browser.');
-    const had = new Set(w.windows.map((x) => x.hwnd)); await this.step(d, { do: 'app', name: app });
+    const had = new Set(w.windows.map((x) => x.hwnd)); await c.act({ do: 'app', name: app }, 'desktop', { ...d.who, since: Date.now() }); // a second window, also when the first is only seconds old
     for (const end = Date.now() + c.openWaitMs; ; await sleep(50, signal)) { const n = (await c.desktop.windows()).windows.find((x) => !had.has(x.hwnd) && BROWSERS.test(x.app) && x.title); if (n) { await this.raise(d, n.hwnd); return n; } if (Date.now() > end) throw new Refused('now', 'Your browser did not open a second window.'); }
   }
 

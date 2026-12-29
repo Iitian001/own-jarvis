@@ -34,7 +34,7 @@ export function snap(p: Pixels, c: Corners, reach = .035): Corners {
   return out.every((q, i) => Math.hypot(q[0] - c[i]![0], q[1] - c[i]![1]) < r * 3) ? (out as Corners) : c;
 }
 /** The sheet for a picture: a wide one lies across, so that its small things come out larger. */
-export function sheetFor(p: { w: number; h: number }): { w: number; h: number } { const k = p.w / p.h, w = k > 1.1 ? 1600 : 900; return { w, h: Math.round(clamp((w - 4) / k, 600, 1200)) }; }
+export function sheetFor(p: { w: number; h: number }): { w: number; h: number } { const k = p.w / p.h, w = k > 1.1 ? Math.min(1600, Math.round(1200 * k) + 4) : Math.min(900, Math.max(780, Math.round(1200 * k) + 4)); /* as wide as the picture, so that nothing stays white beside it; the strip with the colours needs 780 */ return { w, h: Math.round(clamp((w - 4) / k, 600, 1200)) }; }
 
 /** The part between four corners (top left, top right, bottom right, bottom left; pixels), seen straight from the front. */
 export function straighten(p: Pixels, [a, b, c, d]: Corners, most = 460): Pixels {
@@ -121,8 +121,8 @@ function ways(on: Uint8Array, w: number, h: number): number[][] {
 }
 
 /** The picture as forms for a sheet of `W` x `H`, at most `most` of them, those that are seen most. */
-export function trace(from: Pixels, o: { W: number; H: number; most?: number; colours?: number; /** Paint takes two clicks nearer than this for a double click */ gap?: number; /** white left around a drawing; a photo fills the sheet */ rim?: number; /** where small things matter most, such as a face: x0, y0, x1, y1 from 0 to 1 */ care?: [number, number, number, number][] }): Traced {
-  const { most = 120, colours = 18, gap = 14, care = [] } = o, { pic, paper } = clean(from), rim = o.rim ?? (paper ? 24 : 0), { w, h } = pic, n = w * h, dear = new Uint8Array(n); for (const [a, b, c, d] of care) for (let y = Math.floor(b * h); y < Math.min(h, d * h); y++) dear.fill(1, y * w + Math.floor(a * w), y * w + Math.min(w, Math.ceil(c * w)));
+export function trace(from: Pixels, o: { W: number; H: number; most?: number; colours?: number; /** Paint takes two clicks nearer than this for a double click */ gap?: number; /** white left around a drawing; a photo fills the sheet */ rim?: number; /** where small things matter most, such as a face: x0, y0, x1, y1 from 0 to 1 */ care?: [number, number, number, number][]; /** a person or the room itself: the light belongs to the picture, and a bright wall is no paper */ room?: boolean }): Traced {
+  const { most = 120, colours = 18, gap = 14, care = [] } = o, { pic, paper } = o.room ? { pic: from, paper: false } : clean(from), rim = o.rim ?? (paper ? 24 : 0), { w, h } = pic, n = w * h, dear = new Uint8Array(n); for (const [a, b, c, d] of care) for (let y = Math.floor(b * h); y < Math.min(h, d * h); y++) dear.fill(1, y * w + Math.floor(a * w), y * w + Math.min(w, Math.ceil(c * w)));
   const k = Math.min((o.W - 2 * rim) / w, (o.H - 2 * rim) / h), left = Math.round((o.W - w * k) / 2), top = Math.round((o.H - h * k) / 2), put = ([x, y]: P): P => [Math.round(left + x * k), Math.round(top + y * k)];
   const smooth = calm(calm(pic, paper ? 1 : 2), paper ? 1 : 3); if (!paper && care.length) { const fine = calm(pic, 1); for (let i = 0; i < n; i++) if (dear[i]) smooth.data.set(fine.data.subarray(i * 3, i * 3 + 3), i * 3); } const px = new Float32Array(n * 3); for (let i = 0; i < n; i++) px.set(lab(smooth.data[i * 3]!, smooth.data[i * 3 + 1]!, smooth.data[i * 3 + 2]!), i * 3);
   const white: Lab = lab(255, 255, 255), ink = new Uint8Array(n); if (paper) for (let i = 0; i < n; i++) ink[i] = far(px, i * 3, white) > .016 ? 1 : 0;

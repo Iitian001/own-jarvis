@@ -46,7 +46,7 @@ export function place(dir: string, name: string, end: string): string | undefine
 export const begin = (text: string, tail: string): string => (/(?:^|[.!?\n])\s*$/.test(tail) && /^\p{Ll}+(?=\s|[,.!?](?:\s|$)|$)/u.test(text) ? text[0]!.toUpperCase() + text.slice(1) : text);
 
 export class OfficeHand {
-  private ctx: ModuleContext; private link: () => OfficeLink | undefined; private deaf = 0; /** a question it has not answered yet */ private late = false; /** this order has no way by keys, or is on the direct way already: Office may think longer */ private only = false; /** newest last */ private done: Done[] = []; private mine = new Set<string>();
+  private ctx: ModuleContext; private link: () => OfficeLink | undefined; private deaf = 0; /** a question it has not answered yet */ private late = false; /** when Word, Excel or PowerPoint was last opened by an order */ private begun = 0; /** this order has no way by keys, or is on the direct way already: Office may think longer */ private only = false; /** newest last */ private done: Done[] = []; private mine = new Set<string>();
   constructor(ctx: ModuleContext, link: () => OfficeLink | undefined = officeLink) {
     this.ctx = ctx; this.link = link; sweep(); ctx.onStop(sweep); ctx.onStop(ctx.bus.on('screen.action', (e) => { const top = this.done.at(-1); if (e.ok && top && !this.mine.delete(`${e.runId} ${e.text}`) && !('keys' in top && top.keys === e.runId) && /^(?:Type into|Press (?!ctrl\+(?:home|end|z|y|s)\b|esc\b)|(?:Unt|T)ick|Choose|Drag|Double)/.test(e.text)) this.keep({ keys: e.runId }); }));
   }
@@ -56,7 +56,7 @@ export class OfficeHand {
 
   /** Does the first of these acts, and as many after it as belong to it. */
   async direct(d: Lent, acts: Act[]): Promise<Way> {
-    const a = acts[0], [b, c, e] = acts.slice(1); if (a?.do === 'app' && /\b(?:word|excel|powerpoint)\b/i.test(a.name)) this.link()?.warm(); /* the helper starts beside the program */ if (!a || !likes(a, b) || !this.link() || Date.now() < this.deaf || d.control.heldByOwner || !['owner', 'voice'].includes(d.run.origin)) return NONE;
+    const a = acts[0], [b, c, e] = acts.slice(1); if (a?.do === 'app' && /\b(?:word|excel|powerpoint)\b/i.test(a.name)) { this.begun = Date.now(); this.link()?.warm(); } /* the helper starts beside the program */ if (!a || !likes(a, b) || !this.link() || Date.now() < this.deaf || d.control.heldByOwner || !['owner', 'voice'].includes(d.run.origin)) return NONE;
     this.only = acts.some((x) => x.do === 'work' && x.what === 'office'); const what = d.control.coming ? await d.control.landed(d.signal) : undefined; // a program that was just started has no window yet
     if (what) { if (a.do === 'type' || a.do === 'blank') throw new Refused('now', `I typed nothing: ${what} did not come to the front.`); return NONE; } // the wait is used up here: without this, the words went on to whatever was in front
     let w = await d.control.desktop.windows(); const own = w.windows.find((x) => x.hwnd === w.front); // a typed order comes from Jarvis's own page, which is in front then: the window behind it is meant, as for every key (desktop.ts, aside)
@@ -140,7 +140,7 @@ export class OfficeHand {
   private async facts<T>(w: Win, kind: z.ZodType<T>): Promise<T | undefined> { const f = kind.safeParse(await this.ask(w, [{ op: 'facts' }])); return f.success ? f.data : undefined; }
   /** Something is only read. A helper that still starts, or an Office that thinks long about its first answer, must not make the order slower than keys are: then the keys do this one, and the answer is waited for beside it. */
   private async look(w: Win, ops: Op[], ms = LOOK_MS): Promise<Answer | undefined> {
-    const link = this.link()!; if (this.only) ms = Math.max(ms, 6000); if (this.late || !(await link.within(this.only ? 6000 : READY_MS))) return undefined; let t: NodeJS.Timeout | undefined; this.late = true;
+    const link = this.link()!, young = Date.now() - this.begun < 30_000; /* just opened: it needs a moment for its first answer, and the keys are slower still */ if (this.only || young) ms = Math.max(ms, 6000); if (this.late || !(await link.within(this.only || young ? 6000 : READY_MS))) return undefined; let t: NodeJS.Timeout | undefined; this.late = true;
     const p = link.ask(w.app, w.hwnd, ops, Math.max(ms, 15_000)).catch((): undefined => { this.deaf = Date.now() + 60_000; }).finally(() => { this.late = false; }); try { return await Promise.race([p, new Promise<undefined>((ok) => { t = setTimeout(() => ok(undefined), ms); })]); } finally { clearTimeout(t); }
   }
 

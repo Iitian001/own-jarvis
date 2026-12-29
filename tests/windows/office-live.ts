@@ -50,7 +50,7 @@ const mine: Record<OfficeApp, Set<number>> = { excel: new Set(), word: new Set()
 const tidy = async (): Promise<void> => {
   ending = true; closeOfficeLink(); // lets go of the programs
   for (const a of opened) { try { const r = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', CLOSE], { env: { ...process.env, J_APP: NAME[a], J_IDS: [...mine[a]].join(',') }, encoding: 'utf8', windowsHide: true, timeout: 20_000 }).trim(); if (!/closed$/.test(r)) tally.left.push(`${NAME[a]} is still open, because something is open in it that this test did not make`); } catch (e) { tally.left.push(`${NAME[a]} could not be closed, please close it without saving: ${reason(e)}`); } }
-  opened.clear(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  opened.clear(); try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch (e) { tally.left.push(`the folder of this test could not be removed: ${reason(e)}`); }
 };
 lastWords(tally, tidy, 70_000);
 
@@ -115,6 +115,10 @@ const LETTER: Op = { op: 'write', lines: [{ text: 'Trip to Goa', style: 'title' 
 await wd('a title and a paragraph', async () => there('word', text, [LETTER], async () => { assert.equal((await text()).trim(), 'Trip to Goa\nDear Ravi, the whole trip costs.'); })); await wd('the letter again, to work with', async () => there('word', text, [LETTER], () => {}, true));
 await wd('a figure into the right place of the sentence, in bold', async () => there('word', text, [{ op: 'slip', text: ' 960', back: 1, take: 0, was: 'the whole trip costs', bold: true }], async () => { assert.match(await text(), /the whole trip costs 960\.$/); }));
 await wd('a list', async () => there('word', text, [{ op: 'write', lines: ['Rice', 'Milk', 'Tea'].map((t) => ({ text: t, style: 'bullet' as const })) }], async () => { assert.match(await text(), /Rice\nMilk\nTea$/); }));
+// Without the script: the helper asks the page itself. For months it answered with the text of some other field, and nothing on a pretend desk could show it (29 Dec 2026).
+await wd('the page as the helper reads it', async () => { const run = app.core.runs.create({ origin: 'owner', ownerText: 'read the page' }), want = 'Dear Ravi, the whole trip costs'; await c.use(run, 'live', run.signal, async (signal) => {
+  await c.act({ do: 'focus', windowId: String(id('word')) }, 'desktop', { run, by: 'owner', ownerText: 'read the page', signal }); const l = await until('the page of Word is not on the list', async () => { const x = await c.look('desktop', { signal, run, bare: true }); return x.controls.some((k) => k.automationId === 'Body') && x; });
+  const got = await c.desktop.words(l.controls.find((k) => k.automationId === 'Body')!.ref); assert.ok(got?.includes(want), `the helper read ${sig(got ?? '')}`); }); });
 await wd('a table', async () => there('word', async () => [await text(), (await see('word')).tables], [{ op: 'table', rows: [['Item', 'Price'], ['Rent', '12000']], head: true }], async () => { assert.equal((await see('word')).tables, 1); }));
 await wd('looks of a phrase and of the title', async () => there('word', text, [{ op: 'dress', what: 'phrase', phrase: 'whole trip', bold: true, colour: '#c00000' }, { op: 'dress', what: 'title', size: 30, align: 'centre' }], () => {}));
 await wd('a word found and replaced', async () => { assert.equal((await does('word', { op: 'seek', phrase: 'Ravi' }))[0]!.n, 1); return there('word', text, [{ op: 'swap', find: 'Ravi', put: 'Meera', n: 1 }], async () => { assert.match(await text(), /Dear Meera/); }); });

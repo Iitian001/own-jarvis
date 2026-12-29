@@ -340,9 +340,9 @@ export class ScreenControl {
   private async glance(signal: AbortSignal, ms = 300): Promise<Strip | undefined> { const limit = AbortSignal.any([signal, AbortSignal.timeout(ms)]); return this.desktop.strip(limit).catch((e: unknown) => { if (e instanceof Replan || (limit.aborted && !signal.aborted)) return undefined; throw e; }); }
 
   /** Waits for a program, file or folder that was just started, so nobody is told "done" before its window is there. Pages are not waited for. What did not come, or undefined. */
-  /** The same program once more within seconds: true when nothing has to be started. Its new window comes to the front, or it is waited for as before. One that came and was closed again is started again. */
+  /** The same program once more within seconds: true when nothing has to be started. Its new window comes to the front, or it is waited for as before. One that came and was closed again is started again. Who wants a window of its own says so with `since`. */
   private async again(name: string, who: Who): Promise<boolean> {
-    const k = norm(name), o = this.started.get(k); if (!o || Date.now() - o.at > AGAIN) { this.started.delete(k); return false; }
+    const k = norm(name), o = this.started.get(k); if (!o || Date.now() - o.at > AGAIN || o.at < (who.since ?? 0)) { this.started.delete(k); return false; }
     const { appNames, windowNames } = await import('../fastlane/grammar.ts'), names = new Set(appNames(name).map(norm)), l = (await this.desktop.windows()).windows.filter((x) => !o.had.has(x.hwnd) && !isOwnPage(x)), it = l.find((x) => windowNames(x.app, x.title).some((n) => names.has(norm(n))));
     if (it) { const s: Step = { do: 'focus', windowId: String(it.hwnd) }; await this.desktop.emit(s, await this.desktop.fact(s, who.signal), { approved: false, signal: who.signal }); this.opening = this.late = undefined; this.came = Date.now(); this.fetch(talk(who.run), it); return true; }
     if (this.came > o.at) { this.started.delete(k); return false; } this.opening = { ...o, tries: 0, next: Date.now() + 900 }; return true;

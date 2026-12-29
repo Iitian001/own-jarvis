@@ -3,16 +3,17 @@ import type { ServerEvent } from '../../../shared/index.ts';
 import { cameraError } from './camera.ts';
 import { handsOff, handsOn } from './hands.ts';
 import { showInMind } from './imagine.ts';
+import { bright, middle, steady } from './light.ts';
 import { call, link } from './link.ts';
 import { setStore, useStore } from './store.ts';
 
-const SIDE = 1280; let stream: MediaStream | null = null, video: HTMLVideoElement | null = null, opening: Promise<void> | null = null, drop: (() => void) | null = null, turn = 0;
+const SIDE = 1280; let stream: MediaStream | null = null, video: HTMLVideoElement | null = null, opening: Promise<void> | null = null, drop: (() => void) | null = null, turn = 0, began = 0;
 export const liveVideo = (): MediaStream | null => stream;
 const say = (on: boolean, why?: string, id?: string): void => { link.send({ type: 'camera.is', on, ...(on && useStore.getState().hands === 'on' ? { hands: true } : {}), ...(why ? { why } : {}), ...(id ? { id } : {}) }); };
 const record = async (): Promise<MediaStream> => {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('This window cannot use a camera.'); const once = (v: boolean | MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ audio: false, video: v });
   const s = await once({ width: { ideal: 1920 }, height: { ideal: 1080 } }).catch((e: unknown) => { if ((e as Error).name === 'OverconstrainedError') return once(true); throw e; });
-  return s;
+  began = Date.now(); return s;
 };
 async function open(): Promise<{ stream: MediaStream; video: HTMLVideoElement }> {
   const s = await record(), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = s; try { await Promise.race([v.play(), new Promise((_, no) => setTimeout(() => no(new Error('The camera did not give a picture in time.')), 8000))]); } catch (e) { s.getTracks().forEach((t) => t.stop()); throw e; } return { stream: s, video: v };
@@ -45,11 +46,23 @@ export function handsSwitch(): void { if (useStore.getState().hands) { noHands()
 const b64 = (c: HTMLCanvasElement, type: string, q?: number): Promise<string> => new Promise((ok, no) => c.toBlob((b) => { if (!b) return no(new Error('The picture could not be made.')); const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => no(new Error('The picture could not be made.')); r.readAsDataURL(b); }, type, q));
 /** One picture straight from the camera. A video does not play in a window that is hidden behind another one, so this goes without. */
 const grab = (s: MediaStream): Promise<ImageBitmap> => { const I = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => { grabFrame(): Promise<ImageBitmap> } }).ImageCapture, t = s.getVideoTracks()[0]; if (!I || !t) throw new Error('This window cannot take a picture.'); return Promise.race([new I(t).grabFrame(), new Promise<never>((_, no) => setTimeout(() => no(new Error('The camera did not give a picture in time.')), 6000))]); };
+type Shot = HTMLVideoElement | ImageBitmap;
+/** The picture for him, once the light is right. A camera that was just turned on needs one to two seconds until a face is bright enough (the owner's laptop, 29 Dec 2026: after 0.7 s the face was nearly black, and so it was painted). Then the middle of five pictures, point by point: that takes the noise away and leaves no ghost of somebody who moves. */
+async function good(shot: () => Promise<Shot>): Promise<HTMLCanvasElement> {
+  const nap = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)), small = document.createElement('canvas'); small.width = 64; small.height = 36; const g = small.getContext('2d', { alpha: false, willReadFrequently: true })!;
+  const old = (): number => Date.now() - began, last: number[] = []; while (old() < 4500) { const v = await shot(); g.drawImage(v, 0, 0, 64, 36); if ('close' in v) v.close(); if (steady(last, bright(g.getImageData(0, 0, 64, 36).data), old())) break; await nap(120); }
+  const c = document.createElement('canvas'), x = c.getContext('2d', { alpha: false, willReadFrequently: true })!, all: Uint8ClampedArray[] = [];
+  for (let n = 0; n < 5; n++) {
+    if (n) await nap(45); const v = await shot(), [w, h] = 'videoWidth' in v ? [v.videoWidth, v.videoHeight] : [v.width, v.height]; if (!w || !h) throw new Error('The camera gave no picture.');
+    if (!n) { const k = Math.min(1, SIDE / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k); } x.drawImage(v, 0, 0, c.width, c.height); if ('close' in v) v.close(); all.push(x.getImageData(0, 0, c.width, c.height).data);
+  }
+  x.putImageData(new ImageData(middle(all), c.width, c.height), 0, 0); return c;
+}
 async function look(id: string): Promise<void> {
   let once: MediaStream | null = null, free: (() => void) | null = null;
   try {
-    if (!stream) { free = await alone(); if (!free) return; once = await record(); /* the first pictures of a camera are dark: it has to get used to the light */ await new Promise((r) => setTimeout(r, 700)); }
-    const v = video?.videoWidth ? video : await grab((stream ?? once)!), [w, h] = 'videoWidth' in v ? [v.videoWidth, v.videoHeight] : [v.width, v.height]; if (!w || !h) throw new Error('The camera gave no picture.'); const k = Math.min(1, SIDE / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d', { alpha: false })!.drawImage(v, 0, 0, c.width, c.height);
+    if (!stream) { free = await alone(); if (!free) return; once = await record(); }
+    const c = await good(async () => (video?.videoWidth ? video : grab((stream ?? once)!)));
     once?.getTracks().forEach((t) => t.stop()); const [jpeg, png] = await Promise.all([b64(c, 'image/jpeg', .86), b64(c, 'image/png')]); await call('POST', '/api/camera/picture', { id, jpeg, png, w: c.width, h: c.height }); showInMind(c);
   } catch (e) { say(!!stream, cameraError(e).message, id); } finally { once?.getTracks().forEach((t) => t.stop()); free?.(); }
 }

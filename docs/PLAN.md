@@ -34,7 +34,19 @@ On the laptop: close Jarvis, `git fetch origin lab`, `git checkout lab`, `npm ru
 - [x] The start page of Office: "make a new workbook" takes the empty sheet from it, also when the page draws itself anew meanwhile.
 - [x] **After one "undo that" nothing could be coloured in Excel any more, and PowerPoint made no table.** A flaw of PowerShell 5.1; all writes now go through `JarvisOffice.Desk.Set`. New writes of colours, sizes and the like must use it too.
 - [x] A busy Office is asked again for up to 3 s (`Patient`) instead of failing.
-- [x] Word reads its own letter back (`desktop.words`); no "I cannot read the Word document" any more.
+- [x] **Every field was read by the wrong number.** The helper took the number of the question for the number of the field, so `desktop.words`/`empty` got the text of some other field, or none ("I cannot read what stands there" in Word). The field is now `of`, in the helper too (rebuilt); a question that still carries `id` is refused loudly. A pretend desk could not show this: `office-live.ts` checks it with the real Word ("the page as the helper reads it").
+- [x] A cold Excel swallowed 23 presses on "Blank workbook" and said "No empty page opened there": press and Esc now take turns (`takePaper`). Right after opening, Office gets 6 s for its first answer.
+- [x] Who needs a window of its own (a new picture in Paint, a second browser window) gets one, also seconds after the last: `since` in `Who`.
+- [x] **The nine office orders with Jarvis itself, live: all nine right, 95 s, every program opened exactly once** (windows were counted all the time).
+- [x] "Sort it by price" sorted the words under "Price basis" by the alphabet and said done. With words about money the column with figures is meant (`named` in `office/sheet.ts`).
+- [x] **Camera, "draw me, I am sitting on my chair":** the bright wall was taken for paper and the light was cleaned away, so shirt, chair and wall came out white. `paint_what_you_see` now has `of`: "flat" (drawing, poster, page) or "room" (a person, a thing, the room).
+- [x] Paint sometimes puts a "#" of its own before the code of a colour ("##0A0A0"), and the whole picture was given up after 7 minutes. The code is typed again now, every second time without our "#".
+- [x] The menu "Shape outline" came late, was pressed twice, and the second press asked the owner about "Close". A press that opens a menu goes out once (`tap`).
+- [x] **The face came out nearly black:** the camera was looked through 0.7 s after it was turned on, but this laptop's camera needs 1 to 2 s until a face is bright (measured: brightness 129 at 0.5 s, 198 from 0.8 s, dark parts gone after 2 s). Jarvis now waits until the light stands still and takes the middle of five pictures, which removes the noise (`web/src/lib/light.ts`). The camera itself gives 1280 x 720 at most; that is used in full.
+- [x] A form that filled a corner of the sheet was cut off slantwise: the newest Paint swallows a click on a handle of the sheet. Two points close beside it take its place (`besideHandles`).
+- [ ] **A portrait took more than 16 minutes and was stopped before the mouth was finished** (320 forms; good likeness, right colours). Most of the time went into the window "Edit colours", opened for every change of colour. Built, but NOT yet proven in the real Paint: a colour that comes again is dipped from a small pot in the strip under the picture (`fromPot`, `fillPot`). Tried and thrown away: sorting the forms more cleverly by colour gave more changes, not fewer (86 instead of 78).
+- [ ] The Excel sort by price was not repeated live after the repair.
+- Note for testers: never end Office by its process. It restores the unsaved files at every later start, and that looks as if Jarvis opened it three or four times. Close it with `Quit`.
 - [x] `tests/windows/office-live.ts`: 50 of 50 with the real Office (it had never run to the end before).
 
 ## Switching between laptop and cloud

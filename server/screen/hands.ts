@@ -148,6 +148,7 @@ export class Hands extends EventEmitter implements HandsApi {
     return this.send(op, m, ms);
   }
   private send(op: string, m: Msg = {}, ms = 30_000): Promise<Msg> {
+    if ('id' in m) return Promise.reject(new Error(`"id" is the number of the question to the helper. The control goes in "of" (${op}).`)); // it was lost silently: every field was read as some other one (found on the laptop, 29 Dec 2026)
     const p = this.p; if (!p?.stdin?.writable) return Promise.resolve({ err: 'helper_gone' }); const id = ++this.n; if (op === 'task') m = this.number(m);
     return new Promise((ok) => { const t = setTimeout(() => { this.open.delete(id); ok({ err: 'timeout' }); }, ms); this.open.set(id, (r) => { clearTimeout(t); ok(r); }); p.stdin!.write(JSON.stringify({ ...m, id, op }) + '\n'); });
   }

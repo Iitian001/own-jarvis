@@ -188,7 +188,7 @@ const realPaint = (g?: Program): boolean => { const pkg = g?.pkg?.toLowerCase(),
 function painting(a: Step, f: Seen & { ticket?: { windowId?: string } }, e: Easel): boolean {
   if (f.secret || f.lane !== 'desktop' || !realPaint(f.program)) return false; if (a.do === 'press' && f.role === 'menuitem' && /^(no outline|solid (fill|colou?r))$/i.test(norm(f.name))) return true; // the older Paint shows this list in a window of its own
   if (!e.windows.has(f.ticket?.windowId ?? '')) return false;
-  if (e.blind && f.class !== '#32770' && ((a.do === 'press' && (a.button ?? 'left') === 'left' && a.count !== 2) || (a.do === 'keys' && chord(a.chord) === 'enter') || (a.do === 'type' && /^(#[\da-f]{6}|\d{2,4})$/i.test(a.text)))) return true; // a colour code or a number, nothing else
+  if (e.blind && f.class !== '#32770' && ((a.do === 'press' && (a.button ?? 'left') === 'left' && a.count !== 2) || (a.do === 'keys' && chord(a.chord) === 'enter') || (a.do === 'type' && /^(#?[\da-f]{6}|\d{2,4})$/i.test(a.text)))) return true; // a colour code or a number, nothing else
   const box = f.class === '#32770', name = norm(f.name), same = (s: string) => (f.saveAs ?? '').trim().replace(/^"(.*)"$/, '$1').toLowerCase() === s.toLowerCase();
   if (a.do === 'press') {
     if ((a.button && a.button !== 'left') || (a.count === 2 && (box || f.role === 'button'))) return false;

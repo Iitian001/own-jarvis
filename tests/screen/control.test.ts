@@ -164,6 +164,7 @@ test('a program that starts slowly is started once, however often it is asked fo
     const open = () => r.act({ do: 'app', name: 'Notepad' }); await open(); await assert.rejects(r.act({ do: 'type', text: 'one' })); await open(); await open(); assert.equal(started, 1, 'its window has not come yet: no second one');
     const pad = r.d.win('notepad.exe', 'Untitled - Notepad', [r.d.edit('Text editor')]); r.d.wins = [old, pad]; await open(); assert.equal(started, 1); assert.equal(r.d.front, pad, 'the one that came is taken');
     r.d.wins = [old]; slow = false; await open(); assert.equal(started, 2, 'it is gone: a new one');
+    const own = (since: number) => r.c.use(r.run, 'x', r.run.signal, (signal) => r.c.act({ do: 'app', name: 'Notepad' }, 'desktop', { run: r.run, by: 'owner', ownerText: 'open notepad', signal, since })), t = Date.now() + 1; await sleep(5); await own(t); assert.equal(started, 3, 'who needs a window of its own gets one, also seconds later'); await own(t); assert.equal(started, 3, 'and only one');
   } finally { await r.app.close(); }
 });
 test('a program that needs a moment to open: nothing is typed into the window that is still in front', async () => {

@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { instant, type Act, type Ctx } from '../../server/fastlane/grammar.ts';
+import { named } from '../../server/office/sheet.ts';
+import type { TableFacts } from '../../server/office/ops.ts';
 
 const ctx = (...apps: string[]): Ctx => ({ apps: ['Excel', 'Word', 'PowerPoint', 'Notepad'], open: apps.map((app, i) => ({ hwnd: String(i + 1), app: `${app}.exe`, names: [app] })), people: () => [], files: [] });
 const order = (said: string, ...apps: string[]): unknown => { const h = instant(said, ctx(...apps)); if (h?.kind !== 'do') return h?.kind ?? null; const l = h.acts.map((a: Act) => (a.do === 'work' && a.what === 'office' ? a.order : a)); return l.length === 1 ? l[0] : l; };
@@ -56,4 +58,10 @@ test('several orders in one sentence: no name swallows the next one, and none is
   assert.equal(order('add a new sheet called July and make the header dance', 'excel'), null); assert.equal(order('new slide called Costs and make the picture jump', 'powerpnt'), null); assert.equal(order('add the title Trip to Goa and make the letter sing', 'winword'), null); assert.equal(order('add a column with 18 percent tax called GST and sort it by magic and make the header dance', 'excel'), null);
   // The words of a letter stay whole.
   assert.equal(order('type Dear Ravi and make the best of it', 'winword') && JSON.stringify(order('type Dear Ravi and make the best of it', 'winword')).includes('Dear Ravi and make the best of it'), true);
+});
+
+test('"by price" means the column with the figures, not one with words that has "price" in its name', () => {
+  const t = (...cols: [string, 'number' | 'text'][]): TableFacts => ({ head: true, top: 1, left: 1, right: cols.length, from: 2, to: 6, end: 6, feet: [], cols: cols.map(([name, kind], i) => ({ c: i + 1, name, kind })) } as unknown as TableFacts), is = (x: TableFacts, name: string) => named(x, name).name;
+  const trip = t(['Goa trip expense', 'text'], ['Price basis', 'text'], ['Estimated cost (₹)', 'number']); assert.equal(is(trip, 'price'), 'Estimated cost (₹)'); assert.equal(is(trip, 'cost'), 'Estimated cost (₹)'); assert.equal(is(trip, 'price basis'), 'Price basis', 'the whole name still finds it');
+  assert.equal(is(t(['Item', 'text'], ['Price note', 'text'], ['Price per day', 'number']), 'price'), 'Price per day'); assert.equal(is(t(['Item', 'text'], ['Price group', 'text']), 'price'), 'Price group', 'no figures at all: as before'); assert.throws(() => named(t(['Item', 'text'], ['Price basis', 'text'], ['Cost', 'number'], ['Fare', 'number']), 'price'), /More than one|no column/);
 });

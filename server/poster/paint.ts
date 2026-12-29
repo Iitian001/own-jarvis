@@ -26,7 +26,7 @@ const exact = (s: string): string => s.replace(/[\u200b-\u200f\u202a-\u202e]/g, 
 export class Painter {
   /** the sheet of this picture, in points */ wide: number; high: number; private get tall(): number { return this.high + STRIP; }
   private c: ScreenControl; private who: Who; private note: (s: string) => void; private mine = new Set<string>(); private easel: Easel = { windows: this.mine, save: '', open: '' }; /** no paint pots under the sheet: colours are mixed by their code */ private plain = false; private main?: Win; private old = false; /** The picture that has to be in our window. The owner can open one of theirs in it, and that one is never painted over or saved. */ private holds?: string;
-  private spots = new Map<string, P>(); private at: P = [0, 0]; private zoom = 0.5; private rest: P = [0, 0]; /** 1.5 when Windows shows everything at 150% */ private big = 1; /** the largest letters this Paint takes, once it refused a size */ private most = Infinity; private dipped = ''; private tool = ''; /** which of Paint's two colours is switched on */ private slot?: 1 | 2; /** Which of the two fills a form, and which has to be on while it is drawn. This differs between versions of Paint, so it is tried out once. */ private fills: [1 | 2, 1 | 2] = [2, 1]; private tried = false; private styled = false; private lettered = false; private bad: string[] = [];
+  private spots = new Map<string, P>(); private at: P = [0, 0]; private zoom = 0.5; private rest: P = [0, 0]; /** 1.5 when Windows shows everything at 150% */ private big = 1; /** the largest letters this Paint takes, once it refused a size */ private most = Infinity; private dipped = ''; /** colours that stand in a pot under the picture, how many pots there are, and how often each colour is still needed */ private potted = new Map<string, P>(); private pots = 0; private later = new Map<string, number>(); private tool = ''; /** which of Paint's two colours is switched on */ private slot?: 1 | 2; /** Which of the two fills a form, and which has to be on while it is drawn. This differs between versions of Paint, so it is tried out once. */ private fills: [1 | 2, 1 | 2] = [2, 1]; private tried = false; private styled = false; private lettered = false; private bad: string[] = [];
   /** Learned from the first line of text: how much wider letters come out than computed, and where the text starts inside its box. */
   private fit = { k: 1, r: 1, dx: 0, dy: 0 };
   constructor(c: ScreenControl, who: Who, note: (s: string) => void = () => {}, size: Size = SHEET) { this.wide = size.w; this.high = size.h; this.c = c; this.note = note; this.who = { ...who, easel: this.easel }; }
@@ -63,6 +63,8 @@ export class Painter {
   /** A control, waited for. */
   private async see(name: RegExp, role: Role, ms = 4000): Promise<Control> { for (const end = Date.now() + ms; ; await this.nap(60)) { const c = this.find(await this.look(), name, role); if (c?.box) return c; if (Date.now() > end) throw new Replan(`I cannot find "${name.source.replace(/[\^$\\?]/g, '')}" in Paint.`); } }
   private click(x: number, y: number, whole = false, count: 1 | 2 = 1): Promise<Found> { return this.do({ do: 'press', at: { x: Math.round(x), y: Math.round(y) }, ...(count === 2 ? { count } : {}) }, whole); }
+  /** A press that opens a menu: once. A menu that comes late looks like "nothing changed", and a second press would hit the surface that closes it: a question nobody expects (laptop, 29 Dec 2026). */
+  private async tap(x: number, y: number): Promise<void> { await this.c.act({ do: 'press', at: { x: Math.round(x), y: Math.round(y) } }, 'desktop', this.who).catch((e: unknown) => { if ((e as { code?: string }).code !== 'unchanged') throw e; }); }
   private keys(chord: string): Promise<Found> { return this.do({ do: 'keys', chord }); }
   /** Presses a button of the toolbar with the mouse. Its place is remembered, and what was really pressed is compared with what was meant. */
   private async button(name: RegExp, role: Role = BUTTON): Promise<void> {
@@ -78,7 +80,8 @@ export class Painter {
   async open(): Promise<void> {
     const d = this.c.desktop, app = (await d.apps()).find((a) => /^(microsoft )?paint$/i.test(a.name)); if (!app) throw new Refused('now', 'I cannot find Paint on this laptop. It is free in the Microsoft Store.');
     const had = new Set((await d.windows()).windows.map((w) => w.hwnd)), real = (w: Win & { pkg?: string; path?: string }) => !had.has(w.hwnd) && w.class === 'MSPaintApp' && /^mspaint\.exe$/i.test(w.app);
-    for (let n = 0; ; n++) try { await this.c.act({ do: 'app', name: app.name }, 'desktop', this.who); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await this.nap(300); }
+    const own: Who = { ...this.who, since: Date.now() }; // never the window of the last picture, however short ago that was
+    for (let n = 0; ; n++) try { await this.c.act({ do: 'app', name: app.name }, 'desktop', own); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await this.nap(300); }
     let w: (Win & { pkg?: string }) | undefined; for (const end = Date.now() + 45_000; !(w = (await d.windows()).windows.find(real)); await this.nap(200)) if (Date.now() > end) throw new Refused('now', 'Paint did not open a new window.');
     await this.c.landed(this.signal); this.main = w; this.mine.add(String(w.hwnd)); this.old = !w.pkg; this.note(`Paint: ${this.old ? 'older' : 'new'}`); await this.nap(this.old ? 400 : 1200); await this.front();
     await this.do({ do: 'window', what: 'max', windowId: String(w.hwnd) }); await this.nap(500);
@@ -98,9 +101,9 @@ export class Painter {
   /** Works in one of Paint's own windows, for the size or for a colour. They tell nobody what is in them, and asking makes Paint stand still for seconds, so this goes by place: `spots` are measured from the middle of the Paint window at 100%. Whether it worked is checked afterwards. */
   private async blind(open: Step, fields: [P, string][], ok: P, wait: number, seen?: { at: P; want: number[] }): Promise<void> {
     const r = (await this.c.desktop.windows()).windows.find((w) => w.hwnd === this.main!.hwnd)!.rect, k = Math.round(this.big * 4) / 4, place = ([x, y]: P): P => [r[0]! + r[2]! / 2 + x * k, r[1]! + r[3]! / 2 + (12 + y) * k], spot = (p: P): Step => { const [x, y] = place(p); return { do: 'press', at: { x: Math.round(x), y: Math.round(y) } }; };
-    const once = async (s: Step): Promise<void> => {
+    let wrong = false; const once = async (s: Step): Promise<void> => {
       if (s.do !== 'press' && String((await this.c.desktop.windows()).front) !== String(this.main!.hwnd)) throw new Again('another window came in front'); // a code is never typed into something of the owner
-      await this.c.act(s, 'desktop', this.who).catch(async (e: unknown) => { if (await this.back(e)) throw new Again('the helper was started again'); if (e instanceof Moved || e instanceof OwnerMoved) throw new Again(e.message); if (!(e instanceof Replan)) throw e; });
+      await this.c.act(s, 'desktop', this.who).catch(async (e: unknown) => { if (await this.back(e)) throw new Again('the helper was started again'); if (e instanceof Moved || e instanceof OwnerMoved) throw new Again(e.message); if (s.do === 'type' && (e as { code?: string }).code === 'value_differs') { wrong = true; return; } if (!(e instanceof Replan)) throw e; });
     }; // nobody sees whether something changed, so nothing is repeated here
     // Is the window there? The left end of its OK button tells: it looks different as soon as the window is open, and as before once it is closed.
     const mark = place([ok[0] - 105, ok[1]]), was = await this.dot(mark), far = (a: number[], b: number[]): number => Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
@@ -108,9 +111,10 @@ export class Painter {
     // The eyes read a window again after every change. With the window for colours open that makes Paint stand still for many seconds (laptop, 28 Dec 2026), so they rest until it is closed.
     this.easel.blind = true; try {
       await this.c.hands.ask('watch', { on: false }); this.c.desktop.resting = true; await once(open); if (!(await until(true, 2500))) { this.note('the window did not open'); return; }
-      await this.nap(120); for (let n = 0; n < 4; n++) {
-        for (const [at, text] of fields) { await once(spot(at)); await this.nap(60); await once({ do: 'keys', chord: 'ctrl+a' }); await once({ do: 'type', text }); await this.nap(80); }
-        const now = seen && (await this.dot(place(seen.at))); if (!now || far(now, seen.want) < 24) break; this.note(`the code did not arrive: ${now.join(' ')}`); await this.nap(200); // the bar in the window shows the colour as soon as the code is in
+      await this.nap(120); for (let n = 0; ; n++) {
+        // Paint sometimes puts a "#" of its own in front, and "##0A0A0" is no colour (laptop, 29 Dec 2026: a whole portrait was given up for it). So every second try leaves ours out. The field is marked whole before each try: nothing is typed twice.
+        wrong = false; for (const [at, code] of fields) { const text = n % 2 ? code.replace(/^#/, '') : code; await once(spot(at)); await this.nap(60); await once({ do: 'keys', chord: 'ctrl+a' }); await once({ do: 'type', text }); await this.nap(80); }
+        const now = seen && (await this.dot(place(seen.at))); if (!wrong && (!now || far(now, seen.want) < 24)) break; this.note(`the code did not arrive: ${now ? now.join(' ') : 'not seen'}`); if (n > 4) { await once({ do: 'keys', chord: 'esc' }); await until(false, 3000); return; } /* whoever asked looks at what came of it */ await this.nap(200); // the bar in the window shows the colour as soon as the code is in
       }
       await once({ do: 'keys', chord: 'enter' }); /* not a click on OK: reading a button that is just vanishing ended the helper once */ if (await until(false, 3000)) return; this.note('the window did not close'); await once({ do: 'keys', chord: 'esc' }); await until(false, 3000);
     } finally { this.easel.blind = this.c.desktop.resting = false; await this.c.hands.ask('watch', { on: true }).catch(() => {}); }
@@ -143,7 +147,7 @@ export class Painter {
   private async scale(): Promise<void> { const tall = (await this.look()).controls.find((x) => /^slider\b/.test(x.role) && /^zoom/i.test(x.name))?.box?.[3] ?? 32; this.big = this.old ? 1 : Math.max(1, Math.min(4, tall / 32)); } // the slider is 32 high at 100%, so it tells how large Windows shows things
 
   /** An empty sheet of the right size in the Paint window that is open. Nothing is loaded into it. */
-  private async blank(): Promise<void> { this.plain = true; this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); this.holds ??= pictureIn((await this.c.desktop.windows()).windows.find((x) => x.hwnd === this.main!.hwnd)!.title); if (!(await this.resize(this.wide, this.tall))) throw new Refused('now', 'I could not set the size of the picture in Paint.'); await this.show(); }
+  private async blank(): Promise<void> { this.plain = true; this.potted.clear(); this.pots = 0; this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); this.holds ??= pictureIn((await this.c.desktop.windows()).windows.find((x) => x.hwnd === this.main!.hwnd)!.title); if (!(await this.resize(this.wide, this.tall))) throw new Refused('now', 'I could not set the size of the picture in Paint.'); await this.show(); }
   /** Loads the sheet with the paint pots, shows all of it, and finds out where it lies on the screen. */
   async sheet(file: string): Promise<void> {
     this.plain = false; this.easel.open = file; await this.front(); this.holds = undefined; await this.keys('ctrl+o'); await this.file(/^open$/i, file); if (!(await this.title(path.parse(file).name))) throw new Refused('now', 'Paint did not open the sheet.'); this.holds = pictureIn(`${path.basename(file)} - Paint`); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.nap(300); await this.front();
@@ -175,14 +179,36 @@ export class Painter {
   }
   private on(x: number, y: number): P { return [this.at[0] + x * this.zoom, this.at[1] + y * this.zoom]; }
   /** Is this close to one of the small squares with which the sheet itself is made larger or smaller? */
+  /** The corners of a form, none of them on a handle of the sheet: there the newest Paint swallows the click, and a wall that filled a corner of the picture was cut off slantwise (laptop, 29 Dec 2026). A corner of the sheet becomes two points close beside it, a point at the middle of a side moves along that side. */
+  private besideHandles(p: P[]): P[] {
+    if (this.old) return p; const d = (14 * this.big) / this.zoom, W = this.wide - EDGE, H = this.tall, out: P[] = [];
+    for (const [i, [x, y]] of p.entries()) {
+      if (!this.handle(x, y, 12)) { out.push([x, y]); continue; } const prev = p[(i + p.length - 1) % p.length]!, side = (v: number, max: number): number => (v < max / 4 ? 0 : v > (max * 3) / 4 ? 1 : -1), a = side(x, W), b = side(y, H);
+      if (a >= 0 && b >= 0) { const one: P = [x, b ? H - d : d], two: P = [a ? W - d : d, y], near = (q: P): number => Math.hypot(q[0] - prev[0], q[1] - prev[1]); out.push(...(near(one) < near(two) ? [one, two] : [two, one])); }
+      else if (a < 0) out.push([x + (prev[0] < x ? -d : d), y]); else out.push([x, y + (prev[1] < y ? -d : d)]);
+    }
+    return out.filter((q, i) => { const o = out[(i + out.length - 1) % out.length]!; return Math.hypot(q[0] - o[0], q[1] - o[1]) > 12; }); // two clicks close together would be a double click, which ends the form
+  }
   private handle(x: number, y: number, far = 10): boolean { const near = (far * this.big) / this.zoom; return [0, this.wide / 2, this.wide].some((a) => Math.abs(x - a) < near) && [0, this.tall / 2, this.tall].some((b) => Math.abs(y - b) < near); }
   /** A click on the grey around the sheet: it finishes what was drawn. */
   private settle(whole = false): Promise<Found> { return this.click(...this.rest, whole); }
 
   /** Dips the brush into the pot with this colour. `text`: letters take the first colour, filled shapes the second. */
   private async dip(c: string, map: Map<string, P>, text = false): Promise<void> {
-    const [into, on] = text ? [1, 1] as const : this.fills; if (this.dipped === c && this.slot === on) return; if (this.plain) return this.mix(c); await this.colour(into);
+    const [into, on] = text ? [1, 1] as const : this.fills; if (this.dipped === c && this.slot === on) return; if (this.plain) return (await this.fromPot(c)) ? undefined : this.mix(c); await this.colour(into);
     await this.button(/^Colou?r picker$/); this.tool = ''; await this.click(...this.on(...map.get(c)!)); await this.colour(on); this.dipped = c;
+  }
+  /** Has this colour been mixed before, so that it stands in a pot under the picture? Dipping there takes a fraction of the time that "Edit colours" takes. A portrait of 320 forms changes its colour far more than a hundred times (laptop, 29 Dec 2026: 14 minutes, most of it in that window). */
+  private async fromPot(c: string): Promise<boolean> {
+    const pot = this.potted.get(c); if (!pot) return false; const [into, on] = this.fills, want = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), good = (d?: number[]): boolean => !d || want.every((v, i) => Math.abs(v - d[i]!) < 12); /* no picture to look at: the saved file is checked at the end */
+    await this.colour(into); await this.button(/^Colou?r picker$/); this.tool = ''; await this.click(...this.on(...pot)); const sample = this.spots.get(`^Colou?r ?${into}\\b`); let got = sample && (await this.dot(sample)); for (let i = 0; i < 10 && !good(got); i++) { await this.nap(40); got = sample && (await this.dot(sample)); }
+    if (!good(got)) { this.note(`the pot of ${c} gave ${got?.join(' ') ?? 'nothing'}`); this.potted.delete(c); return false; } await this.colour(on); this.dipped = c; return true;
+  }
+  /** Puts the colour that is on the brush into a pot of its own, when it is needed again later. The strip with the pots is cut off at the end. */
+  private async fillPot(c: string): Promise<void> {
+    if (!this.plain || this.potted.has(c) || !((this.later.get(c) ?? 0) > 0)) return; const n = this.pots++, x = n < 26 ? n * POT + POT / 2 + 8 : 760 + (n - 26) * POT; if (x + POT > this.wide - 20) return; // the box between them is the one that tried the colours
+    const y = this.high + STRIP / 2, at = (d: number): P => [x + d, y + d]; await this.take('Rectangle'); const [a, b] = [this.on(...at(-9)), this.on(...at(9))]; await this.do({ do: 'drag', from: { x: a[0], y: a[1] }, to: { x: b[0], y: b[1] }, ms: 40 }, true); await this.settle(true);
+    const want = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); for (let i = 0; i < 8; i++) { const got = await this.dot(this.on(x, y)); if (!got || want.every((v, k) => Math.abs(v - got[k]!) < 12)) { this.potted.set(c, [x, y]); return; } await this.nap(40); } this.note(`no pot for ${c}`);
   }
   private async take(name: 'Rectangle' | 'Oval' | 'Polygon' | 'Text'): Promise<void> { if (this.tool === name) return; await this.button(new RegExp(`^${name}$`), name === 'Text' ? /^button\b/ : /^(button|item)\b/); this.tool = name; }
   /** Waits until a menu that is closing no longer lies over this spot. In the new Paint its cover is a button called "Close", and pressing that asked the owner. */
@@ -190,7 +216,7 @@ export class Painter {
   /** Shapes without a line around them, filled with one colour. */
   private async style(): Promise<void> {
     if (this.styled) return; await this.take('Rectangle'); await this.nap(200);
-    for (const [menu, item] of [[this.old ? /^outline$/i : /^shape outline$/i, /^no outline$/i], [this.old ? /^fill$/i : /^shape fill$/i, /^solid (fill|colou?r)$/i]] as const) for (let n = 0; ; n++) try { if (!this.find(await this.look(), item, /^menuitem\b/)?.box) { const [x, y, w, h] = (await this.see(menu, /^(split)?button\b/)).box!; if (!(await this.free(x + w / 2, y + h / 2))) { await this.keys('esc'); throw new Replan('A menu lies over it.'); } await this.click(x + w / 2, y + h / 2); } await this.nap(250); const i = (await this.see(item, /^menuitem\b/, 2000)).box!; await this.click(i[0] + i[2] / 2, i[1] + i[3] / 2); await this.nap(250); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await this.front(); }
+    for (const [menu, item] of [[this.old ? /^outline$/i : /^shape outline$/i, /^no outline$/i], [this.old ? /^fill$/i : /^shape fill$/i, /^solid (fill|colou?r)$/i]] as const) for (let n = 0; ; n++) try { if (!this.find(await this.look(), item, /^menuitem\b/)?.box) { const [x, y, w, h] = (await this.see(menu, /^(split)?button\b/)).box!; if (!(await this.free(x + w / 2, y + h / 2))) { await this.keys('esc'); throw new Replan('A menu lies over it.'); } await this.tap(x + w / 2, y + h / 2); } await this.nap(250); const i = (await this.see(item, /^menuitem\b/, 2000)).box!; await this.click(i[0] + i[2] / 2, i[1] + i[3] / 2); await this.nap(250); break; } catch (e) { if (!(e instanceof Replan) || n > 3) throw e; await this.front(); }
     this.styled = true;
   }
   /** One small box in the strip that is cut off at the end: does it get the colour that was dipped? If not, the other of Paint's two colours is taken. */
@@ -212,7 +238,7 @@ export class Painter {
       return;
     }
     if (s.k !== 'poly') { const [x, y, w, h] = s.at, c: P[] = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]], free = c.findIndex(([a, b]) => a >= 0 && b >= 0 && a < this.wide - EDGE && b < this.high && !this.handle(a, b)), i = Math.max(0, free); right(await pull(s.k === 'rect' ? edge(c[i]!) : c[i]!, s.k === 'rect' ? edge(c[3 - i]!) : c[3 - i]!, 70)); }
-    else { const in0 = s.p.map(inside), first = this.old ? 0 : Math.max(0, in0.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...in0.slice(first), ...in0.slice(0, first)]; right(await pull(p[0]!, p[1]!, 50)); for (const q of p.slice(2, -1)) await this.click(...this.on(...q), true); const z = this.on(...p.at(-1)!); if (this.old) await this.click(...z, true, 2); else { await this.click(...z, true); await this.click(...this.on(...p[0]!), true); } }
+    else { const in0 = this.besideHandles(s.p.map(inside)), first = this.old ? 0 : Math.max(0, in0.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...in0.slice(first), ...in0.slice(0, first)]; right(await pull(p[0]!, p[1]!, 50)); for (const q of p.slice(2, -1)) await this.click(...this.on(...q), true); const z = this.on(...p.at(-1)!); if (this.old) await this.click(...z, true, 2); else { await this.click(...z, true); await this.click(...this.on(...p[0]!), true); } }
     await this.settle(true);
   }
   /** Draws one shape, from its colour to its last corner, and once more from the start when something came in between. */
@@ -270,7 +296,8 @@ export class Painter {
 
   /** The whole poster. No `sheet`: on an empty sheet, or on what is already there, with colours mixed by their code. Gives back what is not as planned, in plain words; empty when all is right. */
   async paint(p: Poster, sheet: string, file: string, face: string, letters: Letters, say: (s: string) => void = () => {}): Promise<string[]> {
-    const map = pots(p), bad: string[] = (this.bad = []); await (sheet ? this.sheet(sheet) : this.blank()); await this.style(); await this.learn(map); let n = 0; for (const s of p.shapes) { await this.shape(s, map); if (++n % 10 === 0) say(`${n} of ${p.shapes.length} shapes`); }
+    const map = pots(p), bad: string[] = (this.bad = []); await (sheet ? this.sheet(sheet) : this.blank()); await this.style(); await this.learn(map); let n = 0; this.later.clear(); const fresh = (i: number): boolean => p.shapes[i]!.c.toLowerCase() !== p.shapes[i - 1]?.c.toLowerCase(), left = (c: string, by: number): void => { this.later.set(c, (this.later.get(c) ?? 0) + by); }; for (const [i, s] of p.shapes.entries()) if (fresh(i)) left(s.c.toLowerCase(), 1);
+    for (const [i, s] of p.shapes.entries()) { const c = s.c.toLowerCase(); await this.shape(s, map); if (fresh(i)) { left(c, -1); try { await this.fillPot(c); } catch (e) { if (!(e instanceof Again)) throw e; this.note(`no pot: ${e.message}`); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); await this.keys('esc'); } } if (++n % 10 === 0) say(`${n} of ${p.shapes.length} shapes`); }
     let pic = await this.save(file); for (let tries = 0; ; tries++) {
       const gone = missing(pic, p.shapes); if (!gone.length) break; this.note(`not as planned: ${gone.map((i) => `${i}:${p.shapes[i]!.k}`).join(' ')}`); if (tries === 2) { bad.push(`${gone.length} of ${p.shapes.length} shapes look a little different than planned`); break; }
       this.styled = tries < 1 && gone.length < p.shapes.length / 2; this.dipped = this.tool = ''; await this.style(); for (const s of p.shapes.slice(gone[0])) await this.shape(s, map); pic = await this.save(file); // what lies on top of it is drawn again too

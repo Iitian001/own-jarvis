@@ -81,7 +81,7 @@ export class Desktop implements Driver {
       // Loose text that is already partly there. Whoever tries again would write it twice, so nobody does.
       const failed = steps[Number(r.fail?.at ?? 0)] ?? steps[0]!, loose = failed.do === 'type' || (failed.do === 'set' && failed.add === true), half = r.err === 'timeout' ? (steps.some((s) => s.do === 'type' || (s.do === 'set' && s.add === true)) ? r : undefined) : !loose ? undefined : r.fail && (r.fail.err === 'value_differs' || r.fail.typed > 0) && ['value_differs', 'window_changed', 'focus_failed'].includes(r.fail.err) ? r.fail as Msg : undefined;
       if (half && r.err === 'timeout') await this.h.ask('pause'); // it may still be typing
-      if (half) stop(new Refused('now', `${trouble(half).message} I stopped there and do not type it again by myself. Please look at the field.`));
+      if (half) stop(Object.assign(new Refused('now', `${trouble(half).message} I stopped there and do not type it again by myself. Please look at the field.`), { code: String(half.err ?? 'failed') }));
       // Only emptying a field: doing it again can neither double nor lose a word. In a real Edge a page that puts its hint back reads as "something else", and the message to a second person ended there.
       if (steps.length === 1 && failed.do === 'set' && failed.add !== true && failed.text === '' && r.fail?.err === 'value_differs') stop(new Replan('The field is not empty yet.'));
       // A later step of a batch already ran: never send the list again.
@@ -155,7 +155,7 @@ export class Desktop implements Driver {
     try {
       let b: Item | undefined; mine = true; await this.own({ do: 'key', keys: 'ctrl+l' }, signal); if (!(await soon(async () => !!(b = await bar()), 600))) return false;
       await this.own({ do: 'set', id: b![0], text: url }, signal).catch((e: unknown) => { if (e instanceof Moved || !(e instanceof Replan || (e instanceof Refused && e.level === 'now'))) throw e; }); // "reads as something else": the end the browser added. All of it is read again below, before Enter
-      const reads = async (): Promise<boolean> => { const i = await bar(); if (!i) return false; const t = await this.h.ask('text', { id: i[0] }); return bareUrl(String(t.text ?? '')) === bareUrl(url); };
+      const reads = async (): Promise<boolean> => { const i = await bar(); if (!i) return false; const t = await this.h.ask('text', { of: i[0] }); return bareUrl(String(t.text ?? '')) === bareUrl(url); };
       await this.own({ do: 'key', keys: 'delete' }, signal); if (!(await soon(reads, 500))) return false; // takes away only what is marked, which is that end
       await this.own({ do: 'key', keys: 'enter' }, signal); mine = !(await soon(async () => !(await bar()) || (await this.strip(signal)).url !== at.url, 1500)); return !mine;
     } catch (e) { if (e instanceof Replan || (e instanceof Refused && e.level === 'now' && !signal.aborted)) return false; throw e; }
@@ -189,7 +189,7 @@ export class Desktop implements Driver {
   async sheet(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; tabs: number[]; on?: number; ref?: string; text?: string }> {
     await this.aside(signal); const r = await this.items(signal), pad = /^(notepad|wordpad)(\.exe)?$/i.test(String(r.app)) /* there a text that begins with an address is still a text, not a web page */, all = r.items.filter((i) => !(i[5] & (F.password | F.readonly)) && (i[1] === 'document' ? pad || !/^https?:/.test(i[3]) : i[1] === 'edit' && SHEET.test(i[2]))), on = all.filter((i) => i[5] & F.focus);
     const tabs = r.items.filter((i) => i[1] === 'tab'), now = tabs.find((i) => /selected/.test(i[4])), base = { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string), tabs: tabs.map((i) => i[0]), ...(now ? { on: now[0] } : {}) }, i = all.length === 1 ? all[0] : on.length === 1 ? on[0] : undefined; if (!i) return base;
-    const t = await this.h.ask('text', { id: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // an older helper said "" also when it could not read: then the list of controls may still know. Now it says "unreadable", and nothing is called empty
+    const t = await this.h.ask('text', { of: i[0], max: 200_000 }); return { ...base, ref: `d${i[0]}`, ...(typeof t.text === 'string' ? { text: t.text || i[3] } : {}) }; // an older helper said "" also when it could not read: then the list of controls may still know. Now it says "unreadable", and nothing is called empty
   }
   /** The one control that has the cursor, and its window: a single question to the program, where a look reads everything in it. The question is what a harmless key would hit, so it needs no ticket and touches nothing. undefined: it cannot be told now. */
   async cursor(signal: AbortSignal): Promise<{ hwnd: string; app: string; title: string; control?: Control } | undefined> {
@@ -197,9 +197,9 @@ export class Desktop implements Driver {
     return { hwnd: String(r.hwnd), app: r.app as string, title: one(r.title as string), ...(r.item ? { control: control(r.item as Item) } : {}) };
   }
   /** All the words in one field, asked of that field alone. undefined: it cannot be read. The helper says "" for that and for an empty field too; an empty letter in Word is not "", it holds one line end. */
-  async words(ref: string): Promise<string | undefined> { const t = await this.h.ask('text', { id: Number(ref.replace(/^d/, '')), max: 200_000 }); return typeof t.text === 'string' && t.text !== '' && t.text !== '(hidden)' ? t.text : undefined; }
+  async words(ref: string): Promise<string | undefined> { const t = await this.h.ask('text', { of: Number(ref.replace(/^d/, '')), max: 200_000 }); return typeof t.text === 'string' && t.text !== '' && t.text !== '(hidden)' ? t.text : undefined; }
   /** Is this text empty for certain? The helper must have measured it: a text that merely came back as "" may be one that could not be read, and is never called empty. */
-  async empty(ref: string): Promise<boolean> { const t = await this.h.ask('text', { id: Number(ref.replace(/^d/, '')), max: 200_000 }); return t.text === '' && t.empty === true; }
+  async empty(ref: string): Promise<boolean> { const t = await this.h.ask('text', { of: Number(ref.replace(/^d/, '')), max: 200_000 }); return t.text === '' && t.empty === true; }
   /** Where the screen stands now, to see later whether anything happened. */
   async mark(): Promise<{ front: number; gen?: number }> { const [w, l] = await Promise.all([this.windows(), this.h.ask('list', { items: true, max: 0 })]); return { front: w.front, gen: l.gen as number | undefined }; }
   /** Has another window come to the front, or has anything in this one changed since then? undefined: cannot be told. */

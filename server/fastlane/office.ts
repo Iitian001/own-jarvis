@@ -16,13 +16,17 @@ export const firstPage = (l: Pick<Look, 'app' | 'controls'>): boolean => /^(?:wi
 export async function takePaper(d: { look(): Promise<Look>; act(s: Step): Promise<unknown>; signal: AbortSignal }): Promise<void> {
   const look = (): Promise<Look | undefined> => d.look().catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), open = (l: Look): boolean => / [-–] /.test(l.title), esc = (): Promise<unknown> => d.act({ do: 'keys', chord: 'esc' });
   // Just opened, the page draws itself anew while a tile is pressed (Excel and PowerPoint, 29 Dec 2026): then it is looked at again, as a person does.
+  const tile = (l: Look): Look['controls'][number] | undefined => (open(l) ? undefined : l.controls.find((c) => /^(?:item|listitem|list item|option)\b/i.test(c.role) && /^blank (?:document|workbook|presentation)$/i.test(c.name))), take = (t = undefined as ReturnType<typeof tile>): Promise<unknown> => (t ? d.act({ do: 'press', at: { ref: t.ref } }) : esc());
+  // A cold Excel swallowed 23 presses on its marked tile in the live runs of 29 Dec 2026, while one Esc brings the empty sheet: so press and Esc take turns.
+  let turn = 0; const go = (l: Look): Promise<unknown> => take(turn++ % 2 ? undefined : tile(l));
   for (const end = Date.now() + 8000; ; await sleep(120, d.signal)) {
-    const l = await look(); if (l && !firstPage(l)) return; if (!l) { if (Date.now() > end - 6500) return; continue; } const t = open(l) ? undefined : l.controls.find((c) => /^(?:item|listitem|list item|option)\b/i.test(c.role) && /^blank (?:document|workbook|presentation)$/i.test(c.name));
-    try { await (t ? d.act({ do: 'press', at: { ref: t.ref } }) : esc()); break; } catch (e) { if (!(e instanceof Replan) || Date.now() > end) throw e; }
+    const l = await look(); if (l && !firstPage(l)) return; if (!l) { if (Date.now() > end - 6500) return; continue; } try { await go(l); break; } catch (e) { if (!(e instanceof Replan) || Date.now() > end) throw e; }
   }
   let last = Date.now(), more = 0; for (const end = last + 12_000; ; await sleep(80, d.signal)) {
     const n = await look(); if (n && !firstPage(n) && open(n)) return; if (Date.now() > end) throw new Refused('now', 'No empty page opened there, so I wrote nothing.');
     if (n && firstPage(n) && open(n) && Date.now() - last > 700 && more < 3) { more++; last = Date.now(); await esc(); }
+    // Pressed, and nothing came: the other way.
+    else if (n && firstPage(n) && !open(n) && Date.now() - last > 1800 && more < 4) { more++; last = Date.now(); await go(n).catch((e: unknown) => { if (!(e instanceof Replan)) throw e; }); }
   }
 }
 

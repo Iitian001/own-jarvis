@@ -34,3 +34,10 @@ test('corners given only roughly move to the real edges, and stay where there is
   const rough = CORNERS.map(([x, y], i): P => [x + [9, -10, 8, -9][i]!, y + [-8, 9, 10, -7][i]!]) as Corners, s = snap(wall(), rough); for (const [i, [x, y]] of s.entries()) assert.ok(Math.hypot(x - CORNERS[i]![0], y - CORNERS[i]![1]) < 4, `corner ${i}: ${x.toFixed(1)}, ${y.toFixed(1)} and not ${CORNERS[i]}`);
   const plain: Pixels = { w: 300, h: 200, data: new Uint8Array(180_000).fill(120) }, c: Corners = [[40, 40], [250, 45], [245, 160], [42, 158]]; assert.deepEqual(snap(plain, c).map((p) => p.map(Math.round)), c);
 });
+
+test('a person in front of a bright wall is no drawing on paper: wall, shirt and light on the face stay', () => { // the owner on a chair came out as a head on white (laptop, 29 Dec 2026)
+  const w = 480, h = 360, p: Pixels = { w, h, data: new Uint8Array(w * h * 3) }, one = (x: number, y: number): number[] => (Math.hypot((x - 240) / 1.1, y - 90) < 48 && y < 90 ? [34, 29, 35] : Math.hypot(x - 240, (y - 110) / 1.25) < 46 ? (x < 240 ? [205, 170, 150] : [120, 90, 82]) : y > 180 && Math.abs(x - 240) < 60 + (y - 180) * .5 ? [214, 222, 236] : [226, 220, 208]);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) p.data.set(one(x, y).map((v) => Math.min(255, v + ((x * 7 + y * 13) % 5) - 2)), (y * w + x) * 3);
+  const t = trace(p, { W: 1596, H: 1155, most: 160, colours: 20, room: true }), [x0, y0, W1, H1] = t.at, at = (x: number, y: number): string => top(t.shapes, x0 + (x / w) * W1, y0 + (y / h) * H1);
+  for (const [what, x, y, c] of [['wall', 60, 60, '#e2dcd0'], ['wall on the right', 430, 120, '#e2dcd0'], ['shirt', 240, 280, '#d6deec'], ['light half of the face', 215, 125, '#cdaa96'], ['dark half of the face', 265, 125, '#785a52'], ['hair', 240, 60, '#221d23']] as const) assert.ok(like(at(x, y), c, 14), `${what}: ${at(x, y)}, not ${c}`);
+});

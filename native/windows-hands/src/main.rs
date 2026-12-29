@@ -35,7 +35,8 @@ fn main() {
     let look = lane(move || { let u = u(); Box::new(move |m| { let Ok(u) = &u else { return json!({"err":"uia"}) }; match m["op"].as_str().unwrap_or("") {
         "at" => { let (x, y) = (m["x"].as_i64().unwrap_or(0) as i32, m["y"].as_i64().unwrap_or(0) as i32); json!({"line":eyes::at(u, x, y).as_ref().map(eyes::line),"hwnd":win::at(x, y)}) }
         "fact" => hands::fact(u, m), "ticket" => hands::ticket(m),
-        "text" => eyes::find(m).map(|(i, _)| match eyes::read(u, &i, m["max"].as_i64().unwrap_or(20000) as i32) { Some(t) => { let none = t.is_empty() && eyes::nothing(&i); json!({"text":t,"empty":none}) }, None => json!({"err":"unreadable"}) }).unwrap_or(json!({"err":"not_found"})),
+        // "of" is the control. "id" is the number of the question itself.
+        "text" => eyes::find(&{ let mut q = m.clone(); q["id"] = m["of"].clone(); q }).map(|(i, _)| match eyes::read(u, &i, m["max"].as_i64().unwrap_or(20000) as i32) { Some(t) => { let none = t.is_empty() && eyes::nothing(&i); json!({"text":t,"empty":none}) }, None => json!({"err":"unreadable"}) }).unwrap_or(json!({"err":"not_found"})),
         "read" => { let h = m["hwnd"].as_i64().unwrap_or(0) as isize; let b = eyes::build(u, h); json!({"title":b.title,"app":b.app,"build_ms":b.build_us as f64/1000.0,"lines":b.items.iter().map(eyes::line).collect::<Vec<_>>(),"err":b.err}) }
         _ => Value::Null } }) });
     let shots = lane(|| { let mut c = cap::Cap::new(); Box::new(move |m| match m["op"].as_str() { Some("shot") => c.shot(m), Some("settle") => c.settle(m["quiet"].as_u64().unwrap_or(60), m["ms"].as_u64().unwrap_or(1500)), _ => { c.idle(); Value::Null } }) });

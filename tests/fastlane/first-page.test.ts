@@ -26,6 +26,9 @@ test('in another language, and with a paper open below: Esc, never a tile', asyn
 test('the page draws itself anew while the tile is pressed: it looks again and presses once more', async () => {
   const o = office(look('Excel', [HOME, TILE]), () => look('Book1 - Excel', SHEET)); let gone = 2; const act = o.d.act; await takePaper({ ...o.d, act: async (s) => { if (gone-- > 0) throw new Replan('That is no longer on the screen.'); return act(s); } }); assert.equal(o.did.length, 1);
 });
+test('a cold Excel swallows every press on its tile: Esc brings the sheet', async () => {
+  for (const says of [true, false]) { const o = office(look('Excel', [HOME, TILE]), (s) => (s.do === 'keys' ? look('Book1 - Excel', SHEET) : undefined)); const act = o.d.act; await takePaper({ ...o.d, act: async (s) => { await act(s); if (says && s.do === 'press') throw new Replan('The screen did not change.'); } }); assert.deepEqual(o.did.map((s) => s.do), ['press', 'keys']); }
+});
 test('with a sheet on show nothing is pressed at all', async () => { const o = office(look('Book1 - Excel', SHEET), () => undefined); await takePaper(o.d); assert.deepEqual(o.did, []); });
 test('Excel that goes on telling of its first page gets one more Esc', async () => {
   const o = office(look('Excel', [HOME, TILE]), (s) => look('Book1 - Excel', s.do === 'press' ? [HOME] : SHEET)); await takePaper(o.d); assert.deepEqual(o.did.map((s) => s.do), ['press', 'keys']);
