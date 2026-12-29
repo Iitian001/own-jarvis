@@ -166,6 +166,7 @@ export default defineModule({
       const c = control();
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
       const back = ctx.services.tryGet('improve')?.heard(o.text) ?? ctx.services.tryGet('overlay')?.heard(o.text) ?? ctx.services.tryGet('skills')?.heard(o.text) ?? ctx.services.tryGet('journal')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
+      const eyes = await ctx.services.tryGet('camera')?.heard(o); if (eyes) { drop(); return { handled: true, lane: 'instant', say: eyes.say, ok: eyes.ok, ms: ms() }; }
       const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }
       const art = await ctx.services.tryGet('poster')?.heard(o); if (art) { drop(); return { handled: true, lane: 'recipe', say: art.say, ok: art.ok, long: true, ...(art.why ? { why: art.why } : {}), ms: ms() }; }

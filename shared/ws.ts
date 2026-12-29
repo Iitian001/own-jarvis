@@ -57,6 +57,7 @@ export const packBinary = (channel: number, tag: number, data: Uint8Array): Uint
 export const unpackBinary = (buf: Uint8Array): { channel: number; tag: number; data: Uint8Array } | null =>
   buf.byteLength < 5 ? null : { channel: buf[0]!, tag: new DataView(buf.buffer, buf.byteOffset, 5).getUint32(1, true), data: buf.subarray(5) };
 
+export type CameraState = { on: boolean; since?: number };
 /* ---------- server -> browser. Also the server's own typed event bus. ---------- */
 export type TurnStatus = 'thinking' | 'working' | 'waiting-for-ok' | 'writing';
 export type ServerEvent =
@@ -108,6 +109,9 @@ export type ServerEvent =
   /** Only to the page that is listening. */
   | ({ type: 'voice.turn' } & VoiceTurn)
   | { type: 'screen.status'; status: ScreenStatus }
+  | { type: 'camera'; state: CameraState }
+  /** To the page that holds the camera. 'look': one picture to POST /api/camera/picture under this id. */
+  | { type: 'camera.do'; do: 'on' | 'off' | 'look'; id: string; /** the page forgets an older one: events are told again after a lost line */ until: number }
   /** Where the next press or typing lands, in pixels of the whole desktop, for the glass display. */
   | { type: 'screen.target'; rect: [number, number, number, number]; what: string }
   /** To the program with the command bar. */

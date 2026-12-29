@@ -11,7 +11,8 @@ import { OwnerMoved, Refused, Replan, Stopped, type Who } from '../screen/types.
 import { Places } from '../tools/places.ts';
 import { freeFile, TAKEN, tookAnother } from '../tools/free-file.ts';
 import { picture as drawn, stroke, COLOURS, MOST_FORMS, type Stroke } from './canvas.ts';
-import { EDGE, Painter, POT, pots, STRIP, TALL } from './paint.ts';
+import { EDGE, Painter, POT, pots, SHEET, STRIP, type Size } from './paint.ts';
+import { readBeside, type Read } from './trace-work.ts';
 import { block, font, readPng, writePng, type Pixels } from './picture.ts';
 import { design, H, LAYOUTS, MOODS, W, type Ask, type Poster } from './scene.ts';
 import { hear, MOST, ownTitle, sceneIn, titled, toneIn, type Wish } from './words.ts';
@@ -30,8 +31,8 @@ const crop = (from: string, to: string): Promise<boolean> => new Promise((ok) =>
 });
 /** The empty sheet, or the copy of the picture, with the strip of paint pots under it. */
 export function sheet(p: Poster, photo?: Pixels): Buffer {
-  const s: Pixels = { w: W, h: TALL, data: new Uint8Array(W * TALL * 3).fill(255) }; if (photo) s.data.set(photo.data.subarray(0, W * H * 3)); block(s, '#ffffff', 0, H, W, STRIP);
-  for (const [c, [x]] of pots(p)) block(s, c, x - POT / 2, H + 4, POT, STRIP - 8); return writePng(s);
+  const s: Pixels = { w: p.w, h: p.h + STRIP, data: new Uint8Array(p.w * (p.h + STRIP) * 3).fill(255) }; if (photo) s.data.set(photo.data.subarray(0, p.w * p.h * 3)); block(s, '#ffffff', 0, p.h, p.w, STRIP);
+  for (const [c, [x]] of pots(p)) block(s, c, x - POT / 2, p.h + 4, POT, STRIP - 8); return writePng(s);
 }
 
 type Job = Wish & { colours?: string[] };
@@ -80,20 +81,20 @@ export default defineModule({
       },
     });
     /** The free picture that is being painted: only that one is ever painted over. */ let open: { file: string; hand: Painter } | undefined;
-    const free = async (a: { name: string; start: 'new' | 'go on'; strokes: Stroke[] }, run: RunHandle, stop: AbortSignal, report: (s: string) => void) => {
+    const free = async (a: { name: string; start: 'new' | 'go on'; strokes: Stroke[]; /** ready forms instead of strokes, read while Paint opens */ traced?: (signal: AbortSignal) => Promise<Read> }, run: RunHandle, stop: AbortSignal, report: (s: string) => void) => {
       const c = controlOf(ctx.services); if (!c?.able) throw new Error(`I cannot paint now: ${c?.status().note ?? 'screen control is not running.'}`); if (a.start === 'go on' && (!open || !fs.existsSync(open.file))) throw new Error('There is no picture of mine to go on with. Use start "new".');
-      const { poster: p, left } = drawn(a.strokes); if (!p.shapes.length) throw new Error(`Nothing of this can be painted: ${left.slice(0, 6).join('; ')}.`);
+      let size: Size = a.start === 'go on' ? { w: open!.hand.wide, h: open!.hand.high } : SHEET; const { poster: p, left } = drawn(a.strokes, size.w, size.h); if (!p.shapes.length && !a.traced) throw new Error(`Nothing of this can be painted: ${left.slice(0, 6).join('; ')}.`);
       await (learned ??= places.learn()); const dir = places.expand('Pictures/Jarvis'), work = path.join(ctx.config.dataDir, 'posters');
       return c.use(run, `Painting "${a.name.slice(0, 50)}" in Paint`, stop, async (signal) => {
         fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(work, { recursive: true }); const who: Who = { run, by: 'model', ownerText: ownerWords(ctx, run), signal }, on = a.start === 'go on' ? open! : undefined, t0 = Date.now(), trace = (s: string): void => ctx.log.info('[painting]', s);
-        let hand = on?.hand; const same = !!hand && (await hand.resume(who)); if (!hand || !same) { hand = new Painter(c, who, trace); await hand.open(); }
+        let hand = on?.hand; const same = !!hand && (await hand.resume(who)); if (!hand || !same) { const h = (hand = new Painter(c, who, trace, size)), read = a.traced?.(signal); await Promise.all([h.open(), read]); const r = await read; if (r) { if (!r.shapes.length) throw new Error('There is nothing drawn between these four corners. Look again and give other corners.'); size = r.size; h.onSheet(size); p.shapes = r.shapes; p.w = size.w; p.h = size.h; } }
         // A picture begins on Paint's own empty sheet and goes on where it stands, with every colour mixed by its code. Only the older Paint, or a picture whose window was closed, is loaded with a strip of paint pots under it. When painting over it fails, the file is put back as it was.
         const file = on?.file ?? freeFile(dir, a.name, '.png'), was = on && fs.readFileSync(file), base = on ? file : path.join(work, `Jarvis sheet ${run.id.replace(/\W/g, '').slice(0, 12)}.png`); let old: Pixels | undefined;
-        if (was) { const q = readPng(was); old = { w: W, h: H, data: new Uint8Array(W * H * 3).fill(255) }; for (let y = 0; y < Math.min(H, q.h); y++) for (let x = 0; x < W; x++) { const i = (y * q.w + Math.min(x, q.w - 1)) * 3; old.data.set(q.data.subarray(i, i + 3), (y * W + x) * 3); } }
+        if (was) { const q = readPng(was); const { w, h } = size; old = { w, h, data: new Uint8Array(w * h * 3).fill(255) }; for (let y = 0; y < Math.min(h, q.h); y++) for (let x = 0; x < w; x++) { const i = (y * q.w + Math.min(x, q.w - 1)) * 3; old.data.set(q.data.subarray(i, i + 3), (y * w + x) * 3); } }
         const load = !hand.mixes || (!!on && !same); if (load) fs.writeFileSync(base, sheet(p, old)); let bad: string[]; open = { file, hand };
         try { bad = await hand.paint(p, load ? base : '', file, '', undefined, report); } catch (e) { if (was) fs.writeFileSync(file, was); throw e; } finally { if (!on) fs.rmSync(base, { force: true }); }
         trace(`${path.basename(file)}: ${p.shapes.length} strokes in ${Math.round((Date.now() - t0) / 1000)} s`);
-        return output([{ type: 'text', text: [`Painted and saved: ${file} (${p.shapes.length} strokes).${tookAnother(file) ? TAKEN : ''}`, ...bad.map((b) => `Mind: ${b}.`), ...(left.length ? [`Left out: ${left.slice(0, 12).join('; ')}.`] : []), 'This is how it looks in Paint now:'].join('\n') }, { type: 'image', mediaType: 'image/png', data: fs.readFileSync(file).toString('base64') }], `Painted ${p.shapes.length} strokes of ${path.basename(file)}`);
+        return output([{ type: 'text', text: [`Painted and saved: ${file} (${p.shapes.length} strokes).${tookAnother(file) ? TAKEN : ''}`, ...bad.map((b) => `Mind: ${b}.`), ...(left.length ? [`Left out: ${left.slice(0, 12).join('; ')}.`] : []), ...(size === SHEET || (size.w === W && size.h === H) ? [] : [`This sheet is ${size.w - EDGE} wide and ${size.h} high; strokes with start "go on" are measured on it.`]), 'This is how it looks in Paint now:'].join('\n') }, { type: 'image', mediaType: 'image/png', data: fs.readFileSync(file).toString('base64') }], `Painted ${p.shapes.length} strokes of ${path.basename(file)}`);
       });
     };
     ctx.tools.register(defineTool({
@@ -105,6 +106,18 @@ Work like a painter, in several calls: first the large areas and the whole compo
       risk: 1, kind: 'local', reversible: true, timeoutMs: 30 * 60_000, available: () => (process.platform === 'win32' || (controlOf(ctx.services)?.hands.watching ?? false) ? true : 'Painting works on Windows only.'),
       preview: (a) => `${a.start === 'new' ? 'Paint' : 'Go on painting'} "${a.name}" in Paint, ${a.strokes.length} strokes`,
       run: async (a, t) => { const run = ctx.runs.get(t.runId); if (!run) throw new Error('This work has already ended.'); return free(a, run, t.signal, (s) => t.report(s)); },
+    }));
+    ctx.tools.register(defineTool({
+      name: 'paint_what_you_see', title: 'Paint what the camera sees in Paint', core: true,
+      description: 'Paints what was in the last picture from the camera in the real Microsoft Paint: its real shapes and colours, taken from the picture itself, so it looks like the original. Look first (look_through_camera, or the camera picture that came with the message), find the thing the owner means, and give its four corners in percent of that picture. Follow its edges as well as you can, also when it hangs at an angle: they are found exactly and it is straightened. Only the thing itself, not the wall around it. Then look at what comes back. With paint_picture and start "go on" you can add to it or put something right. For ideas of your own use paint_picture.',
+      input: z.object({ name: z.string().min(1).max(80).describe('name of the picture and its file'), corners: z.array(z.number().min(0).max(100)).length(8).describe('eight numbers, percent: top left x, y, top right x, y, bottom right x, y, bottom left x, y'), detail: z.enum(['quick', 'good', 'finest']).default('good').describe('quick: about 60 forms, good: about 160, finest: about 320 and twice as slow. A drawing of a few lines needs no more than good; a photo or a poster with people looks right with finest'),
+        care: z.array(z.array(z.number().min(0).max(100)).length(4)).max(4).default([]).describe('where the small things matter most, above all every face: x, y, width, height, in percent of the camera picture') }),
+      risk: 1, kind: 'local', reversible: true, flow: { readsPrivate: true, returnsUntrusted: true }, timeoutMs: 30 * 60_000, available: () => (process.platform === 'win32' || (controlOf(ctx.services)?.hands.watching ?? false) ? true : 'Painting works on Windows only.'),
+      preview: (a) => `Paint "${a.name}" in Paint, as the camera saw it`,
+      run: async (a, t) => {
+        const run = ctx.runs.get(t.runId); if (!run) throw new Error('This work has already ended.'); const s = ctx.services.tryGet('camera')?.last; if (!s) throw new Error('There is no picture from the camera of the last ten minutes. Look first.');
+        const png = Buffer.from(s.png, 'base64'); t.report('Reading the shapes and colours'); return free({ name: a.name, start: 'new', strokes: [], traced: (stop) => readBeside({ png, corners: a.corners, care: a.care, detail: a.detail }, stop) }, run, t.signal, (x) => t.report(x));
+      },
     }));
     ctx.tools.register(defineTool({
       name: 'paint_poster', title: 'Paint a poster in Paint', description: 'Paint posters with an end-of-the-world mood (burning sky, meteors, storm, black sun, ruined city) in the real Microsoft Paint on the screen, with a big title, and save them as PNG in Pictures/Jarvis Posters. Takes 1 to 3 minutes for each. Give a title and second line of your own that fit what the owner wants; never the title of a film. The background can be a picture the owner has, by its name; "latest" is the newest one.',

@@ -158,7 +158,17 @@ export interface MediaService {
   /** "Download 3 pictures of a burning sky", "open them" right after it: done without a model. Undefined = about something else. */
   heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string; /** why not, for the journal */ why?: 'refused' | 'stopped' } | undefined>;
 }
+/** One picture from the camera, base64: for the model, and without loss for tracing. */
+export type Sight = { jpeg: string; png: string; w: number; h: number };
+/** server/camera: what stands in front of the laptop */
+export interface CameraService {
+  readonly on: boolean; /** The last picture, for ten minutes, in memory only. */ readonly last: Sight | undefined;
+  /** "Camera on", "camera off". Undefined = about something else. */
+  heard(o: { text: string; signal: AbortSignal }): Promise<{ ok: boolean; say: string } | undefined>;
+  /** A picture when the owner's words cannot be answered without one, or why there is none. Undefined = the words need no camera. */
+  glance(text: string, signal: AbortSignal): Promise<Sight | { why: string } | undefined>;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; contacts: ContactsService; journal: JournalService; media: MediaService; poster: PosterService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; camera: CameraService; contacts: ContactsService; journal: JournalService; media: MediaService; poster: PosterService;
 }

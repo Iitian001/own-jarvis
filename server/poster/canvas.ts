@@ -1,9 +1,9 @@
 /** A free picture for Paint, as data: forms, ovals, boxes and lines in the order they are painted. What it shows is thought out by whoever writes it; this file only turns it into strokes a mouse can make. */
 import * as z from 'zod';
 import { POT } from './paint.ts';
-import { H, W, type P, type Poster, type Shape } from './scene.ts';
+import { H as SH, W as SW, type P, type Poster, type Shape } from './scene.ts';
 
-/** as many paint pots as fit in the strip under the sheet */ export const COLOURS = Math.floor((W - 20) / POT), MOST_FORMS = 90;
+/** as many paint pots as fit in the strip under the sheet */ export const COLOURS = Math.floor((SW - 20) / POT), MOST_FORMS = 90;
 /** Corners closer than this would be a double click for Paint, and that ends the form. */ const NEAR = 14;
 const n = z.number().min(-200).max(1400);
 export const stroke = z.object({
@@ -27,7 +27,7 @@ export function fewer(p: P[], off: number): P[] {
 }
 const apart = (a: P, b: P): boolean => Math.hypot(a[0] - b[0], a[1] - b[1]) >= NEAR;
 /** The corners as Paint takes them: inside the sheet, none too close to the one before or to the first. */
-export function corners(p: P[]): P[] {
+function inside(p: P[], W: number, H: number): P[] {
   const out: P[] = []; for (const [x, y] of p) { const q: P = [Math.round(Math.max(0, Math.min(W, x))), Math.round(Math.max(0, Math.min(H, y)))]; if (!out.length || apart(q, out.at(-1)!)) out.push(q); }
   while (out.length > 3 && !apart(out.at(-1)!, out[0]!)) out.pop(); return out;
 }
@@ -38,7 +38,8 @@ function ribbon(p: P[], a: number, b: number): P[] {
 const pairs = (l: number[]): P[] => Array.from({ length: Math.floor(l.length / 2) }, (_, i) => [l[2 * i]!, l[2 * i + 1]!]);
 
 /** One stroke as a form Paint has. A string says why it cannot be painted. */
-export function shapeOf(s: Stroke): Shape | string {
+export function shapeOf(s: Stroke, W = SW, H = SH): Shape | string {
+  const corners = (p: P[]): P[] => inside(p, W, H);
   const c = s.colour.toLowerCase(); if (s.kind === 'oval' || s.kind === 'box') {
     if (!s.at) return `${s.what}: "at" is missing`; const [x, y, w, h] = s.at as [number, number, number, number], a = Math.max(0, x), b = Math.max(0, y), r = Math.min(W, x + w), d = Math.min(H, y + h); if (w < 4 || h < 4 || r - a < 4 || d - b < 4) return `${s.what}: too small, or outside the sheet`;
     if (s.kind === 'box') return { c, k: 'rect', at: [a, b, r - a, d - b] }; if (a === x && b === y && r === x + w && d === y + h) return { c, k: 'oval', at: [x, y, w, h] };
@@ -51,7 +52,7 @@ export function shapeOf(s: Stroke): Shape | string {
   const f = corners(ribbon(way, w, s.end ?? w)); return f.length < 3 ? { c, k: 'poly', p: [way[0]!, way.at(-1)!, [way[0]![0] + w, way[0]![1] + w]] } : { c, k: 'poly', p: f };
 }
 /** The picture for the painter, and what had to be left out. */
-export function picture(list: Stroke[]): { poster: Poster; left: string[] } {
-  const shapes: Shape[] = [], left: string[] = []; for (const s of list) { const x = shapeOf(s); if (typeof x === 'string') left.push(x); else shapes.push(x); }
+export function picture(list: Stroke[], W = SW, H = SH): { poster: Poster; left: string[] } {
+  const shapes: Shape[] = [], left: string[] = []; for (const s of list) { const x = shapeOf(s, W, H); if (typeof x === 'string') left.push(x); else shapes.push(x); }
   const many = new Set(shapes.map((s) => s.c)).size; if (many > COLOURS) throw new Error(`${many} colours are too many at once. ${COLOURS} is the most for one call.`); return { poster: { layout: 'sunrise', mood: 'fire', w: W, h: H, shapes, lines: [] }, left };
 }

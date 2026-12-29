@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Camera, FileText, Microphone, Paperclip, Stop, X } from '@phosphor-icons/react';
+import { ArrowUp, Camera, FileText, Microphone, Paperclip, Stop, VideoCamera, X } from '@phosphor-icons/react';
 import { takeStill } from '../lib/camera.ts';
+import { cameraSwitch } from '../lib/eyes.ts';
 import { fail, go, mainProvider, sendMessage, stopTalk, talkOf, toast, useStore, type Picture } from '../lib/store.ts';
 import { micButton } from '../lib/voice.ts';
 
@@ -18,7 +19,7 @@ export function Using() {
 }
 export function Composer() {
   const [text, setText] = useState(''), [images, setImages] = useState<Picture[]>([]), [pasted, setPasted] = useState<string[]>([]), [drag, setDrag] = useState(false), [shooting, setShooting] = useState(false), box = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), shot = useRef<AbortController | null>(null);
-  const live = useStore((s) => { const t = s.talks[s.conversationId]?.turns.at(-1); return !!t && t.status !== 'ended'; }), open = useStore((s) => s.conn === 'open'), v = useStore((s) => s.voice), here = useStore((s) => s.voiceHere), private_ = useStore((s) => s.incognito);
+  const live = useStore((s) => { const t = s.talks[s.conversationId]?.turns.at(-1); return !!t && t.status !== 'ended'; }), open = useStore((s) => s.conn === 'open'), v = useStore((s) => s.voice), here = useStore((s) => s.voiceHere), private_ = useStore((s) => s.incognito), seeing = useStore((s) => s.camera);
   const listening = v?.state === 'listening' || v?.state === 'hearing', empty = !text.trim() && !images.length && !pasted.length;
   const add = async (files: Iterable<File>) => {
     for (const f of files) try {
@@ -48,6 +49,7 @@ export function Composer() {
       {here ? <button type="button" className="mic" aria-pressed={listening} disabled={!open} aria-label={listening ? 'Stop listening' : v?.state === 'speaking' ? 'Stop speaking' : 'Talk to Jarvis'} title={listening ? 'Stop listening' : 'Talk (Space)'} onClick={() => void micButton()}><Microphone size={20} weight={listening ? 'fill' : 'regular'} /></button> : null}
       <button type="button" className="attach" aria-label="Add a picture or text file" title="Add a picture or text file" onClick={() => file.current?.click()}><Paperclip size={19} /></button><input ref={file} type="file" multiple hidden onChange={(e) => { void add(Array.from(e.target.files ?? [])).catch(fail); e.target.value = ''; }} />
       <button type="button" className="cam" id="take-photo" aria-busy={shooting} disabled={shooting} aria-label="Take a photo" title="Take a photo. The camera turns off after." onClick={() => void photo()}><Camera size={19} /></button>
+      <button type="button" className="eyes" aria-pressed={seeing} aria-label={seeing ? 'Turn the camera off' : 'Let Jarvis see through the camera'} title={seeing ? 'Turn the camera off' : 'Let Jarvis see. The camera stays on until you turn it off.'} onClick={() => void cameraSwitch().catch(fail)}><VideoCamera size={19} weight={seeing ? 'fill' : 'regular'} /></button>
       <textarea ref={box} rows={1} value={text} maxLength={100_000} placeholder={open ? (private_ ? 'Nothing here is remembered' : innerWidth < 760 ? 'Ask Jarvis anything' : 'Ask anything, or tell Jarvis what to do') : 'Waiting for Jarvis to come back'} aria-label="Message Jarvis" onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } else if (e.key === 'ArrowUp' && !text) { const last = talkOf(useStore.getState().conversationId).messages.findLast((m) => m.role === 'user'); if (last) { e.preventDefault(); setText(last.text); } } else if (e.key === 'Escape' && live) stopTalk(); }}
         onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); void add(fs); return; } const t = e.clipboardData.getData('text/plain'); if (t.length > 400 || t.trim().split('\n').length > 3) { e.preventDefault(); if (t.length > MAX_PASTE) toast('That is too long to paste. Save it as a file and ask Jarvis to read it.', 'warn'); else setPasted((x) => [...x, t].slice(0, 10)); } }} />

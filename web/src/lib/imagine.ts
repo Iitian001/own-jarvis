@@ -3,8 +3,8 @@ import type { JarvisCore } from '../core/core.ts';
 import { onBeat } from './store.ts';
 
 let made = 0; let mind: () => JarvisCore | null = () => null;
-export function showInMind(img: HTMLImageElement): void {
-  const c = mind(), w = img.naturalWidth, h = img.naturalHeight; if (!c || !w || !h || document.hidden) return; const k = Math.min(1, 320 / Math.max(w, h)), cv = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) }), g = cv.getContext('2d'); if (!g) return;
+export function showInMind(img: HTMLImageElement | HTMLCanvasElement): void {
+  const c = mind(), w = 'naturalWidth' in img ? img.naturalWidth : img.width, h = 'naturalHeight' in img ? img.naturalHeight : img.height; if (!c || !w || !h || document.hidden) return; const k = Math.min(1, 320 / Math.max(w, h)), cv = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) }), g = cv.getContext('2d'); if (!g) return;
   try { g.drawImage(img, 0, 0, cv.width, cv.height); c.imagine(g.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height); } catch { /* a picture from elsewhere that may not be read: then he does not show it */ }
 }
 /** A picture in a card is on the page. Only one that was made just now goes through the mind, not those of old conversations. */

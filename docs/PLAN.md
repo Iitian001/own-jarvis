@@ -15,7 +15,9 @@ The owner's wish: everything new only here. Order: the look, then the live camer
 - [x] Kept: still picture without a graphics chip, reduced motion, nothing drawn while Jarvis works on the screen or the window is hidden, giving way on slow computers. Tests: `tests/ui/thinking.e2e.ts`, `mind.test.ts`, all other page tests
 - [ ] On the laptop: how smooth is it (settings, Look)? Do real thoughts come with the owner's own ChatGPT sign-in? Tested only with the practice model
 - [ ] The same small mind over the desktop (`native/windows-app/src/glow.rs`; its colours are changed in the source, `jarvis.exe` is not built again yet)
-- [ ] Live camera for everything ("draw in Paint what I show on the wall")
+- [x] **Live camera** (`server/camera`, `web/src/lib/eyes.ts`, `web/src/parts/seeing.tsx`): button, "turn on the camera", "camera off". Live picture with a red sign on every page. Words that need eyes ("look at my wall", "what am I holding") take one picture along at once. Rules in code: only the owner's own words or the button, never agents, schedules or watchers; off on Stop, when the window is put away and after three quiet minutes; the last picture stays ten minutes in memory and never goes to the disk. Tests: `tests/camera`, `tests/ui/eyes.e2e.ts`
+- [x] **"Iron Man is on my wall, draw him in Paint"** (`paint_what_you_see`, `server/poster/trace.ts`): finds the edges of the poster, straightens it, reads its real shapes and colours in a thread of its own and paints them in Paint. Drawings on paper come out as clean lines on white, photos with up to 320 forms on a wide sheet. Filmed from the voice to the saved picture: `tests/stage/wall.ts`
+- [ ] The camera on the laptop: a real camera, the real Paint with a wide sheet, and does ChatGPT give the corners well enough? Tested with a made-up wall, the practice Paint and a practice AI
 - [ ] Hand gestures: pause, scroll, next slide, grab and move
 - [ ] Video studio: join `work/w-video`. Its 4 failing skill tests were only a doubled link of `node_modules` on the cloud computer; all 28 pass
 
