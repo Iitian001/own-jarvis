@@ -5,10 +5,12 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 
 ✅ done · 🟡 half done · ⬜ not started. "Done" means built and tested on GitHub's Windows. What only the laptop can prove stands under "Laptop".
 
-**Now (28 Dec): the laptop has the turn.** First test `main` with the owner, then two half done branches: 🟡 `work/w-video` (editing and making videos, close to done) and 🟡 `work/w-blend` (Blender by hand, models as plans, castle). Everything about them: `docs/HANDOFF.md`, "START HERE".
+**Now (29 Dec): the laptop has the turn.** First test `main` with the owner, then the branch `lab` below (`work/w-video` is in it). Half done: 🟡 `work/w-blend` (Blender by hand, models as plans, castle). Everything about them: `docs/HANDOFF.md`, "START HERE".
 
 ## 🟡 Branch `lab`: new things, tried out apart from `main` (29 Dec, cloud)
-The owner's wish: everything new only here. Order: the look, then the live camera, hand gestures, the video studio.
+The owner's wish: everything new only here. Order: the look, then the live camera, hand gestures, the video studio. All four are built and tested in the cloud (29 Dec: 1,000 tests of every group that they touch pass, 33 of the Windows program in Wine); real Windows, a real camera and real ChatGPT are open.
+
+On the laptop: close Jarvis, `git fetch origin lab`, `git checkout lab`, `npm run app`. Back to the tested version: `git checkout main`, `npm run app`.
 - [x] **The mind** instead of the thread shapes: a brain of 16,000 to 52,000 points of light (`web/src/core/mind.ts`, `core.ts`, `shaders.ts`). A thought or a step lights its own place, light runs from one to the next. Several agents = several small minds. A question = a question mark or a letter. A picture the owner shows, or Jarvis makes, goes through the mind (`web/src/lib/imagine.ts`)
 - [x] What he thinks stands beside it in words with a line to its place; a step that failed is struck through (`web/src/parts/thoughts.tsx`, `web/src/lib/thoughts.ts`). The owner's words fly in
 - [x] Empty conversation: the mind has the whole window. Menu: four words (Talk, Work, Memory, Settings), the pages of a group in a line above the page

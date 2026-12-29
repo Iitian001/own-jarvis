@@ -74,6 +74,7 @@ Downloaded on first use, not part of the source. Checked against the checksums i
 | parakeet-v3 | encoder.int8.onnx, decoder.int8.onnx, joiner.int8.onnx, tokens.txt | CC-BY-4.0 (NVIDIA, credit needed) | https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 |
 | kokoro | model.onnx, voices.bin, tokens.txt, lexicon-gb-en.txt | Apache-2.0 | https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0 |
 | piper-cori | model.onnx, tokens.txt | public-domain dataset, trained from scratch | https://huggingface.co/csukuangfj/vits-piper-en_GB-cori-medium |
+| hands | hand_landmarker.task | Apache-2.0 (Google MediaPipe) | https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task |
 <!-- end:models -->
 
 Who made them: hey_jarvis by LiveKit; Smart Turn by Daily; Moonshine by Useful Sensors; Parakeet by NVIDIA; Kokoro by hexgrad; the conversions for sherpa-onnx by the k2-fsa project. The Silero voice detector (MIT, (c) 2020-present Silero Team) comes inside `@ricky0123/vad-web`.
@@ -166,6 +167,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | @jitl/quickjs-wasmfile-release-asyncify | 0.32.0 | MIT | [npm](https://www.npmjs.com/package/@jitl/quickjs-wasmfile-release-asyncify/v/0.32.0) |
 | @jitl/quickjs-wasmfile-release-sync | 0.32.0 | MIT | [npm](https://www.npmjs.com/package/@jitl/quickjs-wasmfile-release-sync/v/0.32.0) |
 | @livekit/wakeword | 2.2.0 | Apache-2.0 | [npm](https://www.npmjs.com/package/@livekit/wakeword/v/2.2.0) |
+| @mediapipe/tasks-vision | 1.5.0 | Apache-2.0 | [npm](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/1.5.0) |
 | @mixmark-io/domino | 2.3.0 | (BSD-2-Clause AND MIT) | [npm](https://www.npmjs.com/package/@mixmark-io/domino/v/2.3.0) |
 | @modelcontextprotocol/client | 2.6.0 | Apache-2.0 | [npm](https://www.npmjs.com/package/@modelcontextprotocol/client/v/2.6.0) |
 | @modelcontextprotocol/core | 2.6.0 | Apache-2.0 | [npm](https://www.npmjs.com/package/@modelcontextprotocol/core/v/2.6.0) |
