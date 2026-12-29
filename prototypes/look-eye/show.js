@@ -6,7 +6,7 @@ const S = [
   { id: 'Waiting', dur: 4.6, x: .66, y: .465, r: .335, ph: [.5, .34, .37], pupil: .3, spin: .10, state: 'Ready', big: 'Good evening, Sam.', small: 'Say "Hey Jarvis". The camera is shut.' },
   { id: 'Listening', dur: 4.4, x: .66, y: .465, r: .335, ph: [.5, .34, .35], pupil: .4, spin: .2, voice: 1, glow: 1.15, state: 'Listening', own: 1, big: 'Look at my wall and draw that in Paint.', small: '' },
   { id: 'Seeing', dur: 5.8, x: .655, y: .455, r: .355, ph: [.5, .35, .42], pupil: .7, open: 1, see: 1, spin: .12, state: 'Camera on', cam: 1, big: 'A boat, two mountains and a low sun.', small: 'I follow the lines, then the camera shuts again.' },
-  { id: 'Working', dur: 8.4, x: .255, y: .475, r: .235, ph: [.5, .25, .25], pupil: .34, tight: 1, spin: .75, jobs: 1, paint: 1, glow: 1.1, state: '3 jobs at once' },
+  { id: 'Working', dur: 8.4, x: .255, y: .475, r: .235, ph: [.5, .235, .24], pupil: .34, tight: 1, spin: .75, jobs: 1, paint: 1, glow: 1.1, state: '3 jobs at once' },
   { id: 'Asking', dur: 4.6, x: .36, y: .475, r: .3, ph: [.5, .28, .3], pupil: .2, ask: 1, spin: .0, glow: 1.05, state: 'Needs your OK', card: 'ask' },
   { id: 'Speaking', dur: 5.2, x: .5, y: .455, r: .255, ph: [.5, .24, .24], pupil: .36, spin: .25, voice: 2, glow: 1.2, state: 'Speaking', big: 'All three are done.', small: 'The painting is in your Pictures folder.', card: 'done' },
   { id: 'On your desktop', dur: 6, x: .5, y: .455, r: .29, ph: [.5, .24, .24], pupil: .36, tight: .8, spin: .5, jobs: 2, desk: 1, state: 'Working' },
@@ -20,7 +20,7 @@ const show = (q, a, dy = 0) => { const e = typeof q === 'string' ? $(q) : q; e.s
 let mouse = [0, 0], res = 1;
 /** Everything on the screen at the moment T, seconds from the start. */
 function render(T, live) {
-  T = ((T % TOTAL) + TOTAL) % TOTAL; let i = S.findIndex((s) => T < s.at + s.dur); if (i < 0) i = S.length - 1; const s = S[i], b = S[(i + S.length - 1) % S.length], l = T - s.at, W = innerWidth, H = innerHeight, small = W <= 900, e = ease(l / 1.15), m = (k) => mix(val(b, k), val(s, k), e), pos = (z) => (small ? [z.ph[0] * W, z.ph[1] * H, z.ph[2] * W] : [z.x * W, z.y * H, z.r * Math.min(H, W * .6)]), P0 = pos(b), P1 = pos(s), hu = HUES[hue], ask = m('ask'), out = cl((s.dur - l) / .35), inn = cl((l - .35) / .6);
+  T = ((T % TOTAL) + TOTAL) % TOTAL; let i = S.findIndex((s) => T < s.at + s.dur); if (i < 0) i = S.length - 1; const s = S[i], b = S[(i + S.length - 1) % S.length], l = T - s.at, W = innerWidth, H = innerHeight, small = W <= 900, e = ease(l / 1.15), m = (k) => mix(val(b, k), val(s, k), e), pos = (z) => (small ? [z.ph[0] * W, z.ph[1] * H, z.ph[2] * Math.min(W, H * .55)] : [z.x * W, z.y * H, z.r * Math.min(H, W * .6)]), P0 = pos(b), P1 = pos(s), hu = HUES[hue], ask = m('ask'), out = cl((s.dur - l) / .35), inn = cl((l - .35) / .6);
   let sw = 0; for (let k = 0; k <= i; k++) sw += S[k].spin * (k < i ? S[k].dur : l);
   const talk = s.voice ? cl(l / .4) * cl((s.dur - l) / .6) * (.35 + .65 * Math.abs(Math.sin(l * 5.1) * Math.sin(l * 2.3 + 1) * .8 + .35 * Math.sin(l * 11))) : 0, open = s.see ? ease((l - .5) / 1.1) * (1 - ease((l - s.dur + .9) / .8)) : 0, blink = 1;
   const jp = (j) => (s.jobs === 1 ? ease(cl((l / s.dur - j.s) / (j.e - j.s))) * .5 + .5 * cl((l / s.dur - j.s) / (j.e - j.s)) : s.jobs === 2 ? cl(.35 + l / s.dur * .5 + j.s) : 1), ja = Math.max(s.jobs ? e : 0, b.jobs === 1 && !s.jobs ? 1 - ease(l / .7) : 0), look = s.paint ? [.75, Math.sin(l * 2) * .18] : s.ask ? [.5, 0] : live && s.id !== 'Seeing' ? mouse : [Math.sin(T * .5) * .22, Math.cos(T * .37) * .16];

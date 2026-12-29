@@ -21,11 +21,11 @@ void main(){
   // sound: a crown of rays that grow with the voice
   float bk=a/TAU*128.,bi=floor(bk),amp=uLevel*(.25+.75*pn(vec2(bi*.21,uT*5.),1000.))*(.6+.4*sin(bi*.6+uT*7.)); c+=mix(uMid,uHot,.6)*smoothstep(.36,.22,abs(fract(bk)-.5))*smoothstep(px*1.5,0.,abs(r-1.13-amp*.14)-amp*.14)*smoothstep(0.,.05,uLevel)*1.15;
   // work: every job is a part of one ring and fills with light
-  for(int i=0;i<4;i++){if(float(i)>=uJobs)break;vec4 j=uJob[i];float at=mod(a-j.x+TAU*2.,TAU);if(at<j.y){float f=at/j.y;float body=smoothstep(px*1.5,0.,abs(r-1.2)-.02);float full=step(f,j.z);c+=body*mix(uDeep*.42,mix(uMid,uHot,.35)*1.5,full)*j.w;c+=uHot*full*exp(-abs(f-j.z)*j.y*26.)*body*3.*j.w;c+=uMid*exp(-abs(r-1.2)*24.)*full*.3*j.w;}}
+  for(int i=0;i<4;i++){if(float(i)>=uJobs)break;vec4 j=uJob[i];float at=mod(a-j.x+TAU*2.,TAU);if(at<j.y){float f=at/j.y;float body=smoothstep(px*1.5,0.,abs(r-1.2)-.02);float full=step(f,j.z);c+=body*mix(uDeep*.42,mix(uMid,uHot,.35)*1.5,full)*j.w;c+=uHot*full*exp(-abs(f-j.z)*j.y*26.)*body*3.*j.w;c+=uMid*exp(-abs(r-1.2)*24.)*full*.3*j.w*smoothstep(0.,.09,f)*smoothstep(0.,.09,j.z-f);}}
   // the iris: three layers of fibres at different depths; looking to the side moves them against each other
   float P=uPupil*(1.+.012*sin(uT*1.3)+.03*uLevel); if(r<1.03){ vec3 ir=vec3(0.);
     for(int l=0;l<3;l++){float d=float(l);vec2 w=q-uGaze*(.05+.05*d)*(1.-r*r);float R=length(w),t=clamp((R-P)/(.985-P),0.,1.);float A=atan(w.y,w.x)/TAU+uSwirl*(.012+.02*d)*(1.-t*.7)+uTight*.05*sin(t*7.+uT*.4+d);
-      float wave=.5+.5*sin(t*16.-uT*(3.+3.*uLevel)+d*2.);float per=d<.5?56.:d<1.5?120.:230.;float bend=(pn(vec2(A*14.,t*1.5+uT*.04),14.)-.5)*(.03+.012*d)*(.25+t);
+      float wave=.5+.5*sin(t*16.-uT*(3.+3.*uLevel)+d*2.);float per=d<.5?56.:d<1.5?120.:230.;float bend=(pn(vec2(A*8.,t*1.5+uT*.04),8.)-.5)*(.034+.008*d)*(.25+t); /* 8 waves of this height never turn a fibre back on itself: that made a white smudge */
       float f=ridge(vec2((A+bend)*per,t*(.55+.45*d)+d*7.+uT*(.03+.1*uTight)),per,d<.5?2.6:d<1.5?5.:9.);float open=smoothstep(.15,.75,pn(vec2(A*22.+d*5.,t*2.2+d*3.),22.));
       vec3 k=mix(uHot*vec3(1.,.82,.6),uMid,smoothstep(.04,.42,t));k=mix(k,uDeep*1.5,smoothstep(.42,1.,t));float lit=mix(.22,1.15,open)*mix(1.15,.5,smoothstep(0.,.9,t));
       ir+=k*f*lit*(d<.5?.5:d<1.5?.85:1.5)*(1.+wave*uLevel*1.5);float run=smoothstep(.72,.95,pn(vec2((A+bend)*per*.5,t*2.2+uT*(.5+1.6*uTight)+d*11.),per*.5));ir+=uHot*run*f*(d>1.5?1.7:0.)*(.35+uTight+uLevel);}
