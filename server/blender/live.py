@@ -2,6 +2,9 @@
 # A job is a file in a folder of its own, signed with a key that only this Blender and Jarvis know. Before a step runs, its words are checked against the list below. That is a second lock; the first is the owner's yes to exactly these words.
 import ast, bpy, hashlib, hmac, json, math, os, sys, time, traceback
 from mathutils import Euler, Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try: import looks # real surfaces and daylight, looks.py beside this file
+finally: sys.path.pop(0)
 
 SEAT, KEY = os.environ.pop('JARVIS_BLENDER_SEAT', ''), os.environ.pop('JARVIS_BLENDER_KEY', '')
 MODULES = {'bpy', 'bmesh', 'mathutils', 'math', 'random', 'colorsys', 'itertools', 'functools', 'collections'}
@@ -137,13 +140,14 @@ def picture(path, frame):
     s = bpy.context.scene
     if not s.camera: return 'there is no camera, so no picture'
     if frame is not None: s.frame_set(int(frame))
-    r = s.render; was = (r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath, r.image_settings.file_format, r.use_file_extension); media = getattr(r.image_settings, 'media_type', None); samples = getattr(s.eevee, 'taa_render_samples', None); mixing = r.use_compositing
+    ee = s.eevee; rays = getattr(ee, 'use_raytracing', None); r = s.render; was = (r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath, r.image_settings.file_format, r.use_file_extension); media = getattr(r.image_settings, 'media_type', None); samples = getattr(s.eevee, 'taa_render_samples', None); mixing = r.use_compositing
     try:
         if mixing and writes_files(): r.use_compositing = False # a look writes no files
         for e in ('BLENDER_EEVEE', 'BLENDER_EEVEE_NEXT'):
             try: r.engine = e; break
             except TypeError: pass
-        if samples is not None: s.eevee.taa_render_samples = 16
+        if samples is not None: s.eevee.taa_render_samples = 24
+        if rays is not None: ee.use_raytracing = True # reflections and soft light, as in the finished picture
         k = min(1, 1024 / max(r.resolution_x, r.resolution_y)); r.resolution_x, r.resolution_y, r.resolution_percentage = max(16, round(r.resolution_x * k)), max(16, round(r.resolution_y * k)), 100
         if media is not None: r.image_settings.media_type = 'IMAGE'
         r.image_settings.file_format = 'JPEG'; r.use_file_extension = False; r.filepath = path; bpy.ops.render.render(write_still=True); return None
@@ -153,6 +157,7 @@ def picture(path, frame):
         if media is not None: r.image_settings.media_type = media
         r.image_settings.file_format, r.use_file_extension = was[5:]
         if samples is not None: s.eevee.taa_render_samples = samples
+        if rays is not None: ee.use_raytracing = rays
 
 state = {'n': 1, 'job': None, 'i': 0, 'out': None, 'loaded': False, 'home': ''}
 @bpy.app.handlers.persistent
@@ -168,9 +173,14 @@ def put(name, data):
     os.replace(p + '.new', p)
 def finish(**more): all_there(); put(f'done-{state["n"]}.json', {**state['out'], **more}); state.update(n=state['n'] + 1, job=None, i=0, out=None)
 def facts():
-    s = bpy.context.scene; kinds = {}
+    s = bpy.context.scene; kinds = {}; seen = looks.surfaces()
     for o in s.objects: kinds[o.type.lower()] = kinds.get(o.type.lower(), 0) + 1
-    return {'objects': len(s.objects), 'kinds': kinds, 'materials': len(bpy.data.materials), 'frames': [s.frame_start, s.frame_end], 'fps': s.render.fps, 'camera': s.camera.name if s.camera else None, 'moving': sum(1 for o in s.objects if o.animation_data and o.animation_data.action)}
+    return {'objects': len(s.objects), 'kinds': kinds, 'materials': len(bpy.data.materials), **seen, 'frames': [s.frame_start, s.frame_end], 'fps': s.render.fps, 'camera': s.camera.name if s.camera else None, 'moving': sum(1 for o in s.objects if o.animation_data and o.animation_data.action)}
+
+def refined(job):
+    """What came in this order as one flat colour gets a real surface. That never stops the building."""
+    try: state['refined'] = state.get('refined', 0) + looks.refine(state.get('known', ()))
+    except Exception as e: state['out']['note'] = f'a surface stayed plain: {type(e).__name__}: {e}'[:200]
 
 def tick():
     try:
@@ -186,6 +196,7 @@ def tick():
                 why = check(s['code'])
                 if why and job.get('each'): s['why'] = why # the parts of several builders: a mistake of one does not stop the others
                 elif why: finish(error=f'Nothing was built. Step {i + 1} ("{s["what"]}"), {why}'); return 0.15
+            state['known'] = {m.session_uid for m in bpy.data.materials}
             if theirs(): finish(error='The owner opened another file in this Blender, so I left it alone and did nothing there. Start with "new": that opens a Blender of its own.', theirs=True); return 0.15
             if job.get('clear'):
                 if bpy.data.is_dirty and job.get('aside') and len(bpy.data.objects) and state['n'] > 1: # changes by hand that are in no file yet
@@ -202,6 +213,7 @@ def tick():
                 state['new'] = []; state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': job['steps'][i]['what']}); return 0.5
             s = job['steps'][i]; old = {o.session_uid for o in bpy.context.scene.objects}
             if s.get('why'): state['out']['failed'].append({'at': i, 'what': s['what'], 'why': s['why']}); state['i'] += 1; return 0.02
+            space.update(pbr=looks.pbr, daylight=looks.daylight, tree=looks.tree, meadow=looks.meadow) # whatever a builder called something of its own
             try: exec(compile(s['code'], f'step {i + 1}', 'exec'), space)
             except BaseException as e:
                 line = next((f.lineno for f in reversed(traceback.extract_tb(e.__traceback__)) if f.filename == f'step {i + 1}'), '?')
@@ -209,7 +221,8 @@ def tick():
                     for o in [o for o in bpy.data.objects if o.session_uid not in old and o.name in bpy.context.scene.objects]: bpy.data.objects.remove(o, do_unlink=True)
                     state['out']['failed'].append({'at': i, 'what': s['what'], 'why': f'line {line}: {type(e).__name__}: {e}'[:900]}); state['i'] += 1; return 0.02
                 finish(error=f'Step {i + 1} ("{s["what"]}") stopped at line {line}: {type(e).__name__}: {e}'[:900], facts=facts()); return 0.15
-            state['out']['done'].append(s['what']); bpy.context.view_layer.update(); new = [o for o in bpy.context.scene.objects if o.session_uid not in old]
+            state['out']['done'].append(s['what']); bpy.context.view_layer.update(); refined(job)
+            new = [o for o in bpy.context.scene.objects if o.session_uid not in old]
             if new: grow(new); return 0.05
             state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': s['what']}); return 0.35
         if not job.get('looked'):

@@ -12,6 +12,8 @@ import * as say from './prompts.ts';
 import { EMPTY, type Job, type Rec, type Shop } from './shop.ts';
 import { folderName } from './words.ts';
 
+/** Fewer moving things than this on a long page: it is a sheet of paper, not a website. */
+const STILL = 8, PLAIN = /\b(?:plain|simple|minimal|no (?:animations?|motion|effects?)|without (?:animations?|motion|effects?)|text only)\b/i;
 const ROUNDS = 3, READ = 130_000, LONG = 10 * 60_000, cut = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1) + '…' : s), list = (l: string[]): string => l.filter((x) => x.trim()).map((x) => `- ${x.replace(/\s+/g, ' ').trim()}`).join('\n');
 const show = (files: Files, only = Object.keys(files)): string => only.filter((p) => files[p] !== undefined).map((p) => `===== ${p} =====\n${files[p]}`).join('\n'), size = (files: Files): number => Object.values(files).reduce((n, t) => n + t.length, 0);
 const safe = (p: string, folder = false): string | undefined => { try { return safePath(p, folder); } catch { return undefined; } };
@@ -52,7 +54,7 @@ export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
       const input = `WHAT THE OWNER WANTS:\n${job.words}\n\nCONTRACT FOR ALL:\n${contract || '(none)'}\n\nYOUR TASK (${p.name}):\n${p.task}\n\nYOUR FILES, and no others: ${p.files.join(', ')}\nTHE OTHERS WRITE: ${parts.filter((q) => q !== p).flatMap((q) => q.files).join(', ') || '(nothing)'}${mine.length || near.length ? `\n\nTHE FILES AS THEY ARE NOW:\n${wrapOutside(show(files, [...mine, ...near]), 'files of the project')}` : ''}`;
       c.set(id, { state: 'running', doing: 'starting', started: Date.now() });
       try {
-        const ask = (key: string, more = '') => c.once(key, id, () => c.write(id, { system, input: input + more, tier: 'build', max: 24_000, ms: LONG, onText: pace(id, 'writing') })); let a = readAnswer(await ask(`part-${i + 1}`)); const got = new Set([...a.files, ...a.edits].map((f) => safe(f.path, folder)?.toLowerCase())); put(a, p);
+        const ask = (key: string, more = '') => c.once(key, id, () => c.write(id, { system, input: input + more, tier: 'build', max: 32_000, ms: LONG, onText: pace(id, 'writing') })); let a = readAnswer(await ask(`part-${i + 1}`)); const got = new Set([...a.files, ...a.edits].map((f) => safe(f.path, folder)?.toLowerCase())); put(a, p);
         const miss = p.files.filter((f) => !got.has(f.toLowerCase())); if (miss.length && (a.cut || mine.length < p.files.length)) { a = readAnswer(await ask(`part-${i + 1}-b`, `\n\n${[...got].length ? `You already wrote: ${[...got].join(', ')}. ` : 'Your last answer could not be used. '}Still missing: ${miss.join(', ')}. Write only these now, complete, and shorter when they are very long.`)); put(a, p); }
         c.set(id, { state: 'done', doing: undefined, ended: Date.now(), result: p.files.join(', ') });
       } catch (e) { if (waits(e, c.signal)) { c.set(id, { state: 'queued', doing: 'waits' }); throw e; } if (c.signal.aborted) throw e; c.set(id, { state: 'failed', doing: undefined, ended: Date.now(), error: cut(errorText(e), 300) }); throw e; }
@@ -93,7 +95,7 @@ export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
   async function make(): Promise<void> {
     const from = r.versions.find((v) => v.n === x!.from) ?? { n: 0, ...EMPTY }, old = shop.texts.files(from.files), also = shop.others(r), fresh = !from.n, f = fresh ? undefined : await choose(old, also);
     const plan = await c.once('plan', lead, async () => {
-      const p = await c.ask(lead, { system: (fresh ? say.planner(most) : say.changer(most)) + c.guide(fresh ? 'build' : 'change'), input: fresh ? `THE OWNER WANTS:\n${job.words}` : `THE OWNER WANTS:\n${job.words}\n\nPROJECT: ${r.name} (${r.kind}), entry ${from.entry}\nWHAT IT IS: ${from.summary}\nHOW TO USE IT: ${from.how}\nOLD CONTRACT:\n${from.contract}\n\nOLD CHECKS:\n${JSON.stringify(from.checks)}\n\n${f!.text}`, schema: say.Plan, tier: 'build', max: 9000, ms: LONG });
+      const p = await c.ask(lead, { system: (fresh ? say.planner(most) : say.changer(most)) + c.guide(fresh ? 'build' : 'change'), input: fresh ? `THE OWNER WANTS:\n${job.words}` : `THE OWNER WANTS:\n${job.words}\n\nPROJECT: ${r.name} (${r.kind}), entry ${from.entry}\nWHAT IT IS: ${from.summary}\nHOW TO USE IT: ${from.how}\nOLD CONTRACT:\n${from.contract}\n\nOLD CHECKS:\n${JSON.stringify(from.checks)}\n\n${f!.text}`, schema: say.Plan, tier: 'build', max: 14_000, ms: LONG });
       const kind = fresh ? p.kind : r.kind as 'page' | 'program', entry = fresh ? safe(p.entry) ?? (kind === 'page' ? 'index.html' : 'main.mjs') : from.entry, parts = share(p.parts, most); if (parts.length && fresh && !parts.some((q) => q.files.some((y) => y.toLowerCase() === entry.toLowerCase()))) parts[0]!.files.unshift(entry);
       return { ...p, kind, entry, parts };
     });
@@ -113,12 +115,12 @@ export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
       try { await shop.c.gate.execute({ tool: 'test_project', args: { project: r.id, name: r.name, folder: r.dir }, risk: 3, kind: 'shell', reversible: false, preview: `May I try the program "${r.name}" that I just wrote?\n\nI run it with made-up files in an empty folder, never with yours. This yes counts for all tests of this project, also after changes. Starting it for real asks you again.\n\nWhat it could do on this computer during a test:\n${list(shop.box.walls('closed'))}\n- It ends after 30 seconds, and may use 512 MB of memory at most.` }, { runId: c.root.id, origin: c.root.origin, labels: c.root.labels, signal: c.signal, agentId: test }, () => { r.mayRun = true; shop.save(r); }, { title: 'Try the new program?', ttlMs: 30 * 60_000 }); return true; }
       catch (e) { if (!(e instanceof GateRefused) || c.signal.aborted) throw e; blind = e.code === 'owner' ? 'You did not want a test run, so nobody has tried it yet.' : 'Nobody answered the question about a test run, so nobody has tried it yet.'; return false; }
     };
-    type Seen = { results: CheckResult[]; picture?: string; blind?: string };
+    type Seen = { results: CheckResult[]; picture?: string; more?: string[]; moves?: number; blind?: string };
     const look = async (key: string): Promise<Seen> => { const slip = problems.splice(0), s = await c.once(key, test, () => trial(slip)); /* taken out also when this step was done before a break */ blind = s.blind ?? ''; return s; }, trial = async (slip: string[]): Promise<Seen> => {
       c.set(test, { state: 'running', doing: 'reading the code', started: Date.now() }); const slips = [...slip, ...(await faults(files, { kind: page ? 'page' : 'program', entry: plan.entry, also }))]; const first: CheckResult = { name: 'The code is complete and can be read', ok: !slips.length, ...(slips.length ? { detail: slips.join('\n') } : {}) };
       if (slips.length && !page) return { results: [first, ...checks.map((k) => ({ name: k.name, ok: false, detail: 'Not tried, because the code has mistakes.' }))] }; if (!(await allowed())) return { results: [first], blind }; const note = (s: string) => c.set(test, { state: 'running', doing: `trying: ${s}` }); let t: Tried;
       try { t = page ? await tryPage({ files, dir: r.dir, also, entry: plan.entry, checks: checks as never, signal: c.signal, note }) : await tryProgram(shop.box, { files, entry: plan.entry, checks: checks as ProgramCheck[], signal: c.signal, note }); } catch (e) { c.signal.throwIfAborted(); t = { results: [], blind: errorText(e) }; } 
-      const picture = t.picture && shop.c.artifacts.save({ name: `${r.name}.jpg`, mime: 'image/jpeg', data: Buffer.from(t.picture, 'base64') }).id; return { results: [first, ...t.results], ...(picture ? { picture } : {}), ...(t.blind ? { blind: t.blind } : {}) };
+      const picture = t.picture && shop.c.artifacts.save({ name: `${r.name}.jpg`, mime: 'image/jpeg', data: Buffer.from(t.picture, 'base64') }).id, more = (t.more ?? []).map((m, i) => shop.c.artifacts.save({ name: `${r.name} ${i + 2}.jpg`, mime: 'image/jpeg', data: Buffer.from(m, 'base64') }).id); return { results: [first, ...t.results], ...(picture ? { picture } : {}), ...(more.length ? { more } : {}), ...(t.moves === undefined ? {} : { moves: t.moves }), ...(t.blind ? { blind: t.blind } : {}) };
     };
     const bad = (s: Seen) => s.results.filter((k) => !k.ok), keep = (s: Seen) => { x!.checks = s.results; shop.put(r, x!, files, { ...meta(), ...(s.picture ? { picture: s.picture } : {}) }); };
     const mend = async (key: string, what: string): Promise<void> => {
@@ -130,17 +132,19 @@ export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
     let seen = await look('check-0'), best = { files, checks, seen, n: dropped.length }; keep(seen);
     for (let go = 1; go <= ROUNDS && bad(seen).length; go++) { await mend(`fix-${go}`, bad(seen).map((k) => `- ${k.name}: ${k.detail ?? 'failed'}`).join('\n')); seen = await look(`check-${go}`); keep(seen); if (bad(seen).length <= bad(best.seen).length) best = { files, checks, seen, n: dropped.length }; }
     if (best.seen !== seen) back(); function back(): void { ({ files, checks, seen } = best); dropped.length = best.n; keep(seen); }
-    // Code cannot see whether it looks right, so an agent looks at the picture. One round, and only when it does no harm.
-    if (page && seen.picture && !bad(seen).length) {
-      const pic = shop.c.artifacts.read(seen.picture)?.toString('base64'), v = pic && await c.once('eyes', test, async () => {
-        c.set(test, { state: 'running', doing: 'three testers look at the page' }); const input = `The owner wanted: ${job.words}\nThe idea: ${plan.contract.slice(0, 3000)}`;
+    // Code cannot see whether it looks right, so an agent looks at the picture. Two rounds at most, and only when they do no harm.
+    for (let go = 1; page && go <= 2 && seen.picture && !bad(seen).length; go++) { let better = false; const again = go > 1 ? `-${go}` : '';
+      const pic = shop.c.artifacts.read(seen.picture)?.toString('base64'), pics = pic ? [pic, ...(seen.more ?? []).flatMap((m) => shop.c.artifacts.read(m)?.toString('base64') ?? [])] : [], still = seen.moves !== undefined && seen.moves < STILL && !PLAIN.test(job.words), judged = pic && await c.once(`eyes${again}`, test, async () => {
+        c.set(test, { state: 'running', doing: 'three testers look at the page' }); const input = `The owner wanted: ${job.words}\nThe idea: ${plan.contract.slice(0, 5000)}${seen.moves === undefined ? '' : `\nMeasured while scrolling through it: ${seen.moves} things on the page moved.`}`;
         return jury(async (k) => {
           const id = c.agent(`eyes-${k.tier}`, k.name, 'Look at the picture of the page as a strict tester.', test); c.set(id, { state: 'running', doing: 'looking at the page', started: Date.now() });
-          try { const y = await c.ask(id, { system: say.eyes, input, images: [{ type: 'image', mediaType: 'image/jpeg', data: pic }], schema: say.Eyes, tier: k.tier, own: true, max: 700 }); c.set(id, { state: 'done', doing: undefined, ended: Date.now(), result: y.ok ? 'Looks right.' : cut(y.problems.join('; '), 300) }); return y; }
+          try { const y = await c.ask(id, { system: say.eyes, input, images: pics.map((data) => ({ type: 'image' as const, mediaType: 'image/jpeg', data })), schema: say.Eyes, tier: k.tier, own: true, max: 700 }); c.set(id, { state: 'done', doing: undefined, ended: Date.now(), result: y.ok ? 'Looks right.' : cut(y.problems.join('; '), 300) }); return y; }
           catch (e) { c.set(id, { state: 'failed', doing: undefined, ended: Date.now(), error: cut(errorText(e), 200) }); throw e; }
         }, (e) => waits(e, c.signal) || e instanceof BudgetError || c.signal.aborted);
       }).catch((e: unknown) => { if (e instanceof BudgetError) return undefined; throw e; });
-      if (v && !v.ok && v.problems.length) { try { await mend('fix-look', `The checks passed, but in the picture somebody sees:\n${list(v.problems.slice(0, 5))}`); seen = await look('check-look'); if (bad(seen).length) back(); else { best = { files, checks, seen, n: dropped.length }; keep(seen); } } catch (e) { if (!(e instanceof BudgetError)) throw e; back(); } }
+      const v = still ? { ok: false, problems: [`Hardly anything moves: only ${seen.moves} things while somebody scrolled from top to bottom. Build the motion the contract describes: a first scene that lives by itself, every section coming into view in its own way, layers that follow the scroll, and an answer to the pointer.`, ...(judged && !judged.ok ? judged.problems : [])] } : judged;
+      if (v && !v.ok && v.problems.length) { try { await mend(`fix-look${again}`, `The checks passed, but in the picture somebody sees:\n${list(v.problems.slice(0, 6))}`); seen = await look(`check-look${again}`); if (bad(seen).length) back(); else { better = true; best = { files, checks, seen, n: dropped.length }; keep(seen); } } catch (e) { if (!(e instanceof BudgetError)) throw e; back(); } }
+      if (!better) break;
     }
     const wrong = bad(seen), good = seen.results.length - wrong.length, sure = !wrong.length && !blind; c.set(test, { state: 'done', doing: undefined, ended: Date.now(), result: blind || `${good} of ${seen.results.length} checks passed.` });
     const v = shop.now(r), note = blind || (wrong.length ? `${wrong.length} of ${seen.results.length} checks still fail. Press Go on to let me try again, or say what you see.` : undefined);
