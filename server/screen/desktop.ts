@@ -289,7 +289,7 @@ export class Desktop implements Driver {
       if (f.mustAsk) throw trouble({ err: 'must_ask', why: f.mustAsk });
       const t = f.ticket;
       if (s.do === 'scroll') { const w = (await this.windows()).windows.find((x) => String(x.hwnd) === t.windowId), r = w?.rect; steps.push({ do: 'wheel', dy: -Math.round(s.dy / 100) * 120 || (s.dy > 0 ? -120 : 120), ...(r ? { x: Math.round(r[0]! + r[2]! / 2), y: Math.round(r[1]! + r[3]! / 2) } : {}) }); }
-      else steps.push(this.with(t.step!, t));
+      else steps.push({ ...this.with(t.step!, t), ...(blind && s.do === 'press' ? { calm: true } : {}) });
       if (t.box) void this.h.ask('box', { rect: t.box });
     }
     const gen = blind ? 0 : (await this.mark()).gen ?? 0, stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });

@@ -34,14 +34,24 @@ export function covers(s: Shape, x: number, y: number, m = 0): boolean {
 }
 const box = (s: Shape): [number, number, number, number] => { if (s.k !== 'poly') return s.at; const x = s.p.map((p) => p[0]), y = s.p.map((p) => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y)]; };
 /** Which of these shapes are not in the picture as they should be: the first one on, because later ones lie on top. Points under a later shape or near its edge tell nothing. */
-export function missing(p: Pixels, shapes: Shape[], off = 10): number[] {
-  const bad: number[] = [];
+export type Wrong = { i: number; /** how much of it is wrong, in pixels */ area: number };
+export function missing(p: Pixels, shapes: Shape[], off = 10): Wrong[] {
+  const bad: Wrong[] = [];
   for (const [i, s] of shapes.entries()) {
     const [x0, y0, w, h] = box(s); if (Math.min(w, h) < 18) continue; /* a small dot is mostly edge, and painting it again changes nothing */ const step = Math.max(2, Math.floor(Math.sqrt((w * h) / 900))); let ok = 0, all = 0;
     for (let y = Math.max(1, Math.round(y0)); y < Math.min(p.h - 1, y0 + h); y += step) for (let x = Math.max(1, Math.round(x0)); x < Math.min(p.w - 1, x0 + w); x += step) { if (!covers(s, x, y, 3) || shapes.some((o, k) => k > i && covers(o, x, y, -3))) continue; all++; if (near(p, x, y, s.c, off)) ok++; }
-    if (all >= 3 && ok < all * 0.8) bad.push(i);
+    if (all >= 3 && ok < all * 0.8) bad.push({ i, area: (all - ok) * step * step });
   }
   return bad;
+}
+/** Which forms are painted again, in their order: the wrong ones, and of the later ones only those that lie on top of them. A camera portrait was painted nearly twice because of 16 of 300 forms (laptop, 29 Dec 2026). A form that is only a little wrong and lies under half the picture is left as it is: what would have to be painted over it costs minutes, and nobody sees the difference. */
+export function mend(shapes: Shape[], bad: Wrong[], sheet: number): number[] {
+  const boxes = shapes.map(box), known = new Map<number, boolean>(), on = (k: number, j: number): boolean => { const id = k * shapes.length + j; let v = known.get(id); if (v === undefined) known.set(id, (v = lies(k, j))); return v; }, lies = (k: number, j: number): boolean => { // does k lie on j?
+    const [a, b, w, h] = boxes[k]!, [c, d, u, v] = boxes[j]!, x0 = Math.max(a, c), y0 = Math.max(b, d), x1 = Math.min(a + w, c + u), y1 = Math.min(b + h, d + v); if (x1 - x0 < 4 || y1 - y0 < 4) return false; const sx = Math.max(3, (x1 - x0) / 24), sy = Math.max(3, (y1 - y0) / 24);
+    for (let y = y0 + 2; y < y1; y += sy) for (let x = x0 + 2; x < x1; x += sx) if (covers(shapes[k]!, x, y, 1) && covers(shapes[j]!, x, y, 1)) return true; return false; };
+  const again = new Set<number>(), room = Math.max(20, shapes.length * 0.2);
+  for (const { i, area } of [...bad].sort((a, b) => b.area - a.area)) { const more = new Set([...again, i]); const small = area <= sheet * 0.01; for (let k = i + 1; k < shapes.length && !(small && more.size > room); k++) if (!more.has(k) && [...more].some((j) => j < k && on(k, j))) more.add(k); if (!small || more.size <= room) for (const k of more) again.add(k); }
+  return [...again].sort((a, b) => a - b);
 }
 /** Where the pixels of this colour are inside a box: its real edges, and how many. */
 export function find(p: Pixels, c: string, [x0, y0, w, h]: [number, number, number, number], off = 24): { x: number; y: number; w: number; h: number; n: number } | undefined {

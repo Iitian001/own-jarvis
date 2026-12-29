@@ -6,7 +6,8 @@ import { after, mock, test } from 'node:test';
 import type { ModuleContext } from '../../server/core/module.ts';
 import fastlane from '../../server/fastlane/module.ts';
 import poster, { freeName } from '../../server/poster/module.ts';
-import { readPng, writePng } from '../../server/poster/picture.ts';
+import type { Shape } from '../../server/poster/scene.ts';
+import { mend, readPng, writePng } from '../../server/poster/picture.ts';
 import { design, H, LAYOUTS, MOODS, W, wrap } from '../../server/poster/scene.ts';
 import { picture, shapeOf } from '../../server/poster/canvas.ts';
 import { hear, ownTitle } from '../../server/poster/words.ts';
@@ -118,4 +119,11 @@ test('the owner opens a photo in the window Jarvis painted in: it is never paint
   assert.match(await go({ name: 'Castle', start: 'new', strokes: [{ what: 'sky', kind: 'box', colour: '#88AACC', at: [0, 0, 900, 1200] }] }), /Castle\.png \(1 strokes\)/); const photo = path.join(dir, 'holiday.png'), first = d.wins.length; fs.copyFileSync(path.join(dir, 'Castle.png'), photo); const was = fs.readFileSync(photo), win = d.wins.find((w) => /^Castle\.png - Paint/.test(w.title))!;
   win.title = 'holiday.png - Paint'; (d as unknown as { file: string }).file = photo; const r = await go({ name: 'Castle', start: 'go on', strokes: [{ what: 'door', kind: 'box', colour: '#3B2314', at: [300, 800, 200, 300] }] });
   assert.ok(fs.readFileSync(photo).equals(was), 'the photo is as it was'); assert.equal(win.title, 'holiday.png - Paint'); assert.equal(d.wins.length, first + 1, 'a window of its own'); assert.match(r, /Castle\.png \(1 strokes\)/);
+});
+
+test('only what is wrong is painted again, and what lies on top of it', () => {
+  const at = (x: number, y: number, w = 60, h = 60): Shape => ({ k: 'rect', c: '#123456', at: [x, y, w, h] }), far = Array.from({ length: 200 }, (_, i) => at((i % 20) * 70, 300 + Math.floor(i / 20) * 70)), sheet = 1400 * 1200;
+  const l: Shape[] = [at(0, 0), at(200, 0), at(30, 30), at(80, 80), at(400, 0), ...far]; assert.deepEqual(mend(l, [{ i: 0, area: 900 }], sheet), [0, 2, 3], 'the one on it, and the one on that');
+  assert.deepEqual(mend(l, [{ i: 4, area: 900 }, { i: 1, area: 900 }], sheet), [1, 4]); assert.deepEqual(mend(l, [], sheet), []);
+  const under: Shape[] = [at(0, 0, 1400, 1200), ...l]; assert.deepEqual(mend(under, [{ i: 0, area: 900 }, { i: 5, area: 900 }], sheet), [5], 'a little wrong under everything: left as it is'); assert.equal(mend(under, [{ i: 0, area: sheet * 0.5 }], sheet).length, under.length, 'very wrong: all of it');
 });

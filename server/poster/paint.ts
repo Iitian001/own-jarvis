@@ -7,7 +7,7 @@ import type { Win } from '../screen/desktop.ts';
 import { readJpeg } from '../blender/jpeg.ts';
 import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, nothing, type Easel, type Found, type Step, type Who } from '../screen/types.ts';
 import { pictureIn } from '../screen/review.ts';
-import { find, missing, readPng, type font } from './picture.ts';
+import { find, mend, missing, readPng, type font } from './picture.ts';
 import { H, W, type Line, type P, type Poster, type Shape } from './scene.ts';
 
 /** Under the poster the sheet has a strip with paint pots: one block of every colour. The brush is dipped there with Paint's own colour picker. At the end the strip is cut off. */
@@ -227,6 +227,11 @@ export class Painter {
     }
     throw new Refused('now', 'Paint does not fill forms with the colour I choose.');
   }
+  /** The corners between the first side and the last corner, sent to the helper together: each one is checked, allowed and written down by itself, only nobody waits for a change of the picture that cannot come before the form is closed. That wait was more than half of the time of a portrait (laptop, 29 Dec 2026). Gives back how many are done. */
+  private async corners(l: P[]): Promise<number> {
+    if (this.old || l.length < 2) return 0; const { n, err } = await this.c.together(l.map((q) => { const [x, y] = this.on(...q); return { do: 'press', at: { x: Math.round(x), y: Math.round(y) } } as Step; }), this.who).catch((e: unknown) => { if (e instanceof Stopped || e instanceof Refused || this.signal.aborted || !(e instanceof Error)) throw e; return { n: -1, err: e }; });
+    if (err) { if (err instanceof Stopped || err instanceof Refused) throw err; await this.back(err); await this.front(); throw new Again(err.message); } return n;
+  }
   private async stroke(s: Shape): Promise<void> {
     // In the new Paint a sheet has handles at its corners and in the middle of its sides, so a rectangle that reaches the edge begins well outside. The corners of other shapes stay inside: a click beside the sheet would end them.
     const out = (16 * this.big) / this.zoom, edge = ([x, y]: P): P => (this.old ? [x, y] : [x <= 0 ? -out : x >= this.wide ? this.wide + out : x, y <= 0 ? -out : y]), inside = ([x, y]: P): P => [Math.max(0, Math.min(this.wide - EDGE, x)), Math.max(1 / this.zoom, y)], pull = async (a: P, b: P, ms: number): Promise<Found> => { const [p, q] = [this.on(...a), this.on(...b)]; return this.do({ do: 'drag', from: { x: p[0], y: p[1] }, to: { x: q[0], y: q[1] }, ms }, true); };
@@ -238,7 +243,7 @@ export class Painter {
       return;
     }
     if (s.k !== 'poly') { const [x, y, w, h] = s.at, c: P[] = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]], free = c.findIndex(([a, b]) => a >= 0 && b >= 0 && a < this.wide - EDGE && b < this.high && !this.handle(a, b)), i = Math.max(0, free); right(await pull(s.k === 'rect' ? edge(c[i]!) : c[i]!, s.k === 'rect' ? edge(c[3 - i]!) : c[3 - i]!, 70)); }
-    else { const in0 = this.besideHandles(s.p.map(inside)), first = this.old ? 0 : Math.max(0, in0.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...in0.slice(first), ...in0.slice(0, first)]; right(await pull(p[0]!, p[1]!, 50)); for (const q of p.slice(2, -1)) await this.click(...this.on(...q), true); const z = this.on(...p.at(-1)!); if (this.old) await this.click(...z, true, 2); else { await this.click(...z, true); await this.click(...this.on(...p[0]!), true); } }
+    else { const in0 = this.besideHandles(s.p.map(inside)), first = this.old ? 0 : Math.max(0, in0.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...in0.slice(first), ...in0.slice(0, first)]; right(await pull(p[0]!, p[1]!, 50)); const rest = p.slice(2, -1), k = await this.corners(rest); for (const q of rest.slice(k)) await this.click(...this.on(...q), true); const z = this.on(...p.at(-1)!); if (this.old) await this.click(...z, true, 2); else { await this.click(...z, true); await this.click(...this.on(...p[0]!), true); } }
     await this.settle(true);
   }
   /** Draws one shape, from its colour to its last corner, and once more from the start when something came in between. */
@@ -298,9 +303,9 @@ export class Painter {
   async paint(p: Poster, sheet: string, file: string, face: string, letters: Letters, say: (s: string) => void = () => {}): Promise<string[]> {
     const map = pots(p), bad: string[] = (this.bad = []); await (sheet ? this.sheet(sheet) : this.blank()); await this.style(); await this.learn(map); let n = 0; this.later.clear(); const fresh = (i: number): boolean => p.shapes[i]!.c.toLowerCase() !== p.shapes[i - 1]?.c.toLowerCase(), left = (c: string, by: number): void => { this.later.set(c, (this.later.get(c) ?? 0) + by); }; for (const [i, s] of p.shapes.entries()) if (fresh(i)) left(s.c.toLowerCase(), 1);
     for (const [i, s] of p.shapes.entries()) { const c = s.c.toLowerCase(); await this.shape(s, map); if (fresh(i)) { left(c, -1); try { await this.fillPot(c); } catch (e) { if (!(e instanceof Again)) throw e; this.note(`no pot: ${e.message}`); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); await this.keys('esc'); } } if (++n % 10 === 0) say(`${n} of ${p.shapes.length} shapes`); }
-    let pic = await this.save(file); for (let tries = 0; ; tries++) {
-      const gone = missing(pic, p.shapes); if (!gone.length) break; this.note(`not as planned: ${gone.map((i) => `${i}:${p.shapes[i]!.k}`).join(' ')}`); if (tries === 2) { bad.push(`${gone.length} of ${p.shapes.length} shapes look a little different than planned`); break; }
-      this.styled = tries < 1 && gone.length < p.shapes.length / 2; this.dipped = this.tool = ''; await this.style(); for (const s of p.shapes.slice(gone[0])) await this.shape(s, map); pic = await this.save(file); // what lies on top of it is drawn again too
+    let pic = await this.save(file); const done = new Set<number>(); /* repaired once and still so: Paint makes it this way, and a third time looks the same (laptop, 29 Dec 2026) */ for (let tries = 0; ; tries++) {
+      const gone = missing(pic, p.shapes); if (!gone.length) break; const again = tries === 2 ? [] : mend(p.shapes, gone.filter((g) => !done.has(g.i)), this.wide * this.high); for (const g of gone) if (again.includes(g.i)) done.add(g.i); this.note(`not as planned: ${gone.map(({ i, area }) => `${i}:${p.shapes[i]!.k} ${Math.round(area)}`).join(', ')}; ${again.length} of ${p.shapes.length} are painted again`); if (!again.length) { bad.push(`${gone.length} of ${p.shapes.length} shapes look a little different than planned`); break; }
+      this.styled = tries < 1 && gone.length < p.shapes.length / 2; this.dipped = this.tool = ''; await this.style(); for (const i of again) await this.shape(p.shapes[i]!, map); pic = await this.save(file); // what lies on top of it is drawn again too
     }
     say('the title'); for (const t of p.lines) pic = await this.line(t, map, face, letters, file, pic);
     // The strip with the pots is cut off by giving the picture its final height.

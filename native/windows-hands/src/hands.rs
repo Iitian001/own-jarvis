@@ -227,7 +227,8 @@ pub fn run(u: &Uia, m: &Value) -> Value {
     let mut out = vec![]; let mut fail = Value::Null;
     for (k, s) in steps.iter().enumerate() {
         if halted() { fail = json!({"err":halt_reason(),"at":k}); break } if !watched() { fail = json!({"err":"no_watcher","at":k,"clean":true}); break }
-        let was = snap(); let t = now_us(); let r = step(u, s, false).and_then(|v| landed(s["do"].as_str().unwrap_or(""), was).map(|_| v)); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
+        let was = snap(); let t = now_us(); let r = step(u, s, false).and_then(|v| if s["calm"] == true { // a corner of a form that is not closed yet: there is nothing to see before the last one, so only Paint gets the time to take it
+            if nap(12) { Ok(v) } else { Err(e(halt_reason())) } } else { landed(s["do"].as_str().unwrap_or(""), was).map(|_| v) }); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
         match r { Ok(mut v) => { v["ms"] = json!(ms); out.push(v) } Err(mut v) => { v["at"] = json!(k); v["ms"] = json!(ms); fail = v; break } }
     }
     tickets::BATCH.store(u64::MAX, SeqCst); crate::guard::acting(false); if halted() { input::release_all() } RUNNING.store(0, SeqCst);
