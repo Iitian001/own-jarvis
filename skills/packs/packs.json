@@ -3,7 +3,8 @@
     { "id": "developer", "title": "Developer", "about": "reviewing, repairing, testing and shipping code", "words": ["dev", "development", "coding", "code", "programming", "programmer"] },
     { "id": "designer", "title": "Designer", "about": "looks, layout, type, colour and words of pages and pictures", "words": ["design", "ui", "ux", "graphic", "graphics"] },
     { "id": "security", "title": "Security", "about": "finding weak places in own code, computer and accounts, and closing them", "words": ["cyber security", "cybersecurity", "cyber", "safety check"] },
-    { "id": "founder", "title": "Founder", "about": "testing ideas, plans, pricing, selling and running a small company", "words": ["startup", "start up", "business", "company"] }
+    { "id": "founder", "title": "Founder", "about": "testing ideas, plans, pricing, selling and running a small company", "words": ["startup", "start up", "business", "company"] },
+    { "id": "creator", "title": "Creator", "about": "videos, reels, animations and 3D models", "words": ["video", "videos", "reel", "reels", "3d", "content creator"] }
   ],
   "sources": [
     { "id": "design-craft", "repo": "https://github.com/Iitian001/design-craft", "commit": "85a3c1b0006bd093d38ba08cd29b617546cb900e", "licence": "MIT", "by": "Copyright (c) 2026 Iitian001", "text": "design-craft-MIT.txt" },

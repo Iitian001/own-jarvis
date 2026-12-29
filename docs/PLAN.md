@@ -14,14 +14,15 @@ The owner's wish: everything new only here. Order: the look, then the live camer
 - [x] Empty conversation: the mind has the whole window. Menu: four words (Talk, Work, Memory, Settings), the pages of a group in a line above the page
 - [x] Kept: still picture without a graphics chip, reduced motion, nothing drawn while Jarvis works on the screen or the window is hidden, giving way on slow computers. Tests: `tests/ui/thinking.e2e.ts`, `mind.test.ts`, all other page tests
 - [ ] On the laptop: how smooth is it (settings, Look)? Do real thoughts come with the owner's own ChatGPT sign-in? Tested only with the practice model
-- [ ] The same small mind over the desktop (`native/windows-app/src/glow.rs`; its colours are changed in the source, `jarvis.exe` is not built again yet)
+- [ ] The same small mind over the desktop (`native/windows-app/src/glow.rs`; its new colours are in `jarvis.exe` now, the shape is not)
 - [x] **Live camera** (`server/camera`, `web/src/lib/eyes.ts`, `web/src/parts/seeing.tsx`): button, "turn on the camera", "camera off". Live picture with a red sign on every page. Words that need eyes ("look at my wall", "what am I holding") take one picture along at once. Rules in code: only the owner's own words or the button, never agents, schedules or watchers; off on Stop, when the window is put away and after three quiet minutes; the last picture stays ten minutes in memory and never goes to the disk. Tests: `tests/camera`, `tests/ui/eyes.e2e.ts`
 - [x] **"Iron Man is on my wall, draw him in Paint"** (`paint_what_you_see`, `server/poster/trace.ts`): finds the edges of the poster, straightens it, reads its real shapes and colours in a thread of its own and paints them in Paint. Drawings on paper come out as clean lines on white, photos with up to 320 forms on a wide sheet. Filmed from the voice to the saved picture: `tests/stage/wall.ts`
 - [ ] The camera on the laptop: a real camera, the real Paint with a wide sheet, and does ChatGPT give the corners well enough? Tested with a made-up wall, the practice Paint and a practice AI
 - [x] **Hand signs** (`shared/signs.ts`, `server/camera/hands.ts`, `web/src/lib/hands*.ts`): "turn on hand control" or the button under the live picture. Open hand held up = play or pause, and Jarvis holds still when it is working; swipe = next or back (slides, pages, songs); two fingers up or down = scroll, faster further away; pinch and pull = window left, right, full, away. The hand is found on this computer by Google's MediaPipe (Apache 2.0, one 8 MB file the first time); pictures never leave it, and the package's own reporting to Google is cut off. A sign can never answer a question, click or write. Tests: `tests/camera/{signs,hands}.test.ts`, with the real engine and filmed hands: `tests/stage/hands-live.ts`
 - [x] The camera may stay on behind other programs, but only while the display on top of Windows shows "Camera on" (new `jarvis.exe`, tested in Wine)
 - [ ] Hand signs on the laptop: a real hand and camera (pinch and pull was only tested with made-up points), PowerPoint, YouTube, and the sign on top of Windows. Run `npm install` once after switching to `lab`
-- [ ] Video studio: join `work/w-video`. Its 4 failing skill tests were only a doubled link of `node_modules` on the cloud computer; all 28 pass
+- [x] **Video studio** joined from `work/w-video` (`server/video`, `docs/VIDEO.md`): "cut the first 5 seconds of my latest video", "make it upright for Instagram", "take the pauses out" without a model, and whole reels from a plan (cuts, camera, titles, own music, drawn scenes). Only new files, never over an old one. All 28 of its tests pass
+- [ ] Video studio on the laptop: the question that installs ffmpeg on Windows, and a reel planned by ChatGPT itself
 
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**
@@ -317,6 +318,18 @@ A closed list of named operations in `server/tools/os/host.ps1`, used by `server
 - [ ] Saving under a name in Notepad takes 2.3 s on the stage, mostly reading the window for saving
 - [ ] A total into a named cell works the direct way only; without it Jarvis says so
 - [ ] Levels 7 to 12 are written and have never been run
+
+### 27. Videos: edit and create. Branch `work/w-video`
+"Cut the first 5 seconds of my latest video", "make a 25 second reel from this recording", "make a 15 second intro with my name". Tools: `look_at_video`, `make_video`. The format with examples: `docs/VIDEO.md`.
+
+- [x] One checked plan; the model writes no ffmpeg arguments. Cuts, crop and camera, speed, titles, steps, music that goes down under speech, own tunes and sounds, pauses out, largest size, draft with a contact sheet, stop, undo
+- [x] New videos: ready scenes and drawings in HTML, drawn picture by picture in a locked throw-away browser
+- [x] Simple orders without a model; an order for a video waits for the normal end of the sentence
+- [x] ffmpeg is looked for; when it is missing, one question, then one exact file from its publisher
+- [x] On Linux with real files, checked to the picture (`tests/video`); the same rendering tests with the Windows ffmpeg 9.1 under Wine
+- [ ] **Nothing of this ran on the laptop.** Only there: getting ffmpeg and starting it under Smart App Control, the encoders of the graphics chip, Edge or Chrome for the drawings, names with Hindi letters
+- [ ] No real model has chosen cuts yet; the reel shown was made from a plan written by hand
+- [ ] Captions word by word
 
 ## ⬜ Faults that are known
 The open points are changed in the code; a point is done when it works on the laptop. Error pages of a site were seen and repaired on GitHub's Windows (`work/film2`), the rest was not seen there.

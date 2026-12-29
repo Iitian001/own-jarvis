@@ -9,6 +9,7 @@ The lists between the marks are written by `node scripts/notices.mjs`. A test fa
 
 | What | Why | What to do |
 |---|---|---|
+| **ffmpeg** (this build: GPL-3.0) | Not part of Jarvis. When the computer has none, Jarvis gets it after the owner's yes from its publisher ([gyan.dev](https://www.gyan.dev/ffmpeg/builds/), version 9.1) and starts it as a program of its own. | Do not put it into a download of Jarvis. Whoever does must also offer its source code and keep its `LICENSE`. Its H.264 encoder can need a patent licence when videos are sold in large numbers. |
 | **eSpeak NG** (GPL-3.0-or-later), inside the npm package `phonemizer` | `phonemizer` calls itself Apache-2.0, but its file holds a compiled copy of eSpeak NG, which is under the GPL. Jarvis uses it to turn text into sounds for the Kokoro and Piper voices. Giving Jarvis away with it can mean the whole of Jarvis must be offered under the GPL, with source. | Before sharing: leave the package out and let the other computer download it, or replace it with a word list under a free licence, or accept the GPL. Get advice if money is involved. |
 | **MPL-2.0**: `ical.js` (calendars), `lightningcss` (builds the page) | Fine next to private code. Changes to their own files must be published. | Use them unchanged, as now. Say where their source is (the links below do). |
 | **CC-BY-4.0**: the Parakeet speech model, by NVIDIA | Credit is a condition, also in the app. | Keep this line: "Speech recognition by NVIDIA Parakeet TDT 0.6B v3, CC-BY-4.0, converted for sherpa-onnx (int8)". |
@@ -50,6 +51,7 @@ Skills whose header says `source: own text` hold, in the parts named there, text
 The plan allowed small ports from these projects. No file in Jarvis says it holds their code, and the build reports name none; the behaviour was written again. They are thanked here, and the notices stand ready in case a piece turns out to be theirs.
 
 - MIT: [Glide](https://github.com/mzyazuan12/glide), (c) 2026 Glide contributors. [Opensky](https://github.com/saadkamal/opensky), (c) 2026 Saad Kamal and Opensky contributors. [browser-use-pi](https://github.com/browser-use/browser-use-pi), (c) 2026 Browser Use contributors. [nanoclaw](https://github.com/nanocoai/nanoclaw), (c) 2026 Gavriel. [OpenAssist](https://github.com/manikv12/OpenAssist), (c) 2025 Manik Vashith.
+- For videos (`server/video`, the guides in `skills/packs/creator`), read only, nothing taken over: hyperframes (Apache-2.0), agent-video-toolkit by Digital Samba (MIT, (c) 2024), a Blender video editing skill by EL4CTEO (MIT, (c) 2026).
 - Apache-2.0: [nanobrowser](https://github.com/nanobrowser/nanobrowser). [OpenLive](https://github.com/katipally/openlive), Copyright 2026 Yashwanth Reddy Katipally.
 
 ## Fonts

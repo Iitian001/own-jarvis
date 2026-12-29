@@ -170,7 +170,14 @@ export interface CameraService {
   /** A picture when the owner's words cannot be answered without one, or why there is none. Undefined = the words need no camera. */
   glance(text: string, signal: AbortSignal): Promise<Sight | { why: string } | undefined>;
 }
+/** server/video: editing and making videos */
+export interface VideoService {
+  /** Would these words be an order for a video? "Make my latest video square" may go on with "and take the pauses out", so the voice waits for the normal end of the sentence. */
+  knows(text: string): boolean;
+  /** "Cut the first 5 seconds of my latest video", understood without a model, and done before it answers. Undefined = about something else, or not clear enough. */
+  heard(o: { text: string; conversationId: string; source: 'typed' | 'voice'; signal: AbortSignal }): Promise<{ ok: boolean; say: string; /** why not, for the journal */ why?: 'refused' | 'stopped' | 'no' } | undefined>;
+}
 export interface Services {
   brain: BrainService; auth: AuthService; providers: ProvidersService; memory: MemoryService; schedule: ScheduleService;
-  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; camera: CameraService; contacts: ContactsService; journal: JournalService; media: MediaService; poster: PosterService;
+  swarm: SwarmService; skills: SkillsService; voice: VoiceService; screen: ScreenService; fastlane: FastLaneService; improve: ImproveService; mail: MailService; protocols: ProtocolsService; workshop: WorkshopService; overlay: OverlayService; camera: CameraService; contacts: ContactsService; journal: JournalService; media: MediaService; poster: PosterService; video: VideoService;
 }
