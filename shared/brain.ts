@@ -8,7 +8,8 @@ export type Block =
 
 export type Effort = 'none' | 'low' | 'medium' | 'high';
 /** fast = first word matters most; smart = hard work. Each provider maps tiers to its own models. */
-export type Tier = 'fast' | 'smart';
+/** build: the best model there is, for 3D, pictures and code */
+export type Tier = 'fast' | 'smart' | 'build';
 
 /** What a model sees about a tool. */
 export type ToolDef = { name: string; description: string; inputSchema: object };

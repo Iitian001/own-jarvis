@@ -20,7 +20,7 @@ type Look = { state?: Agent['state']; doing?: string; result?: string; error?: s
 export type Crew = {
   id: string; goal: string; data: unknown; conversationId?: string; signal: AbortSignal; root: RunHandle; msLeft(): number; tokensLeft(): number; toolsLeft(): number; most: number;
   agent(slug: string, name: string, task: string, parent?: string): string; set(id: string, x: Look): void; running(title?: string): void;
-  ask<S extends z.ZodType>(id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number; /** shown to the model before the text */ images?: Block[] }): Promise<z.output<S>>;
+  ask<S extends z.ZodType>(id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number; /** shown to the model before the text */ images?: Block[]; /** exactly the model of this tier, also for pictures */ own?: boolean }): Promise<z.output<S>>;
   write(id: string, o: { system: string; input: string; tier: Tier; max: number; private?: boolean; ms?: number; onText?(d: string): void }): Promise<string>;
   once<T>(key: string, agentId: string, fn: () => Promise<T>): Promise<T>; readers: Swarm['readers'];
   scout(lead: string, t: Task, i: number, share: number, calls: number, keep: number): Promise<ScoutOut>; verify(id: string, claims: Claim[]): Promise<Claim[]>;
@@ -360,20 +360,20 @@ export class Swarm implements SwarmService {
     room.seen(cost(r.usage)); this.tokens(l, id, room.used); return { ...r, kind: kindOf(failed) || undefined };
   }
   /** One call without tools. One retry; a usage limit pauses the whole mission. */
-  private async call(l: Live, id: string, o: { system: string; input: string; schema?: object; tier: Tier; max: number; private?: boolean; /** for long answers */ ms?: number; images?: Block[]; onText?(d: string): void }): Promise<CompleteResult> {
+  private async call(l: Live, id: string, o: { system: string; input: string; schema?: object; tier: Tier; max: number; private?: boolean; /** for long answers */ ms?: number; images?: Block[]; own?: boolean; onText?(d: string): void }): Promise<CompleteResult> {
     const signal = l.root.signal, input: string | Block[] = o.images?.length ? [...o.images, { type: 'text', text: o.input }] : o.input;
     for (let go = 1; ; go++) {
       const room = l.meter.reserve(guess(o.system + o.input) + o.max, guess(o.system + o.input) + 400), start = this.agentRow(id)?.tokens ?? 0; let est = guess(o.system + o.input);
       try {
         const limit = AbortSignal.any([signal, AbortSignal.timeout(o.ms ?? this.callTimeoutMs)]);
-        const r = await this.slots.run(limit, () => until(limit, this.c.services.get('brain').complete({ system: o.system, input, tier: o.tier, schema: o.schema, maxTokens: o.max, signal: limit, helper: true, private: o.private ?? l.root.labels.private, background: BACKGROUND_ORIGINS.has(l.setup.origin) || undefined, onText: (d) => { est += d.length / 3.5; room.seen(est); this.tokens(l, id, start + room.used); o.onText?.(d); } })));
+        const r = await this.slots.run(limit, () => until(limit, this.c.services.get('brain').complete({ system: o.system, input, tier: o.tier, own: o.own, schema: o.schema, maxTokens: o.max, signal: limit, helper: true, private: o.private ?? l.root.labels.private, background: BACKGROUND_ORIGINS.has(l.setup.origin) || undefined, onText: (d) => { est += d.length / 3.5; room.seen(est); this.tokens(l, id, start + room.used); o.onText?.(d); } })));
         const u = cost(r.usage); room.close(u > 0 ? u : est); this.tokens(l, id, start + room.used); const who = this.c.services.tryGet('providers')?.list().find((p) => p.id === r.providerId)?.label; if (who) this.model(id, who); return r;
       } catch (e) {
         room.close(est); signal.throwIfAborted(); if (isLimit(e)) throw this.limit(e); if (go >= 2 || cannotRetry(e)) throw this.gone(e); await until(signal, new Promise((r) => setTimeout(r, 1200)));
       }
     }
   }
-  private async ask<S extends z.ZodType>(l: Live, id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number; images?: Block[] }): Promise<Out<S>> {
+  private async ask<S extends z.ZodType>(l: Live, id: string, o: { system: string; input: string; schema: S; tier: Tier; max: number; private?: boolean; ms?: number; images?: Block[]; own?: boolean }): Promise<Out<S>> {
     const schema = schemaOf(o.schema); let r = await this.call(l, id, { ...o, schema }), v = readJson(o.schema, r.text, r.json); if (v) return v as Out<S>;
     r = await this.call(l, id, { ...o, schema, input: `${o.input}\n\nYour last answer could not be read. Answer with one JSON object that fits this schema and nothing else:\n${JSON.stringify(schema)}` }); v = readJson(o.schema, r.text, r.json);
     if (!v) throw new Error('The model did not give an answer in the right form.'); return v as Out<S>;

@@ -180,11 +180,12 @@ def tick():
             with open(p, encoding='utf-8') as f: raw = json.load(f)
             os.remove(p)
             if not hmac.compare_digest(hmac.new(KEY.encode(), raw['body'].encode(), hashlib.sha256).hexdigest(), raw['sign']): state['n'] += 1; return 0.15
-            job = json.loads(raw['body']); state.update(job=job, i=0, out={'done': [], 'pictures': []})
+            job = json.loads(raw['body']); state.update(job=job, i=0, out={'done': [], 'pictures': [], 'failed': []})
             if job['n'] != state['n']: finish(error='That order came twice.'); return 0.15
             for i, s in enumerate(job['steps']):
                 why = check(s['code'])
-                if why: finish(error=f'Nothing was built. Step {i + 1} ("{s["what"]}"), {why}'); return 0.15
+                if why and job.get('each'): s['why'] = why # the parts of several builders: a mistake of one does not stop the others
+                elif why: finish(error=f'Nothing was built. Step {i + 1} ("{s["what"]}"), {why}'); return 0.15
             if theirs(): finish(error='The owner opened another file in this Blender, so I left it alone and did nothing there. Start with "new": that opens a Blender of its own.', theirs=True); return 0.15
             if job.get('clear'):
                 if bpy.data.is_dirty and job.get('aside') and len(bpy.data.objects) and state['n'] > 1: # changes by hand that are in no file yet
@@ -200,9 +201,14 @@ def tick():
                 if growing(): return 0.05
                 state['new'] = []; state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': job['steps'][i]['what']}); return 0.5
             s = job['steps'][i]; old = {o.session_uid for o in bpy.context.scene.objects}
+            if s.get('why'): state['out']['failed'].append({'at': i, 'what': s['what'], 'why': s['why']}); state['i'] += 1; return 0.02
             try: exec(compile(s['code'], f'step {i + 1}', 'exec'), space)
             except BaseException as e:
-                line = next((f.lineno for f in reversed(traceback.extract_tb(e.__traceback__)) if f.filename == f'step {i + 1}'), '?'); finish(error=f'Step {i + 1} ("{s["what"]}") stopped at line {line}: {type(e).__name__}: {e}'[:900], facts=facts()); return 0.15
+                line = next((f.lineno for f in reversed(traceback.extract_tb(e.__traceback__)) if f.filename == f'step {i + 1}'), '?')
+                if job.get('each') and isinstance(e, Exception): # half a step is taken away again, so that the repaired one does not stand there twice
+                    for o in [o for o in bpy.data.objects if o.session_uid not in old and o.name in bpy.context.scene.objects]: bpy.data.objects.remove(o, do_unlink=True)
+                    state['out']['failed'].append({'at': i, 'what': s['what'], 'why': f'line {line}: {type(e).__name__}: {e}'[:900]}); state['i'] += 1; return 0.02
+                finish(error=f'Step {i + 1} ("{s["what"]}") stopped at line {line}: {type(e).__name__}: {e}'[:900], facts=facts()); return 0.15
             state['out']['done'].append(s['what']); bpy.context.view_layer.update(); new = [o for o in bpy.context.scene.objects if o.session_uid not in old]
             if new: grow(new); return 0.05
             state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': s['what']}); return 0.35

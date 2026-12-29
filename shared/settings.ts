@@ -50,7 +50,7 @@ export const Settings = z.object({
     /** All missions of one day together. */
     missionTokensPerDay: z.number().int().min(1000).max(50_000_000).default(900_000),
     missionMinutes: z.number().int().min(1).max(240).default(20),
-    agentsAtOnce: z.number().int().min(1).max(8).default(4),
+    agentsAtOnce: z.number().int().min(1).max(8).default(8),
   }).prefault({}),
   /** Owner only. Jarvis working on its own code. */
   improve: z.object({

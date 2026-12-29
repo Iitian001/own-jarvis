@@ -23,6 +23,8 @@ export type CompleteOptions = {
   helper?: boolean;
   /** false = nothing private in it, so any connected provider may see it. Left out = private. */
   private?: boolean;
+  /** exactly the model of this tier, also when there are pictures to look at (otherwise the one for pictures takes them) */
+  own?: boolean;
 };
 export type CompleteResult = { text: string; json?: unknown; usage: Usage; providerId: string; model: string };
 
