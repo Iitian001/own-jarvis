@@ -7,7 +7,8 @@ import { diff } from '../../web/src/lib/diff.ts';
 import { BudgetError } from '../swarm/budget.ts';
 import { waits, type Crew } from '../swarm/engine.ts';
 import { faults, tryPage, tryProgram, type Tried } from './check.ts';
-import { apply, readAll, readAnswer, safePath, type Answer, type Files } from './files.ts';
+import { apply, readAll, readAnswer, safePath, type Answer, type Files, put } from './files.ts';
+import { KIT, kit, wantsKit } from './three.ts';
 import * as say from './prompts.ts';
 import { EMPTY, type Job, type Rec, type Shop } from './shop.ts';
 import { folderName } from './words.ts';
@@ -117,6 +118,7 @@ export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
     };
     type Seen = { results: CheckResult[]; picture?: string; more?: string[]; moves?: number; blind?: string };
     const look = async (key: string): Promise<Seen> => { const slip = problems.splice(0), s = await c.once(key, test, () => trial(slip)); /* taken out also when this step was done before a break */ blind = s.blind ?? ''; return s; }, trial = async (slip: string[]): Promise<Seen> => {
+      delete files[KIT]; if (page && wantsKit(files)) { put(r.dir, KIT, await kit()); if (!also.includes(KIT)) also.push(KIT); } // our own three.js, never one that an agent wrote
       c.set(test, { state: 'running', doing: 'reading the code', started: Date.now() }); const slips = [...slip, ...(await faults(files, { kind: page ? 'page' : 'program', entry: plan.entry, also }))]; const first: CheckResult = { name: 'The code is complete and can be read', ok: !slips.length, ...(slips.length ? { detail: slips.join('\n') } : {}) };
       if (slips.length && !page) return { results: [first, ...checks.map((k) => ({ name: k.name, ok: false, detail: 'Not tried, because the code has mistakes.' }))] }; if (!(await allowed())) return { results: [first], blind }; const note = (s: string) => c.set(test, { state: 'running', doing: `trying: ${s}` }); let t: Tried;
       try { t = page ? await tryPage({ files, dir: r.dir, also, entry: plan.entry, checks: checks as never, signal: c.signal, note }) : await tryProgram(shop.box, { files, entry: plan.entry, checks: checks as ProgramCheck[], signal: c.signal, note }); } catch (e) { c.signal.throwIfAborted(); t = { results: [], blind: errorText(e) }; } 

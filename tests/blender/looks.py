@@ -15,7 +15,7 @@ for e in (3.0, 5.0): d = bpy.data.lights.new('S', 'SUN'); d.energy = e; bpy.cont
 out['before'] = looks.surfaces(); out['refined'] = looks.refine(known); out['again'] = looks.refine(known); out['after'] = looks.surfaces(); out['wall'] = wall.get('jarvis_surface'); out['colour'] = [round(x, 2) for x in wall.diffuse_color]
 out['alone'] = [m.name for m in (old, glass, lamp) if m.get('jarvis_surface')]
 looks.daylight(200, 20); out['suns'] = looks.surfaces()['suns_with_shadow']
-a, c = looks.tree(seed=1), looks.tree(seed=1, at=(5, 0, 0)); out['tree'] = [a.data == c.data, round(a.dimensions.z, 1), len(a.data.polygons) > 5000]; out['grass'] = len(looks.meadow(0, 6, 0, 4))
+a, c = looks.tree(seed=1), looks.tree(seed=1, at=(5, 0, 0)); out['tree'] = [a.data == c.data, round(max(v.co.z for v in a.data.vertices), 3), len(a.data.polygons) > 5000]; out['grass'] = len(looks.meadow(0, 6, 0, 4))
 try: looks.pbr('cheese', '#FFFFFF')
 except ValueError as e: out['wrong'] = str(e)
 print('LOOKS ' + json.dumps(out))

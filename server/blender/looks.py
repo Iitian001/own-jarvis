@@ -5,8 +5,8 @@ from mathutils import Quaternion, Vector
 
 # pattern, features in one metre, how much the colour varies, roughness from and to, height of the bump in metres, metallic
 KINDS = {
-    'brick': ('brick', 1.0, .22, .72, .95, .008, 0), 'tiles': ('tiles', 1.0, .12, .25, .6, .004, 0), 'paving': ('tiles', .6, .2, .7, .95, .008, 0), 'roof': ('roof', 1.0, .25, .6, .9, .02, 0),
-    'stone': ('stone', 1.4, .28, .65, .95, .03, 0), 'rock': ('rough', .8, .35, .75, 1.0, .08, 0), 'concrete': ('rough', 2.5, .14, .7, .95, .004, 0), 'plaster': ('rough', 3.0, .09, .75, .95, .003, 0), 'marble': ('veins', 1.2, .25, .08, .25, .0005, 0),
+    'brick': ('brick', 1.0, .42, .72, .95, .008, 0), 'tiles': ('tiles', 1.0, .12, .25, .6, .004, 0), 'paving': ('tiles', .6, .2, .7, .95, .008, 0), 'roof': ('roof', 1.0, .25, .6, .9, .02, 0),
+    'stone': ('stone', 1.4, .28, .65, .95, .03, 0), 'rock': ('rough', .8, .35, .75, 1.0, .08, 0), 'concrete': ('rough', 2.5, .14, .7, .95, .004, 0), 'plaster': ('rough', 3.0, .12, .75, .95, .003, 0), 'marble': ('veins', 1.2, .25, .08, .25, .0005, 0),
     'wood': ('wood', 1.0, .35, .4, .75, .003, 0), 'bark': ('wood', 3.0, .4, .85, 1.0, .02, 0), 'metal': ('rough', 9.0, .06, .18, .42, .0004, 1), 'rust': ('rough', 6.0, .45, .55, .95, .002, .5), 'paint': ('rough', 5.0, .06, .28, .5, .0006, 0), 'plastic': ('rough', 20.0, .03, .3, .45, .0003, 0),
     'asphalt': ('grains', 45.0, .3, .75, .98, .004, 0), 'gravel': ('grains', 18.0, .4, .8, 1.0, .02, 0), 'sand': ('ripples', 3.0, .14, .85, 1.0, .015, 0), 'soil': ('rough', 7.0, .4, .85, 1.0, .03, 0), 'grass': ('grains', 26.0, .45, .75, 1.0, .03, 0), 'snow': ('rough', 2.0, .04, .45, .8, .03, 0),
     'leaves': ('grains', 14.0, .4, .45, .75, .02, 0), 'fabric': ('weave', 160.0, .12, .8, 1.0, .0008, 0), 'leather': ('stone', 90.0, .15, .4, .65, .0008, 0), 'skin': ('rough', 60.0, .08, .4, .6, .0003, 0), 'water': ('ripples', 1.2, .06, .02, .08, .03, 0), 'ceramic': ('rough', 4.0, .03, .08, .2, .0003, 0),
@@ -71,7 +71,7 @@ def dress(m, kind, colour, second=None, scale=1.0, wear=.35, rough=None, moves=F
     if rough is not None: mid = max(0.0, min(1.0, float(rough))); half = min((hi - lo) / 2, .16); lo, hi = max(.02, mid - half), min(1.0, mid + half)
     if moves: c = N('ShaderNodeTexCoord'); at, face = c.outputs['Object'], c.outputs['Normal']
     else: c = N('ShaderNodeNewGeometry'); at, face = c.outputs['Position'], c.outputs['True Normal']
-    dark = tuple(x * (1 - vary) for x in base); light = tuple(min(1.0, x * (1 + vary * .8) + vary * .015) for x in base); two = rgb(second) if second is not None else None
+    dark = tuple(x * (1 - vary) for x in base); light = tuple(min(1.0, x * (1 + vary * .45) + vary * .008) for x in base); two = rgb(second) if second is not None else None
     broad = N.noise(at, .35 / min(scale, 3), 5); fine = N.noise(at, f * 6, 8, .62); joint = None
     if pattern in ('brick', 'tiles', 'roof'):
         g = N('ShaderNodeGroup'); g.node_tree = flat_place(); N.put(g, 0, at); N.put(g, 1, face); q = N('ShaderNodeTexBrick'); q.offset = 0.0 if pattern == 'tiles' else .5; N.put(q, 'Vector', g.outputs[0]); N.put(q, 'Scale', 1.0)
@@ -94,6 +94,13 @@ def dress(m, kind, colour, second=None, scale=1.0, wear=.35, rough=None, moves=F
     col = mix(N.range(mixer, .25, .75, 0, 1), dark, two if two and joint is None else light)
     if joint is not None: col = mix(joint, col, two or tuple(x * .45 + .12 for x in base) if kind == 'brick' else two or tuple(x * .45 for x in base))
     if wear: col = mix(N.range(broad, .45, .72, 0, wear * .55), col, tuple(x * .45 + y for x, y in zip(base, (.012, .010, .007)))) # dirt in broad patches, as weather leaves it
+    if wear and not moves and kind not in ('water', 'leaves', 'grass', 'skin', 'snow', 'sand', 'soil', 'gravel', 'fabric'): # what years do: dirt in corners, streaks of rain down the walls, splashes near the ground, bright worn edges
+        a = N('ShaderNodeAmbientOcclusion'); a.samples = 3; a.only_local = False; N.put(a, 'Distance', .55); corner = N.math('MULTIPLY', N.range(a.outputs['AO'], .35, .95, 1.0, 0.0), N.range(fine, .3, .7, .35, 1.0))
+        z = N('ShaderNodeSeparateXYZ'); N.put(z, 0, N('ShaderNodeNewGeometry').outputs['Normal']); wall = N.math('SUBTRACT', 1.0, N.math('ABSOLUTE', z.outputs[2]), True); q = N('ShaderNodeMapping'); N.put(q, 'Vector', at); q.inputs['Scale'].default_value = (5.5, 5.5, .22)
+        rain = N.math('MULTIPLY', N.range(N.noise(q.outputs[0], 1.0, 6, .65), .52, .78, 0, 1), wall); h = N('ShaderNodeSeparateXYZ'); N.put(h, 0, at); low = N.math('MULTIPLY', N.math('MULTIPLY', N.range(h.outputs[2], .0, .7, 1.0, 0.0), wall), N.range(fine, .3, .65, .1, 1.0))
+        dirt = N.math('MULTIPLY', N.math('MAXIMUM', N.math('MAXIMUM', corner, N.math('MULTIPLY', rain, .6)), N.math('MULTIPLY', low, .8)), min(1.0, wear * 1.7), True); col = mix(dirt, col, tuple(x * .3 + y for x, y in zip(base, (.022, .018, .012))))
+        if kind in ('paint', 'metal', 'wood', 'stone', 'concrete', 'brick', 'marble'):
+            v = N('ShaderNodeBevel'); v.samples = 2; N.put(v, 'Radius', .012 * min(scale, 2)); edge = N.math('SUBTRACT', 1.0, N.vec('DOT_PRODUCT', v.outputs[0], N('ShaderNodeNewGeometry').outputs['Normal']).outputs['Value']); col = mix(N.math('MULTIPLY', N.range(edge, .02, .25, 0, wear * 1.6), N.range(fine, .42, .58, 0, 1), True), col, tuple(min(1.0, x * 1.5 + .06) for x in base))
     N.put(b, 'Base Color', col); N.put(b, 'Roughness', N.range(N.math('ADD', N.math('MULTIPLY', fine, .5), N.math('MULTIPLY', broad, .5)), .3, .7, lo, hi)); N.put(b, 'Metallic', float(metal))
     u = N('ShaderNodeBump'); N.put(u, 'Strength', .8); N.put(u, 'Distance', high); N.put(u, 'Height', height); N.put(b, 'Normal', u.outputs[0])
     if kind == 'leaves' and 'Subsurface Weight' in b.inputs: b.inputs['Subsurface Weight'].default_value = .12
@@ -105,8 +112,8 @@ def pbr(kind, colour, second=None, scale=1.0, wear=.35, rough=None, moves=False,
     if kind not in KINDS: raise ValueError(f'pbr knows no "{kind}". It knows: {", ".join(KINDS)}')
     m = bpy.data.materials.new(name or f'{kind} {colour if isinstance(colour, str) else ""}'.strip()); m.use_nodes = True; return dress(m, kind, colour, second, scale, wear, rough, moves)
 
-def daylight(direction=135.0, height=38.0, strength=1.0, warm=.35, sky=1.0, name='Sun'):
-    """A real sky and one sun with clear shadows. direction: where the sun stands, seen from above: 0 is +Y, 90 is +X. height: degrees over the horizon; 8 is late evening, 60 noon."""
+def daylight(direction=135.0, height=38.0, strength=1.0, warm=.35, sky=1.0, clouds=.35, name='Sun'):
+    """A real sky and one sun with clear shadows. direction: where the sun stands, seen from above: 0 is +Y, 90 is +X. height: degrees over the horizon; 8 is late evening, 60 noon. clouds: 0 clear to 1 overcast."""
     s = bpy.context.scene; height = max(-4.0, min(90.0, float(height))); a, e = math.radians(float(direction)), math.radians(max(1.5, height)); w = s.world or bpy.data.worlds.new('Sky'); s.world = w; w.use_nodes = True; t = w.node_tree; t.nodes.clear(); N = Net(t)
     out, back, q = N('ShaderNodeOutputWorld'), N('ShaderNodeBackground'), N('ShaderNodeTexSky')
     for k in ('MULTIPLE_SCATTERING', 'NISHITA', 'HOSEK_WILKIE'): # Blender 5, Blender 4, and what both know
@@ -115,10 +122,18 @@ def daylight(direction=135.0, height=38.0, strength=1.0, warm=.35, sky=1.0, name
     real = q.sky_type in ('MULTIPLE_SCATTERING', 'NISHITA')
     if real: q.sun_disc = False; q.sun_elevation = e; q.sun_rotation = a
     else: q.sun_direction = (math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e))
-    N.put(back, 'Color', q.outputs[0]); N.put(back, 'Strength', float(sky) * (.095 if real else .8)); t.links.new(back.outputs[0], out.inputs[0])
+    d = N('ShaderNodeSeparateXYZ'); N.put(d, 0, N('ShaderNodeTexCoord').outputs['Generated']); up = N.math('MAXIMUM', d.outputs[2], .03); c = N('ShaderNodeCombineXYZ'); N.put(c, 0, d.outputs[0]); N.put(c, 1, d.outputs[1]); N.put(c, 2, up) # under the horizon the haze goes on, not a dark sea
+    if 'Vector' in q.inputs: N.put(q, 'Vector', c.outputs[0])
+    col = q.outputs[0]
+    if clouds > 0:
+        f = N('ShaderNodeCombineXYZ'); k = N.math('ADD', up, .11); N.put(f, 0, N.math('DIVIDE', d.outputs[0], k)); N.put(f, 1, N.math('DIVIDE', d.outputs[1], k)); N.put(f, 2, float(direction) * .1); big = N.noise(f.outputs[0], .62, 12, .6); veil = N.noise(f.outputs[0], .19, 4, .5); lid = .66 - .34 * min(1.0, float(clouds))
+        cover = N.math('MULTIPLY', N.range(N.math('ADD', N.math('MULTIPLY', big, .72), N.math('MULTIPLY', veil, .28)), lid - .06, lid + .1, 0, 1), N.range(up, .02, .2, .15, .95)); dark = N.range(big, lid, lid + .28, 1.0, .5); lit = 7.5 * (.3 + .7 * min(1.0, max(0.0, height) / 30)); w1 = N('ShaderNodeCombineColor')
+        for i, x in enumerate((1.0, .96 - .16 * float(warm), .93 - .3 * float(warm))): N.put(w1, i, N.math('MULTIPLY', dark, lit * x if real else x))
+        m = N('ShaderNodeMix', data_type='RGBA'); m.clamp_factor = True; l = [i for i in m.inputs if i.enabled]; t.links.new(cover, l[0]); t.links.new(col, l[1]); t.links.new(w1.outputs[0], l[2]); col = next(o for o in m.outputs if o.enabled)
+    v = N('ShaderNodeVectorMath', operation='SCALE'); N.put(v, 0, col); N.put(v, 'Scale', N.range(up, .03, .4, .6, 1.0)); N.put(back, 'Color', v.outputs[0]); N.put(back, 'Strength', float(sky) * (.095 if real else .8)); t.links.new(back.outputs[0], out.inputs[0])
     for o in s.objects: # one sun: two of them give shadows that cross each other
         if o.type == 'LIGHT' and o.data.type == 'SUN': o.hide_render = True; o.hide_viewport = True
-    d = bpy.data.lights.new(name, 'SUN'); low = 1 - min(1.0, max(0.0, height) / 45); k = float(warm) * (.35 + .65 * low); d.energy = 6.0 * float(strength) * (.35 + .65 * min(1.0, max(0.0, height) / 25)); d.angle = math.radians(.6); d.color = (1.0, 1 - .42 * k, 1 - .8 * k); d.use_shadow = True
+    d = bpy.data.lights.new(name, 'SUN'); low = 1 - min(1.0, max(0.0, height) / 45); k = float(warm) * (.35 + .65 * low); d.energy = 5.0 * float(strength) * (.35 + .65 * min(1.0, max(0.0, height) / 25)); d.angle = math.radians(.6); d.color = (1.0, 1 - .42 * k, 1 - .8 * k); d.use_shadow = True
     o = bpy.data.objects.new(name, d); o.rotation_euler = (math.pi / 2 - e, 0, math.pi - a); o.location = (math.sin(a) * 40, math.cos(a) * 40, 40); s.collection.objects.link(o)
     try: s.view_settings.view_transform = 'AgX'; s.view_settings.look = 'AgX - Medium High Contrast'
     except TypeError: pass
@@ -141,23 +156,64 @@ def tree(height=7.0, spread=5.0, leaves='#4C7A2E', bark='#5A4634', seed=1, at=(0
             for i in range(sides): j = (i + 1) % sides; F.append((n + i, n + j, n + sides + j, n + sides + i)); W.append(0)
         def grow(a, v, long, thick, deep):
             for k in range(3): # a limb bends a little on its way
-                b = a + v * long / 3; e = thick * .84; limb(a, b, thick, e, 9 if deep > 2 else 5); a, thick = b, e; v = (v + Vector((z.uniform(-.13, .13), z.uniform(-.13, .13), z.uniform(-.02, .1)))).normalized()
+                b = a + v * long / 3; e = thick * .84; limb(a, b + v * thick * .7, thick, e, 12 if deep > 2 else 6); a, thick = b, e; v = (v + Vector((z.uniform(-.13, .13), z.uniform(-.13, .13), z.uniform(-.02, .1)))).normalized()
                 if deep < 2: tips.append(Vector(a))
             if deep == 0: return
             for i in range(4 if deep > 1 else 3): side = Vector((math.cos(i * 1.9 + z.uniform(0, 1.2)), math.sin(i * 1.9 + z.uniform(0, 1.2)), 0)); w = (v if i == 0 else v * z.uniform(.5, .95) + side * z.uniform(.4, .85) * min(1.6, spread / height * 1.35)).normalized(); grow(a, w, long * z.uniform(.55, .75), thick * z.uniform(.5, .66), deep - 1)
-        grow(Vector((0, 0, 0)), Vector((0, 0, 1)), height * .33, height * .026, 3)
-        size = max(.04, height * .0125); count = int(min(24000, 15000 * dense)); wide = height * .062 * max(.6, spread / height * 1.3)
+        grow(Vector((0, 0, 0)), Vector((0, 0, 1)), height * .3, height * .03, 3)
+        n = 12; k = 1.5 # the foot of the trunk is wider
+        for i in range(n): x = P[i]; w = k + .35 * math.sin(i * 2.1 + seed); P[i] = (x[0] * w, x[1] * w, -.05)
+        size = max(.035, height * .0098); count = int(min(60000, 34000 * dense)); wide = height * .066 * max(.6, spread / height * 1.3)
         for i in range(count):
             c = tips[z.randrange(len(tips))] + Vector((z.gauss(0, 1), z.gauss(0, 1), z.gauss(0, .8))).normalized() * wide * 1.5 * z.random() ** .5; u = Vector((z.gauss(0, 1), z.gauss(0, 1), z.gauss(0, .5))).normalized(); o = u.orthogonal(); o.rotate(Quaternion(u, z.uniform(0, 6.28))); k = size * z.uniform(.65, 1.35); n = len(P)
-            P.extend(tuple(q) for q in (c - u * k, c + o * k * .45, c + u * k, c - o * k * .45)); F.append((n, n + 1, n + 2, n + 3)); W.append(1 + i % 3)
+            g = u.cross(o) * k * .22; P.extend(tuple(q) for q in (c - u * k, c + o * k * .42 + g, c + u * k, c - o * k * .42 + g)); F += [(n, n + 1, n + 2), (n, n + 2, n + 3)]; W += [1 + i % 3] * 2 # a leaf is folded along its middle
         base = rgb(leaves); d = mesh_of(key, P, F, W, [pbr('bark', bark, name='Tree bark', moves=True), *(leaf(tuple(min(1, x * t) for x in base), f'Leaves {i + 1}') for i, t in enumerate((.72, 1.0, 1.35)))]); top = max(q[2] for q in P)
         for v in d.vertices: v.co *= height / top
-        d.update()
+        d.polygons.foreach_set('use_smooth', [w == 0 for w in W]); d.update()
     o = bpy.data.objects.new(name, d); o.location = at; bpy.context.scene.collection.objects.link(o); return o
+
+def scatter(what, x0, x1, y0, y1, z=0.0, count=250, size=.05, colour=None, seed=1, name=None):
+    """Small things that lie on real ground: 'stones', 'leaves' (fallen) or 'flowers'. In metres, on flat ground from x0 to x1 and y0 to y1."""
+    kinds = {'stones': '#8B857B', 'leaves': '#8A5A2A', 'flowers': '#E8D44A'}
+    if what not in kinds: raise ValueError(f'scatter knows no "{what}". It knows: {", ".join(kinds)}')
+    c = rgb(colour or kinds[what]); r = random.Random(seed); P, F, W = [], [], []; count = max(1, min(6000, int(count)))
+    for i in range(count):
+        x, y, k = r.uniform(x0, x1), r.uniform(y0, y1), size * r.uniform(.4, 1.5); n = len(P); a = r.uniform(0, 6.28)
+        if what == 'stones':
+            ring = [(math.cos(a + j * 1.05) * k * r.uniform(.7, 1.1), math.sin(a + j * 1.05) * k * r.uniform(.6, 1)) for j in range(6)]; P += [(x + u, y + v, z - k * .1) for u, v in ring] + [(x + u * .72, y + v * .72, z + k * r.uniform(.35, .6)) for u, v in ring]; F += [(n + j, n + (j + 1) % 6, n + 6 + (j + 1) % 6, n + 6 + j) for j in range(6)] + [tuple(n + 6 + j for j in range(6))]; W += [0] * 7
+        elif what == 'leaves': u, v = math.cos(a), math.sin(a); P += [(x - u * k, y - v * k, z + .004), (x - v * k * .5, y + u * k * .5, z + k * r.uniform(.05, .4)), (x + u * k, y + v * k, z + .006), (x + v * k * .5, y - u * k * .5, z + k * r.uniform(.05, .4))]; F += [(n, n + 1, n + 2), (n, n + 2, n + 3)]; W += [i % 3] * 2
+        else:
+            h = z + size * r.uniform(2, 4); P.append((x, y, h))
+            for j in range(10): q = a + j * .628; e = k * (.75 if j % 2 else .35); P.append((x + math.cos(q) * e, y + math.sin(q) * e, h + (k * .18 if j % 2 else 0)))
+            F += [(n, n + 1 + j, n + 1 + (j + 1) % 10) for j in range(10)]; W += [i % 3] * 10
+    stuff = [pbr('rock', c, scale=.3, name='Loose stones')] if what == 'stones' else [leaf(tuple(min(1, x * t) for x in c), f'{what.capitalize()} {i + 1}') for i, t in enumerate((.6, 1.0, 1.4))]
+    o = bpy.data.objects.new(name or what.capitalize(), mesh_of(what, P, F, W, stuff)); bpy.context.scene.collection.objects.link(o); return o
+
+def photo(path, seconds=30):
+    """The finished picture as from a camera: every ray of light followed (Cycles), on the graphics card when there is one. The settings of the scene come back afterwards. How it was made."""
+    s = bpy.context.scene; r = s.render; c = s.cycles; names = ('device', 'samples', 'use_adaptive_sampling', 'adaptive_threshold', 'use_denoising', 'time_limit', 'max_bounces', 'sample_clamp_indirect'); was = {k: getattr(c, k) for k in names}; f = r.image_settings; old = (r.engine, r.filepath, f.file_format, r.use_file_extension, r.resolution_x, r.resolution_y, r.resolution_percentage, r.use_persistent_data); media = getattr(f, 'media_type', None); card = False
+    try:
+        r.engine = 'CYCLES'; p = bpy.context.preferences.addons['cycles'].preferences
+        for t in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI', 'METAL'):
+            try: p.compute_device_type = t; p.get_devices()
+            except (TypeError, RuntimeError): continue
+            l = [d for d in p.devices if d.type == t]
+            if l:
+                for d in p.devices: d.use = d.type == t
+                card = True; break
+        c.device = 'GPU' if card else 'CPU'; c.samples = 160 if card else 48; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.use_denoising = True; c.time_limit = float(seconds); c.max_bounces = 8; c.sample_clamp_indirect = 6
+        k = 1920 / max(r.resolution_x, r.resolution_y); r.resolution_x, r.resolution_y, r.resolution_percentage = round(r.resolution_x * k), round(r.resolution_y * k), 100
+        if media is not None: f.media_type = 'IMAGE'
+        f.file_format = 'PNG'; r.use_file_extension = False; r.filepath = path; bpy.ops.render.render(write_still=True); return 'graphics card' if card else 'processor'
+    finally:
+        r.engine, r.filepath = old[:2]
+        if media is not None: f.media_type = media
+        f.file_format, r.use_file_extension, r.resolution_x, r.resolution_y, r.resolution_percentage, r.use_persistent_data = old[2:]
+        for k, v in was.items(): setattr(c, k, v)
 
 def leaf(c, name):
     m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; N = Net(t); b = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED'); out = next(n for n in t.nodes if n.type == 'OUTPUT_MATERIAL'); r = N('ShaderNodeTexNoise'); N.put(r, 'Vector', N('ShaderNodeNewGeometry').outputs['Position']); N.put(r, 'Scale', 1.3)
-    e = N('ShaderNodeHueSaturation'); N.put(e, 'Color', (*c, 1)); N.put(e, 'Value', N.range(r.outputs[0], .3, .7, .65, 1.3)); N.put(b, 'Base Color', e.outputs[0]); N.put(b, 'Roughness', .5)
+    e = N('ShaderNodeHueSaturation'); N.put(e, 'Color', (*c, 1)); N.put(e, 'Value', N.range(r.outputs[0], .3, .7, .6, 1.25)); N.put(e, 'Hue', N.range(N.noise(N('ShaderNodeNewGeometry').outputs['Position'], 5.0, 3), .3, .7, .465, .515)); N.put(e, 'Saturation', .86); N.put(b, 'Base Color', e.outputs[0]); N.put(b, 'Roughness', .5)
     w, x = N('ShaderNodeBsdfTranslucent'), N('ShaderNodeMixShader'); N.put(w, 'Color', (min(1, c[0] * 1.5), min(1, c[1] * 1.6), c[2] * .6, 1)); N.put(x, 0, .3); t.links.new(b.outputs[0], x.inputs[1]); t.links.new(w.outputs[0], x.inputs[2]); t.links.new(x.outputs[0], out.inputs[0]); m.diffuse_color = (*c, 1); return m # light shines through a leaf
 
 def meadow(x0, x1, y0, y1, z=0.0, blade=.12, colour='#5B8A34', thick=1.0, seed=1, name='Grass'):

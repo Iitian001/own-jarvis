@@ -213,7 +213,7 @@ def tick():
                 state['new'] = []; state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': job['steps'][i]['what']}); return 0.5
             s = job['steps'][i]; old = {o.session_uid for o in bpy.context.scene.objects}
             if s.get('why'): state['out']['failed'].append({'at': i, 'what': s['what'], 'why': s['why']}); state['i'] += 1; return 0.02
-            space.update(pbr=looks.pbr, daylight=looks.daylight, tree=looks.tree, meadow=looks.meadow) # whatever a builder called something of its own
+            space.update(pbr=looks.pbr, daylight=looks.daylight, tree=looks.tree, meadow=looks.meadow, scatter=looks.scatter) # whatever a builder called something of its own
             try: exec(compile(s['code'], f'step {i + 1}', 'exec'), space)
             except BaseException as e:
                 line = next((f.lineno for f in reversed(traceback.extract_tb(e.__traceback__)) if f.filename == f'step {i + 1}'), '?')
@@ -233,6 +233,11 @@ def tick():
             k = left.pop(0); p = os.path.join(SEAT, f'look-{state["n"]}-{len(state["out"]["pictures"])}.jpg'); why = picture(p, k)
             if why: state['out']['note'] = why; job['look'] = []
             else: state['out']['pictures'].append({'frame': k, 'path': p})
+            return 0.05
+        if job.get('photo') and bpy.context.scene.camera and not writes_files():
+            p = job.pop('photo'); t = time.time()
+            try: how = looks.photo(p); state['out']['photo'] = {'path': p, 'seconds': round(time.time() - t), 'on': how}
+            except Exception as e: state['out']['note'] = f'the finished photo did not work: {type(e).__name__}: {e}'[:300]
             return 0.05
         bpy.context.scene.frame_set(bpy.context.scene.frame_start)
         if job.get('save'): bpy.ops.wm.save_as_mainfile(filepath=job['save'], check_existing=False); state['home'] = bpy.data.filepath
