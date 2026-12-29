@@ -119,7 +119,7 @@ impl Top {
     } }
     /// For the next start, before the server answers, and for the menu next to the clock.
     fn note(&self) { let v = json!({"bar": self.cfg.bar, "glass": self.cfg.glass, "wish": self.cfg.keys, "keys": self.hot, "why": self.why, "theme": self.work.theme}); if side::read() != v { side::write(&v) } }
-    fn report(&self) { self.live.send(json!({"type": "overlay.status", "keys": self.hot, "why": self.why, "bar": self.cfg.bar, "glass": self.cfg.glass})); }
+    fn report(&self) { self.live.send(json!({"type": "overlay.status", "keys": self.hot, "why": self.why, "bar": self.cfg.bar, "glass": self.cfg.glass, "eyes": true})); }
     fn settings(&mut self, v: &Value) {
         let o = &v["overlay"]; if o.is_object() { let keys = o["keys"].as_str().filter(|k| chord(k).is_some()).unwrap_or(KEYS).to_string(); let (bar, glass) = (o["bar"] != false, o["glass"] != false); let new = bar != self.cfg.bar || keys != self.cfg.keys || (bar && !self.why.is_empty()); let off = self.cfg.bar && !bar; self.cfg = Cfg { bar, glass, keys }; if off { self.close(true) } if new { self.keys() } else { self.report() } }
     }
@@ -220,7 +220,7 @@ impl Top {
         let now = Instant::now(); let dt = now.duration_since(self.step).as_secs_f32().min(0.1); self.step = now; self.draw_glass(now); self.draw_mark(now); self.draw_edges();
         if self.b.on { let blink = self.b.focus && self.b.since.is_some_and(|t| t.elapsed().as_millis() / 530 != t.elapsed().saturating_sub(Duration::from_secs_f32(dt)).as_millis() / 530); if (self.b.dirty || blink) && self.b.drawn.is_none_or(|t| t.elapsed() > Duration::from_millis(33)) && !self.draw_bar() { side::main_window(1); self.close(false) } }
         self.listen(); self.tell();
-        if self.b.on { self.focus() } let still = self.work.calm; let marking = self.m.0.is_some() && self.m.1 < 1.0; let want = if marking || (self.b.on && self.b.dirty) { 16 } else if !(self.b.on || self.g.on || self.m.0.is_some()) { 0 } else if still { 250 } else { 50 };
+        if self.b.on { self.focus() } let still = self.work.calm; let marking = self.m.0.is_some() && self.m.1 < 1.0; let want = if marking || (self.b.on && self.b.dirty) { 16 } else if !(self.b.on || self.g.on || self.m.0.is_some()) { if self.work.eye.is_some() { 200 /* the owner may go to another program at any moment, and there the camera needs its sign */ } else { 0 } } else if still { 250 } else { 50 };
         if want != self.tick { self.tick = want; unsafe { if want == 0 { let _ = KillTimer(Some(self.main), T_TICK); } else { SetTimer(Some(self.main), T_TICK, want, None); } } }
         if still || want == 0 { return } let look = glow::look(self.work.theme());
         if self.b.on { self.bcore.step(dt); if let Some(p) = self.b.pic.as_mut() { let c = self.b.core; p.core(&mut self.bcore, c[0], c[1], c[2], &look); p.put(self.bar, self.b.at, 255, true) } }

@@ -22,10 +22,11 @@ const AWAY = 'The command bar is part of the Jarvis window on Windows, and that 
 export default defineModule({
   id: 'overlay',
   register(ctx) {
-    const here = new Map<Conn, boolean>(); /* connection -> the owner types there now */ let last = { keys: '', why: '' };
+    const here = new Map<Conn, boolean>(); /* connection -> the owner types there now */ const signs = new Set<Conn>(), eyed = new Set<() => void>(); let eyes = false; /* a version of jarvis.exe that can show that the camera is on */ let last = { keys: '', why: '' };
     const now = (): Settings['overlay'] => ctx.settings.get().overlay;
     const health = (): void => ctx.health.set({ part: 'overlay', label: 'Command bar', ...(!here.size ? { status: 'off', detail: 'Only in the Jarvis window on Windows.' } : !now().bar ? { status: 'off', detail: 'Switched off in Settings.' } : last.why ? { status: last.keys ? 'ok' : 'needs-setup', detail: last.why, fix: 'Settings, On top' } : { status: 'ok', detail: last.keys ? `${last.keys} opens it from anywhere.` : 'Starting.' }) });
-    ctx.bus.on('settings', health);
+    const eyesNow = (): void => { const n = signs.size > 0 && now().glass; if (n === eyes) return; eyes = n; for (const f of eyed) f(); };
+    ctx.bus.on('settings', () => { eyesNow(); health(); });
     // Questions on the glass display: core/approval-keys.ts decides, this only carries the words of both sides.
     const says = new Map<Conn, DisplayState>(); let allowed: KeyQuestion | undefined, changed = (): void => {}, pressed: Parameters<ApprovalDisplay['listen']>[0] = () => {}; const which = { id: z.string().min(1).max(100), digest: z.string().length(64) };
     const keysMay = () => ({ type: 'overlay.keys' as const, id: allowed?.id ?? '', digest: allowed?.digest ?? '' });
@@ -38,7 +39,7 @@ export default defineModule({
     ctx.ws.onCustom('overlay.key', z.object({ type: z.literal('overlay.key'), ...which, yes: z.boolean() }), (m, c) => { if (here.has(c)) pressed({ id: m.id, digest: m.digest, yes: m.yes }); });
     const show = (): { ok: boolean; why?: string } => { if (!here.size) return { ok: false, why: AWAY }; ctx.bus.emit({ type: 'overlay', do: 'bar' }); return { ok: true }; };
     ctx.ws.onCustom('overlay.here', z.object({ type: z.literal('overlay.here') }), (_, c) => { ctx.ws.aside(c); here.set(c, false); health(); c.send(keysMay()); changed(); });
-    ctx.ws.onCustom('overlay.status', z.object({ type: z.literal('overlay.status'), keys: z.string().max(60), why: z.string().max(300), bar: z.boolean(), glass: z.boolean() }), (m, c) => { if (!here.has(c)) return; last = { keys: m.keys, why: m.why }; health(); });
+    ctx.ws.onCustom('overlay.status', z.object({ type: z.literal('overlay.status'), keys: z.string().max(60), why: z.string().max(300), bar: z.boolean(), glass: z.boolean(), eyes: z.boolean().optional() }), (m, c) => { if (!here.has(c)) return; last = { keys: m.keys, why: m.why }; if (m.eyes && m.glass) signs.add(c); else signs.delete(c); eyesNow(); health(); });
     ctx.ws.onCustom('overlay.typing', z.object({ type: z.literal('overlay.typing'), on: z.boolean() }), (m, c) => { if (here.has(c)) here.set(c, m.on); });
     ctx.ws.onCustom('overlay.open', z.object({ type: z.literal('overlay.open'), conversationId: talk }), (m, c) => { if (here.has(c)) ctx.bus.emit({ type: 'ui', do: 'open-conversation', value: m.conversationId }); });
     ctx.ws.onCustom('overlay.talk', z.object({ type: z.literal('overlay.talk'), conversationId: talk }), (m, c) => {
@@ -47,11 +48,12 @@ export default defineModule({
     });
     // The page says why the microphone of the bar did not start: its own message would stand in a window nobody looks at.
     ctx.ws.onCustom('overlay.trouble', z.object({ type: z.literal('overlay.trouble'), text: z.string().min(1).max(500) }), (m) => ctx.ws.toAsides({ type: 'error', message: m.text }));
-    ctx.ws.onClose((c) => { says.delete(c); if (here.delete(c)) { changed(); if (!here.size) last = { keys: '', why: '' }; health(); } });
+    ctx.ws.onClose((c) => { says.delete(c); if (signs.delete(c)) eyesNow(); if (here.delete(c)) { changed(); if (!here.size) last = { keys: '', why: '' }; health(); } });
     ctx.http.route('GET /api/overlay', {}, (): OverlayStatus => ({ here: here.size > 0, ...last }));
     ctx.http.route('POST /api/overlay/show', {}, show);
     ctx.services.provide('overlay', {
       get typing() { for (const on of here.values()) if (on) return true; return false; },
+      get eyes() { return eyes; }, onEyes: (fn) => void eyed.add(fn),
       heard(text) {
         const w = overlayWish(text); if (!w) return undefined;
         if (w.do === 'show') { const r = show(); return { ok: r.ok, say: r.why ?? 'Here it is.' }; }

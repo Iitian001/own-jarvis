@@ -143,6 +143,8 @@ export interface OverlayService {
   heard(text: string): { ok: boolean; say: string } | undefined;
   /** The owner is typing into the command bar right now, so keys of ours would land there. */
   readonly typing: boolean;
+  /** Shows "Camera on" on top of every program, as long as it is on. */ readonly eyes: boolean;
+  /** Called when that begins or ends. */ onEyes(fn: () => void): void;
 }
 /** server/journal: what was asked and how it went */
 export interface JournalService {

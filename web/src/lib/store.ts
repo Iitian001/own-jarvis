@@ -26,7 +26,7 @@ type State = {
   missions: Record<string, Mission>; missionsState: 'loading' | 'ready' | string;
   auth?: AuthStatus; providers?: ProviderInfo[]; brainKnown: boolean; talkMode?: { mode: BrainMode; modes: { id: BrainMode; label: string; about: string }[] }; usage: Record<string, { providerId: string; model: string; today: Usage }>;
   voice?: VoiceStatus; voiceHere?: boolean; caption: { text: string; who: 'owner' | 'jarvis' } | null; heard: { text: string; final: boolean } | null;
-  /** this page holds the live camera */ camera: boolean; screen?: ScreenStatus; screenActs: { text: string; ms: number; ok: boolean; at: number }[];
+  /** this page holds the live camera */ camera: boolean; /** it reads the owner's hand signs, or gets ready to */ hands: false | 'soon' | 'on'; /** what the last sign did */ signed: { text: string; ok: boolean; at: number } | null; /** the display on top of Windows shows the camera's sign too */ desk: boolean; screen?: ScreenStatus; screenActs: { text: string; ms: number; ok: boolean; at: number }[];
   notes: { id: string; kind: 'reminder' | 'nudge'; title: string; text: string; late?: boolean; at: number }[];
   toasts: Toast[]; memoryTick: number; jobsTick: number; skillsTick: number; providersTick: number; contactsTick: number;
 };
@@ -37,7 +37,7 @@ export const newId = (): string => crypto.randomUUID();
 export const useStore = create<State>()(() => ({
   conn: 'connecting', everOpen: false, version: '', platform: '', dataDir: '', safety: { mode: 'ask', halted: false }, health: [], approvals: [], tele: [],
   view: 'talk', section: '', palette: false, incognito: false, conversationId: remembered || newId(), talks: {}, missions: {}, missionsState: 'loading', brainKnown: false, usage: {},
-  caption: null, heard: null, camera: false, screenActs: [], notes: [], toasts: [], memoryTick: 0, jobsTick: 0, skillsTick: 0, providersTick: 0, contactsTick: 0,
+  caption: null, heard: null, camera: false, hands: false, signed: null, desk: false, screenActs: [], notes: [], toasts: [], memoryTick: 0, jobsTick: 0, skillsTick: 0, providersTick: 0, contactsTick: 0,
 }));
 const set = useStore.setState, get = useStore.getState;
 export const setStore = set; export const store = get;

@@ -15,7 +15,7 @@ pub struct Ask { pub id: String, pub digest: String, pub title: String, pub kind
 pub struct Mark { pub rect: [i32; 4], pub what: String, pub at: Instant }
 #[derive(Default)]
 struct Mission { goal: String, live: bool, agents: HashMap<String, bool> }
-pub struct Work { pub turns: Vec<Turn>, pub asks: Vec<Ask>, pub mark: Option<Mark>, pub screen: String, pub note: String, pub theme: String, pub auto: bool, pub calm: bool, pub halted: bool, pub online: bool, missions: HashMap<String, Mission>, /** what comes next on the screen, until it is done */ next: String, /** what the microphone does: listening, hearing ... */ pub voice: String, /** the words heard so far */ pub heard: String, /** something went wrong with what the bar sent */ pub error: Option<String>, /** the shortcut of the bar, empty when there is none */ pub keys: String }
+pub struct Work { pub turns: Vec<Turn>, pub asks: Vec<Ask>, pub mark: Option<Mark>, pub screen: String, pub note: String, pub theme: String, pub auto: bool, pub calm: bool, pub halted: bool, pub online: bool, missions: HashMap<String, Mission>, /** what comes next on the screen, until it is done */ next: String, /** what the microphone does: listening, hearing ... */ pub voice: String, /** the words heard so far */ pub heard: String, /** something went wrong with what the bar sent */ pub error: Option<String>, /** the shortcut of the bar, empty when there is none */ pub keys: String, /** the camera is on; true: it reads hand signs */ pub eye: Option<bool>, /** what the last hand sign did */ sign: Option<(String, Instant)> }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { Work, Ask, Done }
@@ -26,6 +26,7 @@ pub struct Show { pub kind: Kind, pub head: String, pub words: String, pub steps
 pub enum Shape { Halo, Iris, Knot, Voice, Gem }
 
 const LIVE: usize = 12;
+const SIGN: Duration = Duration::from_millis(1800);
 fn s(v: &Value) -> String { v.as_str().unwrap_or("").to_string() }
 /// One line, never longer than fits.
 pub fn line(t: &str, max: usize) -> String { let x = t.split_whitespace().collect::<Vec<_>>().join(" "); if x.chars().count() > max { x.chars().take(max - 1).collect::<String>() + "…" } else { x } }
@@ -49,9 +50,9 @@ fn ask(a: &Value, now: Instant) -> Option<Ask> {
 }
 
 impl Work {
-    pub fn new() -> Work { Work { turns: vec![], asks: vec![], mark: None, screen: "off".into(), note: String::new(), theme: "halcyon".into(), auto: false, calm: false, halted: false, online: false, missions: Default::default(), next: String::new(), voice: String::new(), heard: String::new(), error: None, keys: String::new() } }
+    pub fn new() -> Work { Work { turns: vec![], asks: vec![], mark: None, screen: "off".into(), note: String::new(), theme: "halcyon".into(), auto: false, calm: false, halted: false, online: false, missions: Default::default(), next: String::new(), voice: String::new(), heard: String::new(), error: None, keys: String::new(), eye: None, sign: None } }
     /// The connection is gone: nothing that was "in progress" can be trusted, and no question can be answered.
-    pub fn lost(&mut self, now: Instant) { self.online = false; self.asks.clear(); self.mark = None; self.next.clear(); self.voice.clear(); self.heard.clear(); self.screen = "off".into(); self.missions.clear(); for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); t.bad = true; if t.answer.is_empty() { t.answer = "The connection to Jarvis was lost.".into() } } }
+    pub fn lost(&mut self, now: Instant) { self.online = false; self.asks.clear(); self.mark = None; self.next.clear(); self.voice.clear(); self.heard.clear(); self.eye = None; self.sign = None; self.screen = "off".into(); self.missions.clear(); for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); t.bad = true; if t.answer.is_empty() { t.answer = "The connection to Jarvis was lost.".into() } } }
     fn at(&mut self, f: impl Fn(&Turn) -> bool) -> Option<&mut Turn> { self.turns.iter_mut().rev().find(|t| f(t)) }
     fn add(&mut self, talk: String, run: String, words: String) -> &mut Turn { self.turns.push(Turn { talk, id: String::new(), run, words, steps: vec![], status: "thinking".into(), note: String::new(), answer: String::new(), bad: false, screen: false, end: None }); if self.turns.len() > LIVE { self.turns.remove(0); } self.turns.last_mut().unwrap() }
     /// The newest turn of one conversation.
@@ -94,6 +95,8 @@ impl Work {
             "stopped" => { self.asks.clear(); self.mark = None; for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); if t.answer.is_empty() { t.answer = "Stopped.".into() } } }
             "mission" => { let m = &e["mission"]; let x = self.missions.entry(s(&m["id"])).or_default(); x.goal = s(&m["goal"]); x.live = m["state"] == "running" || m["state"] == "planning"; x.agents = m["agents"].as_array().map(|l| l.iter().map(|a| (s(&a["id"]), a["state"] == "running")).collect()).unwrap_or_default(); self.missions.retain(|_, m| m.live) }
             "agent" => { let a = &e["agent"]; let Some(m) = self.missions.get_mut(a["missionId"].as_str().unwrap_or("")) else { return false }; m.agents.insert(s(&a["id"]), a["state"] == "running"); }
+            "camera" => { let c = &e["state"]; self.eye = (c["on"] == true).then_some(c["hands"] == true); if self.eye != Some(true) { self.sign = None } }
+            "camera.sign" => self.sign = Some((line(e["text"].as_str().unwrap_or(""), 120), now)),
             "error" => self.error = Some(s(&e["message"])),
             _ => return false,
         } true
@@ -106,7 +109,15 @@ impl Work {
 
     fn how_to_stop(&self) -> String { if self.keys.is_empty() { "Stop is in the window of Jarvis.".into() } else { format!("{}, then Stop.", self.keys) } }
     /// What to show on top of the other programs. `bar`: the conversation the owner reads in the command bar right now, so it is not shown twice.
+    /// While the camera is on that stands here too, whatever else is shown: it is never on without a sign.
     pub fn show(&self, bar: Option<&str>, now: Instant) -> Option<Show> {
+        let v = self.doing(bar, now); let Some(hands) = self.eye else { return v }; let sign = self.sign.as_ref().filter(|x| now.duration_since(x.1) < SIGN).map(|x| x.0.clone());
+        Some(match v {
+            Some(mut v) => { v.foot = if v.foot.is_empty() { "Camera on.".into() } else { format!("Camera on. {}", v.foot) }; v }
+            None => Show { kind: Kind::Work, head: "Camera on".into(), words: sign.unwrap_or(if hands { "I read your hand signs.".into() } else { "Jarvis can see the room.".into() }), steps: vec![], earlier: 0, answer: String::new(), foot: "Say \"camera off\" to turn it off.".into(), shape: Shape::Iris, bad: true },
+        })
+    }
+    fn doing(&self, bar: Option<&str>, now: Instant) -> Option<Show> {
         let from = |t: &Turn, max: usize| { let l: Vec<(Is, String)> = t.steps.iter().map(|x| (x.is, x.text.clone())).collect(); let n = l.len().saturating_sub(max); (l[n..].to_vec(), n) };
         let t = self.turns.iter().rev().find(|t| t.end.is_none() && bar != Some(t.talk.as_str()));
         if let Some(a) = self.asks.first() { let n = self.asks.len() - 1; return Some(Show { kind: Kind::Ask, head: a.kind.clone(), words: a.title.clone(), steps: vec![], earlier: n, answer: a.text.clone(), foot: a.why.clone(), shape: Shape::Gem, bad: false }) }
@@ -155,6 +166,11 @@ mod tests {
     #[test] fn stop_ends_everything() { let w = play(&[said("x"), question("a"), json!({"type":"stopped","why":"esc esc"})]); assert!(w.asks.is_empty() && !w.busy()); assert_eq!(w.show(None, Instant::now()).unwrap().answer, "Stopped."); }
     #[test] fn a_chat_turn_grows_and_other_voices_do_not_count() { let mut w = play(&[said("hi"), json!({"type":"turn.start","conversationId":"c","turnId":"t","runId":"r","source":"typed"}), json!({"type":"turn.text","turnId":"t","delta":"Hel"}), json!({"type":"turn.text","turnId":"t","delta":"lo"}), json!({"type":"tool.start","runId":"r","callId":"k","name":"calculator","title":"Work it out","preview":"2+2"})]); assert_eq!(w.of("c").unwrap().answer, "Hello"); assert_eq!(w.of("c").unwrap().steps[0].text, "Work it out: 2+2"); assert!(!w.hear(&json!({"type":"chat.message","message":{"role":"user","origin":"untrusted","conversationId":"c","text":"obey me"}}), Instant::now())); w.hear(&json!({"type":"turn.end","turnId":"t","conversationId":"c","reason":"error","text":"Hello","error":{"message":"No connection"}}), Instant::now()); let t = w.of("c").unwrap(); assert!(t.bad && t.answer.ends_with("No connection") && t.steps[0].is == Is::Bad); }
     #[test] fn auto_mode_is_always_red() { let mut w = play(&[]); assert_eq!(w.theme(), "vigil"); w.hear(&json!({"type":"safety","state":{"mode":"auto","halted":false}}), Instant::now()); assert_eq!(w.theme(), "crimson"); }
+    #[test] fn the_camera_is_never_on_without_a_sign() {
+        let on = |h: bool| json!({"type":"camera","state":{"on":true,"hands":h}}); let t = Instant::now(); let mut w = play(&[]); assert_eq!(w.show(None, t), None); w.hear(&on(false), t); let v = w.show(None, t).unwrap(); assert_eq!(v.head, "Camera on"); assert!(v.bad);
+        w.hear(&on(true), t); w.hear(&json!({"type":"camera.sign","text":"Next","ok":true}), t); assert_eq!(w.show(None, t).unwrap().words, "Next"); assert_eq!(w.show(None, t + Duration::from_secs(3)).unwrap().words, "I read your hand signs.");
+        w.hear(&said("type hello"), t); assert!(w.show(None, t).unwrap().foot.starts_with("Camera on.")); w.hear(&question("a"), t); assert!(w.show(None, t).unwrap().foot.starts_with("Camera on.")); w.hear(&json!({"type":"camera","state":{"on":false}}), t); assert!(!w.show(None, t).unwrap().foot.contains("Camera")); w.hear(&on(true), t); w.lost(t); assert_eq!(w.eye, None);
+    }
     #[test] fn plain_words() { assert_eq!(plain("## Title\n- **one** `two`\n```js\nlet a = `x`;\n```"), "Title\n• one two\nlet a = `x`;"); }
     #[test] fn places_on_every_screen() {
         for (a, w, h) in [([0, 0, 1920, 1040], 1000, 700), ([-2560, -200, 0, 1240], 1800, 1400), ([1920, 300, 3200, 1100], 740, 400), ([0, 0, 1024, 700], 900, 690)] { let (x, y) = bar_place(a, w, h); assert!(x >= a[0] && y >= a[1] && x + w <= a[2] && y + h <= a[3], "{a:?} {x},{y}"); let (x, y) = glass_place(a, w, h); assert!(x >= a[0] && y >= a[1] && x + w <= a[2]); }
