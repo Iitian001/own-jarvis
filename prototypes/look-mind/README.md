@@ -1,6 +1,6 @@
 # A look into the mind of Jarvis
 
-Preview only: `index.html`, or one file with `node prototypes/look-mind/build.mjs <file>`. Nothing in the app uses it yet.
+Preview only: `index.html`, or one file with `node prototypes/look-mind/build.mjs <file> [name]`; without a name he calls the owner Sam, a made-up name. The owner's real name stays out of the repository. Nothing in the app uses it yet.
 
 - 52,000 points of light and 1,500 threads, all counted out in `shapes.js`; no model, picture or library is loaded.
 - Your words fly in at the side, a place lights up for every thought, and the thought can be read. An idea he drops is struck through.
