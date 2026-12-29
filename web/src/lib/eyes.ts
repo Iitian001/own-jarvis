@@ -8,10 +8,13 @@ import { setStore, useStore } from './store.ts';
 const SIDE = 1280; let stream: MediaStream | null = null, video: HTMLVideoElement | null = null, opening: Promise<void> | null = null, drop: (() => void) | null = null, turn = 0;
 export const liveVideo = (): MediaStream | null => stream;
 const say = (on: boolean, why?: string, id?: string): void => { link.send({ type: 'camera.is', on, ...(why ? { why } : {}), ...(id ? { id } : {}) }); };
-async function open(): Promise<{ stream: MediaStream; video: HTMLVideoElement }> {
+const record = async (): Promise<MediaStream> => {
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('This window cannot use a camera.'); const once = (v: boolean | MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ audio: false, video: v });
   const s = await once({ width: { ideal: 1920 }, height: { ideal: 1080 } }).catch((e: unknown) => { if ((e as Error).name === 'OverconstrainedError') return once(true); throw e; });
-  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = s; try { await Promise.race([v.play(), new Promise((_, no) => setTimeout(() => no(new Error('The camera did not give a picture in time.')), 8000))]); } catch (e) { s.getTracks().forEach((t) => t.stop()); throw e; } return { stream: s, video: v };
+  return s;
+};
+async function open(): Promise<{ stream: MediaStream; video: HTMLVideoElement }> {
+  const s = await record(), v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = s; try { await Promise.race([v.play(), new Promise((_, no) => setTimeout(() => no(new Error('The camera did not give a picture in time.')), 8000))]); } catch (e) { s.getTracks().forEach((t) => t.stop()); throw e; } return { stream: s, video: v };
 }
 /** Only one tab of the browser has the camera. The one in front is asked first. */
 const alone = (): Promise<(() => void) | null> => (navigator.locks ? new Promise((ok) => { void navigator.locks.request('jarvis.camera', { ifAvailable: true }, (l) => { if (!l) { ok(null); return; } return new Promise<void>((free) => ok(free)); }); }) : Promise.resolve(() => {}));
@@ -28,13 +31,15 @@ export async function cameraOn(): Promise<void> {
 export function cameraOff(why?: string): void { turn++; const had = !!stream; stream?.getTracks().forEach((t) => t.stop()); if (video) { video.pause(); video.srcObject = null; } stream = video = null; drop?.(); drop = null; if (had) { setStore({ camera: false }); say(false, why); } }
 
 const b64 = (c: HTMLCanvasElement, type: string, q?: number): Promise<string> => new Promise((ok, no) => c.toBlob((b) => { if (!b) return no(new Error('The picture could not be made.')); const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => no(new Error('The picture could not be made.')); r.readAsDataURL(b); }, type, q));
+/** One picture straight from the camera. A video does not play in a window that is hidden behind another one, so this goes without. */
+const grab = (s: MediaStream): Promise<ImageBitmap> => { const I = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => { grabFrame(): Promise<ImageBitmap> } }).ImageCapture, t = s.getVideoTracks()[0]; if (!I || !t) throw new Error('This window cannot take a picture.'); return Promise.race([new I(t).grabFrame(), new Promise<never>((_, no) => setTimeout(() => no(new Error('The camera did not give a picture in time.')), 6000))]); };
 async function look(id: string): Promise<void> {
-  let once: { stream: MediaStream; video: HTMLVideoElement } | null = null, free: (() => void) | null = null;
+  let once: MediaStream | null = null, free: (() => void) | null = null;
   try {
-    if (!video) { free = await alone(); if (!free) return; once = await open(); /* the first pictures of a camera are dark: it has to get used to the light */ await new Promise((r) => setTimeout(r, 700)); }
-    const v = (video ?? once?.video)!, w = v.videoWidth, h = v.videoHeight; if (!w || !h) throw new Error('The camera gave no picture.'); const k = Math.min(1, SIDE / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d', { alpha: false })!.drawImage(v, 0, 0, c.width, c.height);
-    once?.stream.getTracks().forEach((t) => t.stop()); const [jpeg, png] = await Promise.all([b64(c, 'image/jpeg', .86), b64(c, 'image/png')]); await call('POST', '/api/camera/picture', { id, jpeg, png, w: c.width, h: c.height }); showInMind(c);
-  } catch (e) { say(!!stream, cameraError(e).message, id); } finally { once?.stream.getTracks().forEach((t) => t.stop()); free?.(); }
+    if (!stream) { free = await alone(); if (!free) return; once = await record(); /* the first pictures of a camera are dark: it has to get used to the light */ await new Promise((r) => setTimeout(r, 700)); }
+    const v = video?.videoWidth ? video : await grab((stream ?? once)!), [w, h] = 'videoWidth' in v ? [v.videoWidth, v.videoHeight] : [v.width, v.height]; if (!w || !h) throw new Error('The camera gave no picture.'); const k = Math.min(1, SIDE / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d', { alpha: false })!.drawImage(v, 0, 0, c.width, c.height);
+    once?.getTracks().forEach((t) => t.stop()); const [jpeg, png] = await Promise.all([b64(c, 'image/jpeg', .86), b64(c, 'image/png')]); await call('POST', '/api/camera/picture', { id, jpeg, png, w: c.width, h: c.height }); showInMind(c);
+  } catch (e) { say(!!stream, cameraError(e).message, id); } finally { once?.getTracks().forEach((t) => t.stop()); free?.(); }
 }
 export function watchEyes(e: ServerEvent): void {
   if (e.type === 'hello') { if (stream) say(true); return; } if (e.type !== 'camera.do') return; if (e.do === 'off') { cameraOff(); return; } if (Date.now() > e.until) return; /* told again after the line was cut: too late */
