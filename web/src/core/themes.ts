@@ -1,9 +1,9 @@
 export type ThemeId = 'halcyon' | 'vigil' | 'crimson' | 'daylight';
-/** Core palette in sRGB hex. UI tokens live in tokens.css under [data-theme]. */
-export interface CoreTheme { bg: string; bg2: string; deep: string; mid: string; hot: string; alt: string; attn: string; fracture: number; ink: boolean; bloom: number }
+/** Colours of the mind in sRGB hex. cool: at rest. w1 to w3: a thought, from its edge to its middle. blocks: the points stand in little cubes. UI tokens live in tokens.css under [data-theme]. */
+export interface CoreTheme { bg: string; bg2: string; cool: string; w1: string; w2: string; w3: string; attn: string; blocks: number; ink: boolean; bloom: number }
 export const THEMES: Record<ThemeId, CoreTheme> = {
-  halcyon:  { bg: '#060b0d', bg2: '#0c1a1d', deep: '#0e5a60', mid: '#ee9a2a', hot: '#fff0cc', alt: '#2ab3ad', attn: '#ff5638', fracture: 0, ink: false, bloom: .5 },
-  vigil:    { bg: '#07080b', bg2: '#11141b', deep: '#30405a', mid: '#a9bccd', hot: '#f6fbff', alt: '#59e0a7', attn: '#ff8a1f', fracture: 0, ink: false, bloom: .42 },
-  crimson:  { bg: '#080304', bg2: '#190508', deep: '#5a0713', mid: '#ff1a16', hot: '#ffb48f', alt: '#a80d1c', attn: '#ffd23f', fracture: 1, ink: false, bloom: .55 },
-  daylight: { bg: '#ecebe4', bg2: '#f7f6f1', deep: '#14363b', mid: '#5b8286', hot: '#0b2024', alt: '#c0692a', attn: '#c8321a', fracture: 0, ink: true, bloom: 0 },
+  halcyon:  { bg: '#070508', bg2: '#19151f', cool: '#cfbce0', w1: '#ff653b', w2: '#ffae59', w3: '#ffefce', attn: '#ff6a3c', blocks: 0, ink: false, bloom: .8 },
+  vigil:    { bg: '#07080b', bg2: '#141922', cool: '#a9c0d6', w1: '#1fae7a', w2: '#59e0a7', w3: '#eafff5', attn: '#ff8a1f', blocks: 0, ink: false, bloom: .75 },
+  crimson:  { bg: '#080304', bg2: '#1c070a', cool: '#c98d88', w1: '#ff1a16', w2: '#ff5a36', w3: '#ffd9c0', attn: '#ffd23f', blocks: 1, ink: false, bloom: .8 },
+  daylight: { bg: '#ecebe4', bg2: '#f7f6f1', cool: '#14363b', w1: '#c0692a', w2: '#c0692a', w3: '#8a3a10', attn: '#c8321a', blocks: 0, ink: true, bloom: 0 },
 };

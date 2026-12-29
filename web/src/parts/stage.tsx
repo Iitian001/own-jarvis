@@ -4,9 +4,11 @@ import { Channel } from '../../../shared/index.ts';
 import type { CoreState, JarvisCore } from '../core/core.ts';
 import { feel } from '../lib/feel.ts';
 import { cap, gb } from '../lib/format.ts';
+import { imagining } from '../lib/imagine.ts';
 import { link } from '../lib/link.ts';
 import { go, liveAgents, mood, themeNow, toast, useStore, type Mood } from '../lib/store.ts';
 import { theVoice } from '../lib/voice.ts';
+import { Heard, Thoughts, useThinking } from './thoughts.tsx';
 
 const LOOK: Record<Mood, CoreState> = { offline: 'offline', off: 'offline', alert: 'alert', listening: 'listening', speaking: 'speaking', screen: 'thinking', agents: 'working', tool: 'thinking', thinking: 'thinking', idle: 'idle' };
 let core: JarvisCore | null = null;
@@ -27,13 +29,14 @@ export function CoreCanvas() {
       const zero = new Float32Array(32); let live = false;
       const ears = () => { const v = theVoice(), st = v?.status.state, hear = st === 'listening' || st === 'hearing' || st === 'speaking'; if (hear) { live = true; c.setAudio(v!.bands(), v!.level()); } else if (live) { live = false; c.setAudio(zero, 0); } };
       let c: JarvisCore; try { c = core = new Core(cv.current!, { reducedMotion: reducedOS.matches, before: ears, after: () => follow.forEach((f) => f()), onRelief: tellRelief, onQuality: () => root.toggleAttribute('data-still', c.quality === 'still') }); } catch { root.dataset.nogl = ''; return; } // no WebGL: words carry everything
-      let was = '', tied: Element | null = null, soon = 0; (window as unknown as { jarvisCore: JarvisCore }).jarvisCore = c; c.setState(LOOK[mood(useStore.getState())]); root.toggleAttribute('data-still', c.quality === 'still');
+      let was = '', tied: Element | null = null, chat: Element | null = null, soon = 0; (window as unknown as { jarvisCore: JarvisCore }).jarvisCore = c; c.setState(LOOK[mood(useStore.getState())]); root.toggleAttribute('data-still', c.quality === 'still');
       const place = () => { const el = document.querySelector('.stage'); if (!el) return; const r = el.getBoundingClientRect(), box = `${innerWidth}x${innerHeight}`, fresh = box !== was; if (fresh) { was = box; c.resize(innerWidth, innerHeight); }
-        const small = innerWidth < 760, foot = small ? 0 : Number(el.getAttribute('data-foot') ?? 0), h = r.height - foot; c.place(r.left + r.width / 2, r.top + h * (small ? .5 : .48), Math.max(34, Math.min(r.width * .42, h * (small ? .42 : .4)))); c.touch(); if (fresh && c.paused && !document.hidden) { c.step(0); c.render(); } };
-      const seen = new ResizeObserver(place), tie = () => { soon = 0; const s = document.querySelector('.stage'); if (s !== tied) { tied = s; seen.disconnect(); seen.observe(root); if (s) seen.observe(s); } place(); };
-      const mo = new MutationObserver((l) => { if (l.some((x) => x.type === 'attributes') || document.querySelector('.stage') !== tied) soon ||= window.setTimeout(tie, 0); }); mo.observe(document.getElementById('root')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-foot', 'data-view'] }); tie();
-      const hidden = () => c.pause('hidden', document.hidden); hidden(); document.addEventListener('visibilitychange', hidden); const offFeel = feel(() => core); c.start(); setOn(true);
-      end = () => { offFeel(); document.removeEventListener('visibilitychange', hidden); clearTimeout(soon); mo.disconnect(); seen.disconnect(); c.dispose(); core = null; };
+        const small = innerWidth < 760, talk = document.querySelector('main')?.getBoundingClientRect(), over = !small && !!talk && talk.left < r.right - 40 && talk.top > r.top + 80; /* an empty conversation stands under the mind, which then has the whole window */
+        const foot = small ? 0 : over ? r.bottom - talk.top : Number(el.getAttribute('data-foot') ?? 0), h = r.height - foot; c.place(r.left + r.width / 2, r.top + h * .5, Math.max(34, Math.min(r.width * .4, h * (over ? .56 : small ? .54 : .44)))); if (fresh && c.paused && !document.hidden) { c.step(0); c.render(); } };
+      const seen = new ResizeObserver(place), tie = () => { soon = 0; const s = document.querySelector('.stage'); if (s !== tied) { tied = s; seen.disconnect(); seen.observe(root); if (s) seen.observe(s); } const talk = document.querySelector('main'); if (talk && talk !== chat) { chat = talk; seen.observe(talk); } place(); };
+      const mo = new MutationObserver((l) => { if (l.some((x) => x.type === 'attributes') || document.querySelector('.stage') !== tied || document.querySelector('main') !== chat) soon ||= window.setTimeout(tie, 0); }); mo.observe(document.getElementById('root')!, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-foot', 'data-view'] }); tie();
+      const hidden = () => c.pause('hidden', document.hidden); hidden(); document.addEventListener('visibilitychange', hidden); const offFeel = feel(() => core), offSeen = imagining(() => core); c.start(); setOn(true);
+      end = () => { offFeel(); offSeen(); document.removeEventListener('visibilitychange', hidden); clearTimeout(soon); mo.disconnect(); seen.disconnect(); c.dispose(); core = null; };
     };
     const f = (e: MediaQueryListEvent) => setOs(e.matches); reducedOS.addEventListener('change', f);
     // Starting the picture keeps a slow computer busy for one or two seconds. So the chat comes first: only when Jarvis has told the page what it shows, and a moment to put it there. Without an answer the picture comes all the same.
@@ -46,14 +49,14 @@ export function CoreCanvas() {
     return () => { gone = true; work.disconnect(); off(); clearTimeout(late); clearTimeout(t); reducedOS.removeEventListener('change', f); end(); };
   }, []); // eslint-disable-line
   useEffect(() => { const c = core; if (!c || !look) return; c.reduced = os || look.reducedMotion; c.setTheme(theme); c.choose(look.quality); }, [on, theme, look?.quality, look?.reducedMotion, os]); // eslint-disable-line
-  useLayoutEffect(() => { core?.setState(LOOK[m]); }, [on, m]);
+  const mail = useStore((s) => /^mail_/.test(s.approvals[0]?.tool ?? '')); useLayoutEffect(() => { if (!core) return; core.asks = mail ? 'mail' : 'question'; core.setState(LOOK[m]); core.touch(); }, [on, m, mail]);
   useEffect(() => { if (core) { core.auto = auto; core.touch(); } }, [on, auto]);
   useEffect(() => { core?.pause('screen', hands); }, [on, hands]); // the screen belongs to the work now: nothing of ours may move or cost time
   const agents = useStore(useShallow(liveAgents)); useEffect(() => { core?.setAgents(agents.map((a) => ({ id: a.id, activity: a.state === 'waiting' ? .2 : a.doing ? .9 : .5 }))); }, [on, agents]);
   return <canvas ref={cv} className="core" aria-hidden />;
 }
 
-/** Names next to the agents' lobes. Each has its own plate, because the threads behind are bright, and they move apart on both axes when two would touch. Overflow names hide rather than overlap. */
+/** Names under the agents' small minds. Each has its own plate, because the light behind is bright, and they move apart on both axes when two would touch. Overflow names hide rather than overlap. */
 function Labels() {
   const agents = useStore(useShallow(liveAgents)), box = useRef<HTMLDivElement>(null), on = useStore((s) => mood(s) === 'agents');
   useEffect(() => { if (!on) return; const f = () => { const el = box.current, r = el?.parentElement?.getBoundingClientRect(); if (!el || !r || !core) return;
@@ -93,5 +96,6 @@ export function Stage({ children }: { children?: ReactNode }) {
   const cap = useStore((s) => s.caption), heard = useStore((s) => s.heard), v = useStore((s) => s.voice?.state), strip = useStore((s) => !!s.screen && ['running', 'owner-has-control', 'waiting-for-ok'].includes(s.screen.state));
   const listening = v === 'listening' || v === 'hearing', text = cap?.text || (listening && heard ? heard.text : ''), who = cap?.who ?? 'owner', show = !!text && (listening || v === 'speaking' || v === 'thinking');
   const words = text.length > 160 ? '…' + text.slice(-150).replace(/^\S*\s/, '') : text;
-  return <div className="stage" data-foot={strip ? 300 : show ? 210 : 96}><Labels />{show && !strip ? <p className={'caption ' + who} aria-live="off">{words}</p> : null}<ScreenStrip />{strip || children ? null : <Telemetry />}{show || strip ? null : children}</div>;
+  const calm = useStore((s) => !!s.settings?.look.reducedMotion), m = useStore(mood), thoughts = useThinking(), think = !strip && !children && m !== 'agents' && m !== 'alert' ? thoughts : [];
+  return <div className="stage" data-foot={strip ? 300 : show ? 210 : think.length ? 120 : 96}><Labels /><Thoughts list={think} core={theCore} follow={follow} low={show} /><Heard core={theCore} calm={calm || matchMedia('(prefers-reduced-motion: reduce)').matches} />{show && !strip ? <p className={'caption ' + who} aria-live="off">{words}</p> : null}<ScreenStrip />{strip || children || think.length ? null : <Telemetry />}{show || strip ? null : children}</div>;
 }

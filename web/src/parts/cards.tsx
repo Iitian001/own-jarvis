@@ -1,4 +1,5 @@
 /** Things Jarvis puts on the desk. Unknown shapes fall back to title and text. */
+import { pictureIsThere } from '../lib/imagine.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Card } from '../../../shared/index.ts';
 import { getFile } from '../lib/link.ts';
@@ -16,7 +17,7 @@ export function Picture({ id, src, alt }: { id?: string; src?: string; alt: stri
   const [url, set] = useState(src?.startsWith('data:image/') ? src : ''), [bad, setBad] = useState(false), [big, setBig] = useState(false);
   useEffect(() => { if (!id) return; let u = '', on = true; getFile(id).then((b) => { if (!on) return; u = URL.createObjectURL(b); set(u); }, () => setBad(true)); return () => { on = false; if (u) URL.revokeObjectURL(u); }; }, [id]);
   if (bad) return <p className="muted">The picture is no longer there.</p>; if (!url) return null;
-  return <button type="button" className={'picture' + (big ? ' big' : '')} aria-label={(big ? 'Make smaller: ' : 'Make bigger: ') + alt} onClick={() => setBig(!big)}><img src={url} alt={alt} onError={() => setBad(true)} /></button>;
+  return <button type="button" className={'picture' + (big ? ' big' : '')} aria-label={(big ? 'Make smaller: ' : 'Make bigger: ') + alt} onClick={() => setBig(!big)}><img src={url} alt={alt} onLoad={(e) => pictureIsThere(e.currentTarget)} onError={() => setBad(true)} /></button>;
 }
 const Link = ({ href, children }: { href: string; children: ReactNode }) => (/^https?:\/\//.test(href) ? <a href={href} target="_blank" rel="noreferrer noopener" title={href}>{children}</a> : <>{children}</>);
 

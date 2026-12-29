@@ -7,6 +7,18 @@ Read this first, wherever you work. Change it in the same commit as the work, so
 
 **Now (28 Dec): the laptop has the turn.** First test `main` with the owner, then two half done branches: 🟡 `work/w-video` (editing and making videos, close to done) and 🟡 `work/w-blend` (Blender by hand, models as plans, castle). Everything about them: `docs/HANDOFF.md`, "START HERE".
 
+## 🟡 Branch `lab`: new things, tried out apart from `main` (29 Dec, cloud)
+The owner's wish: everything new only here. Order: the look, then the live camera, hand gestures, the video studio.
+- [x] **The mind** instead of the thread shapes: a brain of 16,000 to 52,000 points of light (`web/src/core/mind.ts`, `core.ts`, `shaders.ts`). A thought or a step lights its own place, light runs from one to the next. Several agents = several small minds. A question = a question mark or a letter. A picture the owner shows, or Jarvis makes, goes through the mind (`web/src/lib/imagine.ts`)
+- [x] What he thinks stands beside it in words with a line to its place; a step that failed is struck through (`web/src/parts/thoughts.tsx`, `web/src/lib/thoughts.ts`). The owner's words fly in
+- [x] Empty conversation: the mind has the whole window. Menu: four words (Talk, Work, Memory, Settings), the pages of a group in a line above the page
+- [x] Kept: still picture without a graphics chip, reduced motion, nothing drawn while Jarvis works on the screen or the window is hidden, giving way on slow computers. Tests: `tests/ui/thinking.e2e.ts`, `mind.test.ts`, all other page tests
+- [ ] On the laptop: how smooth is it (settings, Look)? Do real thoughts come with the owner's own ChatGPT sign-in? Tested only with the practice model
+- [ ] The same small mind over the desktop (`native/windows-app/src/glow.rs`; its colours are changed in the source, `jarvis.exe` is not built again yet)
+- [ ] Live camera for everything ("draw in Paint what I show on the wall")
+- [ ] Hand gestures: pause, scroll, next slide, grab and move
+- [ ] Video studio: join `work/w-video`. Its 4 failing skill tests were only a doubled link of `node_modules` on the cloud computer; all 28 pass
+
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**
 2. **Before you start:** `git switch <branch>`, `git pull`, `npm install`, read this file.

@@ -37,12 +37,13 @@ h1{font-size:var(--t-lg);font-weight:650;font-stretch:118%;letter-spacing:-.01em
 .state{color:var(--text-2);font-size:var(--t-sm);white-space:nowrap}
 .state.m-alert{color:var(--attn);font-weight:600}.state.m-off,.state.m-offline{color:var(--attn)}
 .limits{border-color:var(--accent);background:none;color:var(--accent);min-height:30px;padding:3px 12px}
-nav{margin-left:auto;display:flex}
-nav button{background:none;border:0;border-radius:0;color:var(--text-2);padding:0 11px;height:56px;position:relative}
+header nav{margin-left:auto;display:flex}
+nav button{background:none;border:0;border-radius:0;color:var(--text-2);padding:0 14px;height:56px;position:relative;white-space:nowrap}
 nav button:hover:not(:disabled){color:var(--text)}
 nav [aria-current]{color:var(--text)}
-nav [aria-current]::after{content:'';position:absolute;inset:auto 11px 12px;height:2px;background:var(--accent)}
-nav .more{display:none}
+nav [aria-current]::after{content:'';position:absolute;inset:auto 14px 12px;height:2px;background:var(--accent)}
+/* the pages of one group: a line over the page itself */
+.pages{display:flex;overflow-x:auto;scrollbar-width:none;padding:0 18px;border-bottom:1px solid var(--line);flex:none}.pages button{height:44px;font-size:var(--t-sm)}.pages [aria-current]::after{bottom:0}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-left:6px;vertical-align:2px}
 .stop{display:flex;align-items:center;gap:6px;padding-inline:12px;border-color:var(--line-strong);background:var(--surface)}
 .stop.hot{background:var(--attn);border-color:var(--attn);color:var(--on-attn)}
@@ -57,6 +58,14 @@ main{background:var(--surface);border-left:1px solid var(--line);display:flex;fl
 /* ---------- stage ---------- */
 .alabel{text-align:center;position:absolute;top:0;left:0;pointer-events:none;width:max-content;max-width:200px;padding:5px 10px 6px;background:color-mix(in srgb,var(--bg) 88%,transparent);border:1px solid var(--line);border-radius:var(--r1);font-size:var(--t-sm);line-height:1.35}
 .alabel b{display:block;font-weight:650}.alabel span{color:var(--text-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* Words that only move are drawn from attributes: the same text stands in the conversation. */
+.inmind,.inmind svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.inmind [data-w]::before,.heard [data-w]::before{content:attr(data-w)}.inmind [data-w]:not(:last-child)::after{content:' '}
+.inmind path{fill:none;stroke:var(--accent);stroke-width:1.2;opacity:.35;stroke-dasharray:1;animation:draw .7s var(--e-out)}.inmind circle{fill:var(--text);opacity:.4}.inmind .new path{opacity:.8}.inmind .new circle{opacity:1}
+.thought{position:absolute;width:max-content;max-width:min(38%,400px);font-size:clamp(17px,1.5vw,25px);line-height:1.25;font-weight:480;font-stretch:104%;letter-spacing:-.012em;color:var(--text-2);transition:color var(--d3);text-shadow:0 0 18px var(--bg),0 0 6px var(--bg)}.thought.new{color:var(--text)}
+.thought span{animation:word .34s both;animation-delay:calc(var(--i)*70ms)}.thought.dropped{color:var(--text-3);text-decoration:line-through var(--attn) 2px}
+.thought[data-slot^=t]{top:var(--s5)}.thought[data-slot^=b]{bottom:var(--s6)}.thought[data-slot$=l]{left:var(--s5)}.thought[data-slot$=r]{right:var(--s5)}
+@keyframes word{from{opacity:0;filter:blur(6px)}}@keyframes draw{from{stroke-dashoffset:1}}
+.heard{position:absolute;left:var(--s5);right:var(--s5);bottom:11%;display:flex;flex-wrap:wrap;justify-content:center;gap:0 .26em;font-size:clamp(24px,2.7vw,44px);line-height:1.1;font-weight:520;font-stretch:112%;letter-spacing:-.026em;pointer-events:none}.heard span{opacity:0}
 .start{position:absolute;inset:auto var(--s5) var(--s5);text-align:center;font-size:var(--t-sm);color:var(--text-3);pointer-events:none}.start li:last-child{color:var(--text)}
 .caption{position:absolute;left:var(--s5);right:var(--s5);bottom:96px;margin:auto;max-width:28ch;text-align:center;font-size:clamp(20px,2vw,28px);line-height:1.3;font-weight:500;font-stretch:106%;letter-spacing:-.012em;text-wrap:balance;text-shadow:0 0 24px var(--bg),0 0 8px var(--bg)}
 .caption.owner{color:var(--text-2)}
@@ -177,14 +186,24 @@ main{background:var(--surface);border-left:1px solid var(--line);display:flex;fl
 [cmdk-overlay]{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 62%,transparent);z-index:8}[cmdk-dialog]{position:fixed;top:12vh;left:50%;translate:-50% 0;width:min(600px,calc(100vw - 24px));background:var(--raised);border:1px solid var(--line-strong);border-radius:var(--r2);overflow:hidden;box-shadow:0 30px 80px #0007;z-index:9}.pal-top{display:flex;align-items:center;border-bottom:1px solid var(--line);padding-right:8px}[cmdk-input]{flex:1;min-width:0;background:none;border:0;outline:0;font-size:var(--t-lg);padding:16px 20px}[cmdk-list]{max-height:56vh;overflow:auto;padding:8px;scrollbar-width:thin}[cmdk-group-heading]{font-size:var(--t-xs);color:var(--text-3);padding:10px 12px 4px}[cmdk-item]{padding:8px 12px;border-radius:var(--r1);cursor:pointer}[cmdk-item][data-selected=true]{background:var(--accent);color:var(--on-accent)}
 
 /* ---------- sizes ---------- */
-@media(min-width:760px) and (max-width:1330px){nav .xtra{display:none}nav .more{display:block}}
 @media(min-width:760px) and (max-width:1000px){.hud{grid-template-columns:minmax(0,1fr) 54vw}header{gap:var(--s3)}nav button{padding-inline:8px}.limits span,.cmd{display:none}.tele>:not(.wide){display:none}.strip{flex-direction:column}.strip img{width:100%}}
 @media(max-height:620px){.tele{display:none}}
+/* Talking: no panel, the mind and the words share one dark room. Nothing said yet: the mind has all of it and the welcome stands below. */
+@media(min-width:760px){
+ .hud[data-view=talk] main{background:none;border-left-color:transparent}
+ .hud[data-view=talk]:not(.asking):has(.hello){grid-template-columns:minmax(0,1fr)}
+ .hud[data-view=talk]:not(.asking):has(.hello)>:is(.stage,main){grid-area:2/1}
+ .hud[data-view=talk]:not(.asking):has(.hello)>main{align-self:end;justify-self:center;width:min(720px,92vw);max-height:100%;padding-bottom:var(--s2)}
+ .hud[data-view=talk]:not(.asking):has(.hello) .scroll{flex:0 1 auto;padding:0 var(--s5) var(--s4)}
+ .hud[data-view=talk]:not(.asking):has(.hello) .talk-top{position:fixed;top:64px;right:var(--s4);left:auto;margin:0}.hud[data-view=talk]:not(.asking):has(.hello) .talk-top>span{display:none}
+ .hud[data-view=talk]:not(.asking):has(.hello) :is(.tele,.start){display:none}
+ .hud .hello{padding-bottom:0;text-align:center}.hud .hello p{margin-inline:auto}.hud .hello ul{display:flex;flex-wrap:wrap;justify-content:center;margin-top:var(--s4)}.hud .hello .row{justify-content:center}
+}
 @media(max-width:759px){
  .hud{grid-template:52px var(--stage,230px) minmax(0,1fr)/minmax(0,1fr)}.hud:not([data-view=talk]){--stage:96px}.hud[data-view=setup]{--stage:180px}.hud.asking{--stage:96px}
  header{padding:0 var(--s3) 0 var(--s4);gap:var(--s3)}.cmd{display:none}.stop{margin-left:auto}.limits span{display:none}
- nav{position:fixed;inset:auto 0 0;background:var(--surface);border-top:1px solid var(--line);z-index:3;padding:0 6px env(safe-area-inset-bottom);justify-content:space-between}nav button{height:52px;flex:1;padding:0 4px}nav [aria-current]::after{inset:0 12px auto}nav .xtra{display:none}nav .more{display:block}
- .stage .tele,.stage .caption,.alabel,.start{display:none}
+ header nav{position:fixed;inset:auto 0 0;background:var(--surface);border-top:1px solid var(--line);z-index:3;padding:0 6px env(safe-area-inset-bottom);justify-content:space-between}header nav button{height:52px;flex:1;padding:0 4px}header nav [aria-current]::after{inset:0 12px auto}.pages{padding:0 6px}.pages button{padding:0 12px;height:44px}
+ .stage .tele,.stage .caption,.alabel,.start,.inmind,.heard{display:none}
  main{border-left:0;border-top:1px solid var(--line);padding-bottom:calc(53px + env(safe-area-inset-bottom))}.setup{padding-bottom:0}.scroll{padding:var(--s4)}.talk-top{margin-top:-8px;margin-right:-8px}
  .composer{margin:0 var(--s3) var(--s3)}.composer-row button{width:44px;height:44px}.composer textarea{padding:11px 4px;font-size:16px}
  .approval{margin:0 var(--s3) var(--s3);padding:var(--s4);max-height:86%}.approval .row button{flex:1 1 40%;min-height:44px}

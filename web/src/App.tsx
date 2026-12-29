@@ -16,7 +16,9 @@ import { Setup, setupDone } from './parts/setup.tsx';
 import { CoreCanvas, Stage } from './parts/stage.tsx';
 import { Trouble, useNow } from './parts/ui.tsx';
 
-const TABS = views.filter((v) => !v.hidden), FIRST = new Set(['talk', 'swarm', 'briefing', 'activity', 'routines']);
+/** Four words instead of fourteen. Each opens the page of its group that was used last; the others stand in a line above that page. A page that is new and named nowhere belongs to Work. */
+const GROUPS = ([['Talk', ['talk']], ['Work', ['missions', 'swarm', 'routines', 'workshop', 'files', 'reminders', 'briefing']], ['Memory', ['memory', 'contacts', 'journal', 'activity']], ['Settings', ['settings', 'improve']]] as [string, string[]][]).map(([title, ids], i, all) => ({ title, tabs: [...ids.flatMap((id) => views.filter((v) => v.id === id && !v.hidden)), ...(i === 1 ? views.filter((v) => !v.hidden && !all.some(([, l]) => l.includes(v.id))) : [])] }));
+const lastIn = new Map<string, string>(), groupOf = (view: string) => GROUPS.find((g) => g.tabs.some((t) => t.id === view));
 const WORD: Record<Mood, string> = { offline: 'Not connected', off: 'Everything is off', alert: 'Needs your OK', listening: 'Listening', speaking: 'Speaking', screen: 'Using your screen', agents: 'Agents working', tool: 'Working', thinking: 'Thinking', idle: 'Ready' };
 
 /** Escape works from anywhere; Stop also turns everything off when pressed again right after. */
@@ -30,9 +32,11 @@ function Header() {
   const word = m === 'agents' ? `${n} ${n === 1 ? 'agent' : 'agents'} working` : m === 'idle' && v === 'waiting' ? 'Say "Hey Jarvis"' : WORD[m];
   return <header><h1>Jarvis</h1><p className={'state m-' + m} role="status">{word}</p>
     {safety.mode !== 'ask' && !safety.halted ? <button className="limits" title="Change the safety mode" onClick={() => go('settings', 'safety')}>{safety.mode === 'auto' ? <>Auto<span>{safety.autoUntil ? ` until ${clock(safety.autoUntil)}` : ''}</span></> : 'Look only'}</button> : null}
-    <nav aria-label="Main">{TABS.map((t) => <button key={t.id} className={FIRST.has(t.id) ? '' : 'xtra'} aria-current={t.id === view ? 'page' : undefined} onClick={() => go(t.id)}>{t.title}{t.id === 'reminders' && notes ? <i className="dot" aria-label={`${notes} new`} /> : null}</button>)}<button className="more" aria-current={!FIRST.has(view) ? 'page' : undefined} onClick={() => setStore({ palette: true })}>More</button></nav>
+    <nav aria-label="Main">{GROUPS.map((g) => <button key={g.title} aria-current={g.tabs.some((t) => t.id === view) ? 'page' : undefined} onClick={() => go(lastIn.get(g.title) ?? g.tabs[0]!.id)}>{g.title}{notes && g.tabs.some((t) => t.id === 'reminders') ? <i className="dot" aria-label={`${notes} new`} /> : null}</button>)}</nav>
     <button className="icon cmd" aria-label="Commands (Ctrl+K)" title="Commands (Ctrl+K)" onClick={() => setStore({ palette: true })}><CmdIcon size={18} /></button><StopButton /></header>;
 }
+/** The other pages of the same group. */
+function Pages() { const view = useStore((s) => s.view), notes = useStore((s) => s.notes.length), g = groupOf(view); useEffect(() => { if (g) lastIn.set(g.title, view); }, [g, view]); return g && g.tabs.length > 1 ? <nav className="pages" aria-label={`Pages: ${g.title}`}>{g.tabs.map((t) => <button key={t.id} aria-current={t.id === view ? 'page' : undefined} onClick={() => go(t.id)}>{t.title}{t.id === 'reminders' && notes ? <i className="dot" aria-label={`${notes} new`} /> : null}</button>)}</nav> : null; }
 function Lost() { const at = useStore((s) => s.lostAt), now = useNow(!!at), s = at ? (now - at) / 1000 : 0; return at && s > 1 ? <div className="banner" role="alert"><WarningCircle size={18} /><p>{s > 12 ? inApp ? 'Jarvis does not answer. It is being started again.' : <>Jarvis does not answer. If its window is closed, open the Jarvis folder and run <code>npm start</code>.</> : 'The connection was lost. Trying again.'}</p></div> : null; }
 const Halted = () => (useStore((s) => s.safety.halted) ? <div className="banner" role="alert"><Power size={18} /><p>Everything is off. No action can run until you turn Jarvis back on.</p><button onClick={release}>Turn on</button></div> : null);
 const Toasts = () => { const list = useStore((s) => s.toasts); return <div className="toasts" role="status" aria-live="polite">{list.map((t) => <div key={t.id} className={'toast ' + t.level}><p>{t.text}</p>{t.act ? <button onClick={() => { t.act!.run(); dropToast(t.id); }}>{t.act.label}</button> : null}<button className="icon" aria-label="Close" onClick={() => dropToast(t.id)}><X size={14} /></button></div>)}</div>; };
@@ -73,5 +77,5 @@ export function App() {
   if (conn === 'signed-out') return <><CoreCanvas /><div className="boot"><div className="stage" /><div className="signed-out"><h1>This page is not connected</h1>{inApp ? <p>One moment, the window signs itself in.</p> : <p>For your safety, Jarvis opens only from its own link. Go to the Jarvis folder and run <code>npm start</code>. It opens a new page.</p>}</div></div></>;
   const Current = (views.find((v) => v.id === view) ?? views[0])!.Component;
   return <><CoreCanvas />{!ever || setup === null ? <Connecting /> : setup ? <div className="hud in-setup" data-view="setup"><header><h1>Jarvis</h1><p className="state">First start</p></header><div className="stage" /><Setup close={() => setSetup(false)} /><Toasts /></div>
-    : <div className={'hud' + (asks ? ' asking' : '')} data-view={view}><Header /><Guard what="The picture"><Stage>{boot ? <Start done={endBoot} /> : null}</Stage></Guard><main><Lost /><Halted /><div className="scroll" key={view}><Guard what="This page"><Current /></Guard></div><Doing /><Approvals /><Composer /><Using /></main><Toasts /></div>}<Palette /></>;
+    : <div className={'hud' + (asks ? ' asking' : '')} data-view={view}><Header /><Guard what="The picture"><Stage>{boot ? <Start done={endBoot} /> : null}</Stage></Guard><main><Lost /><Halted /><Pages /><div className="scroll" key={view}><Guard what="This page"><Current /></Guard></div><Doing /><Approvals /><Composer /><Using /></main><Toasts /></div>}<Palette /></>;
 }

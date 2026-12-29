@@ -3,6 +3,7 @@ import type { JarvisCore } from '../core/core.ts';
 import { inApp, notice } from './app.ts';
 import { onBeat, store, themeNow, useStore } from './store.ts';
 import { Sound, type Cue } from './sound.ts';
+import { placeOf } from './thoughts.ts';
 
 let sound: Sound | null = null, ctx: AudioContext | null = null;
 export function cue(c: Cue): void {
@@ -16,7 +17,7 @@ export function feel(core: () => JarvisCore | null): () => void {
     const c = core();
     switch (e.type) {
       case 'chat.message': if (e.message.role === 'user') { cue('send'); c?.pulse(1, -1); } break;
-      case 'tool.start': c?.pulse(.8, 1, 'alt'); break;
+      case 'tool.start': c?.think(placeOf(e.name)); break;
       case 'tool.end': c?.pulse(.7, -1, e.ok ? 'accent' : 'attn'); cue(e.ok ? 'tick' : e.refused === 'owner' ? 'deny' : 'error'); break;
       case 'approval.request': cue('attention'); break;
       case 'approval.resolved': if (e.status === 'approved' || e.status === 'used') { cue('approve'); c?.pulse(1, 1); } else if (e.status === 'denied') cue('deny'); break;
