@@ -168,8 +168,8 @@ test('"type ... in word" adds at the end and never replaces, also in a long docu
     wordWin(r.d, old); const q = autoAnswer(r.app, true), x = await r.say('type new words in word'); q.off(); assert.ok(x.handled && x.ok, JSON.stringify(x));
     assert.equal(r.d.front!.ctl.find((c) => c.aid === 'Document')?.value, `${old} new words`); assert.ok(q.every((a) => !/overwrite/.test(a.preview)));
   } finally { await r.app.close(); } }
-  for (const readable of [true, false]) { const r = await rig(); try { // Word itself: no text in the list of controls; the window is asked, or nothing tells
-    const w = wordWin(r.d, 'my thesis'), doc = w.ctl[0]!, real = r.d.ask.bind(r.d); r.d.ask = async (op, m) => { const a = await real(op, m); if (op === 'list') for (const i of a.items ?? []) if (i[1] === 'document') i[3] = ''; if (op === 'fact' && a.item?.[1] === 'document') a.item[3] = ''; if (op === 'fact' && !readable) a.fields = a.fields.filter((y: string[]) => y[0] !== 'Document'); return a; };
+  for (const [fieldTells, letterTells] of [[true, false], [false, true] /* the newest Word, 28 Dec 2026 */, [false, false]]) { const readable = fieldTells || letterTells, r = await rig(); try { // Word itself: no text in the list of controls; the window is asked, or nothing tells
+    const w = wordWin(r.d, 'my thesis'), doc = w.ctl[0]!, real = r.d.ask.bind(r.d); r.d.ask = async (op, m) => { const a = await real(op, m); if (op === 'list') for (const i of a.items ?? []) if (i[1] === 'document') i[3] = ''; if (op === 'fact' && a.item?.[1] === 'document') a.item[3] = ''; if (op === 'text' && !letterTells) return { err: 'unreadable' }; if (op === 'fact' && !fieldTells) a.fields = a.fields.filter((y: string[]) => y[0] !== 'Document'); return a; };
     const x = await r.say('type new words in word'); assert.match(doc.value!, /^my thesis ?new words$/); assert.ok(x.handled); assert.equal(x.ok, readable, JSON.stringify(x)); if (!readable) assert.match(x.say ?? '', /cannot read the Word document back, so please check/);
   } finally { await r.app.close(); } }
 });

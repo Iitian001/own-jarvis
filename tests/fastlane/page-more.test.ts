@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Control, Look } from '../../shared/index.ts';
 import { PageHand, type Reach } from '../../server/fastlane/page-hand.ts';
-import { calendar, closer, dayText, readTable, wordsOf } from '../../server/fastlane/page-more.ts';
+import { calendar, closer, dayText, readTable, same, wordsOf } from '../../server/fastlane/page-more.ts';
 import { pageWords } from '../../server/fastlane/page-words.ts';
 import type { Step } from '../../server/screen/types.ts';
 import { autoAnswer } from '../helpers.ts';
@@ -37,6 +37,11 @@ test('a table: all of it, one line, the line about something, also when it goes 
   const l = look(c('table', 'Cities', 90, 100, 600, high), ...[['City', 'People', 'Area'], ['Delhi', '33 million', '1,483'], ['Mumbai', '21 million', '603']].flatMap((r, i) => r.map((x, j) => c('text', x, 100 + j * 200, 110 + i * 40, 90))));
   assert.equal(readTable(l, { act: 'read' }), `City | People | Area\nDelhi | 33 million | 1,483\nMumbai | 21 million | 603${high > 800 ? '\nThere is more of it further down.' : ''}`); assert.equal(readTable(l, { act: 'read', nth: 2 }), 'Mumbai, People: 21 million, Area: 603'); assert.equal(readTable(l, { act: 'read', about: 'delhi' }), 'Delhi, People: 33 million, Area: 1,483'); assert.throws(() => readTable(l, { act: 'read', about: 'Paris' }), /do not see "Paris"/);
   }
+});
+
+test('what was copied stays copied when Windows is late with its print of the clipboard, and is gone when another print comes', async () => {
+  const h = (mark: string, until = Date.now() + 60_000) => ({ text: 'x', from: '', until, mark: Promise.resolve(mark) }), now = (m: string) => async () => m;
+  assert.equal(await same(h('a'), now('a')), true); assert.equal(await same(h(''), now('a')), true); assert.equal(await same(h('a'), now('')), true); assert.equal(await same(h('a'), now('b')), false); assert.equal(await same(h('a', 0), now('a')), false); assert.equal(await same(undefined, now('a')), false);
 });
 
 const A = 'https://shop.example/', B = 'https://notes.example/';

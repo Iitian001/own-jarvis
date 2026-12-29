@@ -13,6 +13,8 @@ import { programId } from './programs.ts';
 import { block, BROWSERS, chord, describe, fileName, goes, inFolder, gateAction, host, norm, OFFICE, offLimits, one, ownWords, freely, review, theirs, type Policy } from './review.ts';
 import { Moved, OwnerMoved, Pressed, Refused, Replan, sleep, Stopped, type By, type Driver, type Found, type Program, type Step, type Who } from './types.ts';
 
+/** How long a program that was started counts as still coming. */
+const AGAIN = 25_000;
 const SETTINGS = /^(applicationframehost|systemsettings)\.exe$/i;
 /** The same site: the name that was asked for, with or without "www." or another name in front of it. */
 const sameSite = (a?: string, b?: string): boolean => { const x = host(a).replace(/^www\./, ''), y = host(b).replace(/^www\./, ''); return !!x && !!y && (x === y || x.endsWith('.' + y) || y.endsWith('.' + x)); };
@@ -75,6 +77,8 @@ export class ScreenControl {
   /** An address, a program or a file is on its way and its window is not here yet. */ get coming(): boolean { return !!this.opening; }
   /** Its address was seen in the window it belongs to: nothing waits for it any more. */ here(): void { if (this.opening?.web) { this.opening = this.late = undefined; this.came = Date.now(); } }
   private opening?: { what: string; /** the full path of a file that was opened */ file?: string; web: boolean; /** the address that was asked for */ url?: string; /** a page of Windows Settings */ settings: boolean; path: boolean; hwnd: number; title: string; /** the windows that were there before, with their titles */ had: Map<number, string>; /** how often and when we fetched its window from behind another */ tries: number; next: number; /** when it was opened */ at: number; /** the browser windows that were there before were gone through once */ swept?: boolean; /** the conversation that started a program by its name */ talk?: string }; /** when something last came to the front because of us */ private came = 0;
+  /** Programs started a moment ago, by name. Word takes seconds to show its window: whoever asks again meanwhile gets that one, never a second (the owner saw it open three or four times, 29 Dec 2026). */
+  private started = new Map<string, NonNullable<ScreenControl['opening']>>();
   /** A page that did not come while one look waited: its browser may need longer, so each later look tries once more. */ private late?: ScreenControl['opening'];
   /** Windows kept another window in front of the browser that got the page opened last. Whoever tells the owner says so. */ kept = false; /** the run that just opened the name of a file or folder for writing, and did nothing but type since */ private naming?: RunHandle;
   /** when our own last step was done, and where a step of ours marked text and none has written or set the cursor since: "window field" */ private acted = 0; private marked = new Set<string>();
@@ -336,6 +340,13 @@ export class ScreenControl {
   private async glance(signal: AbortSignal, ms = 300): Promise<Strip | undefined> { const limit = AbortSignal.any([signal, AbortSignal.timeout(ms)]); return this.desktop.strip(limit).catch((e: unknown) => { if (e instanceof Replan || (limit.aborted && !signal.aborted)) return undefined; throw e; }); }
 
   /** Waits for a program, file or folder that was just started, so nobody is told "done" before its window is there. Pages are not waited for. What did not come, or undefined. */
+  /** The same program once more within seconds: true when nothing has to be started. Its new window comes to the front, or it is waited for as before. One that came and was closed again is started again. */
+  private async again(name: string, who: Who): Promise<boolean> {
+    const k = norm(name), o = this.started.get(k); if (!o || Date.now() - o.at > AGAIN) { this.started.delete(k); return false; }
+    const { appNames, windowNames } = await import('../fastlane/grammar.ts'), names = new Set(appNames(name).map(norm)), l = (await this.desktop.windows()).windows.filter((x) => !o.had.has(x.hwnd) && !isOwnPage(x)), it = l.find((x) => windowNames(x.app, x.title).some((n) => names.has(norm(n))));
+    if (it) { const s: Step = { do: 'focus', windowId: String(it.hwnd) }; await this.desktop.emit(s, await this.desktop.fact(s, who.signal), { approved: false, signal: who.signal }); this.opening = this.late = undefined; this.came = Date.now(); this.fetch(talk(who.run), it); return true; }
+    if (this.came > o.at) { this.started.delete(k); return false; } this.opening = { ...o, tries: 0, next: Date.now() + 900 }; return true;
+  }
   async landed(signal: AbortSignal): Promise<string | undefined> { const o = this.opening; return o && !o.web && !(await this.arrived(signal, this.openWaitMs)) ? o.what : undefined; }
   /** Right after a window came up, its text field may still be on its way. Waits for the cursor, and puts it into the only big text field when the program did not. */
   private async cursor(who: Who): Promise<void> {
@@ -490,8 +501,9 @@ export class ScreenControl {
         }
         if (lane === 'desktop' && s.do === 'open' && s.here && s.built) { const did = this.searched.get(run) ?? new Set<string>(), h = host(s.url), again = did.has(h); if (new URL(s.url).search) this.searched.set(run, did.add(h)); // two searches in one sentence: both results stay
           if (await this.desktop.over(s.url, signal, again)) { this.opening = this.late = undefined; this.came = Date.now(); this.kept = false; handed = true; return; } }
+        if (lane === 'desktop' && s.do === 'app' && (await this.again(s.name, who))) { handed = true; return; }
         if (lane === 'desktop' && (s.do === 'open' || s.do === 'app' || s.do === 'path')) { const w = await this.desktop.windows(), was = this.opening, now = w.windows.find((x) => x.hwnd === w.front); if (was?.talk && now && !was.had.has(now.hwnd)) this.fetch(was.talk, now); /* the program started just before this one has come meanwhile */ this.opening = { ...(s.do === 'path' && !/[\\/]$|^shell:/.test(s.path) ? { file: s.path } : {}), what: s.do === 'app' ? s.name : s.do === 'path' ? (/[\\/]$|^shell:/.test(s.path) ? 'The folder' : 'The file') : 'The page', web: s.do === 'open' && /^https?:/i.test(s.url), settings: s.do === 'open' && /^ms-settings:/i.test(s.url), path: s.do === 'path', hwnd: w.front, title: w.windows.find((x) => x.hwnd === w.front)?.title ?? '', had: new Map(w.windows.map((x) => [x.hwnd, x.title])), tries: 0, next: Date.now() + 900, at: Date.now(), ...(s.do === 'open' ? { url: s.url } : {}), ...(s.do === 'app' ? { talk: talk(run) } : {}) }; this.late = undefined; this.kept = false; if (s.do === 'app' && (PADS.test(s.name) || /notepad|wordpad/i.test(`${f.program?.path ?? ''} ${f.program?.pkg ?? ''}`))) this.wanted = { talk: talk(run), had: this.wanted?.talk === talk(run) && Date.now() < this.wanted.until ? this.wanted.had : new Set(w.windows.map((x) => x.hwnd)), until: Date.now() + this.paperMs }; } else if (s.do === 'focus') { this.opening = this.late = undefined; this.came = Date.now(); this.fetch(talk(run), { hwnd: f.ticket.windowId ?? '', app: f.app }); }
-        await d.emit(s, f, { approved: asked, signal, handed: () => { handed = true; } });
+        const fresh = s.do === 'app' && lane === 'desktop' ? this.opening : undefined; await d.emit(s, f, { approved: asked, signal, handed: () => { handed = true; if (fresh) this.started.set(norm((s as { name: string }).name), fresh); } }); if (fresh) this.started.set(norm((s as { name: string }).name), fresh);
       }, { title: describe(s, f), ttlMs: this.askMs, ...(asked ? { recheck: async () => { await this.back(lane, f, signal); f = await fact(true).catch(async (e: unknown) => { if (!(e instanceof Replan) || !who.again || s.do !== 'press') throw e; s.at = { ref: await who.again() }; return fact(true); }); return build(f, true); } } : {}) });
       if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; if (lane === 'desktop') { this.did(s, f); await this.keep(s, f, policy.paper, run, signal).catch(() => {}); } this.naming = lane !== 'desktop' ? this.naming : s.do === 'keys' && !f.editable && inFolder(f) && /^(ctrl\+shift\+n|f2)$/.test(chord(s.chord)) ? run : s.do === 'type' && !s.into && this.naming === run && fileName(s.text) ? run : undefined; return f;
     } catch (e) { if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');

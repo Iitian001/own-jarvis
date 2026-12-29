@@ -27,6 +27,16 @@ On the laptop: close Jarvis, `git fetch origin lab`, `git checkout lab`, `npm ru
 - [x] **Video studio** joined from `work/w-video` (`server/video`, `docs/VIDEO.md`): "cut the first 5 seconds of my latest video", "make it upright for Instagram", "take the pauses out" without a model, and whole reels from a plan (cuts, camera, titles, own music, drawn scenes). Only new files, never over an old one. All 28 of its tests pass
 - [ ] Video studio on the laptop: the question that installs ffmpeg on Windows, and a reel planned by ChatGPT itself
 
+### Tried on the laptop, 29 Dec 2026 (evening)
+- [x] Whole suite on `lab`: 1,841 green; of 13 red ones 12 were only overload (green alone), one was real and is fixed ("paste it" said "I have copied nothing yet" when Windows was late with the clipboard).
+- [x] **Word, Excel, PowerPoint start once.** Whoever asked again while the program was still starting got a second and third window. Now `ScreenControl.again` waits for the one that comes; `open_app` opens a program once per order.
+- [x] **Excel and Word answer at once after they were opened.** Windows' list of running programs has them only after they lost the focus once; now their window is asked itself (`JarvisOffice.Desk.Of`).
+- [x] The start page of Office: "make a new workbook" takes the empty sheet from it, also when the page draws itself anew meanwhile.
+- [x] **After one "undo that" nothing could be coloured in Excel any more, and PowerPoint made no table.** A flaw of PowerShell 5.1; all writes now go through `JarvisOffice.Desk.Set`. New writes of colours, sizes and the like must use it too.
+- [x] A busy Office is asked again for up to 3 s (`Patient`) instead of failing.
+- [x] Word reads its own letter back (`desktop.words`); no "I cannot read the Word document" any more.
+- [x] `tests/windows/office-live.ts`: 50 of 50 with the real Office (it had never run to the end before).
+
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**
 2. **Before you start:** `git switch <branch>`, `git pull`, `npm install`, read this file.

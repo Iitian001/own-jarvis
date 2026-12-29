@@ -158,6 +158,14 @@ test('finish: a page that only looks like WhatsApp gets nothing', async () => {
 test('opening a program that is in front already does not wait for another window', async () => {
   const r = await rig(); try { const pad = r.d.win('notepad.exe', 'Untitled - Notepad', [r.d.edit('Text editor')]); pad.focus = pad.ctl[0]!.id; r.d.do = ((act) => async (s: Parameters<FakeDesk['do']>[0]) => (s[0]!.do === 'open' ? { ok: true } : act(s)))(r.d.do.bind(r.d)); await r.act({ do: 'app', name: 'Notepad' }); await r.act({ do: 'type', text: 'hi' }); assert.equal(pad.ctl[0]!.value, 'hi'); } finally { await r.app.close(); }
 });
+test('a program that starts slowly is started once, however often it is asked for; closed by the owner it opens again', async () => {
+  const r = await rig(); r.c.openWaitMs = 200; try {
+    const old = r.d.win('claude.exe', 'Chat', [r.d.edit('Prompt')]); old.focus = old.ctl[0]!.id; const act = r.d.do.bind(r.d); let started = 0, slow = true; r.d.do = async (s) => { if (s[0]!.do !== 'open') return act(s); started++; if (!slow) r.d.win('notepad.exe', 'Untitled - Notepad', [r.d.edit('Text editor')]); return { ok: true }; };
+    const open = () => r.act({ do: 'app', name: 'Notepad' }); await open(); await assert.rejects(r.act({ do: 'type', text: 'one' })); await open(); await open(); assert.equal(started, 1, 'its window has not come yet: no second one');
+    const pad = r.d.win('notepad.exe', 'Untitled - Notepad', [r.d.edit('Text editor')]); r.d.wins = [old, pad]; await open(); assert.equal(started, 1); assert.equal(r.d.front, pad, 'the one that came is taken');
+    r.d.wins = [old]; slow = false; await open(); assert.equal(started, 2, 'it is gone: a new one');
+  } finally { await r.app.close(); }
+});
 test('a program that needs a moment to open: nothing is typed into the window that is still in front', async () => {
   for (const comes of [true, false]) { const r = await rig(); r.c.openWaitMs = 900; try {
     const old = r.d.win('claude.exe', 'Chat', [r.d.edit('Prompt')]); old.focus = old.ctl[0]!.id; const act = r.d.do.bind(r.d); let pad: ReturnType<FakeDesk['win']> | undefined;

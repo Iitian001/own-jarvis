@@ -12,8 +12,9 @@ import type { ModuleContext } from '../core/module.ts';
 import { GateRefused } from '../core/gate.ts';
 import type { ScreenControl } from '../screen/control.ts';
 import { isOwnPage } from '../screen/desktop.ts';
-import { Refused, Replan, Stopped } from '../screen/types.ts';
+import { Refused, Replan, sleep, Stopped } from '../screen/types.ts';
 import { Unsure } from '../fastlane/web.ts';
+import { firstPage, takePaper } from '../fastlane/office.ts';
 import type { Act } from '../fastlane/grammar.ts';
 import { officeLink, type OfficeLink } from './link.ts';
 import { deckPart } from './deck.ts';
@@ -119,9 +120,18 @@ export class OfficeHand {
   }
   /** A new, empty document. When the one in front is new and empty, that is the one. `asked`: the owner said "new". */
   private async fresh(d: Lent, w: Win, asked: boolean): Promise<Way> {
-    const r = await this.ask(w, [{ op: 'facts' }]); if (!r) return NONE; const kind = { excel: sheetFacts, word: paperFacts, powerpoint: deckFacts }[w.app].safeParse(r), f = kind.success ? kind.data : undefined; if (!f && r.open !== false) return NONE;
+    let r = await this.ask(w, [{ op: 'facts' }]); if (!r && this.only) { if (await this.start(d)) return { n: 1, say: 'A new, empty one is open.' }; r = await this.ask(w, [{ op: 'facts' }]); } if (!r) return NONE; const kind = { excel: sheetFacts, word: paperFacts, powerpoint: deckFacts }[w.app].safeParse(r), f = kind.success ? kind.data : undefined; if (!f && r.open !== false) return NONE;
     if (!asked && f && !f.filed && (f.app === 'word' ? f.whole && !f.tail.trim() && !f.tables : f.app === 'excel' ? !f.tables.length && !f.charts && f.saved : !f.shapes.some((s) => s.text.trim()) && f.slides < 2)) return { n: 1 };
     return this.order(d, { ...w, parts: [{ ops: [{ op: 'new' }], will: 'open a new, empty one', done: () => (asked ? 'a new, empty one is open' : '') }] });
+  }
+  /** A program that was just opened stands on its first page, and there Office answers nobody (Excel and PowerPoint on the laptop, 29 Dec 2026): the empty paper is taken from that page. False: no first page came. */
+  private async start(d: Lent): Promise<boolean> {
+    const who = { run: d.run, by: 'owner' as const, ownerText: '', signal: d.signal }, look = () => d.control.look('desktop', { signal: d.signal, run: d.run, bare: true });
+    for (const end = Date.now() + 6000; Date.now() < end; await sleep(150, d.signal)) {
+      const l = await look().catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }); if (!l) continue; if (firstPage(l)) { await takePaper({ look, act: (s) => d.control.act(s, 'desktop', who), signal: d.signal }); return true; }
+      if (/ [-–] /.test(l.title)) return false; // a paper is open
+    }
+    return false;
   }
   /** First without losing anything. When something is in the way, the owner is asked whether it may go. */
   private async twice(d: Lent, first: Order, code: 'exists' | 'full', then: Order, no: string): Promise<Way> {

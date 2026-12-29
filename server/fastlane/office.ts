@@ -15,7 +15,11 @@ export const firstPage = (l: Pick<Look, 'app' | 'controls'>): boolean => /^(?:wi
  *  With a paper open already, Esc goes back to it. The real Excel also goes on telling Windows about its first page while the empty sheet is long on show; one Esc ends that. */
 export async function takePaper(d: { look(): Promise<Look>; act(s: Step): Promise<unknown>; signal: AbortSignal }): Promise<void> {
   const look = (): Promise<Look | undefined> => d.look().catch((e: unknown) => { if (e instanceof Replan) return undefined; throw e; }), open = (l: Look): boolean => / [-–] /.test(l.title), esc = (): Promise<unknown> => d.act({ do: 'keys', chord: 'esc' });
-  const l = await look(); if (!l || !firstPage(l)) return; const t = open(l) ? undefined : l.controls.find((c) => /^(?:item|listitem|list item|option)\b/i.test(c.role) && /^blank (?:document|workbook|presentation)$/i.test(c.name)); await (t ? d.act({ do: 'press', at: { ref: t.ref } }) : esc());
+  // Just opened, the page draws itself anew while a tile is pressed (Excel and PowerPoint, 29 Dec 2026): then it is looked at again, as a person does.
+  for (const end = Date.now() + 8000; ; await sleep(120, d.signal)) {
+    const l = await look(); if (l && !firstPage(l)) return; if (!l) { if (Date.now() > end - 6500) return; continue; } const t = open(l) ? undefined : l.controls.find((c) => /^(?:item|listitem|list item|option)\b/i.test(c.role) && /^blank (?:document|workbook|presentation)$/i.test(c.name));
+    try { await (t ? d.act({ do: 'press', at: { ref: t.ref } }) : esc()); break; } catch (e) { if (!(e instanceof Replan) || Date.now() > end) throw e; }
+  }
   let last = Date.now(), more = 0; for (const end = last + 12_000; ; await sleep(80, d.signal)) {
     const n = await look(); if (n && !firstPage(n) && open(n)) return; if (Date.now() > end) throw new Refused('now', 'No empty page opened there, so I wrote nothing.');
     if (n && firstPage(n) && open(n) && Date.now() - last > 700 && more < 3) { more++; last = Date.now(); await esc(); }
@@ -78,7 +82,7 @@ export class Office {
     await this.front('word', by); await this.paper(by);
     const doc = await this.until(by, (l) => { const no = this.ready('word', l); if (no) return no; const d = wordDoc(l); return d ? { d, l } : 'I cannot find the Word document by its control id.'; });
     // Added at the end, never in place of what stands there. A space keeps it apart from the last word.
-    const signal = this.d.who(by).signal, read = async (l: Look): Promise<string | undefined> => { const d = wordDoc(l); return d && this.c.whole(d, 'desktop', signal, true); }, count = (s: string): number => even(plainWord(s, text)).split(even(text)).length - 1;
+    const signal = this.d.who(by).signal, read = async (l: Look): Promise<string | undefined> => { const d = wordDoc(l); if (!d) return undefined; /* the letter itself tells it best: in the newest Word its page has another name than the list of fields gives it (seen 28 Dec 2026) */ return (await this.c.desktop.words(d.ref)) ?? ((await this.c.desktop.empty(d.ref)) ? '' : this.c.whole(d, 'desktop', signal, true)); }, count = (s: string): number => even(plainWord(s, text)).split(even(text)).length - 1;
     const was = await read(doc.l), t = was && /\S$/.test(was) ? ` ${text}` : text;
     await this.act({ do: 'type', into: place(doc.d), text: t, replace: false }, by);
     for (const end = Date.now() + 1500; ; await sleep(25, signal)) {

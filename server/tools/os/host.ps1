@@ -30,7 +30,7 @@ function Serve($jobs, $after) {
 # It only attaches to a program that runs, and only to the window the order is about. Never in this list: macros, Run, Quit, deleting files, sending, links, data connections, passwords.
 # Nothing of Office is kept between two requests, or a closed Excel would live on unseen.
 Add-Type -TypeDefinition @'
-using System; using System.Collections.Generic; using System.Globalization; using System.Security.Cryptography; using System.Text; using System.Text.RegularExpressions;
+using System; using System.Collections.Generic; using System.Globalization; using System.Reflection; using System.Security.Cryptography; using System.Text; using System.Text.RegularExpressions;
 namespace JarvisOffice {
   /// Some PowerPoints do not tell the number of their window (16.0 on the owner's laptop, 28 Dec 2026). Then the window itself is asked which presentation it shows.
   public static class Desk {
@@ -41,15 +41,40 @@ namespace JarvisOffice {
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
     [System.Runtime.InteropServices.DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.IDispatch)] out object o);
+    /// Writes one property. PowerShell 5.1 remembers how it wrote a property the last time, and once an old colour or size went back as 192.0 a later whole number failed with "Specified cast is not valid":
+    /// after one "undo that" nothing could be coloured any more (found on the laptop, 29 Dec 2026). This way nothing is remembered.
+    public static void Set(object o, string name, object v) {
+      var p = v as System.Management.Automation.PSObject; if (p != null) v = p.BaseObject; p = o as System.Management.Automation.PSObject; if (p != null) o = p.BaseObject;
+      if (o == null) throw new InvalidOperationException("Nothing is there to write to."); var t = o.GetType();
+      if (!System.Runtime.InteropServices.Marshal.IsComObject(o)) { var q = t.GetProperty(name); var f = t.GetField(name); var k = q != null ? q.PropertyType : f != null ? f.FieldType : typeof(object); if (v != null && k != typeof(object) && !k.IsInstanceOfType(v)) v = Convert.ChangeType(v, k, CultureInfo.InvariantCulture); if (q == null && f != null) { f.SetValue(o, v); return; } } // the pretend Office of the tests
+      t.InvokeMember(name, BindingFlags.SetProperty | BindingFlags.Public | BindingFlags.Instance, null, o, new[] { v }, CultureInfo.GetCultureInfo("en-US"));
+    }
     public static string Kind(long h) { var s = new StringBuilder(100); GetClassName(new IntPtr(h), s, 100); return s.ToString(); }
     public static string Title(long h) { var s = new StringBuilder(400); GetWindowText(new IntPtr(h), s, 400); return s.ToString(); }
     /// The windows of presentations on the screen.
     public static long[] Decks() { var l = new List<long>(); EnumWindows((h, x) => { if (IsWindowVisible(h) && Kind(h.ToInt64()) == "PPTFrameClass") l.Add(h.ToInt64()); return true; }, IntPtr.Zero); return l.ToArray(); }
-    /// What PowerPoint itself says about this window: its DocumentWindow, or nothing.
+    /// What Office itself says about this window: its DocumentWindow in PowerPoint, its Window in Excel and Word, or nothing.
+    /// Windows' own list of running programs is no help for a program that was just opened: Excel and Word enter themselves there only after they lost the focus once (seen on the laptop, 29 Dec 2026).
     public static object Of(long top) {
-      object found = null; if (Kind(top) != "PPTFrameClass") return null;
-      EnumChildWindows(new IntPtr(top), (h, x) => { var k = Kind(h.ToInt64()); if (k != "mdiClass" && k != "paneClassDC") return true; var g = new Guid("00020400-0000-0000-C000-000000000046"); object o; if (AccessibleObjectFromWindow(h, 0xFFFFFFF0, ref g, out o) != 0 || o == null) return true; found = o; return false; }, IntPtr.Zero); return found;
+      object found = null; var frame = Kind(top); if (frame != "PPTFrameClass" && frame != "XLMAIN" && frame != "OpusApp") return null;
+      EnumChildWindows(new IntPtr(top), (h, x) => { var k = Kind(h.ToInt64()); if (frame == "XLMAIN" ? k != "EXCEL7" : frame == "OpusApp" ? k != "_WwG" : k != "mdiClass" && k != "paneClassDC") return true; var g = new Guid("00020400-0000-0000-C000-000000000046"); object o; if (AccessibleObjectFromWindow(h, 0xFFFFFFF0, ref g, out o) != 0 || o == null) return true; found = o; return false; }, IntPtr.Zero); return found;
     }
+  }
+  [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("00000016-0000-0000-C000-000000000046"), System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+  interface IOleMessageFilter {
+    [System.Runtime.InteropServices.PreserveSig] int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info);
+    [System.Runtime.InteropServices.PreserveSig] int RetryRejectedCall(IntPtr callee, int ticks, int reject);
+    [System.Runtime.InteropServices.PreserveSig] int MessagePending(IntPtr callee, int ticks, int pending);
+  }
+  /// Office turns a call away while it draws or thinks. Windows' own answer to that is this filter: the same call again after a moment. Without it a colour or a width failed now and then with
+  /// "Specified cast is not valid", which is how PowerShell tells it (seen on the laptop, 29 Dec 2026). After Patience it is really busy: a cell is being edited, or a window is open.
+  public class Patient : IOleMessageFilter {
+    [System.Runtime.InteropServices.DllImport("ole32.dll")] static extern int CoRegisterMessageFilter(IOleMessageFilter f, out IOleMessageFilter old);
+    public static int Patience = 0; static Patient one;
+    public static int On() { if (one != null) return 0; one = new Patient(); IOleMessageFilter old; return CoRegisterMessageFilter(one, out old); }
+    public int HandleInComingCall(int type, IntPtr caller, int ticks, IntPtr info) { return 0; }
+    public int RetryRejectedCall(IntPtr callee, int ticks, int reject) { return ticks < Patience ? 100 : -1; }
+    public int MessagePending(IntPtr callee, int ticks, int pending) { return 2; }
   }
   /// Work on a whole block of cells at once. A block is what Excel gives: numbers are Double, texts String, an error Int32, empty null, both indexes from 1.
   public static class Grid {
@@ -143,8 +168,9 @@ function OfficePath($v, $kinds) {
   $p
 }
 function OfficeRunning($name) { [System.Runtime.InteropServices.Marshal]::GetActiveObject($name) }
-function OfficeApp($which) {
+function OfficeApp($which, $hwnd = 0) {
   $name = switch -CaseSensitive ($which) { 'excel' { 'Excel.Application' } 'word' { 'Word.Application' } 'powerpoint' { 'PowerPoint.Application' } default { OfficeStop 'cannot' 'I do not know that program.' } }
+  if ($hwnd -and $which -cne 'powerpoint') { try { $w = [JarvisOffice.Desk]::Of([int64]$hwnd); if ($w) { $a = $w.Application; if ($a) { return $a } } } catch { } }
   try { OfficeRunning $name } catch { OfficeStop 'closed' 'That program does not answer.' }
 }
 # Before the first change: how to take it back. When the change then fails half way, this is what brings the old state back.
@@ -205,10 +231,10 @@ function XlLooks($s, $r1, $c1, $r2, $c2, $list) {
 function XlLooksBack($s, $list) {
   foreach ($p in $list) {
     $r = $s.Range($p.at); $l = $p.look
-    if ($l[0] -ne '') { $r.NumberFormat = $l[0] }; if ($null -ne $l[1]) { $r.HorizontalAlignment = $l[1] }; if ($null -ne $l[2]) { $r.WrapText = $l[2] }
-    if ($null -ne $l[3]) { $r.Font.Bold = $l[3] }; if ($null -ne $l[4]) { $r.Font.Italic = $l[4] }; if ($null -ne $l[5]) { $r.Font.Underline = $l[5] }; if ($null -ne $l[6]) { $r.Font.Size = $l[6] }
-    if ($l[8] -eq -4105) { $r.Font.ColorIndex = -4105 } elseif ($null -ne $l[7]) { $r.Font.Color = $l[7] }
-    if ($l[10] -eq -4142) { $r.Interior.Pattern = -4142 } elseif ($null -ne $l[9]) { $r.Interior.Color = $l[9] }
+    if ($l[0] -ne '') { [JarvisOffice.Desk]::Set($r, 'NumberFormat', $l[0]) }; if ($null -ne $l[1]) { [JarvisOffice.Desk]::Set($r, 'HorizontalAlignment', $l[1]) }; if ($null -ne $l[2]) { [JarvisOffice.Desk]::Set($r, 'WrapText', $l[2]) }
+    if ($null -ne $l[3]) { [JarvisOffice.Desk]::Set($r.Font, 'Bold', $l[3]) }; if ($null -ne $l[4]) { [JarvisOffice.Desk]::Set($r.Font, 'Italic', $l[4]) }; if ($null -ne $l[5]) { [JarvisOffice.Desk]::Set($r.Font, 'Underline', $l[5]) }; if ($null -ne $l[6]) { [JarvisOffice.Desk]::Set($r.Font, 'Size', $l[6]) }
+    if ($l[8] -eq -4105) { [JarvisOffice.Desk]::Set($r.Font, 'ColorIndex', (-4105)) } elseif ($null -ne $l[7]) { [JarvisOffice.Desk]::Set($r.Font, 'Color', $l[7]) }
+    if ($l[10] -eq -4142) { [JarvisOffice.Desk]::Set($r.Interior, 'Pattern', (-4142)) } elseif ($null -ne $l[9]) { [JarvisOffice.Desk]::Set($r.Interior, 'Color', $l[9]) }
   }
 }
 function XlLooksSeal($s, $list) { $b = New-Object System.Text.StringBuilder; foreach ($p in $list) { [void]$b.Append($p.at).Append('=').Append(((XlLookOf $s.Range($p.at)) -join ',')).Append(';') }; [JarvisOffice.Grid]::SealText($b.ToString()) }
@@ -250,8 +276,8 @@ function XlSum($x, $o) {
   $rec = XlRec $x 'cells' $a.at 40; $rec.was = [JarvisOffice.Grid]::Again($s.Range($a.at).Formula, $s.Range($a.at).Value2); $rec.before = [JarvisOffice.Grid]::Seal($s.Range($a.at).Formula); $rec.looks = $list; OfficeKeep $rec
   if ($label) { $cells[1].Value2 = $label }; $cell.Formula = "=$fn($of)"
   if ($lo -and [string]$lo.Range.Address($false, $false) -ne $lr) { $lo.Resize($s.Range($lr)) } # Excel took the new row into its table: the total stays outside
-  $fmt = [string]$s.Range($of).NumberFormat; if ($fmt -and $fmt -ne 'General' -and $fn -ne 'COUNT') { $cell.NumberFormat = $fmt }
-  if ($o.strong -eq $true) { $s.Range($a.at).Font.Bold = $true }
+  $fmt = [string]$s.Range($of).NumberFormat; if ($fmt -and $fmt -ne 'General' -and $fn -ne 'COUNT') { [JarvisOffice.Desk]::Set($cell, 'NumberFormat', $fmt) }
+  if ($o.strong -eq $true) { [JarvisOffice.Desk]::Set($s.Range($a.at).Font, 'Bold', $true) }
   $want = switch ($fn) { 'SUM' { $k[1] } 'AVERAGE' { $k[1] / $k[0] } 'MAX' { $k[3] } 'MIN' { $k[2] } 'COUNT' { $k[0] } }
   $got = $cell.Value2; if (($got -isnot [double]) -and $x.app.Calculation -ne -4105) { [void]$cell.Calculate(); $got = $cell.Value2 }
   if (($got -isnot [double]) -or -not [JarvisOffice.Grid]::Near($got, $want)) { if ($x.app.Calculation -ne -4105) { [void]$cell.Calculate(); $got = $cell.Value2 }; if (($got -isnot [double]) -or -not [JarvisOffice.Grid]::Near($got, $want)) { OfficeStop 'check' 'Excel shows another result than I worked out.' } }
@@ -286,7 +312,7 @@ function XlCells($x, $a, $myDo) { # the names in here are its own: PowerShell sh
   $myRec = XlRec $x 'cells' $a.at (($a.r2 - $a.r1 + 1) * ($a.c2 - $a.c1 + 1)); $myText = $myRange.Formula; $myRec.was = [JarvisOffice.Grid]::Again($myText, $myRange.Value2); $myRec.before = [JarvisOffice.Grid]::Seal($myText); $myRec.looks = $myLooks; $myRec.widths = XlWidths $mySheet $a.c1 $a.c2
   OfficeKeep $myRec; $myOut = @(& $myDo $mySheet $myRange)[-1]; $myRec.after = [JarvisOffice.Grid]::Seal($myRange.Formula); $myRec.seen = XlLooksSeal $mySheet $myLooks; XlLook $x $a; $myOut.undo = OfficeKept $myRec; $myOut
 }
-function XlWide($s, $a) { for ($c = $a.c1; $c -le [Math]::Min($a.c2, $a.c1 + 60); $c++) { $q = $s.Columns.Item($c); $w = [double]$q.ColumnWidth; $n = [int]$s.Range((OfficeArea $a.r1 $c $a.r2 $c)).Cells.Count; [void]$s.Range((OfficeArea $a.r1 $c $a.r2 $c)).Columns.AutoFit(); if ([double]$q.ColumnWidth -lt $w) { $q.ColumnWidth = $w } elseif ([double]$q.ColumnWidth -gt 60) { $q.ColumnWidth = 60 } } }
+function XlWide($s, $a) { for ($c = $a.c1; $c -le [Math]::Min($a.c2, $a.c1 + 60); $c++) { $q = $s.Columns.Item($c); $w = [double]$q.ColumnWidth; $n = [int]$s.Range((OfficeArea $a.r1 $c $a.r2 $c)).Cells.Count; [void]$s.Range((OfficeArea $a.r1 $c $a.r2 $c)).Columns.AutoFit(); if ([double]$q.ColumnWidth -lt $w) { [JarvisOffice.Desk]::Set($q, 'ColumnWidth', $w) } elseif ([double]$q.ColumnWidth -gt 60) { [JarvisOffice.Desk]::Set($q, 'ColumnWidth', 60) } } }
 # A block of values, from its upper left cell. Cells that hold something are only written over when the owner said yes to that.
 function XlPut($x, $o) {
   $rows = @($o.rows); $r = OfficeInt $o.r 1 1048000; $c = OfficeInt $o.c 1 16000; if ($rows.Count -lt 1 -or $rows.Count -gt 500) { OfficeStop 'cannot' 'That is not a table I can write.' }; $wide = @($rows[0]).Count; if ($wide -lt 1 -or $wide -gt 40) { OfficeStop 'cannot' 'That is not a table I can write.' }
@@ -297,7 +323,7 @@ function XlPut($x, $o) {
     param($s, $t)
     $t.Value2 = $v; $now = [JarvisOffice.Grid]::Box($t.Value2)
     for ($i = 1; $i -le $rows.Count; $i++) { for ($k = 1; $k -le $wide; $k++) { $w = $v[$i, $k]; if ($w -is [string] -and $w.StartsWith("'")) { $w = $w.Substring(1) }; $g = $now[$i, $k]; if (-not (($null -eq $w -and $null -eq $g) -or ($w -is [double] -and $g -is [double] -and [JarvisOffice.Grid]::Near($w, $g)) -or ($w -isnot [double] -and [string]$w -ceq [string]$g))) { OfficeStop 'check' 'The cells show something else than I wrote.' } } }
-    if ($o.head -eq $true) { $s.Range((OfficeArea $a.r1 $a.c1 $a.r1 $a.c2)).Font.Bold = $true }; if ($rows.Count -gt 1) { XlWide $s $a }; @{ rows = $rows.Count; at = $a.at; text = ([string]$s.Range((OfficeAt $r $c)).Text).Trim() }
+    if ($o.head -eq $true) { [JarvisOffice.Desk]::Set($s.Range((OfficeArea $a.r1 $a.c1 $a.r1 $a.c2)).Font, 'Bold', $true) }; if ($rows.Count -gt 1) { XlWide $s $a }; @{ rows = $rows.Count; at = $a.at; text = ([string]$s.Range((OfficeAt $r $c)).Text).Trim() }
   }
 }
 # A new column worked out from others, by one of these few sums and nothing else.
@@ -310,8 +336,8 @@ function XlColumn($x, $o) {
   XlCells $x $a {
     param($s, $r)
     $q = $s.Range((OfficeArea $f $c $t $c)); $q.Formula = $form; $side = $s.Range((OfficeAt ($f - 1) $of)); $h = $s.Range((OfficeAt ($f - 1) $c)); $h.Value2 = XlValue (OfficeText $o.name 60)
-    if ($side.Font.Bold -eq $true) { $h.Font.Bold = $true }; if ([int]$side.Interior.Pattern -ne -4142) { $h.Interior.Color = $side.Interior.Color; $h.Font.Color = $side.Font.Color }
-    $nf = [string]$s.Range((OfficeArea $f $of $t $of)).NumberFormat; if ($kind -eq 'share') { $q.NumberFormat = '0.0%' } elseif ($nf -ne '') { $q.NumberFormat = $nf }
+    if ($side.Font.Bold -eq $true) { [JarvisOffice.Desk]::Set($h.Font, 'Bold', $true) }; if ([int]$side.Interior.Pattern -ne -4142) { [JarvisOffice.Desk]::Set($h.Interior, 'Color', $side.Interior.Color); [JarvisOffice.Desk]::Set($h.Font, 'Color', $side.Font.Color) }
+    $nf = [string]$s.Range((OfficeArea $f $of $t $of)).NumberFormat; if ($kind -eq 'share') { [JarvisOffice.Desk]::Set($q, 'NumberFormat', ('0.0%')) } elseif ($nf -ne '') { [JarvisOffice.Desk]::Set($q, 'NumberFormat', $nf) }
     $now = [JarvisOffice.Grid]::Figures($q.Value2, 1); if ($now[0] -ne ($t - $f + 1) -or $now[7] -gt 0) { OfficeStop 'check' 'Not every row could be worked out.' }
     if ($o.by -and $kind -ne 'share') { $b = [double]$o.by; $m = $t - $f + 1; $want = switch -CaseSensitive ($kind) { 'percent' { $k[1] * $b / 100 } 'with' { $k[1] * (100 + $b) / 100 } 'less' { $k[1] * (100 - $b) / 100 } 'add' { $k[1] + $m * $b } 'subtract' { $k[1] - $m * $b } 'multiply' { $k[1] * $b } 'divide' { $k[1] / $b } }; if ([Math]::Abs($want - $now[1]) -gt 1e-6 * [Math]::Max(1, [Math]::Abs($want))) { OfficeStop 'check' 'The new column does not add up to what I worked out.' } }
     XlWide $s $a; @{ at = $a.at; sum = $now[1]; first = ([string]$s.Range((OfficeAt $f $c)).Text).Trim() }
@@ -322,9 +348,9 @@ function XlDress($x, $o) {
   $a = XlArea $o 100000; $n = 0; foreach ($k in 'bold', 'italic', 'underline', 'size', 'colour', 'fill', 'format', 'align', 'fit', 'wrap') { if (OfficeHas $o $k) { $n++ } }; if (-not $n) { OfficeStop 'cannot' 'I do not know which looks you mean.' }
   XlCells $x $a {
     param($s, $r)
-    if (OfficeHas $o 'bold') { $r.Font.Bold = ($o.bold -eq $true) }; if (OfficeHas $o 'italic') { $r.Font.Italic = ($o.italic -eq $true) }; if (OfficeHas $o 'underline') { $r.Font.Underline = $(if ($o.underline -eq $true) { 2 } else { -4142 }) }; if (OfficeHas $o 'size') { $r.Font.Size = OfficeInt $o.size 6 100 }
-    if (OfficeHas $o 'colour') { $r.Font.Color = OfficeColour $o.colour }; if (OfficeHas $o 'fill') { $r.Interior.Color = OfficeColour $o.fill }; if (OfficeHas $o 'format') { $r.NumberFormat = $XL_FORMAT[(OfficeWord $o.format @('rupees', 'dollars', 'euros', 'pounds', 'number', 'whole', 'percent', 'date', 'plain'))] }
-    if (OfficeHas $o 'align') { $r.HorizontalAlignment = switch -CaseSensitive ((OfficeWord $o.align @('left', 'centre', 'right'))) { 'left' { -4131 } 'centre' { -4108 } 'right' { -4152 } } }; if (OfficeHas $o 'wrap') { $r.WrapText = ($o.wrap -eq $true) }
+    if (OfficeHas $o 'bold') { [JarvisOffice.Desk]::Set($r.Font, 'Bold', (($o.bold -eq $true))) }; if (OfficeHas $o 'italic') { [JarvisOffice.Desk]::Set($r.Font, 'Italic', (($o.italic -eq $true))) }; if (OfficeHas $o 'underline') { [JarvisOffice.Desk]::Set($r.Font, 'Underline', $(if ($o.underline -eq $true) { 2 } else { -4142 })) }; if (OfficeHas $o 'size') { [JarvisOffice.Desk]::Set($r.Font, 'Size', (OfficeInt $o.size 6 100)) }
+    if (OfficeHas $o 'colour') { [JarvisOffice.Desk]::Set($r.Font, 'Color', (OfficeColour $o.colour)) }; if (OfficeHas $o 'fill') { [JarvisOffice.Desk]::Set($r.Interior, 'Color', (OfficeColour $o.fill)) }; if (OfficeHas $o 'format') { [JarvisOffice.Desk]::Set($r, 'NumberFormat', ($XL_FORMAT[(OfficeWord $o.format @('rupees', 'dollars', 'euros', 'pounds', 'number', 'whole', 'percent', 'date', 'plain'))])) }
+    if (OfficeHas $o 'align') { [JarvisOffice.Desk]::Set($r, 'HorizontalAlignment', $(switch -CaseSensitive ((OfficeWord $o.align @('left', 'centre', 'right'))) { 'left' { -4131 } 'centre' { -4108 } 'right' { -4152 } })) }; if (OfficeHas $o 'wrap') { [JarvisOffice.Desk]::Set($r, 'WrapText', (($o.wrap -eq $true))) }
     if ($o.fit -eq $true -or (OfficeHas $o 'format') -or (OfficeHas $o 'size')) { XlWide $s $a }
     if (((OfficeHas $o 'bold') -and $r.Font.Bold -ne ($o.bold -eq $true)) -or ((OfficeHas $o 'fill') -and [int]$r.Interior.Color -ne (OfficeColour $o.fill)) -or ((OfficeHas $o 'colour') -and [int]$r.Font.Color -ne (OfficeColour $o.colour)) -or ((OfficeHas $o 'size') -and [int]$r.Font.Size -ne [int]$o.size)) { OfficeStop 'check' 'The cells do not look as they should.' }
     @{ at = $a.at; first = ([string]$s.Range((OfficeAt $a.r2 $a.c2)).Text).Trim() }
@@ -351,7 +377,7 @@ function XlFreeze($x, $o) {
 # Cells that change their colour by themselves: over 5000 red.
 function XlRule($x, $o) {
   XlOpen $x; $s = $x.sheet; $a = XlArea $o $XL_MOST; $q = XlTest $o; $r = $s.Range($a.at); $n = [int]$r.FormatConditions.Count; $rec = XlRec $x 'rule' $a.at 5; $rec.count = $n; OfficeKeep $rec; $op = @{ '>' = 5; '<' = 6; '>=' = 7; '<=' = 8; '=' = 3; '<>' = 4 }[$q.sign]
-  $v = $(if ($null -ne $q.number) { '=' + (OfficeNum $q.number) } else { '="' + $q.text.Replace('"', '""') + '"' }); $f = $r.FormatConditions.Add(1, $op, $v); $f.Interior.Color = OfficeColour $o.fill; $f.Font.Color = OfficeColour $o.colour
+  $v = $(if ($null -ne $q.number) { '=' + (OfficeNum $q.number) } else { '="' + $q.text.Replace('"', '""') + '"' }); $f = $r.FormatConditions.Add(1, $op, $v); [JarvisOffice.Desk]::Set($f.Interior, 'Color', (OfficeColour $o.fill)); [JarvisOffice.Desk]::Set($f.Font, 'Color', (OfficeColour $o.colour))
   if ([int]$r.FormatConditions.Count -ne $n + 1) { OfficeStop 'check' 'Excel did not take the rule.' }; $rec.formula = [string]$r.FormatConditions.Item($n + 1).Formula1; @{ undo = (OfficeKept $rec); hits = (XlHits $s.Range((OfficeArea $a.r1 $a.c1 $a.r2 $a.c1)).Value2 $q) }
 }
 function XlPage($x, $o) {
@@ -375,7 +401,7 @@ function XlBack($x, $rec, $sure) {
   switch -CaseSensitive ($rec.kind) {
     'cells' {
       $r = $s.Range($rec.at); if (-not $sure -and [JarvisOffice.Grid]::Seal($r.Formula) -ne $rec.after) { OfficeStop 'changed' 'Those cells were changed since.' }; if (-not $sure -and $rec.seen -and (XlLooksSeal $s $rec.looks) -ne $rec.seen) { OfficeStop 'changed' 'The looks of those cells were changed since.' }
-      $script:touched = $true; $r.Formula = $rec.was; if ($rec.looks) { XlLooksBack $s $rec.looks }; if ($rec.widths) { foreach ($w in $rec.widths) { $s.Columns.Item($w[0]).ColumnWidth = $w[1] } }
+      $script:touched = $true; $r.Formula = $rec.was; if ($rec.looks) { XlLooksBack $s $rec.looks }; if ($rec.widths) { foreach ($w in $rec.widths) { [JarvisOffice.Desk]::Set($s.Columns.Item($w[0]), 'ColumnWidth', $w[1]) } }
       if ([JarvisOffice.Grid]::Seal($r.Formula) -ne $rec.before) { OfficeStop 'check' 'Those cells do not hold what they held before.' }
     }
     'sort' {
@@ -447,9 +473,9 @@ function WdBack($x, $rec) {
   if (-not $ok) { [void]$x.doc.Redo(1); if ((WdSeal $x) -eq $rec.after) { $script:touched = $false }; OfficeStop 'changed' 'Something else was done in the letter since.' }
 }
 function WdDress($r, $o) {
-  if (OfficeHas $o 'bold') { $r.Font.Bold = [int]($o.bold -eq $true) }; if (OfficeHas $o 'italic') { $r.Font.Italic = [int]($o.italic -eq $true) }; if (OfficeHas $o 'underline') { $r.Font.Underline = [int]($o.underline -eq $true) }
-  if (OfficeHas $o 'size') { $r.Font.Size = [double](OfficeInt $o.size 6 200) }; if (OfficeHas $o 'colour') { $r.Font.Color = OfficeColour $o.colour }
-  if (OfficeHas $o 'align') { $r.ParagraphFormat.Alignment = switch -CaseSensitive ((OfficeWord $o.align @('left', 'centre', 'right'))) { 'left' { 0 } 'centre' { 1 } 'right' { 2 } } }
+  if (OfficeHas $o 'bold') { [JarvisOffice.Desk]::Set($r.Font, 'Bold', ([int]($o.bold -eq $true))) }; if (OfficeHas $o 'italic') { [JarvisOffice.Desk]::Set($r.Font, 'Italic', ([int]($o.italic -eq $true))) }; if (OfficeHas $o 'underline') { [JarvisOffice.Desk]::Set($r.Font, 'Underline', ([int]($o.underline -eq $true))) }
+  if (OfficeHas $o 'size') { [JarvisOffice.Desk]::Set($r.Font, 'Size', ([double](OfficeInt $o.size 6 200))) }; if (OfficeHas $o 'colour') { [JarvisOffice.Desk]::Set($r.Font, 'Color', (OfficeColour $o.colour)) }
+  if (OfficeHas $o 'align') { [JarvisOffice.Desk]::Set($r.ParagraphFormat, 'Alignment', $(switch -CaseSensitive ((OfficeWord $o.align @('left', 'centre', 'right'))) { 'left' { 0 } 'centre' { 1 } 'right' { 2 } })) }
 }
 function WdLike($r, $o) { # do the letters look as they were asked to
   (-not (OfficeHas $o 'bold') -or ([int]$r.Font.Bold -ne 0) -eq ($o.bold -eq $true)) -and (-not (OfficeHas $o 'italic') -or ([int]$r.Font.Italic -ne 0) -eq ($o.italic -eq $true)) -and (-not (OfficeHas $o 'underline') -or ([int]$r.Font.Underline -ne 0) -eq ($o.underline -eq $true)) -and (-not (OfficeHas $o 'size') -or [double]$r.Font.Size -eq [double]$o.size) -and (-not (OfficeHas $o 'colour') -or [int]$r.Font.Color -eq (OfficeColour $o.colour))
@@ -482,7 +508,7 @@ function WdSlip($x, $o) {
     param($rec)
     $d = $x.doc; $size = [int]$d.Content.End - 1; $at = $size - $back; $old = [string]$d.Content.Text; if ($at -lt $was.Length -or $take -gt $back -or [string]$d.Range($at - $was.Length, $at).Text -cne $was) { OfficeStop 'changed' 'The letter is not what it was a moment ago.' }
     $r = $d.Range($at, $at + $take); if ($take) { $r.Text = $text } else { $r.InsertAfter($text) }; $lead = $text.Length - $text.TrimStart().Length; $r = $d.Range($at + $lead, $at + $text.TrimEnd().Length)
-    if ($take -or $o.bold -ne $true) { $r.Font.Bold = 0 }; if ($o.bold -eq $true) { $r.Font.Bold = 1 }
+    if ($take -or $o.bold -ne $true) { [JarvisOffice.Desk]::Set($r.Font, 'Bold', 0) }; if ($o.bold -eq $true) { [JarvisOffice.Desk]::Set($r.Font, 'Bold', 1) }
     if ([string]$d.Range($at, $at + $text.Length).Text -cne $text -or [int]$d.Content.End - 1 -ne $size - $take + $text.Length) { OfficeStop 'check' 'It does not stand where it should.' }; if (([int]$r.Font.Bold -ne 0) -ne ($o.bold -eq $true)) { OfficeStop 'check' 'It is there, but it does not look as asked.' }
     WdShow $x $r; $a = [Math]::Max(0, $at - 40); $b = [Math]::Min([int]$d.Content.End - 1, $at + $text.Length + 40); @{ around = (WdText $d.Range($a, $b)) }
   }
@@ -503,7 +529,7 @@ function WdDressUp($x, $o) {
   }
   WdChange $x 'looks' {
     param($rec)
-    foreach ($p in $at) { $r = $d.Range($p[0], $p[1]); $l = @{ from = $p[0]; to = $p[1]; before = (WdLook $r) }; $rec.looks += $l; WdDress $r $o; if (OfficeHas $o 'bigger') { $z = [double]$r.Font.Size; if ($z -gt 1000 -or $z -le 0) { $z = 11 }; $z = [Math]::Round($z * $(if ($o.bigger -eq $true) { 1.4 } else { 0.75 })); $r.Font.Size = [Math]::Max(6, [Math]::Min(200, $z)) }; if (-not (WdLike $r $o)) { OfficeStop 'check' 'The text does not look as it should.' }; $l.after = WdLook $r }
+    foreach ($p in $at) { $r = $d.Range($p[0], $p[1]); $l = @{ from = $p[0]; to = $p[1]; before = (WdLook $r) }; $rec.looks += $l; WdDress $r $o; if (OfficeHas $o 'bigger') { $z = [double]$r.Font.Size; if ($z -gt 1000 -or $z -le 0) { $z = 11 }; $z = [Math]::Round($z * $(if ($o.bigger -eq $true) { 1.4 } else { 0.75 })); [JarvisOffice.Desk]::Set($r.Font, 'Size', ([Math]::Max(6, [Math]::Min(200, $z)))) }; if (-not (WdLike $r $o)) { OfficeStop 'check' 'The text does not look as it should.' }; $l.after = WdLook $r }
     WdShow $x $d.Range($at[0][0], $at[0][1]); @{ n = @($at).Count; size = [double]$d.Range($at[0][0], $at[0][1]).Font.Size }
   }
 }
@@ -520,7 +546,7 @@ function WdTable($x, $o) {
   WdChange $x 'table' {
     param($rec)
     $d = $x.doc; $n = [int]$d.Tables.Count; $p = $d.Paragraphs.Item($d.Paragraphs.Count).Range; if (([string]$p.Text).Trim("`r", ' ') -ne '') { $d.Content.InsertParagraphAfter() }; $e = [int]$d.Content.End - 1; $d.Range($e, $e).InsertAfter(($l -join "`r")); $d.Content.InsertParagraphAfter(); $r = $d.Range($e, [int]$d.Content.End - 1); $r.Style = $WD_PLAIN; $r.Font.Reset()
-    $t = $d.Range($e, [int]$d.Content.End - 1).ConvertToTable("`t", $rows.Count, $wide); $t.Borders.Enable = 1; if ($o.head -eq $true) { $t.Rows.Item(1).Range.Font.Bold = 1 }
+    $t = $d.Range($e, [int]$d.Content.End - 1).ConvertToTable("`t", $rows.Count, $wide); $t.Borders.Enable = 1; if ($o.head -eq $true) { [JarvisOffice.Desk]::Set($t.Rows.Item(1).Range.Font, 'Bold', 1) }
     if ([int]$d.Tables.Count -ne $n + 1 -or [int]$t.Rows.Count -ne $rows.Count -or [int]$t.Columns.Count -ne $wide) { OfficeStop 'check' 'The table did not come out as it should.' }; $c = ([string]$t.Cell($rows.Count, $wide).Range.Text).Trim("`r", "`a"); if ($c -cne ($l[-1] -split "`t")[-1]) { OfficeStop 'check' 'The table holds something else than I wrote.' }
     [void]$x.win.Selection.EndKey(6); WdShow $x $t.Range; @{ rows = $rows.Count }
   }
@@ -589,8 +615,8 @@ function PpWords($x, $o) {
 function PpDress($x, $o) { # how a text of this slide looks: one style per part, or nothing is done
   $s = PpHere $x; $h = PpPlace $s (OfficeWord $o.where @('title', 'subtitle', 'points')); if (-not $h -or (PpText $h).Trim() -eq '') { OfficeStop 'cannot' 'Nothing is written there yet.' }; $n = 0; foreach ($k in 'bold', 'italic', 'underline', 'size', 'bigger', 'colour') { if (OfficeHas $o $k) { $n++ } }; if (-not $n) { OfficeStop 'cannot' 'I do not know which looks you mean.' }
   $r = $h.TextFrame.TextRange; $f = $r.Font; $rec = PpRec $x 'looks' $s; $rec.shape = [int]$h.Id; $rec.was = @([int]$f.Bold, [int]$f.Italic, [int]$f.Underline, [double]$f.Size, [int]$f.Color.RGB, [int]$f.Color.ObjectThemeColor); if ($rec.was[0] -eq -2 -or $rec.was[1] -eq -2 -or $rec.was[2] -eq -2 -or $rec.was[3] -le 0) { OfficeStop 'noundo' 'Those words do not all look alike.' }; PpStart $x $rec
-  if (OfficeHas $o 'bold') { $f.Bold = $(if ($o.bold -eq $true) { -1 } else { 0 }) }; if (OfficeHas $o 'italic') { $f.Italic = $(if ($o.italic -eq $true) { -1 } else { 0 }) }; if (OfficeHas $o 'underline') { $f.Underline = $(if ($o.underline -eq $true) { -1 } else { 0 }) }; if (OfficeHas $o 'colour') { $f.Color.RGB = OfficeColour $o.colour }
-  $z = $rec.was[3]; if (OfficeHas $o 'size') { $z = [double](OfficeInt $o.size 6 200) } elseif (OfficeHas $o 'bigger') { $z = [Math]::Max(6, [Math]::Min(200, [Math]::Round($z * $(if ($o.bigger -eq $true) { 1.4 } else { 0.75 })))) }; if ($z -ne $rec.was[3]) { $f.Size = $z }
+  if (OfficeHas $o 'bold') { [JarvisOffice.Desk]::Set($f, 'Bold', $(if ($o.bold -eq $true) { -1 } else { 0 })) }; if (OfficeHas $o 'italic') { [JarvisOffice.Desk]::Set($f, 'Italic', $(if ($o.italic -eq $true) { -1 } else { 0 })) }; if (OfficeHas $o 'underline') { [JarvisOffice.Desk]::Set($f, 'Underline', $(if ($o.underline -eq $true) { -1 } else { 0 })) }; if (OfficeHas $o 'colour') { [JarvisOffice.Desk]::Set($f.Color, 'RGB', (OfficeColour $o.colour)) }
+  $z = $rec.was[3]; if (OfficeHas $o 'size') { $z = [double](OfficeInt $o.size 6 200) } elseif (OfficeHas $o 'bigger') { $z = [Math]::Max(6, [Math]::Min(200, [Math]::Round($z * $(if ($o.bigger -eq $true) { 1.4 } else { 0.75 })))) }; if ($z -ne $rec.was[3]) { [JarvisOffice.Desk]::Set($f, 'Size', $z) }
   if (((OfficeHas $o 'bold') -and ([int]$f.Bold -ne 0) -ne ($o.bold -eq $true)) -or ((OfficeHas $o 'colour') -and [int]$f.Color.RGB -ne (OfficeColour $o.colour)) -or [Math]::Abs([double]$f.Size - $z) -gt 0.6) { OfficeStop 'check' 'The words do not look as they should.' }; @{ undo = (PpKeep $x $rec $s); size = [double]$f.Size }
 }
 function PpRoom($x, $s) { # the free part of the slide under its title
@@ -599,59 +625,59 @@ function PpRoom($x, $s) { # the free part of the slide under its title
 function PpTable($x, $o) {
   $s = PpHere $x; $rows = @($o.rows); if ($rows.Count -lt 1 -or $rows.Count -gt 25) { OfficeStop 'cannot' 'That table does not fit on a slide.' }; $wide = @($rows[0]).Count; if ($wide -lt 1 -or $wide -gt 8) { OfficeStop 'cannot' 'That table does not fit on a slide.' }; foreach ($q in $rows) { if (@($q).Count -ne $wide) { OfficeStop 'cannot' 'The rows are not of one length.' } }
   $m = PpRoom $x $s; $rec = PpRec $x 'shape' $s; $n = [int]$s.Shapes.Count; PpStart $x $rec; $high = [Math]::Min($m.height, 30 * $rows.Count); $h = $s.Shapes.AddTable($rows.Count, $wide, $m.left, $m.top, $m.width, $high); $rec.shape = [int]$h.Id; $size = 18; if ($rows.Count -gt 10) { $size = 12 }
-  for ($i = 1; $i -le $rows.Count; $i++) { for ($k = 1; $k -le $wide; $k++) { $r = $h.Table.Cell($i, $k).Shape.TextFrame.TextRange; $r.Text = (OfficeText @($rows[$i - 1])[$k - 1] 300).Replace("`n", ' '); $r.Font.Size = $size } }
-  $need = @(); $all = 0; for ($k = 0; $k -lt $wide; $k++) { $q = 5; foreach ($row in $rows) { $q = [Math]::Max($q, [Math]::Min(40, ([string]@($row)[$k]).Length + 2)) }; $need += $q; $all += $q }; for ($k = 1; $k -le $wide; $k++) { $h.Table.Columns.Item($k).Width = $m.width * $need[$k - 1] / $all } # as wide as their words need
-  $h.Table.FirstRow = -1; $h.Table.HorizBanding = -1; for ($i = 1; $i -le $rows.Count; $i++) { $h.Table.Rows.Item($i).Height = $high / $rows.Count } # PowerPoint's own table: a dark line of names, light rows; its colours follow those of the slides
-  for ($k = 1; $k -le $wide; $k++) { $num = $rows.Count -gt 1; for ($i = 1; $i -lt $rows.Count; $i++) { if ([string]@($rows[$i])[$k - 1] -notmatch '^\W{0,3}\d[\d.,]*\s?\W{0,2}$') { $num = $false } }; for ($i = 1; $i -le $rows.Count; $i++) { $f = $h.Table.Cell($i, $k).Shape.TextFrame; $f.VerticalAnchor = 3; if ($num) { $f.TextRange.ParagraphFormat.Alignment = 3 } } } # numbers to the right
+  for ($i = 1; $i -le $rows.Count; $i++) { for ($k = 1; $k -le $wide; $k++) { $r = $h.Table.Cell($i, $k).Shape.TextFrame.TextRange; $r.Text = (OfficeText @($rows[$i - 1])[$k - 1] 300).Replace("`n", ' '); [JarvisOffice.Desk]::Set($r.Font, 'Size', $size) } }
+  $need = @(); $all = 0; for ($k = 0; $k -lt $wide; $k++) { $q = 5; foreach ($row in $rows) { $q = [Math]::Max($q, [Math]::Min(40, ([string]@($row)[$k]).Length + 2)) }; $need += $q; $all += $q }; for ($k = 1; $k -le $wide; $k++) { [JarvisOffice.Desk]::Set($h.Table.Columns.Item($k), 'Width', ($m.width * $need[$k - 1] / $all)) } # as wide as their words need
+  $h.Table.FirstRow = -1; $h.Table.HorizBanding = -1; for ($i = 1; $i -le $rows.Count; $i++) { [JarvisOffice.Desk]::Set($h.Table.Rows.Item($i), 'Height', ($high / $rows.Count)) } # PowerPoint's own table: a dark line of names, light rows; its colours follow those of the slides
+  for ($k = 1; $k -le $wide; $k++) { $num = $rows.Count -gt 1; for ($i = 1; $i -lt $rows.Count; $i++) { if ([string]@($rows[$i])[$k - 1] -notmatch '^\W{0,3}\d[\d.,]*\s?\W{0,2}$') { $num = $false } }; for ($i = 1; $i -le $rows.Count; $i++) { $f = $h.Table.Cell($i, $k).Shape.TextFrame; [JarvisOffice.Desk]::Set($f, 'VerticalAnchor', 3); if ($num) { [JarvisOffice.Desk]::Set($f.TextRange.ParagraphFormat, 'Alignment', 3) } } } # numbers to the right
   $c = $null; for ($k = 1; $k -le $wide; $k++) { $q = [int]$h.Table.Cell(1, $k).Shape.TextFrame.TextRange.Font.Color.RGB; if ($null -eq $c) { $c = $q } elseif ($q -ne $c) { OfficeStop 'check' 'The names over the table do not look alike.' } }
   if ([int]$s.Shapes.Count -lt $n -or [int]$h.HasTable -eq 0 -or [string]$h.Table.Cell($rows.Count, $wide).Shape.TextFrame.TextRange.Text -cne (OfficeText @($rows[-1])[$wide - 1] 300).Replace("`n", ' ')) { OfficeStop 'check' 'The table did not come out as it should.' }; @{ undo = (PpKeep $x $rec $s) }
 }
 function PpFile($v) { $p = OfficeText $v 260; if ($p -notmatch '^[A-Za-z]:\\[^:*?"<>|/\n\t]+\.(png|jpe?g|gif|bmp)$' -or $p -match '(^|\\)\.{1,2}(\\|$)') { OfficeStop 'cannot' 'That is not a picture I can put in.' }; if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { OfficeStop 'cannot' 'I do not find that picture any more.' }; $p }
 function PpPicture($x, $o) {
   $p = PpFile $o.path
-  $s = PpHere $x; $m = PpRoom $x $s; $n = [int]$s.Shapes.Count; $rec = PpRec $x 'shape' $s; PpStart $x $rec; $h = $s.Shapes.AddPicture($p, 0, -1, $m.left, $m.top); $rec.shape = [int]$h.Id; $h.LockAspectRatio = -1; $f = [Math]::Min($m.width / [double]$h.Width, $m.height / [double]$h.Height); $h.Width = [double]$h.Width * $f; $h.Left = $m.left + ($m.width - [double]$h.Width) / 2; $h.Top = $m.top; if (OfficeHas $o 'about') { $h.AlternativeText = OfficeText $o.about 200 }
+  $s = PpHere $x; $m = PpRoom $x $s; $n = [int]$s.Shapes.Count; $rec = PpRec $x 'shape' $s; PpStart $x $rec; $h = $s.Shapes.AddPicture($p, 0, -1, $m.left, $m.top); $rec.shape = [int]$h.Id; $h.LockAspectRatio = -1; $f = [Math]::Min($m.width / [double]$h.Width, $m.height / [double]$h.Height); [JarvisOffice.Desk]::Set($h, 'Width', ([double]$h.Width * $f)); [JarvisOffice.Desk]::Set($h, 'Left', ($m.left + ($m.width - [double]$h.Width) / 2)); [JarvisOffice.Desk]::Set($h, 'Top', $m.top); if (OfficeHas $o 'about') { $h.AlternativeText = OfficeText $o.about 200 }
   if ([int]$s.Shapes.Count -lt $n -or [double]$h.Width -le 0) { OfficeStop 'check' 'The picture is not on the slide.' }; @{ undo = (PpKeep $x $rec $s) }
 }
 # A slide drawn freely: whoever orders it chooses every place, colour, letter and form. The slide counts 960 wide and 540 high, whatever its real size; letters are in points of the same measure.
 $PP_FORMS = @{ box = 1; diamond = 4; round = 5; triangle = 7; oval = 9; hexagon = 10; pointer = 33; chevron = 52 }
 function PpInk($r, $q, $k) { # how letters look
-  if (OfficeHas $q 'font') { $r.Font.Name = PpFont $q.font }; if (OfficeHas $q 'size') { $r.Font.Size = [Math]::Max([double]6, [Math]::Min([double]300, (OfficeNumber $q.size))) * $k }
-  if (OfficeHas $q 'colour') { $r.Font.Color.RGB = OfficeColour $q.colour }; $r.Font.Bold = [int]$(if ($q.bold -eq $true) { -1 } else { 0 }); $r.Font.Italic = [int]$(if ($q.italic -eq $true) { -1 } else { 0 })
-  if (OfficeHas $q 'align') { $r.ParagraphFormat.Alignment = [int]@{ left = 1; middle = 2; right = 3 }[(OfficeWord $q.align @('left', 'middle', 'right'))] }
+  if (OfficeHas $q 'font') { $r.Font.Name = PpFont $q.font }; if (OfficeHas $q 'size') { [JarvisOffice.Desk]::Set($r.Font, 'Size', ([Math]::Max([double]6, [Math]::Min([double]300, (OfficeNumber $q.size))) * $k)) }
+  if (OfficeHas $q 'colour') { [JarvisOffice.Desk]::Set($r.Font.Color, 'RGB', (OfficeColour $q.colour)) }; [JarvisOffice.Desk]::Set($r.Font, 'Bold', ([int]$(if ($q.bold -eq $true) { -1 } else { 0 }))); [JarvisOffice.Desk]::Set($r.Font, 'Italic', ([int]$(if ($q.italic -eq $true) { -1 } else { 0 })))
+  if (OfficeHas $q 'align') { [JarvisOffice.Desk]::Set($r.ParagraphFormat, 'Alignment', ([int]@{ left = 1; middle = 2; right = 3 }[(OfficeWord $q.align @('left', 'middle', 'right'))])) }
 }
 function PpFont($v) { # a font this laptop has; another one would come out as something else without a word
   $f = OfficeText $v 60; if ($null -eq $script:fonts) { $script:fonts = @{}; try { Add-Type -AssemblyName System.Drawing; foreach ($q in (New-Object System.Drawing.Text.InstalledFontCollection).Families) { $script:fonts[[string]$q.Name] = $true } } catch { } }
   if ($script:fonts.Count -and -not $script:fonts.ContainsKey($f)) { [void]$script:missing.Add($f) }; $f
 }
 function PpFill($h, $q) {
-  if (OfficeHas $q 'fill') { $h.Fill.Visible = -1; $h.Fill.Solid(); $h.Fill.ForeColor.RGB = OfficeColour $q.fill; if (OfficeHas $q 'clear') { $h.Fill.Transparency = [Math]::Max([double]0, [Math]::Min([double]1, (OfficeNumber $q.clear))) } } else { $h.Fill.Visible = 0 }
-  if (OfficeHas $q 'line') { $h.Line.Visible = -1; $h.Line.ForeColor.RGB = OfficeColour $q.line; $h.Line.Weight = [single]$(if (OfficeHas $q 'weight') { [Math]::Max([double]0.25, [Math]::Min([double]30, (OfficeNumber $q.weight))) } else { 1.5 }) } else { $h.Line.Visible = 0 }
+  if (OfficeHas $q 'fill') { $h.Fill.Visible = -1; $h.Fill.Solid(); [JarvisOffice.Desk]::Set($h.Fill.ForeColor, 'RGB', (OfficeColour $q.fill)); if (OfficeHas $q 'clear') { [JarvisOffice.Desk]::Set($h.Fill, 'Transparency', ([Math]::Max([double]0, [Math]::Min([double]1, (OfficeNumber $q.clear))))) } } else { $h.Fill.Visible = 0 }
+  if (OfficeHas $q 'line') { $h.Line.Visible = -1; [JarvisOffice.Desk]::Set($h.Line.ForeColor, 'RGB', (OfficeColour $q.line)); [JarvisOffice.Desk]::Set($h.Line, 'Weight', ([single]$(if (OfficeHas $q 'weight') { [Math]::Max([double]0.25, [Math]::Min([double]30, (OfficeNumber $q.weight))) } else { 1.5 }))) } else { $h.Line.Visible = 0 }
 }
 function PpItem($x, $s, $q, $n, $k) {
   $kind = OfficeWord $q.kind @('title', 'text', 'box', 'round', 'oval', 'triangle', 'diamond', 'hexagon', 'chevron', 'pointer', 'line', 'arrow', 'table', 'picture'); $a = @((OfficeNumber $q.x), (OfficeNumber $q.y)); foreach ($v in $a) { if ($v -lt -960 -or $v -gt 1920) { OfficeStop 'cannot' 'That is not on the slide.' } }; $l = $a[0] * $k; $t = $a[1] * $k
   if ($kind -ceq 'line' -or $kind -ceq 'arrow') {
-    $h = $s.Shapes.AddConnector([int]$(if ($q.bend -eq $true) { 2 } else { 1 }), [single]$l, [single]$t, [single]((OfficeNumber $q.x2) * $k), [single]((OfficeNumber $q.y2) * $k)); $h.Line.ForeColor.RGB = OfficeColour $q.colour; $h.Line.Weight = [single]$(if (OfficeHas $q 'weight') { [Math]::Max([double]0.25, [Math]::Min([double]30, (OfficeNumber $q.weight))) } else { 2 }); if ($kind -ceq 'arrow') { $h.Line.EndArrowheadStyle = 2 }; return
+    $h = $s.Shapes.AddConnector([int]$(if ($q.bend -eq $true) { 2 } else { 1 }), [single]$l, [single]$t, [single]((OfficeNumber $q.x2) * $k), [single]((OfficeNumber $q.y2) * $k)); [JarvisOffice.Desk]::Set($h.Line.ForeColor, 'RGB', (OfficeColour $q.colour)); [JarvisOffice.Desk]::Set($h.Line, 'Weight', ([single]$(if (OfficeHas $q 'weight') { [Math]::Max([double]0.25, [Math]::Min([double]30, (OfficeNumber $q.weight))) } else { 2 }))); if ($kind -ceq 'arrow') { $h.Line.EndArrowheadStyle = 2 }; return
   }
   $w = (OfficeNumber $q.w) * $k; $g = (OfficeNumber $q.h) * $k; if ($w -le 0 -or $g -le 0 -or $w -gt 1920 * $k -or $g -gt 1920 * $k) { OfficeStop 'cannot' 'That size is not possible.' }
-  if ($kind -ceq 'picture') { $p = PpFile $q.path; $h = $s.Shapes.AddPicture([string]$p, 0, -1, [single]$l, [single]$t); $h.LockAspectRatio = -1; $f = [Math]::Min($w / [double]$h.Width, $g / [double]$h.Height); $h.Width = [double]$h.Width * $f; $h.Left = $l + ($w - [double]$h.Width) / 2; $h.Top = $t + ($g - [double]$h.Height) / 2; if (OfficeHas $q 'text') { $h.AlternativeText = OfficeText $q.text 200 }; return }
+  if ($kind -ceq 'picture') { $p = PpFile $q.path; $h = $s.Shapes.AddPicture([string]$p, 0, -1, [single]$l, [single]$t); $h.LockAspectRatio = -1; $f = [Math]::Min($w / [double]$h.Width, $g / [double]$h.Height); [JarvisOffice.Desk]::Set($h, 'Width', ([double]$h.Width * $f)); [JarvisOffice.Desk]::Set($h, 'Left', ($l + ($w - [double]$h.Width) / 2)); [JarvisOffice.Desk]::Set($h, 'Top', ($t + ($g - [double]$h.Height) / 2)); if (OfficeHas $q 'text') { $h.AlternativeText = OfficeText $q.text 200 }; return }
   if ($kind -ceq 'table') {
     $rows = @($q.rows); if ($rows.Count -lt 1 -or $rows.Count -gt 15) { OfficeStop 'cannot' 'That table does not fit on a slide.' }; $wide = @($rows[0]).Count; if ($wide -lt 1 -or $wide -gt 8) { OfficeStop 'cannot' 'That table does not fit on a slide.' }; foreach ($z in $rows) { if (@($z).Count -ne $wide) { OfficeStop 'cannot' 'The rows are not of one length.' } }
     $h = $s.Shapes.AddTable([int]$rows.Count, [int]$wide, [single]$l, [single]$t, [single]$w, [single]$g); for ($i = 1; $i -le $rows.Count; $i++) { for ($c = 1; $c -le $wide; $c++) {
-      $u = $h.Table.Cell($i, $c).Shape; $r = $u.TextFrame.TextRange; $r.Text = (OfficeText @($rows[$i - 1])[$c - 1] 300).Replace("`n", ' '); $u.TextFrame.VerticalAnchor = 3; PpInk $r $q $k; if ($i -eq 1) { $r.Font.Bold = -1; if (OfficeHas $q 'headColour') { $r.Font.Color.RGB = OfficeColour $q.headColour } }
-      $fill = $(if ($i -eq 1 -and (OfficeHas $q 'headFill')) { $q.headFill } elseif (OfficeHas $q 'fill') { $q.fill } else { $null }); if ($fill) { $u.Fill.Solid(); $u.Fill.ForeColor.RGB = OfficeColour $fill } else { $u.Fill.Visible = 0 } } }
+      $u = $h.Table.Cell($i, $c).Shape; $r = $u.TextFrame.TextRange; $r.Text = (OfficeText @($rows[$i - 1])[$c - 1] 300).Replace("`n", ' '); [JarvisOffice.Desk]::Set($u.TextFrame, 'VerticalAnchor', 3); PpInk $r $q $k; if ($i -eq 1) { [JarvisOffice.Desk]::Set($r.Font, 'Bold', (-1)); if (OfficeHas $q 'headColour') { [JarvisOffice.Desk]::Set($r.Font.Color, 'RGB', (OfficeColour $q.headColour)) } }
+      $fill = $(if ($i -eq 1 -and (OfficeHas $q 'headFill')) { $q.headFill } elseif (OfficeHas $q 'fill') { $q.fill } else { $null }); if ($fill) { $u.Fill.Solid(); [JarvisOffice.Desk]::Set($u.Fill.ForeColor, 'RGB', (OfficeColour $fill)) } else { $u.Fill.Visible = 0 } } }
     if ([double]$h.Height -gt $g * 1.05) { [void]$script:tight.Add("item $n (the table) needs $([Math]::Round([double]$h.Height / $k)) of height instead of $([Math]::Round($g / $k))") }; return
   }
-  if ($kind -ceq 'title') { $h = $s.Shapes.Title; $h.Left = $l; $h.Top = $t; $h.Width = $w; $h.Height = $g; $h.ZOrder(0) } elseif ($kind -ceq 'text') { $h = $s.Shapes.AddTextbox(1, [single]$l, [single]$t, [single]$w, [single]$g) } else { $h = $s.Shapes.AddShape([int]$PP_FORMS[$kind], [single]$l, [single]$t, [single]$w, [single]$g) }
+  if ($kind -ceq 'title') { $h = $s.Shapes.Title; [JarvisOffice.Desk]::Set($h, 'Left', $l); [JarvisOffice.Desk]::Set($h, 'Top', $t); [JarvisOffice.Desk]::Set($h, 'Width', $w); [JarvisOffice.Desk]::Set($h, 'Height', $g); $h.ZOrder(0) } elseif ($kind -ceq 'text') { $h = $s.Shapes.AddTextbox(1, [single]$l, [single]$t, [single]$w, [single]$g) } else { $h = $s.Shapes.AddShape([int]$PP_FORMS[$kind], [single]$l, [single]$t, [single]$w, [single]$g) }
   PpFill $h $q; if (-not (OfficeHas $q 'text')) { if ($kind -ceq 'title') { OfficeStop 'cannot' 'The title has no words.' }; return }
   $f = $h.TextFrame; $f.AutoSize = 0; $f.WordWrap = -1; $pad = [single]$(if ($kind -ceq 'title' -or $kind -ceq 'text') { 2 } else { 8 }) * [single]$k; $f.MarginLeft = $pad; $f.MarginRight = $pad; $f.MarginTop = $pad / 2; $f.MarginBottom = $pad / 2; $words = (OfficeText $q.text 1500).Replace("`n", "`r"); $r = $f.TextRange; $r.Text = $words; if ([string]$r.Text -cne $words) { OfficeStop 'check' 'The slide does not hold what I wrote.' }
-  $f.VerticalAnchor = [int]$(if (OfficeHas $q 'stand') { @{ top = 1; middle = 3; bottom = 4 }[(OfficeWord $q.stand @('top', 'middle', 'bottom'))] } elseif ($kind -ceq 'title' -or $kind -ceq 'text') { 1 } else { 3 }); PpInk $r $q $k; if (OfficeHas $q 'space') { $r.ParagraphFormat.SpaceAfter = [Math]::Max([double]0, [Math]::Min([double]100, (OfficeNumber $q.space))) }
+  [JarvisOffice.Desk]::Set($f, 'VerticalAnchor', ([int]$(if (OfficeHas $q 'stand') { @{ top = 1; middle = 3; bottom = 4 }[(OfficeWord $q.stand @('top', 'middle', 'bottom'))] } elseif ($kind -ceq 'title' -or $kind -ceq 'text') { 1 } else { 3 }))); PpInk $r $q $k; if (OfficeHas $q 'space') { [JarvisOffice.Desk]::Set($r.ParagraphFormat, 'SpaceAfter', ([Math]::Max([double]0, [Math]::Min([double]100, (OfficeNumber $q.space))))) }
   if ($q.points -eq $true) { try { $r.ParagraphFormat.Bullet.Visible = -1; $r.ParagraphFormat.Bullet.Character = 8226; $f.Ruler.Levels(1).FirstMargin = 0; $f.Ruler.Levels(1).LeftMargin = 16 * $k } catch { } } elseif ($kind -cne 'title') { try { $r.ParagraphFormat.Bullet.Visible = 0 } catch { } }
-  $h.Left = $l; $h.Top = $t; $h.Width = $w; $h.Height = $g; $z = [double]$r.Font.Size; if ($z -gt 0) { $now = $z; try { while ($now -gt 9 -and [double]$r.BoundHeight -gt $g + 2) { $now -= 1; $r.Font.Size = $now }; if ($now -lt $z -or [double]$r.BoundHeight -gt $g + 2) { [void]$script:tight.Add("item $n has more words than room: its letters went from $([Math]::Round($z / $k)) to $([Math]::Round($now / $k))") } } catch { } }
+  [JarvisOffice.Desk]::Set($h, 'Left', $l); [JarvisOffice.Desk]::Set($h, 'Top', $t); [JarvisOffice.Desk]::Set($h, 'Width', $w); [JarvisOffice.Desk]::Set($h, 'Height', $g); $z = [double]$r.Font.Size; if ($z -gt 0) { $now = $z; try { while ($now -gt 9 -and [double]$r.BoundHeight -gt $g + 2) { $now -= 1; [JarvisOffice.Desk]::Set($r.Font, 'Size', $now) }; if ($now -lt $z -or [double]$r.BoundHeight -gt $g + 2) { [void]$script:tight.Add("item $n has more words than room: its letters went from $([Math]::Round($z / $k)) to $([Math]::Round($now / $k))") } } catch { } }
 }
 function PpSheet($x, $o) {
   PpOpen $x; $n = [int]$x.deck.Slides.Count; $at = $n + 1; $old = $null; if (OfficeHas $o 'at') { $at = OfficeInt $o.at 1 ($n + 1); if ($at -le $n) { $old = $x.deck.Slides.Item($at) } }; if ($old -and (OfficeHas $o 'mark') -and (PpMark $old) -cne [string]$o.mark) { OfficeStop 'changed' 'That slide was changed by hand, or somebody else made it, so I leave it as it is.' }; $items = @($o.items); if ($items.Count -lt 1 -or $items.Count -gt 80) { OfficeStop 'cannot' 'That is not a slide I can draw.' }; $heads = @($items | Where-Object { [string]$_.kind -ceq 'title' }).Count; if ($heads -gt 1) { OfficeStop 'cannot' 'A slide has one title.' }
   $script:tight = New-Object System.Collections.ArrayList; $script:missing = New-Object System.Collections.ArrayList; $script:touched = $true; try { $x.app.StartNewUndoEntry() } catch { }; $s = $x.deck.Slides.Add([int]$at, [int]$(if ($heads) { 11 } else { 12 })); $rec = PpRec $x 'page' $s; $script:way = $rec; PpGo $x $at
-  if (OfficeHas $o 'back') { $s.FollowMasterBackground = 0; if (OfficeHas $o 'back2') { $s.Background.Fill.TwoColorGradient(1, 1); $s.Background.Fill.ForeColor.RGB = OfficeColour $o.back; $s.Background.Fill.BackColor.RGB = OfficeColour $o.back2 } else { $s.Background.Fill.Solid(); $s.Background.Fill.ForeColor.RGB = OfficeColour $o.back } }
+  if (OfficeHas $o 'back') { $s.FollowMasterBackground = 0; if (OfficeHas $o 'back2') { $s.Background.Fill.TwoColorGradient(1, 1); [JarvisOffice.Desk]::Set($s.Background.Fill.ForeColor, 'RGB', (OfficeColour $o.back)); [JarvisOffice.Desk]::Set($s.Background.Fill.BackColor, 'RGB', (OfficeColour $o.back2)) } else { $s.Background.Fill.Solid(); [JarvisOffice.Desk]::Set($s.Background.Fill.ForeColor, 'RGB', (OfficeColour $o.back)) } }
   $k = [double]$x.deck.PageSetup.SlideWidth / 960; $i = 0; foreach ($q in $items) { $i++; PpItem $x $s $q $i $k }; if (OfficeHas $o 'change') { try { $s.SlideShowTransition.EntryEffect = [int]@{ none = 0; fade = 3849; morph = 3954 }[(OfficeWord $o.change @('none', 'fade', 'morph'))] } catch { } }
   if ([int]$s.Shapes.Count -lt $items.Count) { OfficeStop 'check' 'Not everything is on the slide.' }; if ($old) { $old.Delete(); if ([int]$x.deck.Slides.Count -ne $n) { OfficeStop 'check' 'The old slide is still there.' } }
   $said = @{ at = $at; mark = (PpMark $s); tight = @($script:tight); missing = @($script:missing | Select-Object -Unique) }; if ($old) { $script:touched = $false } else { $said.undo = PpKeep $x $rec $s }; $said
@@ -668,15 +694,15 @@ function PpNotes($x, $o) { $s = PpHere $x; $t = OfficeText $o.text 4000; $h = $n
 $PP_LOOKS = @{ blue = @('#F6F9FE', '#1B2A41', '#1F4E9E', '#1F4E9E', '#4C8DD6', '#F2A541'); green = @('#F5FAF6', '#1D3324', '#1E7B3A', '#1E7B3A', '#6BBF7B', '#E0B03A'); red = @('#FDF7F6', '#3A1B1B', '#B3261E', '#B3261E', '#E07A5F', '#81909C'); orange = @('#FEF9F4', '#3B2A1A', '#C55A11', '#C55A11', '#F2A541', '#4C7DA6'); purple = @('#F9F6FD', '#2B1F3D', '#6B3FA0', '#6B3FA0', '#A98BD0', '#E0B03A'); dark = @('#14181F', '#F2F4F7', '#8AB4F8', '#8AB4F8', '#81C995', '#FDD663') }
 function PpTheme($x, $o) {
   PpOpen $x; $l = @($PP_LOOKS[(OfficeWord $o.look @('blue', 'green', 'red', 'orange', 'purple', 'dark'))] | ForEach-Object { OfficeColour $_ }); $c = $x.deck.SlideMaster.Theme.ThemeColorScheme; $was = @(); for ($i = 1; $i -le 12; $i++) { $was += [int]$c.Colors($i).RGB }; if ([int]$x.deck.Slides.Count -eq 0) { OfficeStop 'cannot' 'There is no slide yet.' }
-  $rec = PpRec $x 'theme' $x.deck.Slides.Item(1); $rec.was = $was; PpStart $x $rec; $c.Colors(2).RGB = $l[0]; $c.Colors(1).RGB = $l[1]; $c.Colors(3).RGB = $l[2]; $c.Colors(5).RGB = $l[3]; $c.Colors(6).RGB = $l[4]; $c.Colors(7).RGB = $l[5]; if ([int]$c.Colors(2).RGB -ne $l[0] -or [int]$c.Colors(5).RGB -ne $l[3]) { OfficeStop 'check' 'The colours did not change.' }
-  $rec.now = @(1..12 | ForEach-Object { [int]$c.Colors($_).RGB }); $h = $x.deck.SlideMaster.Shapes.Title; $rec.head = [int]$h.TextFrame.TextRange.Font.Color.RGB; $rec.obj = [int]$h.TextFrame.TextRange.Font.Color.ObjectThemeColor; $h.TextFrame.TextRange.Font.Color.ObjectThemeColor = 15
+  $rec = PpRec $x 'theme' $x.deck.Slides.Item(1); $rec.was = $was; PpStart $x $rec; [JarvisOffice.Desk]::Set($c.Colors(2), 'RGB', $l[0]); [JarvisOffice.Desk]::Set($c.Colors(1), 'RGB', $l[1]); [JarvisOffice.Desk]::Set($c.Colors(3), 'RGB', $l[2]); [JarvisOffice.Desk]::Set($c.Colors(5), 'RGB', $l[3]); [JarvisOffice.Desk]::Set($c.Colors(6), 'RGB', $l[4]); [JarvisOffice.Desk]::Set($c.Colors(7), 'RGB', $l[5]); if ([int]$c.Colors(2).RGB -ne $l[0] -or [int]$c.Colors(5).RGB -ne $l[3]) { OfficeStop 'check' 'The colours did not change.' }
+  $rec.now = @(1..12 | ForEach-Object { [int]$c.Colors($_).RGB }); $h = $x.deck.SlideMaster.Shapes.Title; $rec.head = [int]$h.TextFrame.TextRange.Font.Color.RGB; $rec.obj = [int]$h.TextFrame.TextRange.Font.Color.ObjectThemeColor; [JarvisOffice.Desk]::Set($h.TextFrame.TextRange.Font.Color, 'ObjectThemeColor', 15)
   # A narrow bar at the left of every slide and a line under its title, and the slide with the title of the whole on a ground of its own colour. Only where the pattern of the deck has no ground of its own there.
   $m = $x.deck.SlideMaster; $old = $false; foreach ($q in $m.Shapes) { if ([string]$q.Name -ceq 'Jarvis bar') { $old = $true } }; $rec.bars = New-Object System.Collections.ArrayList
-  if (-not $old) { $l = @(, @('Jarvis bar', 0, 0, ([double]$x.deck.PageSetup.SlideWidth * 0.014), [double]$x.deck.PageSetup.SlideHeight)); $l += , @('Jarvis line', [double]$h.Left, ([double]$h.Top + [double]$h.Height + 2), [double]$h.Width, 3); foreach ($z in $l) { $b = $m.Shapes.AddShape(1, $z[1], $z[2], $z[3], $z[4]); [void]$rec.bars.Add([int]$b.Id); $b.Name = $z[0]; $b.Line.Visible = 0; $b.Fill.ForeColor.ObjectThemeColor = 5 } }
+  if (-not $old) { $l = @(, @('Jarvis bar', 0, 0, ([double]$x.deck.PageSetup.SlideWidth * 0.014), [double]$x.deck.PageSetup.SlideHeight)); $l += , @('Jarvis line', [double]$h.Left, ([double]$h.Top + [double]$h.Height + 2), [double]$h.Width, 3); foreach ($z in $l) { $b = $m.Shapes.AddShape(1, $z[1], $z[2], $z[3], $z[4]); [void]$rec.bars.Add([int]$b.Id); $b.Name = $z[0]; $b.Line.Visible = 0; [JarvisOffice.Desk]::Set($b.Fill.ForeColor, 'ObjectThemeColor', 5) } }
   $f = $null; foreach ($q in $x.deck.Slides) { if ([int]$q.Layout -eq 1) { $f = $q.CustomLayout; break } }
   if ($f -and [int]$f.FollowMasterBackground -ne 0) {
     $rec.front = [int]$f.Index; $rec.name = [string]$f.Name; $rec.words = @(); foreach ($q in $f.Shapes) { if (@('title', 'subtitle') -ccontains (PpKind $q)) { $z = $q.TextFrame.TextRange.Font.Color; $rec.words += , @([int]$q.Id, [int]$z.ObjectThemeColor, [int]$z.RGB) } }
-    $f.FollowMasterBackground = 0; $f.Background.Fill.Solid(); $f.Background.Fill.ForeColor.ObjectThemeColor = 5; foreach ($q in $f.Shapes) { if (@('title', 'subtitle') -ccontains (PpKind $q)) { $q.TextFrame.TextRange.Font.Color.ObjectThemeColor = 14 } }
+    $f.FollowMasterBackground = 0; $f.Background.Fill.Solid(); [JarvisOffice.Desk]::Set($f.Background.Fill.ForeColor, 'ObjectThemeColor', 5); foreach ($q in $f.Shapes) { if (@('title', 'subtitle') -ccontains (PpKind $q)) { [JarvisOffice.Desk]::Set($q.TextFrame.TextRange.Font.Color, 'ObjectThemeColor', 14) } }
     if ([int]$f.FollowMasterBackground -ne 0) { OfficeStop 'check' 'The first slide did not take the colours.' }
   }
   @{ undo = (PpKeep $x $rec $x.deck.Slides.Item(1)) }
@@ -704,11 +730,11 @@ function PpBack($x, $rec, $sure) {
     'page' { $c = [int]$x.deck.Slides.Count; $i = [int]$s.SlideIndex; $script:touched = $true; $s.Delete(); if ([int]$x.deck.Slides.Count -ne $c - 1) { OfficeStop 'check' 'The slide is still there.' }; if ($i -gt 1) { PpGo $x ($i - 1) } }
     'words' { foreach ($h in $s.Shapes) { if ([int]$h.Id -eq $rec.shape) { $script:touched = $true; $h.TextFrame.TextRange.Text = $rec.was; if ([string]$h.TextFrame.TextRange.Text -cne $rec.was) { OfficeStop 'check' 'The old words are not back.' }; return } }; OfficeStop 'changed' 'That text is not there any more.' }
     'shape' { if (-not $rec.shape) { return }; foreach ($h in $s.Shapes) { if ([int]$h.Id -eq $rec.shape) { $script:touched = $true; $h.Delete(); if ([int]$s.Shapes.Count -gt $n) { OfficeStop 'check' 'It is still there.' }; return } }; OfficeStop 'changed' 'That is not there any more.' }
-    'looks' { foreach ($h in $s.Shapes) { if ([int]$h.Id -eq $rec.shape) { $script:touched = $true; $f = $h.TextFrame.TextRange.Font; $w = $rec.was; $f.Bold = $w[0]; $f.Italic = $w[1]; $f.Underline = $w[2]; $f.Size = $w[3]; if ($w[5] -gt 0) { $f.Color.ObjectThemeColor = $w[5] } else { $f.Color.RGB = $w[4] }; if ([double]$f.Size -ne $w[3] -or [int]$f.Bold -ne $w[0]) { OfficeStop 'check' 'The words do not look as before.' }; return } }; OfficeStop 'changed' 'That text is not there any more.' }
+    'looks' { foreach ($h in $s.Shapes) { if ([int]$h.Id -eq $rec.shape) { $script:touched = $true; $f = $h.TextFrame.TextRange.Font; $w = $rec.was; [JarvisOffice.Desk]::Set($f, 'Bold', $w[0]); [JarvisOffice.Desk]::Set($f, 'Italic', $w[1]); [JarvisOffice.Desk]::Set($f, 'Underline', $w[2]); [JarvisOffice.Desk]::Set($f, 'Size', $w[3]); if ($w[5] -gt 0) { [JarvisOffice.Desk]::Set($f.Color, 'ObjectThemeColor', $w[5]) } else { [JarvisOffice.Desk]::Set($f.Color, 'RGB', $w[4]) }; if ([double]$f.Size -ne $w[3] -or [int]$f.Bold -ne $w[0]) { OfficeStop 'check' 'The words do not look as before.' }; return } }; OfficeStop 'changed' 'That text is not there any more.' }
     'notes' { foreach ($q in $s.NotesPage.Shapes) { if ([int]$q.Type -eq 14 -and [int]$q.PlaceholderFormat.Type -eq 2) { if (-not $sure -and [string]$q.TextFrame.TextRange.Text -cne $rec.now) { OfficeStop 'changed' 'You changed those notes since.' }; $script:touched = $true; $q.TextFrame.TextRange.Text = $rec.was } } }
-    'theme' { $c = $x.deck.SlideMaster.Theme.ThemeColorScheme; if (-not $sure) { for ($i = 1; $i -le 12; $i++) { if ([int]$c.Colors($i).RGB -ne $rec.now[$i - 1]) { OfficeStop 'changed' 'You changed the colours since.' } } }; $script:touched = $true; for ($i = 1; $i -le 12; $i++) { $c.Colors($i).RGB = $rec.was[$i - 1] }; if ($null -ne $rec.obj) { $q = $x.deck.SlideMaster.Shapes.Title.TextFrame.TextRange.Font.Color; if ($rec.obj -gt 0) { $q.ObjectThemeColor = $rec.obj } else { $q.RGB = $rec.head } }
+    'theme' { $c = $x.deck.SlideMaster.Theme.ThemeColorScheme; if (-not $sure) { for ($i = 1; $i -le 12; $i++) { if ([int]$c.Colors($i).RGB -ne $rec.now[$i - 1]) { OfficeStop 'changed' 'You changed the colours since.' } } }; $script:touched = $true; for ($i = 1; $i -le 12; $i++) { [JarvisOffice.Desk]::Set($c.Colors($i), 'RGB', ($rec.was[$i - 1])) }; if ($null -ne $rec.obj) { $q = $x.deck.SlideMaster.Shapes.Title.TextFrame.TextRange.Font.Color; if ($rec.obj -gt 0) { [JarvisOffice.Desk]::Set($q, 'ObjectThemeColor', $rec.obj) } else { [JarvisOffice.Desk]::Set($q, 'RGB', $rec.head) } }
       foreach ($z in @($rec.bars)) { foreach ($q in $x.deck.SlideMaster.Shapes) { if ([int]$q.Id -eq $z) { $q.Delete(); break } } }
-      if ($rec.front) { $f = $null; if ($rec.front -le [int]$x.deck.SlideMaster.CustomLayouts.Count) { $f = $x.deck.SlideMaster.CustomLayouts.Item($rec.front) }; if (-not $f -or [string]$f.Name -cne $rec.name) { OfficeStop 'check' 'The first slide kept its colours.' }; foreach ($z in $rec.words) { foreach ($q in $f.Shapes) { if ([int]$q.Id -eq $z[0]) { if ($z[1] -gt 0) { $q.TextFrame.TextRange.Font.Color.ObjectThemeColor = $z[1] } else { $q.TextFrame.TextRange.Font.Color.RGB = $z[2] } } } }; $f.FollowMasterBackground = -1 } }
+      if ($rec.front) { $f = $null; if ($rec.front -le [int]$x.deck.SlideMaster.CustomLayouts.Count) { $f = $x.deck.SlideMaster.CustomLayouts.Item($rec.front) }; if (-not $f -or [string]$f.Name -cne $rec.name) { OfficeStop 'check' 'The first slide kept its colours.' }; foreach ($z in $rec.words) { foreach ($q in $f.Shapes) { if ([int]$q.Id -eq $z[0]) { if ($z[1] -gt 0) { [JarvisOffice.Desk]::Set($q.TextFrame.TextRange.Font.Color, 'ObjectThemeColor', $z[1]) } else { [JarvisOffice.Desk]::Set($q.TextFrame.TextRange.Font.Color, 'RGB', $z[2]) } } } }; $f.FollowMasterBackground = -1 } }
   }
 }
 # ---- one order: its operations one after the other, up to the first that does not work
@@ -773,14 +799,15 @@ function OfficeWhy($e) {
 }
 function OfficeSee($which, $hwnd) {
   for ($n = 0; ; $n++) {
-    try { $app = OfficeApp $which; $x = switch -CaseSensitive ($which) { 'excel' { XlSee $app $hwnd } 'word' { WdSee $app $hwnd } 'powerpoint' { PpSee $app $hwnd } }; $x.which = $which; return $x }
-    catch { if ($n -ge 3 -or (OfficeWhy $_.Exception).code -ne 'busy') { throw }; Start-Sleep -Milliseconds 40 } # busy for a moment is not busy
+    try { $app = OfficeApp $which $hwnd; $x = switch -CaseSensitive ($which) { 'excel' { XlSee $app $hwnd } 'word' { WdSee $app $hwnd } 'powerpoint' { PpSee $app $hwnd } }; $x.which = $which; return $x }
+    catch { if ($n -ge 3 -or (OfficeWhy $_.Exception).code -ne 'busy') { throw }; [JarvisOffice.Patient]::Patience = 0; Start-Sleep -Milliseconds 40 } # busy for a moment is not busy
   }
 }
 function Office($a) {
   $which = OfficeWord $a.app @('excel', 'word', 'powerpoint'); $ops = @($a.ops); $did = @(); if ($ops.Count -lt 1 -or $ops.Count -gt 40) { throw 'Need one to forty operations.' }
   if (($a.hwnd -isnot [int]) -and ($a.hwnd -isnot [long])) { throw 'Need the window.' }
-  try { $x = OfficeSee $which $a.hwnd } catch { $w = OfficeWhy $_.Exception; $w.at = 0; $w.left = $false; return @{ did = @(); stop = $w } }
+  [void][JarvisOffice.Patient]::On(); [JarvisOffice.Patient]::Patience = 250; try { $x = OfficeSee $which $a.hwnd } catch { $w = OfficeWhy $_.Exception; $w.at = 0; $w.left = $false; return @{ did = @(); stop = $w } }
+  [JarvisOffice.Patient]::Patience = 3000 # it has just answered: what it turns away now is only a moment of drawing
   for ($i = 0; $i -lt $ops.Count; $i++) {
     $script:touched = $false; $script:way = $null
     try { $did += , @(OfficeRun $x $ops[$i])[-1] }

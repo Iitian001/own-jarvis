@@ -35,6 +35,8 @@ export function lastTotal(f: SheetFacts): { r: number; c: number } {
   const t = table(f), l = t.feet.filter((x) => LABEL.sum[1].test(x.name)), num = numbers(t).map((c) => c.c), cells = l.length === 1 ? l[0]!.full.filter((c) => num.includes(c)) : []; if (cells.length === 1) return { r: l[0]!.r, c: cells[0]! };
   throw new Unsure(!l.length ? 'I see no total under this table.' : l.length > 1 || cells.length ? 'More than one total stands under this table.' : 'The total under this table shows no figure.');
 }
+/** Columns that count things, by their names. */
+const COUNTED = /^(?:quantity|qty\.?|quantities|count|units?|pieces?|pcs\.?|nos?\.?|number|s\.? ?no\.?|serial(?: (?:no|number))?\.?|id|year|age|days?|nights?|people|persons?)$/i;
 const STATS = { total: 'sum', average: 'average', largest: 'max', smallest: 'min' } as const;
 
 /** The orders of one sentence, one after the other, each knowing what the ones before it will have done. Undefined at an order that is not for here: the keys go on from there. */
@@ -44,7 +46,7 @@ export function sheetParts(now: SheetFacts, acts: Work[]): Part[] {
   /** The column of numbers that is meant: the one that was named, the only one, or the one this sentence was just about. */
   const figures = (t: TableFacts, of?: string): Column => {
     if (of) { const c = named(t, of); if (c.kind !== 'number') throw new Unsure(c.loose ? `${c.loose} ${c.loose === 1 ? 'cell' : 'cells'} under "${of}" ${c.loose === 1 ? 'holds a number' : 'hold numbers'} as text, so Excel cannot count with them.` : `Not every cell under "${of}" is a number.`); return c; }
-    const l = numbers(t); if (l.length === 1) return l[0]!; if (last && l.includes(last)) return last; throw new Unsure(l.length ? `More than one column has numbers: ${l.map((c) => c.name || 'one without a name').slice(0, 6).join(', ')}. Tell me which one.` : 'I see no column of numbers in this table.');
+    const l = numbers(t); if (l.length === 1) return l[0]!; if (last && l.includes(last)) return last; const money = l.filter((c) => !COUNTED.test(c.name.trim())); /* price beside quantity: the money is meant */ if (money.length === 1 && money[0]!.name) return money[0]!; throw new Unsure(l.length ? `More than one column has numbers: ${l.map((c) => c.name || 'one without a name').slice(0, 6).join(', ')}. Tell me which one.` : 'I see no column of numbers in this table.');
   };
   const under = (t: TableFacts, c: Column, fn: Stat): Op => {
     const [label, re] = LABEL[fn], foot = t.feet.find((x) => re.test(x.name)); if (foot?.full.includes(c.c)) throw new Unsure(fn === 'sum' ? 'There is a total under this table already.' : `There is ${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label.toLowerCase()} under this table already.`);

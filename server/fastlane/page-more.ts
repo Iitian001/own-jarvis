@@ -36,9 +36,9 @@ export async function popup(r: Reach, cookies: boolean): Promise<string | undefi
 /* ---------- words from one place to another ---------- */
 /** What was copied from a page. Only here, never kept or logged; the mark tells whether the owner copied something else since. */
 export type Held = { text: string; from: string; until: number; mark: Promise<string> };
-/** A print of what is on the clipboard now, and nothing of it: only whether it is still the same. */
-export const clipMark = async (): Promise<string> => { try { const x = await Promise.race([laptop().readClipboard(), new Promise<undefined>((ok) => { setTimeout(ok, 700); })]); return x ? createHash('sha256').update(JSON.stringify(x)).digest('hex') : ''; } catch { return ''; } };
-export const same = async (h: Held | undefined, mark: () => Promise<string>): Promise<boolean> => !!h && h.until > Date.now() && (await h.mark) === (await mark());
+/** A print of what is on the clipboard now, and nothing of it: only whether it is still the same. '' means: nobody could say. On Windows the script that reads it needs a second or two for its first answer. */
+export const clipMark = async (): Promise<string> => { try { const x = await Promise.race([laptop().readClipboard(), new Promise<undefined>((ok) => { setTimeout(ok, 2500); })]); return x ? createHash('sha256').update(JSON.stringify(x)).digest('hex') : ''; } catch { return ''; } };
+export const same = async (h: Held | undefined, mark: () => Promise<string>): Promise<boolean> => { if (!h || h.until <= Date.now()) return false; const [was, now] = await Promise.all([h.mark, mark()]); return was === now || !was || !now; /* not known is not changed: on a real laptop the first print came too late, and "paste it" said that nothing was copied (29 Dec 2026) */ };
 const MONEY = /(?:[₹$€£¥]|\brs\.?|\binr|\busd|\beur)\s?\d[\d.,]*|\d[\d.,]*\s?(?:[₹$€£¥]|(?:rs|inr|usd|eur|rupees|dollars|euros)\b)/i, MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/, PHONE = /\+?\d[\d ()-]{7,}\d/;
 /** The words he means: a number of a result, the title, the price, or what stands beside or below a name on the page. */
 export function wordsOf(l: Look, s: Spot): { text: string } | { many: string[] } | undefined {

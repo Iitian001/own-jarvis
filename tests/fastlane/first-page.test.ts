@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Look } from '../../shared/index.ts';
 import { firstPage, takePaper } from '../../server/fastlane/office.ts';
-import type { Step } from '../../server/screen/types.ts';
+import { Replan, type Step } from '../../server/screen/types.ts';
 
 type C = Look['controls'][number];
 const c = (role: string, name: string, automationId?: string): C => ({ ref: name, role, name, ...(automationId ? { automationId } : {}) });
@@ -22,6 +22,9 @@ test('an empty paper is taken by its tile, once', async () => {
 test('in another language, and with a paper open below: Esc, never a tile', async () => {
   let o = office(look('Excel', [HOME, c('item', 'Leere Arbeitsmappe')]), () => look('Mappe1 - Excel', SHEET)); await takePaper(o.d); assert.deepEqual(o.did, [{ do: 'keys', chord: 'esc' }]);
   o = office(look('My taxes - Excel', [HOME, TILE]), () => look('My taxes - Excel', SHEET)); await takePaper(o.d); assert.deepEqual(o.did, [{ do: 'keys', chord: 'esc' }], 'the owner\'s own file is gone back to, no new one is made');
+});
+test('the page draws itself anew while the tile is pressed: it looks again and presses once more', async () => {
+  const o = office(look('Excel', [HOME, TILE]), () => look('Book1 - Excel', SHEET)); let gone = 2; const act = o.d.act; await takePaper({ ...o.d, act: async (s) => { if (gone-- > 0) throw new Replan('That is no longer on the screen.'); return act(s); } }); assert.equal(o.did.length, 1);
 });
 test('with a sheet on show nothing is pressed at all', async () => { const o = office(look('Book1 - Excel', SHEET), () => undefined); await takePaper(o.d); assert.deepEqual(o.did, []); });
 test('Excel that goes on telling of its first page gets one more Esc', async () => {
