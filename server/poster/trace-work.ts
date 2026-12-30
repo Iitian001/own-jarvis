@@ -19,7 +19,7 @@ const MOST = { quick: 60, good: 140, finest: 200 }, COLOURS = { quick: 12, good:
 /** A logo, a sign, a drawing on the computer: few flat colours. Its outlines are copied exactly; small strokes would tear every letter. Undefined: it is a photo or a painting. */
 function logo(p: Pixels, title: string): Read | undefined {
   const o = outlines(p); if (o.flat < .6 || o.colours.length < 2 || o.patches.length < 2 || o.patches.length > 1500) return undefined;
-  const part = drawnPart(o), k = part[2] / part[3], size: Size = k > .9 && k < 1.15 ? { w: 1200, h: 1140 } : sheetFor({ w: part[2], h: part[3] }); return { shapes: onSheet(o, size.w - EDGE, size.h, .5, part), size, svg: svg(o, title, part) };
+  const part = drawnPart(o), k = part[2] / part[3], size: Size = k > .9 && k < 1.15 ? { w: 1200, h: 1140 } : sheetFor({ w: part[2], h: part[3] }); return { shapes: onSheet(o, size.w - EDGE, size.h, .12, part), size, svg: svg(o, title, part) };
 }
 export function readShapes(j: Job): Read {
   const p = readPng(Buffer.from(j.png)); if (j.file) { const r = logo(p, j.file); if (r) return r; } const pc = (x: number, y: number): P => [(x / 100) * (p.w - 1), (y / 100) * (p.h - 1)], given = Array.from({ length: 4 }, (_, i) => pc(j.corners[i * 2]!, j.corners[i * 2 + 1]!)) as Corners, c = j.room ? given : snap(p, given), cut = straighten(p, c, 640), size = sheetFor(cut);

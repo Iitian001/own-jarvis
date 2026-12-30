@@ -13,7 +13,7 @@ What is open, from small to big. Take a point, say so in an issue, and change th
 ## Needs a real Windows computer
 - [ ] **Paint from close up:** for faces Jarvis zooms in and finds the place by looking. Only tried in the practice Paint: zoom steps, wheel, and the free grey beside the sheet need the real one
 - [ ] The new Notepad of Windows 11 lost keys while Jarvis typed. There is a repair, it needs proof (`tests/windows/programs-live.ts`)
-- [ ] Letters in a logo look torn when drawn as shapes: use the text tool of Paint for lettering
+- [ ] A logo with very many forms, painted from near with the exact place of the sheet: once more on a real Paint
 - [ ] Slow pages like Canva: a press that shows nothing for a while
 - [ ] Voice with a real microphone in a real room, and "Hey Jarvis" from across it
 - [ ] A whole day with sleep, wake and a restart of Windows
