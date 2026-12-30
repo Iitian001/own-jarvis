@@ -4,14 +4,14 @@ labels: [idea]
 body:
   - type: textarea
     id: want
-    attributes: { label: What would you like to say to Jarvis?, description: The sentence, and what should then happen. }
+    attributes: { label: "What would you like to say to Jarvis?", description: "The sentence, and what should then happen." }
     validations: { required: true }
   - type: textarea
     id: why
-    attributes: { label: What is it good for? }
+    attributes: { label: "What is it good for?" }
   - type: textarea
     id: risk
-    attributes: { label: What could go wrong?, description: "Could it delete, send, pay, or show something private?" }
+    attributes: { label: "What could go wrong?", description: "Could it delete, send, pay, or show something private?" }
   - type: checkboxes
     id: help
-    attributes: { label: Would you help?, options: [{ label: I would like to build it }, { label: I can test it on Windows }] }
+    attributes: { label: "Would you help?", options: [{ label: I would like to build it }, { label: I can test it on Windows }] }

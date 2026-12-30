@@ -7,18 +7,18 @@ body:
       value: "A hole in the safety? Please do not write it here: use **Security, Report a vulnerability**. Take names, addresses and keys out of everything you paste."
   - type: textarea
     id: said
-    attributes: { label: What did you say or do?, placeholder: "open notepad and type hello" }
+    attributes: { label: "What did you say or do?", placeholder: "open notepad and type hello" }
     validations: { required: true }
   - type: textarea
     id: happened
-    attributes: { label: What happened, and what did you expect? }
+    attributes: { label: "What happened, and what did you expect?" }
     validations: { required: true }
   - type: textarea
     id: doctor
-    attributes: { label: "What does `npm run doctor` say?", description: It prints nothing private., render: text }
+    attributes: { label: "What does `npm run doctor` say?", description: "It prints nothing private.", render: text }
   - type: dropdown
     id: ai
-    attributes: { label: Which AI?, options: [ChatGPT account, Another provider with a key, A local model, None or not sure] }
+    attributes: { label: "Which AI?", options: [ChatGPT account, Another provider with a key, A local model, None or not sure] }
     validations: { required: true }
   - type: input
     id: system
