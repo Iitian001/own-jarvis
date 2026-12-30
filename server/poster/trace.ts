@@ -5,7 +5,7 @@ import type { Pixels } from './picture.ts';
 import type { P, Shape } from './scene.ts';
 
 export type Corners = [P, P, P, P];
-export type Traced = { shapes: Shape[]; /** where the picture stands on the sheet */ at: [number, number, number, number]; /** mostly thin lines on paper */ drawing: boolean; colours: number };
+export type Traced = { shapes: Shape[]; /** where the picture stands on the sheet */ at: [number, number, number, number]; /** mostly thin lines on paper */ drawing: boolean; /** the light of the room was taken off, so the colours are no longer those of the photo */ paper: boolean; colours: number };
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 const hex = (r: number, g: number, b: number): string => `#${[r, g, b].map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('')}`;
 
@@ -152,7 +152,7 @@ export function trace(from: Pixels, o: { W: number; H: number; most?: number; co
       const typical = [...lines].map((l) => l.wide).sort((a, b) => a - b)[lines.length >> 1] ?? 4; for (const [i, l] of [...lines.entries()].sort((a, b) => b[1].p.length - a[1].p.length).slice(0, Math.max(10, most - shapes.length)).sort((a, b) => which[a[0]]! - which[b[0]]!)) { const m = named[which[i]!]!, s = penLine(l.p, clamp(l.wide, Math.max(3, typical * .7), typical * 1.8), gap); if (s) shapes.push({ c: hex(m.c[0]! / m.n, m.c[1]! / m.n, m.c[2]! / m.n), ...s }); } }
   }
   for (const s of shapes) if (s.k === 'poly') s.p = spread(s.p, gap - 1);
-  return { shapes: shapes.slice(0, Math.max(most, 1)), at: [left, top, Math.round(w * k), Math.round(h * k)], drawing, colours: new Set(shapes.map((s) => s.c)).size };
+  return { shapes: shapes.slice(0, Math.max(most, 1)), at: [left, top, Math.round(w * k), Math.round(h * k)], drawing, paper, colours: new Set(shapes.map((s) => s.c)).size };
 }
 
 type Form = { k: 'poly'; p: P[] } | { k: 'rect'; at: [number, number, number, number] };

@@ -32,14 +32,24 @@ export function covers(s: Shape, x: number, y: number, m = 0): boolean {
   let ins = false, d = Infinity; for (let i = 0, j = s.p.length - 1; i < s.p.length; j = i++) { const [ax, ay] = s.p[i]!, [bx, by] = s.p[j]!; if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) ins = !ins; const l = (bx - ax) ** 2 + (by - ay) ** 2, t = l ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l)) : 0; d = Math.min(d, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay))); }
   return m >= 0 ? ins && d >= m : ins || d <= -m;
 }
+/** The rows a shape covers: y, from x, to x. */
+export function rows(s: Shape, w: number, h: number, see: (o: number, n: number) => void): void {
+  if (s.k !== 'poly') {
+    const [x, y, a, b] = s.at, round = s.k === 'oval'; for (let v = Math.max(0, Math.ceil(y - .5)); v < Math.min(h, y + b - .5); v++) { const t = round ? 1 - ((v + .5 - y - b / 2) / (b / 2)) ** 2 : 1; if (t <= 0) continue; const r = round ? (a / 2) * Math.sqrt(t) : a / 2, m = x + a / 2, x0 = Math.max(0, Math.ceil(m - r - .5)), x1 = Math.min(w, Math.ceil(m + r - .5)); if (x1 > x0) see(v * w + x0, x1 - x0); } return;
+  }
+  const p = s.p; let top = Infinity, low = -Infinity; for (const q of p) { top = Math.min(top, q[1]); low = Math.max(low, q[1]); }
+  for (let v = Math.max(0, Math.ceil(top - .5)); v < Math.min(h, low); v++) { const at = v + .5, cut: number[] = []; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [ax, ay] = p[i]!, [bx, by] = p[j]!; if (ay > at !== by > at) cut.push(((bx - ax) * (at - ay)) / (by - ay) + ax); } cut.sort((a, b) => a - b); for (let i = 0; i + 1 < cut.length; i += 2) { const x0 = Math.max(0, Math.ceil(cut[i]! - .5)), x1 = Math.min(w, Math.ceil(cut[i + 1]! - .5)); if (x1 > x0) see(v * w + x0, x1 - x0); } }
+}
 const box = (s: Shape): [number, number, number, number] => { if (s.k !== 'poly') return s.at; const x = s.p.map((p) => p[0]), y = s.p.map((p) => p[1]); return [Math.min(...x), Math.min(...y), Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y)]; };
 /** Which of these shapes are not in the picture as they should be: the first one on, because later ones lie on top. Points under a later shape or near its edge tell nothing. */
+const AROUND = [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [2, -2], [-2, 2], [-2, -2]] as const;
 export type Wrong = { i: number; /** how much of it is wrong, in pixels */ area: number };
 export function missing(p: Pixels, shapes: Shape[], off = 10): Wrong[] {
-  const bad: Wrong[] = [];
+  // Which form is on top at each point: with a thousand forms, asking each one for each point held Jarvis up for 9 seconds.
+  const bad: Wrong[] = [], { w: W, h: H } = p, top = new Int32Array(W * H).fill(-1); for (const [i, s] of shapes.entries()) rows(s, W, H, (o, n) => top.fill(i, o, o + n)); const own = (i: number, x: number, y: number): boolean => x < 0 || y < 0 || x >= W || y >= H || top[y * W + x] === i;
   for (const [i, s] of shapes.entries()) {
     const [x0, y0, w, h] = box(s); if (Math.min(w, h) < 18) continue; /* a small dot is mostly edge, and painting it again changes nothing */ const step = Math.max(2, Math.floor(Math.sqrt((w * h) / 900))); let ok = 0, all = 0;
-    for (let y = Math.max(1, Math.round(y0)); y < Math.min(p.h - 1, y0 + h); y += step) for (let x = Math.max(1, Math.round(x0)); x < Math.min(p.w - 1, x0 + w); x += step) { if (!covers(s, x, y, 3) || shapes.some((o, k) => k > i && covers(o, x, y, -3))) continue; all++; if (near(p, x, y, s.c, off)) ok++; }
+    for (let y = Math.max(1, Math.round(y0)); y < Math.min(H - 1, y0 + h); y += step) for (let x = Math.max(1, Math.round(x0)); x < Math.min(W - 1, x0 + w); x += step) { if (top[y * W + x] !== i || !AROUND.every(([a, b]) => own(i, x + a, y + b))) continue; all++; if (near(p, x, y, s.c, off)) ok++; }
     if (all >= 3 && ok < all * 0.8) bad.push({ i, area: (all - ok) * step * step });
   }
   return bad;

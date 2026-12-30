@@ -13,11 +13,10 @@ function meet(a: P[], b: P[], p: Box, q: Box): boolean {
 /** The same picture with fewer changes of colour: forms that touch keep their order, all others may wait until their colour is on the brush. Dipping took nearly half of the time of a picture (laptop, 29 Dec 2026). */
 export function byColour(shapes: Shape[]): Shape[] {
   const p = shapes.map(round), boxes = p.map(boxOf), after: number[][] = shapes.map(() => []), waits = shapes.map(() => 0); for (let k = 1; k < shapes.length; k++) for (let j = 0; j < k; j++) if (shapes[j]!.c.toLowerCase() !== shapes[k]!.c.toLowerCase() && meet(p[j]!, p[k]!, boxes[j]!, boxes[k]!)) { after[j]!.push(k); waits[k]!++; }
-  const open = new Set(shapes.map((_, i) => i).filter((i) => !waits[i])), out: Shape[] = []; let colour = '', kind = '';
+  const open = new Map<string, Set<number>>(), out: Shape[] = [], ready = (i: number): void => { const c = shapes[i]!.c.toLowerCase(); let l = open.get(c); if (!l) open.set(c, (l = new Set())); l.add(i); }; for (const [i, n] of waits.entries()) if (!n) ready(i); let colour = '', kind = '';
   while (open.size) {
-    const ready = [...open].sort((a, b) => a - b); let mine = ready.filter((i) => shapes[i]!.c.toLowerCase() === colour);
-    if (!mine.length) { const count = new Map<string, number>(); for (const i of ready) { const c = shapes[i]!.c.toLowerCase(); count.set(c, (count.get(c) ?? 0) + 1); } /* the colour with the most to do now; of two equal ones the one further back */ colour = [...count].sort((a, b) => b[1] - a[1])[0]![0]; mine = ready.filter((i) => shapes[i]!.c.toLowerCase() === colour); }
-    const i = mine.find((x) => shapes[x]!.k === kind) ?? mine[0]!; kind = shapes[i]!.k; out.push(shapes[i]!); open.delete(i); for (const k of after[i]!) if (!--waits[k]!) open.add(k);
+    /* the colour with the most to do now; of two equal ones the one further back */ if (!open.has(colour)) { let most = 0, first = Infinity; for (const [c, l] of open) { const least = Math.min(...l); if (l.size > most || (l.size === most && least < first)) { most = l.size; first = least; colour = c; } } }
+    const mine = open.get(colour)!; let i = Infinity, same = Infinity; for (const k of mine) { if (k < i) i = k; if (k < same && shapes[k]!.k === kind) same = k; } if (same < Infinity) i = same; kind = shapes[i]!.k; out.push(shapes[i]!); mine.delete(i); if (!mine.size) open.delete(colour); for (const k of after[i]!) if (!--waits[k]!) ready(k);
   }
   return out;
 }
