@@ -9,15 +9,19 @@ You say "open YouTube and play some jazz", "make a presentation about tides in P
 <p align="center"><img src="docs/images/film.webp" width="360" alt="A one minute film: scenes in Blender, a building and a portrait in Microsoft Paint, a website and a presentation, made with Jarvis"></p>
 
 ## See it work
+**One voice, the whole computer.** The wallpaper, a film, Excel, PowerPoint, windows side by side, Paint and a scene in Blender: 51 spoken orders one after the other, the best of them here at real speed. The number is the time from the last spoken word until it is done.
+
+![Jarvis changes the wallpaper, plays a film, makes a table with a chart, a presentation, a drawing and a Blender scene](docs/images/everything.webp)
+
 **"There is a picture on my wall. Paint it in Paint."** The camera sees Vermeer's painting, Jarvis finds its edges, takes the shapes and colours out of it and paints them one by one. Five minutes, shown in 18 seconds.
 
 ![Jarvis paints the Girl with a Pearl Earring, shape by shape](docs/images/paint.webp)
 
-**"Build a rocket. Build a planet with a ring. Add stars."** Real Blender at real speed. The number is the time from the last spoken word until it is done.
+**"Build a rocket. Build a planet with a ring. Add stars."** Real Blender, again at real speed.
 
 ![A rocket and a planet built in Blender by voice](docs/images/blender.webp)
 
-<sub>The film at the top is from the maker's own computer. The other two were recorded on our test desktop on Linux: real Blender and a real microphone line, a stand-in for the Windows screen helper, and for the painting a practice version of Paint and a practice AI. How that works and what it proves is in <a href="docs/TESTED.md">docs/TESTED.md</a>.</sub>
+<sub>The film at the top is from the maker's own computer. The others were recorded on our test desktop on Linux: real programs (LibreOffice in the place of Excel and PowerPoint, KolourPaint in the place of Paint, real Blender) and computer-made speech through a microphone line, a stand-in for the Windows screen helper, and for the painting a practice version of Paint and a practice AI. How that works and what it proves is in <a href="docs/TESTED.md">docs/TESTED.md</a>. Pictures in them: <a href="https://commons.wikimedia.org/wiki/File:Karachay-Cherkessia,_Western_Caucasus,_Mountain_Lake,_Clouds.jpg">mountain lake</a> by Vyacheslav Argenberg (CC BY 4.0), <a href="https://commons.wikimedia.org/wiki/File:Llyn_Ogwen_Milky_Way.jpg">Milky Way</a> by John Badham (CC BY-SA 4.0), films by <a href="https://video.blender.org">Blender Studio</a> (CC BY), Girl with a Pearl Earring by Johannes Vermeer.</sub>
 
 > **Early software.** It controls a real mouse and keyboard. Start with small things, and stay at the computer until you trust it. What is really tested, and what is not, is written down line by line in [docs/TESTED.md](docs/TESTED.md).
 
