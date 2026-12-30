@@ -3,6 +3,8 @@
 $ErrorActionPreference = 'Stop'
 . $args[0]
 foreach ($f in $args[1], $args[2]) { Add-Type -Path $f -ReferencedAssemblies ([System.Management.Automation.PSObject].Assembly.Location), System.Linq, System.Collections, System.Text.RegularExpressions, System.Runtime, System.Linq.Expressions, Microsoft.CSharp, System.Runtime.InteropServices -IgnoreWarnings -WarningAction SilentlyContinue }
+# The waiting line for a busy Office exists only on Windows. Elsewhere asking for it fails, once, and that is no part of what is tested here.
+if (-not $IsWindows) { try { [void][JarvisOffice.Patient]::On() } catch { } }
 function OfficeRunning($name) { if (-not $script:apps[$name]) { throw 'Operation unavailable' }; $script:apps[$name] }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $q = $line | ConvertFrom-Json; $script:apps = @{}; [Pretend.Excel]::Log.Clear(); [Pretend.Excel]::Editing = $false; [Pretend.Excel]::Break = ''

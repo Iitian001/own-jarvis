@@ -159,7 +159,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | @esbuild/win32-arm64 | 0.28.2 | MIT | [npm](https://www.npmjs.com/package/@esbuild/win32-arm64/v/0.28.2) |
 | @esbuild/win32-ia32 | 0.28.2 | MIT | [npm](https://www.npmjs.com/package/@esbuild/win32-ia32/v/0.28.2) |
 | @esbuild/win32-x64 | 0.28.2 | MIT | [npm](https://www.npmjs.com/package/@esbuild/win32-x64/v/0.28.2) |
-| @fontsource-variable/martian-mono | 5.3.1 | OFL-1.1 | [npm](https://www.npmjs.com/package/@fontsource-variable/martian-mono/v/5.3.1) |
+| @fontsource-variable/martian-mono | 6.0.1 | OFL-1.1 | [npm](https://www.npmjs.com/package/@fontsource-variable/martian-mono/v/6.0.1) |
 | @fontsource-variable/mona-sans | 5.3.1 | OFL-1.1 | [npm](https://www.npmjs.com/package/@fontsource-variable/mona-sans/v/5.3.1) |
 | @jitl/quickjs-ffi-types | 0.32.0 | MIT | [npm](https://www.npmjs.com/package/@jitl/quickjs-ffi-types/v/0.32.0) |
 | @jitl/quickjs-wasmfile-debug-asyncify | 0.32.0 | MIT | [npm](https://www.npmjs.com/package/@jitl/quickjs-wasmfile-debug-asyncify/v/0.32.0) |
@@ -242,7 +242,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | @types/node | 22.20.8 | MIT | [npm](https://www.npmjs.com/package/@types/node/v/22.20.8) |
 | @vitejs/plugin-react | 6.4.0 | MIT | [npm](https://www.npmjs.com/package/@vitejs/plugin-react/v/6.4.0) |
 | @xmldom/xmldom | 0.9.12 | MIT | [npm](https://www.npmjs.com/package/@xmldom/xmldom/v/0.9.12) |
-| @zone-eu/mailsplit | 5.4.31 | (MIT OR EUPL-1.1+) | [npm](https://www.npmjs.com/package/@zone-eu/mailsplit/v/5.4.31) |
+| @zone-eu/mailsplit | 5.4.33 | (MIT OR EUPL-1.1+) | [npm](https://www.npmjs.com/package/@zone-eu/mailsplit/v/5.4.33) |
 | anynum | 1.0.1 | MIT | [npm](https://www.npmjs.com/package/anynum/v/1.0.1) |
 | atomic-sleep | 1.0.0 | MIT | [npm](https://www.npmjs.com/package/atomic-sleep/v/1.0.0) |
 | better-sqlite3 | 13.2.0 | MIT | [npm](https://www.npmjs.com/package/better-sqlite3/v/13.2.0) |
@@ -252,7 +252,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | chunkify | 5.0.0 | MIT | [npm](https://www.npmjs.com/package/chunkify/v/5.0.0) |
 | cmdk | 1.1.1 | MIT | [npm](https://www.npmjs.com/package/cmdk/v/1.1.1) |
 | commander | 12.1.0 | MIT | [npm](https://www.npmjs.com/package/commander/v/12.1.0) |
-| croner | 11.2.0 | MIT | [npm](https://www.npmjs.com/package/croner/v/11.2.0) |
+| croner | 11.2.1 | MIT | [npm](https://www.npmjs.com/package/croner/v/11.2.1) |
 | cross-spawn | 7.1.2 | MIT | [npm](https://www.npmjs.com/package/cross-spawn/v/7.1.2) |
 | css-select | 7.0.0 | BSD-2-Clause | [npm](https://www.npmjs.com/package/css-select/v/7.0.0) |
 | css-what | 8.1.0 | BSD-2-Clause | [npm](https://www.npmjs.com/package/css-what/v/8.1.0) |
@@ -276,7 +276,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | execa | 2.1.0 | MIT | [npm](https://www.npmjs.com/package/execa/v/2.1.0) |
 | fast-glob | 3.3.3 | MIT | [npm](https://www.npmjs.com/package/fast-glob/v/3.3.3) |
 | fast-xml-builder | 1.3.4 | MIT | [npm](https://www.npmjs.com/package/fast-xml-builder/v/1.3.4) |
-| fast-xml-parser | 5.12.1 | MIT | [npm](https://www.npmjs.com/package/fast-xml-parser/v/5.12.1) |
+| fast-xml-parser | 5.12.2 | MIT | [npm](https://www.npmjs.com/package/fast-xml-parser/v/5.12.2) |
 | fastq | 1.20.5 | ISC | [npm](https://www.npmjs.com/package/fastq/v/1.20.5) |
 | fdir | 6.5.0 | MIT | [npm](https://www.npmjs.com/package/fdir/v/6.5.0) |
 | fill-range | 7.1.1 | MIT | [npm](https://www.npmjs.com/package/fill-range/v/7.1.1) |
@@ -292,7 +292,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | ical.js | 2.2.1 | MPL-2.0 | [npm](https://www.npmjs.com/package/ical.js/v/2.2.1) |
 | iconv-lite | 0.7.3 | MIT | [npm](https://www.npmjs.com/package/iconv-lite/v/0.7.3) |
 | ignore | 7.0.18 | MIT | [npm](https://www.npmjs.com/package/ignore/v/7.0.18) |
-| imapflow | 2.15.0 | MIT | [npm](https://www.npmjs.com/package/imapflow/v/2.15.0) |
+| imapflow | 2.15.2 | MIT | [npm](https://www.npmjs.com/package/imapflow/v/2.15.2) |
 | ip-address | 10.7.8 | MIT | [npm](https://www.npmjs.com/package/ip-address/v/10.7.8) |
 | is-docker | 3.0.0 | MIT | [npm](https://www.npmjs.com/package/is-docker/v/3.0.0) |
 | is-extglob | 2.1.1 | MIT | [npm](https://www.npmjs.com/package/is-extglob/v/2.1.1) |
@@ -301,7 +301,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | is-number | 7.0.0 | MIT | [npm](https://www.npmjs.com/package/is-number/v/7.0.0) |
 | is-path-inside | 4.0.0 | MIT | [npm](https://www.npmjs.com/package/is-path-inside/v/4.0.0) |
 | is-stream | 2.0.1 | MIT | [npm](https://www.npmjs.com/package/is-stream/v/2.0.1) |
-| is-unsafe | 2.0.3 | MIT | [npm](https://www.npmjs.com/package/is-unsafe/v/2.0.3) |
+| is-unsafe | 2.0.4 | MIT | [npm](https://www.npmjs.com/package/is-unsafe/v/2.0.4) |
 | is-wsl | 3.1.1 | MIT | [npm](https://www.npmjs.com/package/is-wsl/v/3.1.1) |
 | isexe | 2.0.0 | ISC | [npm](https://www.npmjs.com/package/isexe/v/2.0.0) |
 | jose | 6.3.1 | MIT | [npm](https://www.npmjs.com/package/jose/v/6.3.1) |
@@ -333,7 +333,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | nanoid | 3.3.20 | MIT | [npm](https://www.npmjs.com/package/nanoid/v/3.3.20) |
 | napi-windows-process-start-time | 0.1.0 | MIT | [npm](https://www.npmjs.com/package/napi-windows-process-start-time/v/0.1.0) |
 | node-addon-api | 8.9.2 | MIT | [npm](https://www.npmjs.com/package/node-addon-api/v/8.9.2) |
-| nodemailer | 10.6.7 | MIT-0 | [npm](https://www.npmjs.com/package/nodemailer/v/10.6.7) |
+| nodemailer | 11.4.1 | MIT-0 | [npm](https://www.npmjs.com/package/nodemailer/v/11.4.1) |
 | npm-run-path | 3.1.0 | MIT | [npm](https://www.npmjs.com/package/npm-run-path/v/3.1.0) |
 | nth-check | 3.0.1 | BSD-2-Clause | [npm](https://www.npmjs.com/package/nth-check/v/3.0.1) |
 | on-exit-leak-free | 2.1.2 | MIT | [npm](https://www.npmjs.com/package/on-exit-leak-free/v/2.1.2) |
@@ -402,7 +402,7 @@ Some carry others inside: `better-sqlite3` holds SQLite (public domain), `unpdf`
 | split2 | 4.2.0 | ISC | [npm](https://www.npmjs.com/package/split2/v/4.2.0) |
 | strip-final-newline | 2.0.0 | MIT | [npm](https://www.npmjs.com/package/strip-final-newline/v/2.0.0) |
 | strnum | 2.5.1 | MIT | [npm](https://www.npmjs.com/package/strnum/v/2.5.1) |
-| systeminformation | 6.3.1 | MIT | [npm](https://www.npmjs.com/package/systeminformation/v/6.3.1) |
+| systeminformation | 6.5.1 | MIT | [npm](https://www.npmjs.com/package/systeminformation/v/6.5.1) |
 | temml | 0.13.5 | MIT | [npm](https://www.npmjs.com/package/temml/v/0.13.5) |
 | thread-stream | 4.2.1 | MIT | [npm](https://www.npmjs.com/package/thread-stream/v/4.2.1) |
 | three | 0.188.0 | MIT | [npm](https://www.npmjs.com/package/three/v/0.188.0) |
