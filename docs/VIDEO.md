@@ -7,7 +7,7 @@ Jarvis edits videos and makes new ones: `server/video`, tests in `tests/video`. 
 | `look_at_video` | Length, size, where somebody speaks, and a contact sheet: small pictures, each with its time in the file. Changes nothing |
 | `make_video` | Makes the plan below into a new file in `Videos/Jarvis` and gives a contact sheet of the result back. With `"draft": true` small and quick, and no file is kept |
 
-The way to a good result: look at the whole file, look again closer (`from`, `to`) at the moments that count, write the plan, draft, correct it once or twice, then make it.
+The way to a good result: look at the whole file, look again closer (`from`, `to`) at the moments that count, write the plan, draft, correct it once or twice, then make it. With four clips or more the draft also names what is dull about it (`dull` in `plan.ts`): shots that stand still, long ones, hard cuts, no opening, no ending. They are hints; what the owner said wins.
 
 Simple orders need no model: "cut the first 5 seconds of my latest video", "make it upright for Instagram", "take the pauses out of the rocket video", "join my last three videos", "add the text Hello at the start of it", "make it smaller for WhatsApp" (`words.ts`).
 

@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { createInflateRaw } from 'node:zlib';
 import { safeStream } from '../tools/net.ts';
-import { forgetProgram, look, type Program } from './ffmpeg.ts';
+import { Busy, forgetProgram, look, type Program } from './ffmpeg.ts';
 
 /** Address, size and checksum as the publisher's page showed them on 27 Dec 2026 (ffmpeg-9.1-essentials_build.zip.sha256). To take a newer one, read all of them again on https://www.gyan.dev/ffmpeg/builds/. */
 export const PINNED = { version: '9.1', url: 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip', bytes: 119_467_219, sha256: 'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd', publisher: 'Gyan Doshi, gyan.dev', licence: 'GPL version 3', wants: ['ffmpeg.exe', 'ffprobe.exe', 'LICENSE'] };
@@ -30,7 +30,7 @@ export async function fetchProgram(dir: string, o: { signal: AbortSignal; note(s
     await pipeline(r.body, count, fs.createWriteStream(zip), { signal: o.signal }).catch((e: unknown) => { throw o.signal.aborted ? new Error('Stopped.') : /larger/.test(String(e)) ? e : new Error('The connection broke off while I got ffmpeg. Please try again.', { cause: e }); });
     if (n !== pin.bytes || h.digest('hex') !== pin.sha256) throw new Error('The file I got for ffmpeg is not the one I know, so I threw it away.');
     o.note('Unpacking ffmpeg'); for (const name of pin.wants) await unpack(zip, name, path.join(dir, name), o.signal);
-    forgetProgram(); const at = await look(path.join(dir, 'ffmpeg.exe'), path.join(dir, 'ffprobe.exe'), "Jarvis's own folder", o.signal).catch((e: unknown) => { throw new Error('ffmpeg is there, but Windows does not let it start. Smart App Control or an antivirus may block it.', { cause: e }); }); if (typeof at === 'string') throw new Error(`The ffmpeg I got does not work: ${at}.`); return at;
+    forgetProgram(); const at = await look(path.join(dir, 'ffmpeg.exe'), path.join(dir, 'ffprobe.exe'), "Jarvis's own folder", o.signal, 100_000).catch((e: unknown) => { if (e instanceof Error && /took too long/.test(e.message)) throw new Busy(); throw new Error('ffmpeg is there, but Windows does not let it start. Smart App Control or an antivirus may block it.', { cause: e }); }); if (typeof at === 'string') throw new Error(`The ffmpeg I got does not work: ${at}.`); return at;
   } finally { await fs.promises.rm(zip, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {}); }
 }
 /** One file out of a zip, by the last part of its name. Our own few lines, because nothing else in Jarvis needs a packing program. */

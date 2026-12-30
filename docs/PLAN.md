@@ -84,6 +84,15 @@ Times to beat, laptop, 29 Dec: IIT gate in Blender 407 s, IIT main building in P
 - [ ] Brakes left in Paint, in the last round: mixing 23 colours 39 s, painting 206 strokes about 100 s, looking and thinking about repairs 24 s, repairs about 30 s
 - [ ] The coding team (12 writers, 4 repairers) is not timed live yet: the owner wanted 3D and painting first
 
+### Jarvis edits a film by itself, 30 Dec 2026 (laptop)
+- [x] Order only: "Edit my two recordings ... together into one 60 second behind the scenes video." Painting + Monster can: 116 s, exactly 60 s long, but hard cuts, shots that stood still, no opening. Portrait + IIT gate of 29 Dec, after the review below: 375 s, with opening, title card, camera moves and ending
+- [x] A draft of four clips or more now tells its weak points (`dull` in `server/video/plan.ts`): still or long shots, hard cuts, no opening or ending, cuts off the beat, whole screens in which messages pop up
+- [x] With the memory full Windows needed more than 30 s to start ffmpeg, and Jarvis asked to download what was there. Now it waits longer and then says that the computer is busy (`Busy` in `ffmpeg.ts`, `tests/video/busy.test.ts`)
+- [x] Third run 197 s: without toolbars, but the edge of a chat message flashed up three times. The lower right corner is now worked out for every view
+- [ ] That last change (corner, result before the opening card) is tested, but not seen live: the owner stopped the run for another task
+- [ ] AgFE logo (30 Dec): Paint part drawn in 157 s by six painters, stopped by the owner before Canva. Small letters drawn as shapes look torn ("IIT KHARAGPUR"): lettering has to use Paint's text tool. Canva by Jarvis is not tested yet
+- [ ] The last render took 160 s: 16x time-lapse of a 14 minute recording is decoded at full size while the screen is recorded too
+
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**
 2. **Before you start:** `git switch <branch>`, `git pull`, `npm install`, read this file.

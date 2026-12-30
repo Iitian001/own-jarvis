@@ -64,19 +64,23 @@ function* spots(own: string): Generator<[string, string]> {
 }
 const list = (d: string): string[] => { try { return fs.readdirSync(d); } catch { return []; } };
 let known: Program | undefined;
-/** The first one that can do all of it. Undefined: there is none. */
-export async function findProgram(own: string, signal: AbortSignal, log?: (s: string) => void): Promise<Program | undefined> {
-  if (known && fs.existsSync(known.ffmpeg)) return known; known = undefined; const seen = new Set<string>();
+/** ffmpeg is here, only the computer is too busy to start it. That is no reason to fetch another one. */
+export class Busy extends Error { constructor() { super('The video program ffmpeg is on this computer, but it did not start in time because the computer is very busy. Nothing has to be downloaded. Close what is not needed, then try again.'); } }
+const late = (e: unknown): boolean => e instanceof Error && /took too long/.test(e.message);
+/** The first one that can do all of it. Undefined: there is none. With the memory full, Windows once needed more than 30 s to start it, and Jarvis asked to download what was there (laptop, 30 Dec 2026): then it gets more time, and after that we say so. */
+export async function findProgram(own: string, signal: AbortSignal, log?: (s: string) => void, times: [number, number] = [30_000, 100_000]): Promise<Program | undefined> {
+  if (known && fs.existsSync(known.ffmpeg)) return known; known = undefined; const seen = new Set<string>(), slow: [string, string, string][] = [];
   for (const [dir, from] of spots(own)) {
     const f = path.join(dir, `ffmpeg${exe}`), p = path.join(dir, `ffprobe${exe}`); if (seen.has(f)) continue; seen.add(f); if (!fs.existsSync(f) || !fs.existsSync(p)) continue;
-    try { const x = await look(f, p, from, signal); if (typeof x !== 'string') return (known = x); log?.(`${f}: ${x}`); } catch (e) { signal.throwIfAborted(); log?.(`${f}: ${(e as Error).message}`); }
+    try { const x = await look(f, p, from, signal, times[0]); if (typeof x !== 'string') return (known = x); log?.(`${f}: ${x}`); } catch (e) { signal.throwIfAborted(); log?.(`${f}: ${(e as Error).message}`); if (late(e)) slow.push([f, p, from]); }
   }
-  return undefined;
+  for (const [f, p, from] of slow.slice(0, 1)) try { const x = await look(f, p, from, signal, times[1]); if (typeof x !== 'string') return (known = x); slow.shift(); } catch (e) { signal.throwIfAborted(); if (!late(e)) slow.shift(); }
+  if (slow.length) throw new Busy(); return undefined;
 }
 export const forgetProgram = (): void => { known = undefined; able.clear(); };
 /** The program, or what it lacks. */
-export async function look(ffmpeg: string, ffprobe: string, from: string, signal: AbortSignal): Promise<Program | string> {
-  const o = { signal, ms: 30_000 }, version = /^ffmpeg version (\S+)/m.exec((await run(ffmpeg, ['-version'], o)).out.toString())?.[1]; if (!version) return 'this is not ffmpeg';
+export async function look(ffmpeg: string, ffprobe: string, from: string, signal: AbortSignal, ms = 30_000): Promise<Program | string> {
+  const o = { signal, ms }, version = /^ffmpeg version (\S+)/m.exec((await run(ffmpeg, ['-version'], o)).out.toString())?.[1]; if (!version) return 'this is not ffmpeg';
   await run(ffprobe, ['-version'], o); const have = (await run(ffmpeg, ['-hide_banner', '-filters'], o)).out.toString(), gone = NEEDS.filter((n) => !new RegExp(`^ *\\S+ +${n} `, 'm').test(have)); if (gone.length) return `it cannot do: ${gone.join(', ')}`;
   // A build of a day has a date and no number. It is newer than every number we know.
   const major = Number(/^n?(\d{1,2})\./.exec(version)?.[1] ?? 99); return major < 6 ? `version ${version} is too old` : { ffmpeg, ffprobe, version, major, from };

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import * as z from 'zod';
 import { chain } from '../../server/video/chain.ts';
 import type { Source } from '../../server/video/files.ts';
-import { lint, PlanInput, type PlanIn } from '../../server/video/plan.ts';
+import { dull, lint, PlanInput, type PlanIn } from '../../server/video/plan.ts';
 import { duck, levels, speaking, withWords } from '../../server/video/speech.ts';
 import { sound, tune } from '../../server/video/music.ts';
 import { boxOf, camera, ease, frameOf, header, lay, pieces, rectOf, seconds, type Frame } from '../../server/video/timeline.ts';
@@ -68,4 +68,10 @@ test('what only a model can do is known as such', () => {
 test('what an order becomes', () => {
   const one = [{ path: '/v/a.mp4', seconds: 30 }]; for (const w of [{ which: 'x', head: 5 }, { which: 'x', drop: [10, 20] as [number, number] }, { which: 'x', shape: 'tall' as const, silence: true as const }, { which: 'x', title: { text: 'a*b*', at: 'end' as const } }]) lint(plan(planOf(w, one) as PlanIn));
   assert.deepEqual((planOf({ which: 'x', drop: [10, 20] }, one) as { clips: unknown[] }).clips, [{ type: 'video', file: '/v/a.mp4', to: 10 }, { type: 'video', file: '/v/a.mp4', from: 20 }]); assert.match(planOf({ which: 'x', head: 40 }, one) as string, /only 0:30/);
+});
+test('a draft of several clips says what is dull about it, a plain cut says nothing', () => {
+  assert.deepEqual(dull(plan({ clips: [v(), v()] }), [0, 20], 40), []); const flat = plan({ clips: [v(), v(), v(), v()], music: { own: 'beat' } }), l = dull(flat, [0, 2, 12, 14], 16).join('\n');
+  for (const w of [/stands still .* clip 2:/, /Clip 2 lasts longer than 7 s/, /no opening/, /just stops/, /Every cut is hard/, /Nothing drawn stands between/, /Clip 1, 2, 3, 4 shows the lower right corner/, /on the beat/]) assert.match(l, w);
+  const scene = (scene: 'intro' | 'title' | 'end') => ({ type: 'scene' as const, scene, text: 'x', seconds: 2, fade: scene === 'intro' ? 0 : 0.4 }), moves = v({ view: [{ at: 0, zoom: 1.8 }, { at: 0, zoom: 2.2, over: 5 }] });
+  assert.deepEqual(dull(plan({ clips: [moves, { ...scene('intro'), fade: 0.4 }, moves, scene('title'), moves, scene('end')], music: { own: 'beat', onBeat: true } }), [0, 2, 4, 10, 12, 18], 20), []);
 });

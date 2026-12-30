@@ -99,3 +99,21 @@ export function lint(p: Plan): void {
   if (p.clips.reduce((a, c) => a + (c.type === 'scene' || c.type === 'drawing' ? c.seconds : 0), 0) > MOST.drawn) bad.push(`Scenes and drawings may last at most ${MOST.drawn} seconds together.`);
   if (bad.length) throw new BadPlan(bad.join(' '));
 }
+/** What makes a film of several clips dull, said with every draft. The first film Jarvis cut alone had hard cuts, shots that stood still for twelve seconds and no opening, though it can do all of that (laptop, 30 Dec 2026). `starts`: where each clip begins in the result. */
+export function dull(p: Plan, starts: number[], seconds: number): string[] {
+  if (p.clips.length < 4) return []; // a cut or a join is what the owner said, and nothing more
+  const out: string[] = [], own = (c: ClipPlan): boolean => c.type === 'scene' || c.type === 'drawing', long = (i: number): number => (starts[i + 1] ?? seconds) - starts[i]!, list = (l: number[]): string => l.map((i) => i + 1).join(', ');
+  const still = p.clips.flatMap((c, i) => ((c.type === 'video' || c.type === 'picture') && !(c.type === 'picture' && c.move !== 'none') && !c.view.some((m, k) => k > 0 && m.over > 0) && long(i) > 3.5 ? [i] : []));
+  if (still.length) out.push(`The camera stands still for more than 3.5 s in clip ${list(still)}: let it move slowly closer or along ("view" with "over"), or cut there.`);
+  const slow = p.clips.flatMap((_, i) => (long(i) > 7 ? [i] : [])); if (slow.length) out.push(`Clip ${list(slow)} lasts longer than 7 s: show less of it, faster, or as two shots, one wide and one close.`);
+  if (!own(p.clips[0]!) && !own(p.clips[1]!)) out.push('It has no opening of its own: a drawn scene or drawing of 2 to 3 s at the start or right after a first look at the result.');
+  if (own(p.clips[0]!)) out.push('It begins with a card: show the finished result for 1 to 2 s first, then the opening.');
+  if (!own(p.clips.at(-1)!)) out.push('It just stops: finish with the best picture and a drawn ending.');
+  if (p.clips.slice(1).every((c) => !c.fade)) out.push('Every cut is hard: where the subject changes, use a short cross-fade ("fade" 0.3 to 0.6) or a drawn scene between them, with a sound.');
+  if (!p.clips.some((c) => own(c) && c !== p.clips[0] && c !== p.clips.at(-1))) out.push('Nothing drawn stands between the parts: a title, a number that counts (only numbers that are true) or a drawing gives each part its beginning.');
+  // Windows shows messages in the lower right corner, from about 77 % to the right and 79 % down. Two films had the edge of a chat message in them, the second one in spite of a general warning, so it is worked out here for every view.
+  const corner = (m: { x: number; y: number; zoom: number }): boolean => { const h = 0.5 / m.zoom, end = (v: number): number => Math.max(h, Math.min(1 - h, v)) + h; return end(m.x) > 0.78 && end(m.y) > 0.8; };
+  const seen = p.clips.flatMap((c, i) => (c.type === 'video' && (!c.view.length || c.view.some(corner)) ? [i] : [])); if (seen.length) out.push(`Clip ${list(seen)} shows the lower right corner of the file's picture. In a screen recording private messages and reminders pop up exactly there, often too short to be on a contact sheet. If this is a screen recording, choose views that end before it: in the middle "zoom" 1.8 or more, or less zoom with a smaller "x" or "y" (x + 0.5 / zoom below 0.78, or y + 0.5 / zoom below 0.8).`);
+  if (p.music?.own === 'beat' && !p.music.onBeat) out.push('The cuts do not fall on the beat ("onBeat").');
+  return out;
+}
