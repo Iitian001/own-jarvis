@@ -98,6 +98,8 @@ npm run test:quick
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the parts fit together
 - [docs/RULES.md](docs/RULES.md): the rules that keep people safe
 - [SECURITY.md](SECURITY.md): found a hole? Please report it privately
+- [SUPPORT.md](SUPPORT.md): where to ask, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): how we treat each other
+- [CHANGELOG.md](CHANGELOG.md): what is new, and [GOVERNANCE.md](GOVERNANCE.md): who decides
 
 ## Licence and names
 **Free to use, not to sell.** The code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). In short, and only the licence itself counts:

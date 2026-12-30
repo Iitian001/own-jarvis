@@ -1,0 +1,9 @@
+# The order of the notes GitHub writes for a release.
+changelog:
+  categories:
+    - title: New
+      labels: [idea]
+    - title: Repaired
+      labels: [bug]
+    - title: Everything else
+      labels: ["*"]

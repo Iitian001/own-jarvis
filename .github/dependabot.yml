@@ -1,0 +1,13 @@
+# Once a month, small updates together in one pull request. A big step of a package comes alone, so that somebody reads it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: monthly }
+    versioning-strategy: increase
+    groups:
+      small: { update-types: [minor, patch] }
+    open-pull-requests-limit: 3
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }

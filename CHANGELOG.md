@@ -1,0 +1,15 @@
+# Changes
+
+What is new for people who use Jarvis. The form follows [Keep a Changelog](https://keepachangelog.com); versions follow [Semantic Versioning](https://semver.org). Put your change under "Not released yet" in your pull request.
+
+## Not released yet
+### New
+- Change the wallpaper by voice: "change my wallpaper to a mountain lake", "change it back", "set it as my wallpaper".
+- Nine looks for Jarvis to choose from, in Settings or by saying it.
+- The project is open: licence, contributing guide, code of conduct, security policy, and any AI by sign-in, by address and key, or on your own computer.
+
+### Repaired
+- "Make the header blue" is understood also when the ear writes "make the head a blue".
+
+## 0.1.0
+The first version: voice in English and Hinglish, screen control on Windows, Office, Paint and Blender, memory, mail, routines, many agents, and one gate for every action.
