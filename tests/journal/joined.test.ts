@@ -39,7 +39,7 @@ async function rig(d: FakeDesk = new FakeDesk(), files = 'pic') {
   const kept = (): string => { flushJournal(r.app.db); return JSON.stringify(['journal', 'journal_days', 'improve_notes', 'improve_ideas'].map((t) => r.app.db.prepare(`select * from ${t}`).all())); };
   return { ...r, d, x, say, kept };
 }
-const clean = (all: string, ...words: string[]): void => { for (const w of words) assert.ok(!all.toLowerCase().includes(w.toLowerCase()), `${w} is in the journal: ${all}`); };
+const clean = (all: string, ...words: string[]): void => { for (const w of words) { const i = all.toLowerCase().indexOf(w.toLowerCase()); assert.ok(i < 0, `${w} is in the journal: …${all.slice(Math.max(0, i - 300), i + 60)}…`); } };
 
 test('sentences for Word, Excel, desktop chats, posters and contacts: what was wanted stays, the text does not', () => {
   for (const s of ['type Marzipan Quokka in word', 'word type Marzipan Quokka', 'microsoft word, write Marzipan Quokka', 'in microsoft word: type Marzipan Quokka', 'into word write Marzipan', 'write Marzipan into the document', 'put Marzipan in B4', 'put marzipan in cell b4 in excel', 'excel put Marzipan in B4', 'in excel: enter Marzipan in B4', 'open excel and put Marzipan in B4', 'cell b4 = Marzipan', 'add Marzipan to my word document', 'add Marzipan at the end of the word document', 'append Marzipan in word', 'run the vba Marzipan', 'set B4 to Marzipan', 'put =SUM(MARZIPAN!A1:A9) in C1 in excel', 'run macro Marzipan', 'run the macro called Marzipan in excel', 'start the Marzipan macro',

@@ -170,7 +170,7 @@ async function broken(how: 'throw' | 'reject' | 'ctrl-c' | 'slow' | 'hang' | 'ex
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 }
 test('a script that breaks in the middle still tidies up and prints its lines', async () => {
-  for (const how of ['throw', 'reject'] as const) { const r = await broken(how); assert.equal(r.code, 1, r.out); assert.match(r.out, /TIDY[\s\S]*--- for docs\/PLAN\.md[\s\S]*broken\.ts, [\s\S]*1 ok, 1 failed, 0 skipped\nfailed: the script itself: it broke outside a check: The database connection is not open/, r.out); assert.match(r.out, /left for you: Notepad is still open/); assert.equal(r.out.split('for docs/TESTED.md').length, 2, 'the lines are printed once, also when tidying breaks too'); }
+  for (const how of ['throw', 'reject'] as const) { const r = await broken(how); assert.equal(r.code, 1, r.out); assert.match(r.out, /TIDY[\s\S]*--- for docs\/TESTED\.md[\s\S]*broken\.ts, [\s\S]*1 ok, 1 failed, 0 skipped\nfailed: the script itself: it broke outside a check: The database connection is not open/, r.out); assert.match(r.out, /left for you: Notepad is still open/); assert.equal(r.out.split('for docs/TESTED.md').length, 2, 'the lines are printed once, also when tidying breaks too'); }
 });
 test('Ctrl+C: the same tidying and the same lines, and a tidying that hangs does not hold them back', async () => {
   const c = await broken('ctrl-c'); assert.equal(c.code, 130, c.out); assert.match(c.out, /TIDY[\s\S]*1 ok, 0 failed, 0 skipped\n[\s\S]*note: stopped with Ctrl\+C before its end/, c.out);

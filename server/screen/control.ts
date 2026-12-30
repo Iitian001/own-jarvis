@@ -347,7 +347,7 @@ export class ScreenControl {
     const k = norm(name), o = this.started.get(k); if (!o || Date.now() - o.at > AGAIN || o.at < (who.since ?? 0)) { this.started.delete(k); return false; }
     const { appNames, windowNames } = await import('../fastlane/grammar.ts'), names = new Set(appNames(name).map(norm)), l = (await this.desktop.windows()).windows.filter((x) => !o.had.has(x.hwnd) && !isOwnPage(x)), it = l.find((x) => windowNames(x.app, x.title).some((n) => names.has(norm(n))));
     if (it) { const s: Step = { do: 'focus', windowId: String(it.hwnd) }; await this.desktop.emit(s, await this.desktop.fact(s, who.signal), { approved: false, signal: who.signal }); this.opening = this.late = undefined; this.came = Date.now(); this.fetch(talk(who.run), it); return true; }
-    if (this.came > o.at) { this.started.delete(k); return false; } this.opening = { ...o, tries: 0, next: Date.now() + 900 }; return true;
+    if (this.came >= o.at /* it can come within the same millisecond */) { this.started.delete(k); return false; } this.opening = { ...o, tries: 0, next: Date.now() + 900 }; return true;
   }
   async landed(signal: AbortSignal): Promise<string | undefined> { const o = this.opening; return o && !o.web && !(await this.arrived(signal, this.openWaitMs)) ? o.what : undefined; }
   /** Right after a window came up, its text field may still be on its way. Waits for the cursor, and puts it into the only big text field when the program did not. */
