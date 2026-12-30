@@ -105,6 +105,16 @@ test('our own page: work goes to the window behind it, never to the page', async
     const own = r.d.win('jarvis.exe', 'Jarvis - Needs your OK (1)', [r.d.btn('Allow', (d) => d.log.push('allowed'))]); assert.equal((await r.look()).app, 'notepad.exe', 'our own window steps aside'); r.d.win('jarvis.exe', 'Jarvis', [r.d.btn('Allow', (d) => d.log.push('allowed'))]); await r.act(at(own.ctl[0]!.id)).catch(() => {}); await r.act(at(r.d.front!.ctl[0]!.id)).catch(() => {}); assert.ok(!r.d.log.includes('allowed'));
   } finally { await r.app.close(); }
 });
+test('a press with nothing to see after it: not again while nothing has changed, again with a new yes once something has; a send says "went"', async () => {
+  const r = await rig(); try {
+    let n = 0; const w = r.d.win('msedge.exe', 'Logo - Canva', [{ ...r.d.btn('Add a text box', () => { n++; }), still: true }, { ...r.d.btn('Send', () => { n++; }), still: true }, r.d.btn('Close')], { url: 'https://www.canva.com/design/x/edit' }), [box, send, close] = w.ctl.map((x) => x.id) as [number, number, number];
+    const real = r.d.ask.bind(r.d); r.d.ask = async (what: string, m: any = {}, ...more: any[]) => { const x: any = await (real as any)(what, m, ...more); return what === 'list' && m.since !== undefined ? { ...x, lines: x.gen > m.since ? ['changed'] : [] } : x; }; // as the real helper answers "what is new since"
+    const q = autoAnswer(r.app, true); await assert.rejects(r.act(at(box)), /I pressed "Add a text box", but cannot see whether it worked; please check/); assert.equal(n, 1); assert.equal(q.length, 1);
+    await assert.rejects(r.act(at(box)), /already and nothing has changed since/); assert.equal(n, 1, 'not pressed again'); assert.equal(q.length, 1, 'and the owner is not asked for nothing');
+    await r.act(at(close)); await assert.rejects(r.act(at(box)), /cannot see whether it worked/); assert.equal(n, 2); assert.ok(q.length >= 2, 'a new yes');
+    await assert.rejects(r.act(at(send)), /I pressed "Send", but cannot see whether it went; please check/); q.off();
+  } finally { await r.app.close(); }
+});
 test('trusting a button: only one Jarvis asked about, only unclear ones, and it can be taken back', async () => {
   const r = await rig(); r.app.core.settings.ownerPatch({ asks: { few: false } }); try {
     const w = r.d.win('calc.exe', 'Calc', [r.d.btn('Seven'), r.d.btn('Send')]); let q = autoAnswer(r.app, true); await r.act(at(w.ctl[0]!.id)); await r.act(at(w.ctl[1]!.id)); assert.equal(q.length, 2);

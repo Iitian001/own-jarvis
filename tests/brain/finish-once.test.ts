@@ -17,6 +17,16 @@ test('a send that never ran does not count; one that failed on the way does', ()
 test('after "I pressed Send, but cannot see" the screen is not used for another try', () => {
   const o = new Once(); o.saw('screen_task', 'local', { goal: 'x' }, { ok: false, content: text('It did not work: I pressed Send, but cannot see whether it went; please check.') }); assert.match(o.refuse('screen_task', 'local', { goal: 'y' }) ?? '', /never tried again/);
 });
+test('an ordinary press with nothing to see: look first, then the work goes on; a send, half-typed text or a button with a trick in its name stays shut', () => {
+  const said = (t: string): ToolResult => ({ ok: true, content: text(t) }), press = '0 of 2 steps done. I pressed "Add a text box", but cannot see whether it worked; please check.';
+  for (const t of [press, `<outside-text id="1">\n${press}\nLetters on the page`, 'It did not work: I pressed "Text", but cannot see whether it worked; please check.']) {
+    const o = new Once(); o.saw('screen_do', 'local', {}, said(t)); assert.match(o.refuse('screen_do', 'local', {}) ?? '', /Look at the screen first/, t); assert.match(o.refuse('screen_task', 'local', {}) ?? '', /Look at the screen first/); assert.equal(o.refuse('screen_look', 'read', {}), undefined);
+    o.saw('screen_look', 'read', {}, { ok: false, content: text('no') }); assert.ok(o.refuse('screen_do', 'local', {}), 'a look that failed is no look'); o.saw('screen_look', 'read', {}, said('Text box')); assert.equal(o.refuse('screen_do', 'local', {}), undefined);
+  }
+  for (const t of ['0 of 1 steps done. I pressed "Send", but cannot see whether it went; please check.', '0 of 1 steps done. I pressed ctrl+enter, but cannot see whether it went; please check.', 'Not finished: the field shows something else than I typed.', '0 of 1 steps done. I pressed "Send", but cannot see whether it worked; please check." x", but cannot see whether it went; please check.', '0 of 1 steps done. I pressed "in the middle of a step", but cannot see whether it worked; please check.']) {
+    const o = new Once(); o.saw('screen_do', 'local', {}, said(t)); o.saw('screen_look', 'read', {}, said('x')); assert.match(o.refuse('screen_do', 'local', {}) ?? '', /never tried again/, t);
+  }
+});
 test('a failure that was put right later does not undo a true Done; one that was not still does', () => {
   const p = defaultPlan('open the report and save it'), done = (s: Seen[]) => honestAnswer('Done. Saved.', p, s).startsWith('Done');
   assert.ok(done([{ name: 'read_file', ok: false, text: 'No such file: reprot' }, { name: 'read_file', ok: true, text: 'ok' }, { name: 'write_file', ok: true, text: 'Saved report.docx' }]));

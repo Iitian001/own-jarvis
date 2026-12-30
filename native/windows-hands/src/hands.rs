@@ -205,15 +205,23 @@ fn wait_focus(u: &Uia, i: &Item) -> R<()> { let t = Instant::now(); while t.elap
 /// Where the front window stands, to see after a press whether anything happened.
 fn snap() -> (u64, isize, String) { let l = eyes::list(0, 0); (l["gen"].as_u64().unwrap_or(0), eyes::current().0, eyes::current().2) }
 /// A press or click that left the tree, the title and the window as they were did nothing, even if Invoke returned.
-fn landed(act: &str, was: (u64, isize, String)) -> R<()> {
-    if !matches!(act, "press" | "click") { return Ok(()) }
-    let q = eyes::change_seq(); eyes::wait_change(q, 80);
-    let now = snap(); if now != was { return Ok(()) }
-    let d = eyes::list(was.0, 1);
-    if d["stale"] == true { return Ok(()) }
-    if d["lines"].as_array().is_some_and(|a| !a.is_empty()) || d["gone"].as_array().is_some_and(|a| !a.is_empty()) { return Ok(()) }
-    Err(e("unchanged"))
+/// A page draws what a press opened when its script is ready: Canva needed more than 80 ms for "Add a text box", and Jarvis took it for a press that did nothing (laptop, 30 Dec 2026). So a browser gets longer; it ends with the first change.
+fn landed(u: &Uia, s: &Value, was: (u64, isize, String)) -> R<()> {
+    if !matches!(s["do"].as_str(), Some("press" | "click")) { return Ok(()) }
+    let (t, ms) = (Instant::now(), if browser(&eyes::current().1) { 900 } else { 80 });
+    loop {
+        let left = ms - (t.elapsed().as_millis() as u64).min(ms); let q = eyes::change_seq(); eyes::wait_change(q, left.min(80));
+        let now = snap(); if now != was { return Ok(()) }
+        let d = eyes::list(was.0, 1);
+        if d["stale"] == true { return Ok(()) }
+        if d["lines"].as_array().is_some_and(|a| !a.is_empty()) || d["gone"].as_array().is_some_and(|a| !a.is_empty()) { return Ok(()) }
+        // A text field that has the cursor already shows nothing new, and is exactly what was wanted.
+        if let Some((i, _)) = eyes::find(if s["q"].is_object() { &s["q"] } else { s }) { if matches!(i.role, "edit" | "document" | "combo") && eyes::focused(u).is_some_and(|f| f.id == i.id) { return Ok(()) } }
+        if halted() { return Err(e(halt_reason())) }
+        if t.elapsed().as_millis() as u64 >= ms { return Err(e("unchanged")) }
+    }
 }
+fn browser(app: &str) -> bool { let a = app.to_lowercase(); matches!(a.trim_end_matches(".exe"), "chrome" | "msedge" | "firefox" | "brave" | "opera" | "vivaldi" | "chromium" | "arc" | "comet") }
 /// {"gone":true} waits for it to disappear; "title" waits for a front window whose title contains the text.
 fn wait_for(s: &Value) -> R<Value> {
     let t = Instant::now(); let ms = s["ms"].as_u64().unwrap_or(5000); let gone = s["gone"] == true; let mut seq = 0;
@@ -244,7 +252,7 @@ pub fn run(u: &Uia, m: &Value) -> Value {
     for (k, s) in steps.iter().enumerate() {
         if halted() { fail = json!({"err":halt_reason(),"at":k}); break } if !watched() { fail = json!({"err":"no_watcher","at":k,"clean":true}); break }
         let calm = s["calm"] == true; let was = if calm { (0, 0, String::new()) } else { snap() }; let t = now_us(); let r = step(u, s, false).and_then(|v| if calm { // a corner of a form that is not closed yet: there is nothing to see before the last one, so only Paint gets the time to take it
-            if nap(s["rest"].as_u64().unwrap_or(12).min(50)) { Ok(v) } else { Err(e(halt_reason())) } } else { landed(s["do"].as_str().unwrap_or(""), was).map(|_| v) }); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
+            if nap(s["rest"].as_u64().unwrap_or(12).min(50)) { Ok(v) } else { Err(e(halt_reason())) } } else { landed(u, s, was).map(|_| v) }); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
         match r { Ok(mut v) => { v["ms"] = json!(ms); out.push(v) } Err(mut v) => { v["at"] = json!(k); v["ms"] = json!(ms); fail = v; break } }
     }
     tickets::BATCH.store(u64::MAX, SeqCst); crate::guard::acting(false); if halted() { input::release_all() } RUNNING.store(0, SeqCst);

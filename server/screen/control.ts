@@ -33,6 +33,7 @@ const ticks = (l: string[]): string => { const by = new Map<string, string[]>();
 const spot = (f: Found): string => JSON.stringify([f.lane, f.app, f.program?.pkg ?? '', f.program?.path ?? '', f.ticket.windowId ?? '', f.url ?? '', f.id, f.role, f.labels, f.href ?? '', f.secret, f.editable, f.opaque, ...(f.ticked === undefined ? [] : [f.ticked])]);
 /** What a step does, apart from where. */
 const deed = (s: Step): string => { switch (s.do) { case 'press': return `press ${s.button ?? 'left'} ${s.count ?? 1}`; case 'type': return `type ${s.replace !== false && !!s.into} ${s.text}`; case 'keys': return `keys ${s.chord}`; case 'scroll': return `scroll ${s.dy}`; default: return JSON.stringify(s); } };
+const pressed = (f: Found): string => JSON.stringify([f.lane, f.app, f.role, f.name]);
 const lines = (c = ''): string[] => c.split('\n').filter(Boolean);
 /** One yes for several steps: exactly these, in this order, in this window, once. */
 type Cover = { run: RunHandle; list: { s: Step; f: Found }[]; i: number; until: number; seen: Set<string>; title: string; typed: { name: string; text: string; whole: boolean }[] };
@@ -278,6 +279,7 @@ export class ScreenControl {
     }
   }
 
+  /** The press nobody could see the result of, and where the screen stood then: not again before something has changed. */ private unsure = new WeakMap<RunHandle, { what: string; mark: { front: number; gen?: number } }>();
   /** The sites a run has searched already. */ private searched = new WeakMap<RunHandle, Set<string>>();
   private offered?: Tab & { until: number };
   /** Does something in one tab and then gives the owner back the tab and window they were in. */
@@ -487,13 +489,14 @@ export class ScreenControl {
     // An editor Jarvis fetched still shows what was there before. Its first letter goes into a document that is Jarvis's own or new and empty, or nowhere. Asked again with the newest fact, at the last moment.
     if (this.owes(s, f, run, policy.paper)) { const ref = await this.blank(who).catch((e: unknown) => { this.cover = undefined; throw e; }); this.came = Date.now(); if (s.do === 'type' && s.into) { if (ref) s.into = { ref }; } else await this.cursor(who); f = await fact(); if (this.owes(s, f, run, policy.paper)) throw new Refused('now', NO_PAPER(f.app)); }
     let covered = this.covers(run, s, f); const build = (f: Found, again = false): GateAction => this.judge(s, f, policy, run, covered, again);
-    let ok = false, asked = false, handed = false; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels, undefined, run.origin).do === 'ask';
+    let ok = false, asked = false, handed = false, kind = ''; const asks = (a: GateAction): boolean => this.x.gate.decide(a, run.labels, undefined, run.origin).do === 'ask';
     try {
+      if (s.do === 'press' && this.unsure.get(run)?.what === pressed(f)) { const u = this.unsure.get(run)!; if (lane !== 'desktop' || (await this.desktop.changed(u.mark)) !== true) throw new Refused('now', `I pressed "${one(f.name, 60)}" already and nothing has changed since, so I do not press it again.`); this.unsure.delete(run); }
       let a = build(f); asked = asks(a);
       if (asked && !covered && who.ahead && (await this.askTogether(s, f, lane, who, policy))) { f = await fact(true); covered = this.covers(run, s, f); a = build(f); asked = asks(a); }
       if (asked) { f = await fact(true); a = build(f); this.publish(); }
       if (lane === 'desktop' && f.ticket.box && ['press', 'type', 'keys', 'drag'].includes(s.do)) this.x.bus.emit({ type: 'screen.target', rect: f.ticket.box as [number, number, number, number], what: describe(s, f) });
-      await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
+      kind = a.kind; await this.x.gate.execute(a, { runId: run.id, origin: run.origin, labels: run.labels, signal, agentId: run.agentId }, async () => {
         if (signal.aborted) throw new Stopped(); if (this.x.gate.pending > 0) throw new Replan('Another question is open.');
         if (lane === 'desktop' && s.do === 'open' && /^https?:/i.test(s.url) && ((await this.hidden(signal)) || s.veiled)) { // inside the private window: this tab, or a new one there. Never the ordinary window
           const veil = await this.hidden(signal); let done = veil && !!(s.here && s.built) && (await this.desktop.over(s.url, signal)); if (!done && veil) { await this.desktop.tabs(signal); done = await this.desktop.over(s.url, signal, true); }
@@ -507,7 +510,7 @@ export class ScreenControl {
       }, { title: describe(s, f), ttlMs: this.askMs, ...(asked ? { recheck: async () => { await this.back(lane, f, signal); f = await fact(true).catch(async (e: unknown) => { if (!(e instanceof Replan) || !who.again || s.do !== 'press') throw e; s.at = { ref: await who.again() }; return fact(true); }); return build(f, true); } } : {}) });
       if (s.do === 'type' && who.by !== 'owner') this.typed.set(run, (this.typed.get(run) ?? 0) + s.text.length); ok = true; if (lane === 'desktop') { this.did(s, f); await this.keep(s, f, policy.paper, run, signal).catch(() => {}); } this.naming = lane !== 'desktop' ? this.naming : s.do === 'keys' && !f.editable && inFolder(f) && /^(ctrl\+shift\+n|f2)$/.test(chord(s.chord)) ? run : s.do === 'type' && !s.into && this.naming === run && fileName(s.text) ? run : undefined; return f;
     } catch (e) { if (signal.aborted && !(e instanceof Stopped)) throw new Stopped(signal.reason instanceof Error ? signal.reason.message : 'Stopped.');
-      if (asked && handed && (s.do === 'press' || s.do === 'keys') && maybeDone(e)) throw new Pressed(s.do === 'keys' ? s.chord : `"${one(f.name, 60)}"`); throw e; } // one yes is one press: nobody plans or tries it again
+      if (asked && handed && (s.do === 'press' || s.do === 'keys') && maybeDone(e)) { const plain = s.do === 'press' && kind === 'unclear' && (e as { code?: string }).code === 'unchanged'; if (plain) this.unsure.set(run, { what: pressed(f), mark: lane === 'desktop' ? await this.desktop.mark().catch(() => ({ front: 0 })) : { front: 0 } }); throw new Pressed(s.do === 'keys' ? s.chord : `"${one(f.name, 60)}"`, plain ? 'it worked' : 'it went'); } throw e; } // one yes is one press: nobody plans or tries it again
     finally { if (!ok) this.cover = undefined; if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
   }
   /** Steps that need no new question, sent as one helper call with a look at the end. Stops at the first pause, approval or changed target. A half-done step is never retried. */

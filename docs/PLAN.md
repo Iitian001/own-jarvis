@@ -90,7 +90,9 @@ Times to beat, laptop, 29 Dec: IIT gate in Blender 407 s, IIT main building in P
 - [x] With the memory full Windows needed more than 30 s to start ffmpeg, and Jarvis asked to download what was there. Now it waits longer and then says that the computer is busy (`Busy` in `ffmpeg.ts`, `tests/video/busy.test.ts`)
 - [x] Third run 197 s: without toolbars, but the edge of a chat message flashed up three times. The lower right corner is now worked out for every view
 - [ ] That last change (corner, result before the opening card) is tested, but not seen live: the owner stopped the run for another task
-- [ ] AgFE logo (30 Dec): Paint part drawn in 157 s by six painters, stopped by the owner before Canva. Small letters drawn as shapes look torn ("IIT KHARAGPUR"): lettering has to use Paint's text tool. Canva by Jarvis is not tested yet
+- [ ] AgFE logo (30 Dec): Paint part drawn in 157 s by six painters, stopped by the owner before Canva. Small letters drawn as shapes look torn ("IIT KHARAGPUR"): lettering has to use Paint's text tool. Canva: see the next points
+- [x] Why Jarvis stopped in Canva: a press had 80 ms to show something, Canva is slower, and one such "cannot see whether it worked" shut the screen for the rest of the job. A browser now gets up to 900 ms (it ends with the first change), a press into a field that has the cursor counts as done, and after an ordinary press with nothing to see a fresh look opens the screen again. The same press is not repeated on an unchanged screen; sends, keys and half-typed text stay shut as before
+- [ ] That is tested without Canva only. Live: the department logo in Canva from its own shapes and text (the owner said no to Canva's AI). The ChatGPT plan was at its limit until 13:00 on 30 Dec; the open design is still empty but for one text box
 - [ ] The last render took 160 s: 16x time-lapse of a 14 minute recording is decoded at full size while the screen is recorded too
 
 ## Switching between laptop and cloud

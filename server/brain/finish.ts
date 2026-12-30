@@ -26,6 +26,10 @@ export function claimsDone(text: string): boolean {
 
 export function halfDone(text: string): boolean { return HALF.test(text); }
 
+/** An ordinary press the owner said yes to, with nothing to be seen after it. It is no send (those say "it went") and no half-typed text: a slow page is the usual reason. One such press in Canva shut the screen for the rest of the job (laptop, 30 Dec 2026). Now a fresh look opens it again; control.ts does not press the same thing twice on an unchanged screen. */
+const UNSEEN = /I pressed "[^"\n]{0,80}", but cannot see whether it worked; please check\.$/, OTHER = /not finished|field shows|middle of a step|value_differs|half[- ]done|whether it went/i;
+export const unseen = (text: string): boolean => { const t = text.trim(); return UNSEEN.test(t) && !OTHER.test(t); };
+
 export function isSend(name: string, kind: string | undefined, input: unknown): boolean {
   if (kind === 'send' || SEND_NAMES.has(name)) return true;
   if (name !== 'screen_do' || !input || typeof input !== 'object') return false;
@@ -43,7 +47,7 @@ const values = (x: unknown): string[] => (x && typeof x === 'object' ? Object.va
 /** This failure was put right. A send only by the very same send. Something that changes things, by a later try that shares what it was about. A half-done step never. */
 function mended(s: Seen, i: number, all: Seen[]): boolean {
   if (isSend(s.name, s.kind, s.input)) return all.some((o) => o.name === s.name && good(o) && canon(o.input ?? {}) === canon(s.input ?? {}));
-  if (SCREEN.has(s.name) && halfDone(verdict(s.name, s.text))) return false;
+  const said = verdict(s.name, s.text); if (SCREEN.has(s.name) && halfDone(said) && !unseen(said)) return false;
   const loose = !s.kind || s.kind === 'read' || s.name.startsWith('screen_'), had = values(s.input);
   return all.slice(i + 1).some((o) => o.name === s.name && good(o) && (loose || canon(o.input) === canon(s.input) || values(o.input).some((v) => had.includes(v))));
 }
@@ -78,15 +82,18 @@ export function planText(p: Plan): string {
 export class Once {
   private sent = new Set<string>();
   private half = false;
+  private look = false;
   private key(name: string, input: unknown): string { return `${name} ${canon(input ?? {})}`; }
   refuse(name: string, kind: string | undefined, input: unknown): string | undefined {
     if (isSend(name, kind, input) && this.sent.has(this.key(name, input))) return 'A send is never tried again. Tell the owner what happened.';
     if (SCREEN.has(name) && this.half) return 'A half-done screen step is never tried again.';
+    if (SCREEN.has(name) && this.look) return 'Look at the screen first (screen_look): the last press may have worked. Then go on from what is there, and do not press the same thing again if it worked.';
     return undefined;
   }
   saw(name: string, kind: string | undefined, input: unknown, result: ToolResult): void {
     if (result.refused && result.refused !== 'stopped') return; // nothing ran: a no, a rule, wrong arguments or no answer. A stop can come in the middle
     if (isSend(name, kind, input)) this.sent.add(this.key(name, input));
-    if (SCREEN.has(name) && halfDone(verdict(name, textOf(result)))) this.half = true;
+    if (name === 'screen_look' && result.ok) this.look = false;
+    if (!SCREEN.has(name)) return; const said = verdict(name, textOf(result)); if (unseen(said)) this.look = true; else if (halfDone(said)) this.half = true;
   }
 }
