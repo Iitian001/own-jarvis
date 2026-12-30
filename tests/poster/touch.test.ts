@@ -6,13 +6,16 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import type { ModuleContext } from '../../server/core/module.ts';
 import fastlane from '../../server/fastlane/module.ts';
+import { Painter } from '../../server/poster/paint.ts';
 import poster from '../../server/poster/module.ts';
 import { missing, readPng, writePng, type Pixels } from '../../server/poster/picture.ts';
 import { render, resized, touches } from '../../server/poster/touch.ts';
+import { controlOf } from '../../server/screen/control.ts';
 import { screenModule } from '../../server/screen/module.ts';
 import tools from '../../server/tools/module.ts';
-import { crew, readBeside } from '../../server/poster/trace-work.ts';
+import { closeup, crew, readBeside } from '../../server/poster/trace-work.ts';
 import { testApp } from '../helpers.ts';
+import type { Shape } from '../../server/poster/scene.ts';
 import { FakePaint } from './fake-paint.ts';
 
 const ends: (() => unknown)[] = []; after(async () => { for (const f of ends) await f(); });
@@ -49,4 +52,14 @@ test('a camera picture is painted, and "touch it up" goes on in the same picture
   const file = path.join(home, 'Pictures', 'Jarvis', 'Me.png'), first = readPng(fs.readFileSync(file)), one = off(resized(photo, first.w, first.h), first, FACE), wins = d.wins.length; last = undefined; // the camera has forgotten its picture by now
   assert.match(await go('touch_up_painting', { strokes: 150 }), /Me\.png \(1[0-5]\d strokes\)/); const then = readPng(fs.readFileSync(file)), two = off(resized(photo, then.w, then.h), then, FACE); assert.deepEqual([then.w, then.h], [first.w, first.h]); assert.ok(two < one * .75, `${one.toFixed(1)} before, ${two.toFixed(1)} after`);
   assert.equal(d.wins.length, wins, 'the same window'); assert.deepEqual(d.asks, []); assert.deepEqual(d.spoiled, []); assert.deepEqual(fs.readdirSync(path.dirname(file)), ['Me.png']); if (process.env.POSTER_OUT) fs.copyFileSync(file, path.join(process.env.POSTER_OUT, 'touch.png'));
+});
+
+for (const way of [{ name: 'a normal screen, and the owner turns the wheel in between', scale: 1, room: [1920, 1032], notch: 97, owner: 260 }, { name: 'a laptop at 150%', scale: 1.5, room: [2880, 1704], notch: 240, owner: 0 }] as const) test(`Jarvis goes near for the face, with zoom and wheel: ${way.name}`, { timeout: 180_000 }, async () => {
+  const d = new FakePaint(false); d.scale = way.scale; d.room = [...way.room]; d.shown = way.scale; d.notch = way.notch; d.jolt = 170; let x!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { x = c; return d; } }), tools, fastlane, poster]); ends.push(() => app.close()); x.db.prepare("insert into conversations(id,title,created,updated) values('c','t',0,0)").run();
+  const W = 799, H = 1200, like = resized(face(600, 900), W, H), base: Shape[] = [{ c: '#e1ded7', k: 'rect', at: [0, 0, W + 4, H] }, { c: '#c49a86', k: 'oval', at: [192, 216, 414, 716] }, { c: '#282022', k: 'poly', p: [[190, 350], [230, 190], [400, 130], [570, 190], [610, 350]] }, { c: '#5a1e28', k: 'poly', p: [[190, 1190], [260, 980], [540, 980], [610, 1190]] }];
+  base.push(...touches({ like, now: render(base, W, H), most: 150, colours: 12, care: [FACE] })); const file = path.join(home, `near ${way.scale}.png`), run = x.runs.create({ origin: 'owner', conversationId: 'c', ownerText: 'paint', title: 't' }), signal = new AbortController().signal, notes: string[] = [], c = controlOf(x.services)!; let planned: Shape[] = []; const parts: [number, Shape[]][] = [];
+  const bad = await c.use(run, 'painting', signal, async (stop) => { const h = new Painter(c, { run, by: 'model', ownerText: 'paint', signal: stop }, (s) => { notes.push(s); }, { w: W + 4, h: H }); await h.open(); return h.paint({ shapes: base, lines: [], w: W + 4, h: H } as never, '', file, '', undefined, () => {}, undefined, { places: [[.3, .3, .7, .55]], think: async (now, box, apart) => { if (way.owner) d.moveOwnerAt ||= d.log.length + way.owner; const l = (await closeup({ like, now, have: [], box, apart }, stop)).slice(0, 420); parts.push([box[1], l]); planned = parts.sort((a, b) => a[0] - b[0]).flatMap(([, m]) => m); return l; } }); }); run.finish('done');
+  const got = readPng(fs.readFileSync(file)), was = render(base, W, H), want = render([...base, ...planned], W, H), eyes = [.32, .32, .68, .53]; if (process.env.POSTER_OUT) fs.copyFileSync(file, path.join(process.env.POSTER_OUT, `near-${way.scale}.png`));
+  assert.deepEqual([got.w, got.h], [W, H]); assert.ok(planned.length > 300, String(planned.length)); assert.ok(off(like, got, eyes) < off(like, was, eyes) * .75, `${off(like, was, eyes)} ${off(like, got, eyes)}\n${notes.join('\n')}`); assert.ok(off(want, got, eyes) < 1.5, `not where it was planned: ${off(want, got, eyes)}\n${notes.join('\n')}`); assert.ok(off(want, got, [0, .6, 1, 1]) < 1.5, `nothing outside: ${off(want, got, [0, .6, 1, 1])}`);
+  assert.deepEqual(bad, []); assert.deepEqual(d.spoiled, []); const colours = new Set([...base, ...planned].map((s) => s.c)).size; assert.ok(d.mixes <= colours + 8, `${d.mixes} times mixed for ${colours} colours: the others are dipped in the picture itself`); if (way.owner) assert.ok(d.owner > 0, 'the owner did come in between');
 });

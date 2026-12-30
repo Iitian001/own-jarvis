@@ -18,11 +18,11 @@ const MOST = { quick: 60, good: 140, finest: 200 }, COLOURS = { quick: 12, good:
 export function readShapes(j: Job): Read {
   const p = readPng(Buffer.from(j.png)), pc = (x: number, y: number): P => [(x / 100) * (p.w - 1), (y / 100) * (p.h - 1)], given = Array.from({ length: 4 }, (_, i) => pc(j.corners[i * 2]!, j.corners[i * 2 + 1]!)) as Corners, c = j.room ? given : snap(p, given), cut = straighten(p, c, 640), size = sheetFor(cut);
   const care = j.care.map(([x, y, w, h]) => boxIn(c, [pc(x!, y!), pc(x! + w!, y!), pc(x! + w!, y! + h!), pc(x!, y! + h!)])); const W = size.w - EDGE, H = size.h, t = trace(cut, { W, H, most: MOST[j.detail], colours: COLOURS[j.detail], care, room: j.room }); if (t.paper || !t.shapes.length) return { shapes: t.shapes, size };
-  const [x, y, w, h] = t.at, small = resized(cut, w, h), like: Pixels = { w: W, h: H, data: new Uint8Array(W * H * 3).fill(255) }; for (let v = 0; v < h; v++) if (y + v >= 0 && y + v < H) like.data.set(small.data.subarray(v * w * 3, (v * w + Math.min(w, W - x)) * 3), ((y + v) * W + x) * 3);
+  const [x, y, w, h] = t.at, sharp = j.detail === 'finest' ? straighten(p, c, 1600) : cut, small = resized(sharp, w, h), like: Pixels = { w: W, h: H, data: new Uint8Array(W * H * 3).fill(255) }; for (let v = 0; v < h; v++) if (y + v >= 0 && y + v < H) like.data.set(small.data.subarray(v * w * 3, (v * w + Math.min(w, W - x)) * 3), ((y + v) * W + x) * 3);
   const on = care.map(([a, b, c1, d]): Care[number] => [(x + a * w) / W, (y + b * h) / H, (x + c1 * w) / W, (y + d * h) / H]); return { shapes: t.shapes, size, source: { like, care: on } };
 }
 /** Several painters touch a painting up: one for the whole of it, then one for each important place (a face, hands), all at the same time and each with colours of its own. There is only one mouse, so one hand paints what they thought out. */
-export async function crew(o: { like: Pixels; now: Pixels; have: string[]; care: Care; /** all strokes together */ most?: number; /** the whole picture too, not only the places */ whole: boolean; /** how many share the picture among them when it gets many strokes */ painters?: number }, signal: AbortSignal): Promise<Shape[]> {
+export async function crew(o: { like: Pixels; now: Pixels; have: string[]; care: Care; /** all strokes together */ most?: number; /** the whole picture too, not only the places */ whole: boolean; /** how many share the picture among them when it gets many strokes */ painters?: number; /** the most strokes for each face, when it is painted from near afterwards anyway */ faces?: number }, signal: AbortSignal): Promise<Shape[]> {
   const { like, care, now } = o, W = now.w, H = now.h, all: Shape[] = [], ask = (t: Omit<Touch, 'like' | 'now' | 'have'>, on: Pixels, have: string[]): Promise<Shape[]> => beside<Shape[]>({ touch: { like, now: on, have, ...t } }, signal, 240_000), so = (): Pixels => render(all, W, H, 1, now), mixed = (): string[] => [...new Set([...o.have, ...all.map((s) => s.c)])];
   const many = o.whole && (o.most ?? 0) >= 6000, face = o.most ? Math.max(20, Math.round((o.most * (many ? .25 : o.whole ? .6 : 1)) / Math.max(1, care.length))) : undefined, rest = (o.most ?? 0) - (face ?? 0) * care.length;
   if (o.whole || !care.length) all.push(...(await ask({ care, colours: 24, ...(o.most ? { most: many ? Math.round(rest * .2) : Math.max(20, rest) } : {}) }, so(), o.have)));
@@ -33,13 +33,20 @@ export async function crew(o: { like: Pixels; now: Pixels; have: string[]; care:
     await Promise.all(Array.from({ length: Math.max(2, Math.min(12, availableParallelism())) }, async () => { while (next < N) { const i = next++; done[i] = await ask({ care, area: pieces[i]!, piece: true, colours: 0, most: Math.max(20, Math.round((left * off[i]!) / sum)) }, on, have); } })); all.push(...done.flat());
   }
   // Faces and hands last, on top of everything, each by one who has skin colours.
-  if (care.length) { const on = so(), have = mixed(); all.push(...(await Promise.all(care.map((area) => ask({ area, colours: 22, ...(face ? { most: face } : {}) }, on, have)))).flat()); }
+  if (care.length) { const on = so(), have = mixed(); all.push(...(await Promise.all(care.map((area) => ask({ area, colours: 22, ...(face ?? o.faces ? { most: Math.min(face ?? Infinity, o.faces ?? Infinity) } : {}) }, on, have)))).flat()); }
   // Many painters use the same colours: painted in another order, what lies on top stays on top and the colour is changed less often.
   const less = byColour(all), changes = (l: Shape[]): number => l.filter((s, i) => s.c !== l[i - 1]?.c).length; return changes(less) < changes(all) ? less : all;
 }
+/** A piece of the sheet seen from near, with Paint zoomed in: places in points of the sheet. */
+export async function closeup(o: { like: Pixels; now: Pixels; have: string[]; box: [number, number, number, number]; apart: number }, signal: AbortSignal): Promise<Shape[]> {
+  const M = 12, { like, now } = o, [x0, y0] = [Math.max(0, Math.round(o.box[0]) - M), Math.max(0, Math.round(o.box[1]) - M)], w = Math.min(like.w, Math.round(o.box[2]) + M) - x0, h = Math.min(like.h, Math.round(o.box[3]) + M) - y0; if (w < 40 || h < 40) return [];
+  const cut = (p: Pixels): Pixels => { const data = new Uint8Array(w * h * 3); for (let y = 0; y < h; y++) data.set(p.data.subarray(((y0 + y) * p.w + x0) * 3, ((y0 + y) * p.w + x0 + w) * 3), y * w * 3); return { w, h, data }; };
+  const l = await beside<Shape[]>({ touch: { like: cut(like), now: cut(now), have: o.have, colours: 26, area: [M / w, M / h, 1 - M / w, 1 - M / h], near: { grid: 1, apart: o.apart } } }, signal, 240_000);
+  return l.map((s): Shape => (s.k === 'poly' ? { ...s, p: s.p.map(([x, y]): P => [x + x0, y + y0]) } : { ...s, at: [s.at[0] + x0, s.at[1] + y0, s.at[2], s.at[3]] }));
+}
 export async function readBeside(j: Job, signal: AbortSignal): Promise<Read> {
   const r = await beside<Read>(j, signal, 60_000); if (!r.source || (j.detail === 'quick' && !j.strokes)) return r; const most = j.strokes ? Math.max(20, j.strokes - r.shapes.length) : j.detail === 'good' ? TOUCH.good : undefined;
-  return { ...r, shapes: [...r.shapes, ...(await crew({ ...r.source, now: render(r.shapes, r.source.like.w, r.source.like.h), have: [...new Set(r.shapes.map((s) => s.c))], whole: true, ...(most ? { most } : {}) }, signal))] };
+  return { ...r, shapes: [...r.shapes, ...(await crew({ ...r.source, now: render(r.shapes, r.source.like.w, r.source.like.h), have: [...new Set(r.shapes.map((s) => s.c))], whole: true, ...(most ? { most } : {}), ...(j.detail === 'finest' ? { faces: 500 } : {}) }, signal))] };
 }
 function beside<T>(j: Job | More, signal: AbortSignal, ms: number): Promise<T> {
   return new Promise((ok, no) => {
