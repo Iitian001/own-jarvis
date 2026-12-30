@@ -4,19 +4,25 @@ import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { EDGE, type Size } from './paint.ts';
 import { readPng, type Pixels } from './picture.ts';
+import { drawnPart, onSheet, outlines, svg } from './outline.ts';
 import type { P, Shape } from './scene.ts';
 import { render, resized, touches, type Touch } from './touch.ts';
 import { boxIn, sheetFor, snap, straighten, trace, type Corners } from './trace.ts';
 
 export type Detail = 'quick' | 'good' | 'finest';
-export type Job = { png: Uint8Array; /** percent of the picture: top left x, y, top right, bottom right, bottom left */ corners: number[]; /** x, y, width, height in percent */ care: number[][]; detail: Detail; /** all strokes together, when the owner named a number */ strokes?: number; /** a person or the room, not something flat on a wall */ room?: boolean };
+export type Job = { png: Uint8Array; /** percent of the picture: top left x, y, top right, bottom right, bottom left */ corners: number[]; /** x, y, width, height in percent */ care: number[][]; detail: Detail; /** all strokes together, when the owner named a number */ strokes?: number; /** a person or the room, not something flat on a wall */ room?: boolean; /** a picture file of the owner with this title: a flat one (a logo) is copied by its outlines */ file?: string };
 type Care = [number, number, number, number][];
 /** What a painting shall look like, on a sheet of its size: kept so that it can be compared and touched up again. */ export type Source = { like: Pixels; care: Care };
-export type Read = { shapes: Shape[]; size: Size; source?: Source };
+export type Read = { shapes: Shape[]; size: Size; source?: Source; /** the outlines as a vector file */ svg?: string };
 type More = { touch: Touch };
 const MOST = { quick: 60, good: 140, finest: 200 }, COLOURS = { quick: 12, good: 16, finest: 16 }, /** small strokes afterwards; none = no limit, until one more would no longer be seen */ TOUCH = { good: 160, finest: undefined };
+/** A logo, a sign, a drawing on the computer: few flat colours. Its outlines are copied exactly; small strokes would tear every letter. Undefined: it is a photo or a painting. */
+function logo(p: Pixels, title: string): Read | undefined {
+  const o = outlines(p); if (o.flat < .6 || o.colours.length < 2 || o.patches.length < 2 || o.patches.length > 1500) return undefined;
+  const part = drawnPart(o), k = part[2] / part[3], size: Size = k > .9 && k < 1.15 ? { w: 1200, h: 1140 } : sheetFor({ w: part[2], h: part[3] }); return { shapes: onSheet(o, size.w - EDGE, size.h, .5, part), size, svg: svg(o, title, part) };
+}
 export function readShapes(j: Job): Read {
-  const p = readPng(Buffer.from(j.png)), pc = (x: number, y: number): P => [(x / 100) * (p.w - 1), (y / 100) * (p.h - 1)], given = Array.from({ length: 4 }, (_, i) => pc(j.corners[i * 2]!, j.corners[i * 2 + 1]!)) as Corners, c = j.room ? given : snap(p, given), cut = straighten(p, c, 640), size = sheetFor(cut);
+  const p = readPng(Buffer.from(j.png)); if (j.file) { const r = logo(p, j.file); if (r) return r; } const pc = (x: number, y: number): P => [(x / 100) * (p.w - 1), (y / 100) * (p.h - 1)], given = Array.from({ length: 4 }, (_, i) => pc(j.corners[i * 2]!, j.corners[i * 2 + 1]!)) as Corners, c = j.room ? given : snap(p, given), cut = straighten(p, c, 640), size = sheetFor(cut);
   const care = j.care.map(([x, y, w, h]) => boxIn(c, [pc(x!, y!), pc(x! + w!, y!), pc(x! + w!, y! + h!), pc(x!, y! + h!)])); const W = size.w - EDGE, H = size.h, t = trace(cut, { W, H, most: MOST[j.detail], colours: COLOURS[j.detail], care, room: j.room }); if (t.paper || !t.shapes.length) return { shapes: t.shapes, size };
   const [x, y, w, h] = t.at, small = resized(cut, w, h), like: Pixels = { w: W, h: H, data: new Uint8Array(W * H * 3).fill(255) }; for (let v = 0; v < h; v++) if (y + v >= 0 && y + v < H) like.data.set(small.data.subarray(v * w * 3, (v * w + Math.min(w, W - x)) * 3), ((y + v) * W + x) * 3);
   const on = care.map(([a, b, c1, d]): Care[number] => [(x + a * w) / W, (y + b * h) / H, (x + c1 * w) / W, (y + d * h) / H]); return { shapes: t.shapes, size, source: { like, care: on } };
@@ -38,7 +44,7 @@ export async function crew(o: { like: Pixels; now: Pixels; have: string[]; care:
   const less = byColour(all), changes = (l: Shape[]): number => l.filter((s, i) => s.c !== l[i - 1]?.c).length; return changes(less) < changes(all) ? less : all;
 }
 export async function readBeside(j: Job, signal: AbortSignal): Promise<Read> {
-  const r = await beside<Read>(j, signal, 60_000); if (!r.source || (j.detail === 'quick' && !j.strokes)) return r; const most = j.strokes ? Math.max(20, j.strokes - r.shapes.length) : j.detail === 'good' ? TOUCH.good : undefined;
+  const r = await beside<Read>(j, signal, 60_000); if (r.svg || !r.source || (j.detail === 'quick' && !j.strokes)) return r; const most = j.strokes ? Math.max(20, j.strokes - r.shapes.length) : j.detail === 'good' ? TOUCH.good : undefined;
   return { ...r, shapes: [...r.shapes, ...(await crew({ ...r.source, now: render(r.shapes, r.source.like.w, r.source.like.h), have: [...new Set(r.shapes.map((s) => s.c))], whole: true, ...(most ? { most } : {}) }, signal))] };
 }
 function beside<T>(j: Job | More, signal: AbortSignal, ms: number): Promise<T> {

@@ -190,7 +190,7 @@ export class Painter {
       if (a >= 0 && b >= 0) { const one: P = [x, b ? H - d : d], two: P = [a ? W - d : d, y], near = (q: P): number => Math.hypot(q[0] - prev[0], q[1] - prev[1]); out.push(...(near(one) < near(two) ? [one, two] : [two, one])); }
       else if (a < 0) out.push([x + (prev[0] < x ? -d : d), y]); else out.push([x, y + (prev[1] < y ? -d : d)]);
     }
-    return out.filter((q, i) => { const o = out[(i + out.length - 1) % out.length]!; return Math.hypot(q[0] - o[0], q[1] - o[1]) > 12; }); // two clicks close together would be a double click, which ends the form
+    return out.filter((q, i) => { const o = out[(i + out.length - 1) % out.length]!; return Math.hypot(q[0] - o[0], q[1] - o[1]) > (this.handle(q[0], q[1], 26) ? 12 : 1.2 / this.zoom); }); // the same point twice is one corner; the points beside a handle are far apart anyway
   }
   private handle(x: number, y: number, far = 10): boolean { const near = (far * this.big) / this.zoom; return [0, this.wide / 2, this.wide].some((a) => Math.abs(x - a) < near) && [0, this.tall / 2, this.tall].some((b) => Math.abs(y - b) < near); }
   /** A click on the grey around the sheet: it finishes what was drawn. */
@@ -245,15 +245,25 @@ export class Painter {
     const { n, err } = await this.c.together(l, this.who, sure).catch((e: unknown) => { if (e instanceof Stopped || e instanceof Refused || this.signal.aborted || !(e instanceof Error)) throw e; return { n: -1, err: e }; });
     if (err) { if (err instanceof Stopped || err instanceof Refused) throw err; await this.back(err); await this.front(); throw err instanceof Again ? err : new Again(err.message); } return n;
   }
+  /** The corners after the first side, and back to the first one. Two clicks close together would be a double click for Paint, and that ends the form; so a corner close to the one before is not clicked but pulled there from far away: the button goes down elsewhere and comes up exactly on the corner. Before that no corner could be nearer than 14 points to the next, and every small letter came out torn (laptop, 30 Dec 2026). */
+  private ways(p: P[]): Step[] {
+    const at = (q: P): { x: number; y: number } => { const [x, y] = this.on(...q); return { x: Math.round(x), y: Math.round(y) }; }, near = 7 * Math.max(1, this.big / 1.28), far = 34 * this.big, out: Step[] = []; let down = at(p[0]!), last = at(p[1]!), before = last;
+    for (const [i, q] of [...p.slice(2), p[0]!].entries()) {
+      const c = at(q), end = i === p.length - 2; if (!end && c.x === last.x && c.y === last.y) continue; const close = (a: { x: number; y: number }): boolean => Math.abs(a.x - c.x) < near && Math.abs(a.y - c.y) < near; before = last; last = c;
+      if (!close(down) && !close(before)) { out.push({ do: 'press', at: c }); down = c; continue; }
+      const from = [[1, 0], [0, 1], [-1, 0], [0, -1], [.7, .7], [-.7, .7], [-.7, -.7], [.7, -.7]].map(([a, b]) => ({ x: Math.round(c.x + a! * far), y: Math.round(c.y + b! * far) })).filter((s) => { const x = (s.x - this.at[0]) / this.zoom, y = (s.y - this.at[1]) / this.zoom, e = 6 / this.zoom; return x > e && y > e && x < this.wide - EDGE - e && y < this.high - e && !this.handle(x, y, 26) && Math.hypot(s.x - down.x, s.y - down.y) > near * 2; })[0];
+      if (!from) { out.push({ do: 'press', at: c }); down = c; continue; } out.push({ do: 'drag', from, to: c, ms: 12 }); down = from;
+    } return out;
+  }
   /** A whole form in the new Paint: pulled, closed, and finished with a click beside the sheet, all in one go. Waiting after each click took three quarters of its time (laptop, 29 Dec 2026). */
   private steps(s: Shape): Step[] {
-    const at = (p: P): { x: number; y: number } => { const [x, y] = this.on(...p); return { x: Math.round(x), y: Math.round(y) }; }, out = (16 * this.big) / this.zoom, edge = ([x, y]: P): P => [x <= 0 ? -out : x >= this.wide ? this.wide + out : x, y <= 0 ? -out : y], pull = (a: P, b: P, ms: number): Step => ({ do: 'drag', from: at(a), to: at(b), ms }), press = (p: P): Step => ({ do: 'press', at: at(p) }), rest: Step = { do: 'press', at: { x: Math.round(this.rest[0]), y: Math.round(this.rest[1]) } };
+    const at = (p: P): { x: number; y: number } => { const [x, y] = this.on(...p); return { x: Math.round(x), y: Math.round(y) }; }, out = (16 * this.big) / this.zoom, edge = ([x, y]: P): P => [x <= 0 ? -out : x >= this.wide ? this.wide + out : x, y <= 0 ? -out : y], pull = (a: P, b: P, ms: number): Step => ({ do: 'drag', from: at(a), to: at(b), ms }), rest: Step = { do: 'press', at: { x: Math.round(this.rest[0]), y: Math.round(this.rest[1]) } };
     if (s.k === 'rect') {
       const [x, y, w, h] = s.at, free = (v: number, max: number): boolean => v > 8 && v < max - 8, from = (a: number, len: number, max: number, split = false): [number, number[]] => (!split && free(a, max) ? [a, [a + len]] : !split && free(a + len, max) ? [a + len, [a]] : [Math.round(a + len * 0.4), [a, a + len]]);
       let [sx, ex] = from(x, w, this.wide); const [sy, ey] = from(y, h, this.tall); if (this.handle(sx, sy, 26)) [sx, ex] = from(x, w, this.wide, true); return ex.flatMap((a) => ey.flatMap((b) => [pull([sx, sy], edge([a, b]), 48), rest]));
     }
     if (s.k === 'oval') { const [x, y, w, h] = s.at, c: P[] = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]], i = Math.max(0, c.findIndex(([a, b]) => a >= 0 && b >= 0 && a < this.wide - EDGE && b < this.high && !this.handle(a, b))); return [pull(c[i]!, c[3 - i]!, 48), rest]; }
-    const inner = this.besideHandles(s.p.map(([x, y]): P => [Math.max(0, Math.min(this.wide - EDGE, x)), Math.max(1 / this.zoom, y)])), first = Math.max(0, inner.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...inner.slice(first), ...inner.slice(0, first)]; return [pull(p[0]!, p[1]!, 24), ...p.slice(2).map(press), press(p[0]!), rest];
+    const inner = this.besideHandles(s.p.map(([x, y]): P => [Math.max(0, Math.min(this.wide - EDGE, x)), Math.max(1 / this.zoom, y)])), first = Math.max(0, inner.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...inner.slice(first), ...inner.slice(0, first)]; return p.length < 3 ? [] : [pull(p[0]!, p[1]!, 24), ...this.ways(p), rest];
   }
   /** As many of these forms as fit into one go: they have the same colour and the same tool. Gives back how many are painted; fewer than one: the first has to be painted step by step. */
   private async several(l: Shape[]): Promise<number> {
@@ -261,8 +271,8 @@ export class Painter {
     const n = await this.send(list, (f) => { const t = /^using (\w+) tool on canvas$/i.exec(exact(f[0]!.name))?.[1]; if (t && t.toLowerCase() !== tool.toLowerCase()) { this.tool = ''; throw new Again(`Paint holds the ${t} tool.`); } }); const done = ends.filter((e) => e <= n).length; if (n > 0 && !ends.includes(n)) { await this.keys('esc'); await this.settle(); } return done;
   }
   /** The corners between the first side and the last corner, sent to the helper together: each one is checked, allowed and written down by itself, only nobody waits for a change of the picture that cannot come before the form is closed. That wait was more than half of the time of a portrait (laptop, 29 Dec 2026). Gives back how many are done. */
-  private async corners(l: P[]): Promise<number> {
-    if (this.old || l.length < 2) return 0; const { n, err } = await this.c.together(l.map((q) => { const [x, y] = this.on(...q); return { do: 'press', at: { x: Math.round(x), y: Math.round(y) } } as Step; }), this.who).catch((e: unknown) => { if (e instanceof Stopped || e instanceof Refused || this.signal.aborted || !(e instanceof Error)) throw e; return { n: -1, err: e }; });
+  private async corners(l: Step[]): Promise<number> {
+    if (this.old || l.length < 2) return 0; const { n, err } = await this.c.together(l, this.who).catch((e: unknown) => { if (e instanceof Stopped || e instanceof Refused || this.signal.aborted || !(e instanceof Error)) throw e; return { n: -1, err: e }; });
     if (err) { if (err instanceof Stopped || err instanceof Refused) throw err; await this.back(err); await this.front(); throw new Again(err.message); } return n;
   }
   private async stroke(s: Shape): Promise<void> {
@@ -276,7 +286,7 @@ export class Painter {
       return;
     }
     if (s.k !== 'poly') { const [x, y, w, h] = s.at, c: P[] = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]], free = c.findIndex(([a, b]) => a >= 0 && b >= 0 && a < this.wide - EDGE && b < this.high && !this.handle(a, b)), i = Math.max(0, free); right(await pull(s.k === 'rect' ? edge(c[i]!) : c[i]!, s.k === 'rect' ? edge(c[3 - i]!) : c[3 - i]!, 70)); }
-    else { const in0 = this.besideHandles(s.p.map(inside)), first = this.old ? 0 : Math.max(0, in0.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...in0.slice(first), ...in0.slice(0, first)]; right(await pull(p[0]!, p[1]!, 50)); const rest = p.slice(2, -1), k = await this.corners(rest); for (const q of rest.slice(k)) await this.click(...this.on(...q), true); const z = this.on(...p.at(-1)!); if (this.old) await this.click(...z, true, 2); else { await this.click(...z, true); await this.click(...this.on(...p[0]!), true); } }
+    else { const in0 = this.besideHandles(s.p.map(inside)), first = this.old ? 0 : Math.max(0, in0.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...in0.slice(first), ...in0.slice(0, first)]; right(await pull(p[0]!, p[1]!, 50)); if (this.old) { for (const q of p.slice(2, -1)) await this.click(...this.on(...q), true); await this.click(...this.on(...p.at(-1)!), true, 2); } else { const rest = this.ways(p), k = await this.corners(rest); for (const s of rest.slice(k)) await this.do(s, true); } }
     await this.settle(true);
   }
   /** Draws one shape, from its colour to its last corner, and once more from the start when something came in between. */

@@ -105,6 +105,12 @@ Times to beat, laptop, 29 Dec: IIT gate in Blender 407 s, IIT main building in P
 - [ ] Small letters as shapes needed three repairs (K and A came out torn): use Paint's text tool for them (`line` in `server/poster/paint.ts` can write text already, for posters)
 - [ ] The last render took 160 s: 16x time-lapse of a 14 minute recording is decoded at full size while the screen is recorded too
 
+### Logos and other flat pictures in Paint, 30 Dec 2026 (laptop)
+- [x] `paint_from_file`: "build my logo 1b" finds a picture of the owner by words of its name or folder (Pictures three folders deep, Downloads, Desktop) and paints it again in Paint. A flat picture is copied by its exact outlines (`server/poster/outline.ts`: colours, patches, corners, curves, true circles and boxes) and also saved as an SVG; a photo goes to the many painters as before. Nothing is read before the gate, the original stays
+- [x] Corners closer than 14 points: two clicks so near are a double click for Paint and end the form, which tore every small letter. Such a corner is now pulled there from far away: button down elsewhere, up exactly on the corner. The practice Paint in the tests knows double clicks now
+- [x] A seal that was drawn 2.5% too tall is made round, rings share one middle, slivers of the soft edges are given to their neighbours
+- [ ] Live on the laptop: the three logos of the owner, one after another
+
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**
 2. **Before you start:** `git switch <branch>`, `git pull`, `npm install`, read this file.
