@@ -56,7 +56,7 @@ export function touches(o: Touch, seen: (n: number, left: number) => void = () =
     let best: { t: Try; v: number; c: number } | undefined; const all = sum.reduce((a, b) => a + b * b, 0), big = Math.max(o.area ? 3 : 5, largest * (o.most ? 1 - out.length / o.most : Math.exp(-out.length / (o.area ? 350 : 1200))) ** 1.3); // small and smaller
     for (let k = 0; k < 160; k++) { let want = all * r(), at = 0; for (; at < sum.length - 1 && (want -= sum[at]! ** 2) > 0; at++); const m = begin(((at % cw) + r()) * cell, (Math.floor(at / cw) + r()) * cell, big), g = gain(m); if (g.v > (best?.v ?? 0)) best = { t: m, ...g }; }
     if (best) for (let k = 0, step = 1; k < 260; k++, step *= .988) { const m = other(best.t, step), g = gain(m); if (g.v > best.v) best = { t: m, ...g }; }
-    if (!best || best.v < (o.most ? first * .00004 : enough)) { dull++; continue; } dull = 0; const s = shape(best.t, names[best.c]!), q = pal[best.c]!; out.push(s); if (out.length % 100 === 0) seen(out.length, sum.reduce((a, b) => a + b, 0) / first);
+    if (!best || best.v < (o.most ? Math.min(first * .00004, enough * .1) : enough)) { dull++; continue; } dull = 0; const s = shape(best.t, names[best.c]!), q = pal[best.c]!; out.push(s); if (out.length % 100 === 0) seen(out.length, sum.reduce((a, b) => a + b, 0) / first);
     rows(scaled(s, 1 / HALF), w, h, (at, len) => { for (let i = at; i < at + len; i++) { const v = miss(i * 3, q) * weigh[i]!; sum[Math.floor(Math.floor(i / w) / cell) * cw + Math.floor((i % w) / cell)]! += v - err[i]!; err[i] = v; } });
   }
   return byColour(out);

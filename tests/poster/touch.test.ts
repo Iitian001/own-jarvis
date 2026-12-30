@@ -11,6 +11,7 @@ import { missing, readPng, writePng, type Pixels } from '../../server/poster/pic
 import { render, resized, touches } from '../../server/poster/touch.ts';
 import { screenModule } from '../../server/screen/module.ts';
 import tools from '../../server/tools/module.ts';
+import { readBeside } from '../../server/poster/trace-work.ts';
 import { testApp } from '../helpers.ts';
 import { FakePaint } from './fake-paint.ts';
 
@@ -30,6 +31,10 @@ test('small strokes bring the face nearer to its photo, and Paint can take each 
 });
 test('the check after painting does not hold Jarvis up, also with a thousand strokes', () => {
   const like = resized(face(300, 400), 896, 1200), now = render([], 896, 1200), t = Array.from({ length: 4 }, (_, i) => touches({ like, now, most: 250, colours: 8 + i })).flat(), px = render(t, 896, 1200), t0 = performance.now(), bad = missing(px, t), ms = performance.now() - t0; assert.ok(ms < 1500, `${ms} ms`); assert.ok(bad.length < t.length * .05, `${bad.length} of ${t.length}`);
+});
+test('the owner names a number of strokes: that many at the most, and nearer to the photo than without', async () => {
+  const photo = face(300, 400), job = { png: writePng(photo), corners: [0, 0, 100, 0, 100, 100, 0, 100], care: [[22, 16, 56, 64]], detail: 'quick' as const, room: true }, no = new AbortController().signal, [a, b] = await Promise.all([readBeside(job, no), readBeside({ ...job, strokes: 300 }, no)]);
+  assert.ok(b.shapes.length > a.shapes.length && b.shapes.length <= 310, `${a.shapes.length}, ${b.shapes.length}`); const how = (r: typeof a): number => { const { like } = r.source!; return off(like, render(r.shapes, like.w, like.h), FACE); }; assert.ok(how(b) < how(a) * .7, `${how(a)} ${how(b)}`);
 });
 test('a camera picture is painted, and "touch it up" goes on in the same picture without a new photo', { timeout: 240_000 }, async () => {
   const d = new FakePaint(false); let x!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { x = c; return d; } }), tools, fastlane, poster]); ends.push(() => app.close()); x.bus.on('approval.request', (e) => { d.asks.push(e.approval.preview); }); x.db.prepare("insert into conversations(id,title,created,updated) values('c','t',0,0)").run();
