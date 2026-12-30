@@ -50,12 +50,12 @@ export function alike(a: Pixels, b: Pixels): number {
   const near = (x: Pixels, y: Pixels, u: number, v: number): boolean => { const i = (v * w + u) * 3; if (one(x, i, y, i)) return true; for (let q = Math.max(0, v - 1); q <= Math.min(h - 1, v + 1); q++) for (let r = Math.max(0, u - 1); r <= Math.min(w - 1, u + 1); r++) if (one(x, i, y, (q * w + r) * 3)) return true; return false; };
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) if (near(a, b, u, v) && near(b, a, u, v)) ok++; return ok / (w * h); // both ways, or a line that is missing would go unseen
 }
-export function missing(p: Pixels, shapes: Shape[], off = 10, /** small forms count too, and a small wrong place in a large one */ strict = false): Wrong[] {
+export function missing(p: Pixels, shapes: Shape[], off = 10, /** small forms count too, and a small wrong place in a large one */ strict = false, /** what is right of this is cut off in the end and does not count */ wide = p.w): Wrong[] {
   // Which form is on top at each point: with a thousand forms, asking each one for each point held Jarvis up for 9 seconds.
   const bad: Wrong[] = [], { w: W, h: H } = p, top = new Int32Array(W * H).fill(-1); for (const [i, s] of shapes.entries()) rows(s, W, H, (o, n) => top.fill(i, o, o + n)); const own = (i: number, x: number, y: number): boolean => x < 0 || y < 0 || x >= W || y >= H || top[y * W + x] === i;
   for (const [i, s] of shapes.entries()) {
     const [x0, y0, w, h] = box(s); if (Math.min(w, h) < (strict ? 9 : 18)) continue; /* a small dot is mostly edge, and painting it again changes nothing */ const step = strict ? 2 : Math.max(2, Math.floor(Math.sqrt((w * h) / 900))); let ok = 0, all = 0;
-    for (let y = Math.max(1, Math.round(y0)); y < Math.min(H - 1, y0 + h); y += step) for (let x = Math.max(1, Math.round(x0)); x < Math.min(W - 1, x0 + w); x += step) { if (top[y * W + x] !== i || !AROUND.every(([a, b]) => own(i, x + a, y + b))) continue; all++; if (near(p, x, y, s.c, off)) ok++; }
+    for (let y = Math.max(1, Math.round(y0)); y < Math.min(H - 1, y0 + h); y += step) for (let x = Math.max(1, Math.round(x0)); x < Math.min(W - 1, wide - 1, x0 + w); x += step) { if (top[y * W + x] !== i || !AROUND.every(([a, b]) => own(i, x + a, y + b))) continue; all++; if (near(p, x, y, s.c, off)) ok++; }
     if (all >= 3 && (ok < all * 0.8 || (strict && (all - ok) * step * step > 120))) bad.push({ i, area: (all - ok) * step * step });
   }
   return bad;
