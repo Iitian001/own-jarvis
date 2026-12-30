@@ -28,7 +28,7 @@ export function CoreCanvas() {
     const begin = (Core: typeof JarvisCore): void => {
       const zero = new Float32Array(32); let live = false;
       const ears = () => { const v = theVoice(), st = v?.status.state, hear = st === 'listening' || st === 'hearing' || st === 'speaking'; if (hear) { live = true; c.setAudio(v!.bands(), v!.level()); } else if (live) { live = false; c.setAudio(zero, 0); } };
-      let c: JarvisCore; try { c = core = new Core(cv.current!, { reducedMotion: reducedOS.matches, before: ears, after: () => follow.forEach((f) => f()), onRelief: tellRelief, onQuality: () => root.toggleAttribute('data-still', c.quality === 'still') }); } catch { root.dataset.nogl = ''; return; } // no WebGL: words carry everything
+      let c: JarvisCore; try { c = core = new Core(cv.current!, { shape: useStore.getState().settings?.look.shape ?? 'brain', reducedMotion: reducedOS.matches, before: ears, after: () => follow.forEach((f) => f()), onRelief: tellRelief, onQuality: () => root.toggleAttribute('data-still', c.quality === 'still') }); } catch { root.dataset.nogl = ''; return; } // no WebGL: words carry everything
       let was = '', tied: Element | null = null, chat: Element | null = null, soon = 0; (window as unknown as { jarvisCore: JarvisCore }).jarvisCore = c; c.setState(LOOK[mood(useStore.getState())]); root.toggleAttribute('data-still', c.quality === 'still');
       const place = () => { const el = document.querySelector('.stage'); if (!el) return; const r = el.getBoundingClientRect(), box = `${innerWidth}x${innerHeight}`, fresh = box !== was; if (fresh) { was = box; c.resize(innerWidth, innerHeight); }
         const small = innerWidth < 760, talk = document.querySelector('main')?.getBoundingClientRect(), over = !small && !!talk && talk.left < r.right - 40 && talk.top > r.top + 80; /* an empty conversation stands under the mind, which then has the whole window */
@@ -48,7 +48,7 @@ export function CoreCanvas() {
     const told = (x: ReturnType<typeof useStore.getState>): boolean => !!x.settings || x.conn === 'signed-out', off = useStore.subscribe((x) => { if (told(x)) load(); }), late = window.setTimeout(load, 3000); if (told(useStore.getState())) load();
     return () => { gone = true; work.disconnect(); off(); clearTimeout(late); clearTimeout(t); reducedOS.removeEventListener('change', f); end(); };
   }, []); // eslint-disable-line
-  useEffect(() => { const c = core; if (!c || !look) return; c.reduced = os || look.reducedMotion; c.setTheme(theme); c.choose(look.quality); }, [on, theme, look?.quality, look?.reducedMotion, os]); // eslint-disable-line
+  useEffect(() => { const c = core; if (!c || !look) return; c.reduced = os || look.reducedMotion; c.setTheme(theme); c.setShape(look.shape); c.choose(look.quality); }, [on, theme, look?.shape, look?.quality, look?.reducedMotion, os]); // eslint-disable-line
   const mail = useStore((s) => /^mail_/.test(s.approvals[0]?.tool ?? '')); useLayoutEffect(() => { if (!core) return; core.asks = mail ? 'mail' : 'question'; core.setState(LOOK[m]); core.touch(); }, [on, m, mail]);
   useEffect(() => { if (core) { core.auto = auto; core.touch(); } }, [on, auto]);
   useEffect(() => { core?.pause('screen', hands); }, [on, hands]); // the screen belongs to the work now: nothing of ours may move or cost time

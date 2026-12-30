@@ -13,7 +13,8 @@ test('every view and settings page opens without an error', async () => {
   await page.evaluate(() => { location.hash = '#/activity'; }); await page.locator('.log', { hasText: 'Write a note' }).waitFor();
 });
 test('settings are saved on the server; the theme changes at once; auto mode turns the page red and shows its end', async () => {
-  await page.evaluate(() => { location.hash = '#/settings/look'; }); await page.getByRole('radio', { name: /Vigil/ }).click(); await wait(() => page.evaluate(() => document.documentElement.dataset.theme === 'vigil'), 'theme'); assert.equal(d.app.core.settings.get().look.theme, 'vigil');
+  await page.evaluate(() => { location.hash = '#/settings/look'; }); for (const [name, id] of [['Galaxy', 'galaxy'], ['Cosmos', 'cosmos'], ['Jellyfish', 'jellyfish'], ['Brain', 'brain']] as const) { await page.getByRole('radio', { name: new RegExp(`^${name}`) }).click(); await wait(() => page.evaluate((f) => (window as unknown as { jarvisCore: { figure: string } }).jarvisCore.figure === f, id), name); assert.equal(d.app.core.settings.get().look.shape, id); }
+  await page.getByRole('radio', { name: /Vigil/ }).click(); await wait(() => page.evaluate(() => document.documentElement.dataset.theme === 'vigil'), 'theme'); assert.equal(d.app.core.settings.get().look.theme, 'vigil');
   await page.evaluate(() => { location.hash = '#/settings/safety'; }); await page.getByRole('radio', { name: /^Auto/ }).click(); await page.locator('.limits', { hasText: 'Auto until' }).waitFor(); assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'crimson'); await page.getByRole('radio', { name: /^Careful/ }).click(); await wait(() => page.evaluate(() => document.documentElement.dataset.theme === 'vigil'), 'back');
 });
 test('agents: one body per running agent, named, each with its own Stop', async () => {

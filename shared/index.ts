@@ -10,6 +10,7 @@ export * from './voice.ts';
 export * from './screen.ts';
 export * from './overlay.ts';
 export * from './settings.ts';
+export * from './looks.ts';
 export * from './telemetry.ts';
 export * from './ws.ts';
 export * from './http.ts';

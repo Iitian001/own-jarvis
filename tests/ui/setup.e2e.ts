@@ -5,6 +5,7 @@ import { builtPage, drive, say } from './drive.ts';
 const dist = builtPage();
 test('first run: name, key, and the first answer, in a fresh copy', async () => {
   const n = await drive({ dist, ready: false, provider: false }); try { const { page: p } = await n.open(); n.fake.script(() => ({ text: 'Nice to meet you.' })); await p.getByLabel('Your name').fill('Sam'); await p.keyboard.press('Enter');
+    await p.getByRole('radio', { name: 'Lotus' }).click(); await p.waitForFunction(() => document.querySelector('.looks [aria-checked=true]')?.textContent === 'Lotus'); assert.equal(n.app.core.settings.get().look.shape, 'lotus'); if (process.env.SETUP_OUT) await p.screenshot({ path: process.env.SETUP_OUT.replace('.png', '-look.png') }); await p.getByRole('button', { name: 'Next' }).click();
     await p.getByRole('button', { name: /another provider instead/ }).click(); await p.getByLabel('Service').selectOption('other'); await p.getByLabel('Name').fill('Mine'); await p.getByLabel('Address').fill(n.fake.url); await p.getByLabel(/^Key/).fill('k'); await p.getByRole('button', { name: 'Save and test' }).click();
     await p.locator('.provider', { hasText: 'Mine' }).getByText('In use').waitFor({ timeout: 10000 }); await p.getByText('it can only talk').waitFor(); // the models were chosen by the test, and its result stays readable
     await p.getByRole('button', { name: 'Next' }).click();

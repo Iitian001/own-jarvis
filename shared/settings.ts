@@ -1,6 +1,9 @@
 import * as z from 'zod';
 import { BAR_KEYS, barKeys } from './overlay.ts';
 
+/** The shapes Jarvis can have. Their names and what they are: shared/looks.ts. How they are made: web/src/core. */
+export const SHAPE_IDS = ['brain', 'cosmos', 'galaxy', 'planet', 'helix', 'lotus', 'crystal', 'jellyfish', 'tree'] as const;
+export type ShapeId = (typeof SHAPE_IDS)[number];
 /** Every section has full defaults, so an empty database is a valid setup. Add keys with a default; never rename. */
 export const Settings = z.object({
   owner: z.object({
@@ -12,6 +15,7 @@ export const Settings = z.object({
   }).prefault({}),
   look: z.object({
     theme: z.enum(['halcyon', 'vigil', 'crimson', 'daylight']).default('halcyon'),
+    shape: z.enum(SHAPE_IDS).default('brain'),
     quality: z.enum(['auto', 'still', 'low', 'medium', 'high']).default('auto'),
     reducedMotion: z.boolean().default(false),
     sounds: z.boolean().default(true),

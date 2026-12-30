@@ -9,6 +9,7 @@ import { fail, go, kill, part, release, saveSettings, setMode, setTalkMode, toas
 import { voiceInstalled } from '../../lib/voice-slot.ts';
 import { voiceOff, voiceOn } from '../../lib/voice.ts';
 import { ChatGpt, Privacy, Providers } from '../../parts/accounts.tsx';
+import { Looks } from '../../parts/looks.tsx';
 import { theCore } from '../../parts/stage.tsx';
 import { VoiceMore } from '../../voice/more.tsx';
 import { OwnNames } from './own-names.tsx';
@@ -100,7 +101,7 @@ function Limits() {
 }
 const THEME: [S['look']['theme'], string, string][] = [['halcyon', 'Halcyon', 'Violet light and warm thoughts. Calm.'], ['vigil', 'Vigil', 'Steel and mint. Focused.'], ['crimson', 'Crimson', 'Red blocks. Also shown while auto mode is on.'], ['daylight', 'Daylight', 'Ink on paper, for bright rooms.']];
 function Look() {
-  const l = useStore((x) => x.settings!.look); return <><div className="choices themes" role="radiogroup" aria-label="Theme">{THEME.map(([id, t, d]) => <button key={id} role="radio" aria-checked={l.theme === id} data-theme={id} onClick={() => save('look', { theme: id })}><i aria-hidden><u /><u /><u /></i><b>{t}</b><span>{d}</span></button>)}</div>
+  const l = useStore((x) => x.settings!.look); return <><h3>What Jarvis looks like</h3><p className="muted">You can also say: look like a galaxy.</p><Looks /><h3>Colours</h3><div className="choices themes" role="radiogroup" aria-label="Theme">{THEME.map(([id, t, d]) => <button key={id} role="radio" aria-checked={l.theme === id} data-theme={id} onClick={() => save('look', { theme: id })}><i aria-hidden><u /><u /><u /></i><b>{t}</b><span>{d}</span></button>)}</div>
     <Switch label="Sounds" on={l.sounds} set={(sounds) => save('look', { sounds })} /><Switch label="Less motion" hint="Slows everything down. The Windows setting for this is followed too." on={l.reducedMotion} set={(reducedMotion) => save('look', { reducedMotion })} /><Pick label="Picture quality" hint={theCore()?.relief === 'still' ? 'Right now you see a still picture: this quality took too much of this computer.' : theCore()?.relief ? 'Right now the picture moves more slowly: this quality takes a lot of this computer.' : 'Automatic goes down by itself on a slow computer. Lower it if the fan gets loud.'} value={l.quality} set={(quality) => save('look', { quality })} options={[['auto', 'Automatic'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['still', 'Still picture']]} /></>;
 }
 const RISK: [string, string][] = [['0', 'Only reads: runs at once'], ['1', 'Small change: runs at once'], ['2', 'Real change: asks first'], ['3', 'Always asks']];

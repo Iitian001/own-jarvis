@@ -37,7 +37,14 @@ You can add several, set which one goes first, and choose a model for each kind 
 ## What it knows about you: only what you decide
 A fresh Jarvis knows nothing about anybody. In the setup, or later on the page **Memory**, you type, paste or open a text about yourself. You see every line first, choose what is kept and where it belongs, and can change, copy out or forget it at any time. "Learn from what I say" can be switched off. Passwords, keys and card numbers are refused.
 
+![The list you see before anything is kept](docs/images/memory.jpg)
+
 All of it lies in one folder on your computer (`%LOCALAPPDATA%\Jarvis`, or the folder you name in `JARVIS_DATA`), never in this repository. What a task needs is sent to the AI you chose; with a local model nothing leaves your computer.
+
+## Choose how it looks
+Brain, cosmos, galaxy, planet, helix, lotus, crystal, jellyfish or tree, each in four colours. Pick one in the setup or in Settings, Look, or just say "look like a galaxy". All of them are calculated points and threads of light, no downloaded models, so [adding your own](web/src/core/shapes.ts) is a good first change.
+
+![Four of the looks](docs/images/looks.jpg)
 
 ## Install on Windows 10 or 11
 1. Install [Git](https://git-scm.com/download/win) and [Node.js 24 LTS](https://nodejs.org). Then open a **new** Command Prompt (`cmd`; PowerShell may block `npm`).
