@@ -20,5 +20,5 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: node --import tsx tests/windows/picture.ts pictures
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with: { name: pictures, path: pictures, retention-days: 3 }
