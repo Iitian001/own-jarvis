@@ -1,4 +1,6 @@
 /** Reads the shapes and colours of a camera picture beside the server, in a thread of its own: it takes one to three seconds, and nobody's voice or click may wait for that. */
+import { byColour } from './order.ts';
+import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { EDGE, type Size } from './paint.ts';
 import { readPng, type Pixels } from './picture.ts';
@@ -20,12 +22,20 @@ export function readShapes(j: Job): Read {
   const on = care.map(([a, b, c1, d]): Care[number] => [(x + a * w) / W, (y + b * h) / H, (x + c1 * w) / W, (y + d * h) / H]); return { shapes: t.shapes, size, source: { like, care: on } };
 }
 /** Several painters touch a painting up: one for the whole of it, then one for each important place (a face, hands), all at the same time and each with colours of its own. There is only one mouse, so one hand paints what they thought out. */
-export async function crew(o: { like: Pixels; now: Pixels; have: string[]; care: Care; /** all strokes together */ most?: number; /** the whole picture too, not only the places */ whole: boolean }, signal: AbortSignal): Promise<Shape[]> {
-  const { like, care } = o, share = (part: number): { most?: number } => (o.most ? { most: Math.max(20, Math.round(o.most * part)) } : {}), ask = (t: Touch): Promise<Shape[]> => beside<Shape[]>({ touch: t }, signal, 240_000);
-  const all = o.whole || !care.length ? await ask({ like, now: o.now, have: o.have, care, colours: 24, ...share(care.length ? .4 : 1) }) : []; if (!care.length) return all; const now = render(all, o.now.w, o.now.h, 1, o.now), have = [...new Set([...o.have, ...all.map((s) => s.c)])];
-  const done = [...all, ...(await Promise.all(care.map((area) => ask({ like, now, have, area, colours: 22, ...share((o.whole ? .6 : 1) / care.length) })))).flat()], left = (o.most ?? 0) - done.length;
-  // The owner named a large number and the small places are full: the rest goes where the whole picture still differs, with a few more colours.
-  return o.whole && left > 100 ? [...done, ...(await ask({ like, now: render(done, now.w, now.h, 1, o.now), have: [...new Set([...have, ...done.map((s) => s.c)])], care, colours: 24, most: left }))] : done;
+export async function crew(o: { like: Pixels; now: Pixels; have: string[]; care: Care; /** all strokes together */ most?: number; /** the whole picture too, not only the places */ whole: boolean; /** how many share the picture among them when it gets many strokes */ painters?: number }, signal: AbortSignal): Promise<Shape[]> {
+  const { like, care, now } = o, W = now.w, H = now.h, all: Shape[] = [], ask = (t: Omit<Touch, 'like' | 'now' | 'have'>, on: Pixels, have: string[]): Promise<Shape[]> => beside<Shape[]>({ touch: { like, now: on, have, ...t } }, signal, 240_000), so = (): Pixels => render(all, W, H, 1, now), mixed = (): string[] => [...new Set([...o.have, ...all.map((s) => s.c)])];
+  const many = o.whole && (o.most ?? 0) >= 6000, face = o.most ? Math.max(20, Math.round((o.most * (many ? .25 : o.whole ? .6 : 1)) / Math.max(1, care.length))) : undefined, rest = (o.most ?? 0) - (face ?? 0) * care.length;
+  if (o.whole || !care.length) all.push(...(await ask({ care, colours: 24, ...(o.most ? { most: many ? Math.round(rest * .2) : Math.max(20, rest) } : {}) }, so(), o.have)));
+  if (many) {
+    // As many pieces as painters, in rows. A piece that is far from the photo gets more of the strokes.
+    const N = o.painters ?? 20, rows = Math.max(1, Math.round(Math.sqrt((N * H) / W))), on = so(), have = mixed(), pieces: Care = Array.from({ length: rows }, (_, i) => { const n = Math.floor(((i + 1) * N) / rows) - Math.floor((i * N) / rows); return Array.from({ length: n }, (_, k): Care[number] => [k / n, i / rows, (k + 1) / n, (i + 1) / rows]); }).flat();
+    const off = pieces.map(([a, b, c, d]) => { let s = 0; for (let y = Math.floor(b * H); y < d * H; y += 3) for (let x = Math.floor(a * W); x < c * W; x += 3) for (let k = 0, i = (y * W + x) * 3; k < 3; k++, i++) s += (like.data[i]! - on.data[i]!) ** 2; return s; }), sum = off.reduce((a, b) => a + b, 1), left = rest - all.length, done: Shape[][] = []; let next = 0;
+    await Promise.all(Array.from({ length: Math.max(2, Math.min(12, availableParallelism())) }, async () => { while (next < N) { const i = next++; done[i] = await ask({ care, area: pieces[i]!, piece: true, colours: 0, most: Math.max(20, Math.round((left * off[i]!) / sum)) }, on, have); } })); all.push(...done.flat());
+  }
+  // Faces and hands last, on top of everything, each by one who has skin colours.
+  if (care.length) { const on = so(), have = mixed(); all.push(...(await Promise.all(care.map((area) => ask({ area, colours: 22, ...(face ? { most: face } : {}) }, on, have)))).flat()); }
+  // Many painters use the same colours: painted in another order, what lies on top stays on top and the colour is changed less often.
+  const less = byColour(all), changes = (l: Shape[]): number => l.filter((s, i) => s.c !== l[i - 1]?.c).length; return changes(less) < changes(all) ? less : all;
 }
 export async function readBeside(j: Job, signal: AbortSignal): Promise<Read> {
   const r = await beside<Read>(j, signal, 60_000); if (!r.source || (j.detail === 'quick' && !j.strokes)) return r; const most = j.strokes ? Math.max(20, j.strokes - r.shapes.length) : j.detail === 'good' ? TOUCH.good : undefined;

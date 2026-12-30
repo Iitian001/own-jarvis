@@ -11,7 +11,7 @@ import { missing, readPng, writePng, type Pixels } from '../../server/poster/pic
 import { render, resized, touches } from '../../server/poster/touch.ts';
 import { screenModule } from '../../server/screen/module.ts';
 import tools from '../../server/tools/module.ts';
-import { readBeside } from '../../server/poster/trace-work.ts';
+import { crew, readBeside } from '../../server/poster/trace-work.ts';
 import { testApp } from '../helpers.ts';
 import { FakePaint } from './fake-paint.ts';
 
@@ -35,6 +35,10 @@ test('the check after painting does not hold Jarvis up, also with a thousand str
 test('the owner names a number of strokes: that many at the most, and nearer to the photo than without', async () => {
   const photo = face(300, 400), job = { png: writePng(photo), corners: [0, 0, 100, 0, 100, 100, 0, 100], care: [[22, 16, 56, 64]], detail: 'quick' as const, room: true }, no = new AbortController().signal, [a, b] = await Promise.all([readBeside(job, no), readBeside({ ...job, strokes: 300 }, no)]);
   assert.ok(b.shapes.length > a.shapes.length && b.shapes.length <= 310, `${a.shapes.length}, ${b.shapes.length}`); const how = (r: typeof a): number => { const { like } = r.source!; return off(like, render(r.shapes, like.w, like.h), FACE); }; assert.ok(how(b) < how(a) * .7, `${how(a)} ${how(b)}`);
+});
+test('many painters share the picture: nearer everywhere, no more strokes than asked for, and Paint can take each', { timeout: 120_000 }, async () => {
+  const like = resized(face(300, 400), 448, 600), now = render([], 448, 600), l = await crew({ like, now, have: ['#ffffff'], care: [FACE], most: 6000, whole: true, painters: 6 }, new AbortController().signal); assert.ok(l.length > 300 && l.length <= 6050, String(l.length));
+  const then = render(l, 448, 600); for (const part of [FACE, [0, 0, .5, .5], [.5, 0, 1, .5], [0, .5, .5, 1], [.5, .5, 1, 1]]) assert.ok(off(like, then, part) < 9, `${part}: ${off(like, then, part)}`); for (const s of l) if (s.k === 'poly') for (const [i, p] of s.p.entries()) { const q = s.p[(i + 1) % s.p.length]!; assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) >= 13); }
 });
 test('a camera picture is painted, and "touch it up" goes on in the same picture without a new photo', { timeout: 240_000 }, async () => {
   const d = new FakePaint(false); let x!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { x = c; return d; } }), tools, fastlane, poster]); ends.push(() => app.close()); x.bus.on('approval.request', (e) => { d.asks.push(e.approval.preview); }); x.db.prepare("insert into conversations(id,title,created,updated) values('c','t',0,0)").run();
