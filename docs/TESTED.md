@@ -38,7 +38,7 @@ Last big update: December 2026. If you prove a line on your own computer, change
 | Watching the owner's mouse and keyboard while a browser loads a heavy page, the processor is full, or the watcher freezes or is ended, also right before a step | ✅ | Windows. Never on the laptop, and why it failed there is not proven |
 | `npm run doctor` | ✅ | Windows. Linux cloud, 25 Dec: voice files, checksums, engines, Node 24 note, last Test. WebView2 and microphone privacy wait for Windows |
 | Real sleep and wake, real lock screen, a real antivirus | ❌ | Windows only with a frozen helper and with another desktop in front |
-| Changing the wallpaper by voice (`set_wallpaper`) | 🟡 | Linux, 30 Dec: real pictures from the internet, really on the desktop, and back. The Windows part (`wallpaper` in `server/tools/os/host.ps1`) was written but **never run on Windows** |
+| Changing the wallpaper by voice (`set_wallpaper`) | 🟡 | Linux, 30 Dec: real pictures from the internet, really on the desktop, and back. Windows Server, 30 Dec: the Windows part sets a picture, reads it back, refuses a missing file and brings the old one back (`tests/windows/tools-smoke.mjs`). The whole way by voice was not yet tried on a laptop |
 | The whole computer in one go, 51 spoken orders: wallpaper, sound, film, Excel, PowerPoint, Paint, Blender (`tests/stage/everything.ts`) | 🟡 | Linux, 30 Dec, second run: 49 judged right, and the 2 others seen right in the film (the judge could not see a colour and a bare desktop; repaired after it). First run: 47 of 52, with two real faults, both repaired |
 | Volume, clipboard, programs and other laptop tools | ✅ | Windows, laptop |
 | Voice: hearing and speaking | 🟡 | Real speech engines with recorded sound; never a real microphone in a real room |
