@@ -92,7 +92,10 @@ Times to beat, laptop, 29 Dec: IIT gate in Blender 407 s, IIT main building in P
 - [ ] That last change (corner, result before the opening card) is tested, but not seen live: the owner stopped the run for another task
 - [ ] AgFE logo (30 Dec): Paint part drawn in 157 s by six painters, stopped by the owner before Canva. Small letters drawn as shapes look torn ("IIT KHARAGPUR"): lettering has to use Paint's text tool. Canva: see the next points
 - [x] Why Jarvis stopped in Canva: a press had 80 ms to show something, Canva is slower, and one such "cannot see whether it worked" shut the screen for the rest of the job. A browser now gets up to 900 ms (it ends with the first change), a press into a field that has the cursor counts as done, and after an ordinary press with nothing to see a fresh look opens the screen again. The same press is not repeated on an unchanged screen; sends, keys and half-typed text stay shut as before
-- [ ] That is tested without Canva only. Live: the department logo in Canva from its own shapes and text (the owner said no to Canva's AI). The ChatGPT plan was at its limit until 13:00 on 30 Dec; the open design is still empty but for one text box
+- [x] Live in Canva, 14:04: the repair works. Jarvis named the design, added a hexagon, placed it and coloured it, all from the order
+- [ ] Canva logo not finished, stopped by the owner for Paint: with nothing in its way Jarvis ends the turn with "Not finished" after 3 to 5 presses. A whole job needs a loop that goes on while the last steps worked and nobody said no (`server/brain/chat.ts`, `loop.ts`). Also: after "Add a text box" the new box is chosen but has no cursor, so typing is refused. The open design holds the hexagon and two empty text boxes
+- [x] **AgFE department logo in Paint, live, 30 Dec 14:08, only the order given:** gear, wheat, leaves, "AgFE", "IIT KHARAGPUR". First picture after 108 s (six painters, 107 strokes), three rounds of repairing the small letters, 206 s in all with one "Go on"
+- [ ] Small letters as shapes needed three repairs (K and A came out torn): use Paint's text tool for them (`line` in `server/poster/paint.ts` can write text already, for posters)
 - [ ] The last render took 160 s: 16x time-lapse of a 14 minute recording is decoded at full size while the screen is recorded too
 
 ## Switching between laptop and cloud
