@@ -4,7 +4,7 @@
 //!   jarvis.exe --quit | --restart | --setup (Start menu entry) | --remove (takes it and "start with Windows" away)
 #![windows_subsystem = "windows"]
 #![allow(unsafe_op_in_unsafe_fn)]
-mod conf; mod draw; mod glow; #[path = "../../windows-hands/src/keys.rs"] mod keys; mod keeper; mod live; mod net; mod pic; mod real; mod setup; mod side; mod top; mod ui; mod web; mod work;
+mod conf; mod draw; mod glow; #[path = "../../windows-hands/src/keys.rs"] mod keys; mod keeper; mod live; mod net; mod pal; mod pic; mod real; mod setup; mod side; mod top; mod ui; mod web; mod work;
 use std::time::{Duration, Instant};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Threading::*}, UI::WindowsAndMessaging::*}};
 

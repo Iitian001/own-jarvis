@@ -5,7 +5,7 @@ use std::{cell::{Cell, RefCell}, rc::Rc, sync::OnceLock, time::{Duration, Instan
 use windows::{core::*, Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::{LibraryLoader::GetModuleHandleW, Power::*}, UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*}}};
 
 pub const CLASS: PCWSTR = w!("JarvisApp");
-/// Another copy of this program asks: 1 open, 2 quit, 3 restart, 4 say what is wrong with the shortcut of the bar. The answer is 1, or 2 while we are leaving.
+/// Another copy of this program asks: 1 open, 2 quit, 3 restart, 4 say what is wrong with the shortcut of the bar, 5 put the window away. The answer is 1, or 2 while we are leaving.
 pub fn ask_msg() -> u32 { static M: OnceLock<u32> = OnceLock::new(); *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("JarvisApp.ask")) }) }
 fn taskbar_msg() -> u32 { static M: OnceLock<u32> = OnceLock::new(); *M.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }) }
 
@@ -41,7 +41,7 @@ pub fn run(hidden: bool) -> Result<()> { unsafe {
     // From the very first start on it comes back with Windows. That is said in the window, with a button to turn it off, and never turned on again by itself.
     if conf::first() && conf::put("started", json!(true)) { setup::set_autostart(true); conf::put("told", json!(false)); } u.strip.set(conf::get("told") == json!(false) && setup::autostart());
     for (m, name) in [(MOD_CONTROL | MOD_ALT, "Ctrl+Alt+J"), (MOD_CONTROL | MOD_ALT | MOD_SHIFT, "Ctrl+Alt+Shift+J")] { if RegisterHotKey(Some(hwnd), 1, m | MOD_NOREPEAT, 'J' as u32).is_ok() { u.keys.set(Some(name)); break } } if u.keys.get().is_none() { log("no global shortcut: other programs use both") }
-    u.awake(); SetTimer(Some(hwnd), T_PAINT, 500, None); u.make(); if !hidden { u.open() } log(&format!("started, {}", if hidden { "by Windows" } else { "by the owner" }));
+    u.awake(); SetTimer(Some(hwnd), T_PAINT, 500, None); u.make(); /* the owner has put the window away once: from then on the small Jarvis on the desktop is enough */ if !hidden && !(conf::is("closed") && side::read()["pal"] != false) { u.open() } log(&format!("started, {}", if hidden { "by Windows" } else { "by the owner" }));
     let mut m = MSG::default(); while GetMessageW(&mut m, None, 0, 0).as_bool() { if !IsDialogMessageW(hwnd, &m).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } } Ok(())
 } }
 
@@ -183,7 +183,7 @@ pub fn browser_pid() -> u32 { ui().map(|u| u.web.pid.get()).unwrap_or(0) }
 
 extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe {
     let Some(u) = ui() else { return DefWindowProcW(h, m, w, l) };
-    if m == ask_msg() { if u.leaving.get() { return LRESULT(2) } match w.0 { 1 => u.open(), 2 => u.quit(), 3 => u.command(RESTART), 4 => if let Some(t) = side::read()["why"].as_str().filter(|t| !t.is_empty()) { u.say("Command bar", t) }, _ => {} } return LRESULT(1) }
+    if m == ask_msg() { if u.leaving.get() { return LRESULT(2) } match w.0 { 1 => u.open(), 2 => u.quit(), 3 => u.command(RESTART), 4 => if let Some(t) = side::read()["why"].as_str().filter(|t| !t.is_empty()) { u.say("Command bar", t) }, 5 => if IsWindowVisible(h).as_bool() { u.hide() }, _ => {} } return LRESULT(1) }
     if m == taskbar_msg() { u.there.set(false); u.tray(NIM_ADD); return LRESULT(0) }
     match m {
         WM_CLOSE => { u.hide(); LRESULT(0) }

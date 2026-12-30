@@ -2,6 +2,9 @@
 use crate::{glow::{Look, Rgb}, pic::{Art, Fit, Pen, Pic, Text}, real::Id, work::{Ask, Is, Kind, Show}};
 use windows::core::Result;
 
+// The small Jarvis stands on the desktop himself: then the panes show no second mind, and the words move to where it was.
+thread_local! { pub static ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+fn lead() -> f32 { if ALONE.get() { 26.0 } else { 84.0 } }
 /// Room around the pane for its shadow.
 pub const EDGE: f32 = 24.0;
 pub const BAR: f32 = 720.0;
@@ -34,14 +37,14 @@ const LINE: f32 = 27.0; const SEEN: f32 = 6.0;
 /// Where the caret stands in the text, and how far the text is moved up so that it is in sight.
 pub fn caret(t: &Text, at: u32) -> (f32, f32, f32) { let (mut x, mut y) = (0.0, 0.0); let mut m = Default::default(); if unsafe { t.l.HitTestTextPosition(at, false, &mut x, &mut y, &mut m) }.is_err() { (x, y) = (t.w, (t.h - LINE).max(0.0)) } (x, y, (y + LINE - t.h.min(LINE * SEEN)).max(0.0)) }
 /// The place of the text field: text layout, its left and top.
-pub fn field(a: &Art, t: &str) -> Result<(Text, f32, f32)> { Ok((a.text(t, 19.0, false, BAR - 84.0 - 66.0, Fit::Wrap)?, EDGE + 84.0, EDGE + 22.0)) }
+pub fn field(a: &Art, t: &str) -> Result<(Text, f32, f32)> { Ok((a.text(t, 19.0, false, BAR - lead() - 66.0, Fit::Wrap)?, EDGE + lead(), EDGE + 22.0)) }
 pub fn bar(a: &Art, old: Option<Pic>, s: f32, k: &Look, b: &Bar) -> Result<BarOut> {
     let (t, tx, ty) = field(a, b.text)?; let shown = t.h.min(LINE * SEEN); let (cx, cy, up) = caret(&t, b.sel.1); let top = (22.0 + shown + 20.0).max(70.0);
     let inner = BAR - 48.0; let talk = !b.words.is_empty() || !b.answer.is_empty() || !b.error.is_empty() || !b.chips.is_empty() || !b.note.is_empty() || b.busy; let words = a.text(b.words, 13.5, false, inner - 14.0, Fit::Lines(2))?; let list = rows(a, b.steps, inner)?; let note = a.text(b.note, 13.5, false, inner, Fit::One)?; let ans = a.text(b.answer, 15.0, false, inner - 14.0, Fit::Wrap)?; let err = a.text(b.error, 13.5, false, inner, Fit::Wrap)?; let foot = a.text(b.foot, 12.0, false, 420.0, Fit::One)?;
     let mut chips = vec![]; let mut at = EDGE + 24.0; for c in b.chips { let q = a.text(c, 12.5, false, 180.0, Fit::One)?; let r = [at, EDGE + top + 14.0, at + q.w + 20.0, EDGE + top + 40.0]; at = r[2] + 8.0; chips.push((q, r)) }
     let see = ans.h.min(b.room); let max = (ans.h - see).max(0.0); let scroll = if b.follow { max } else { b.scroll.clamp(0.0, max) }; let gap = |on: bool, h: f32| if on { h } else { 0.0 };
     let body = if talk { 14.0 + gap(!b.chips.is_empty(), 36.0) + gap(!b.error.is_empty(), err.h + 12.0) + gap(!b.words.is_empty(), words.h + 12.0) + gap(!list.is_empty(), tall(&list) + 6.0) + gap(!b.note.is_empty(), note.h + 10.0) + gap(!b.answer.is_empty(), see + 14.0) } else { 0.0 }; let h = top + body + if talk { 46.0 } else { 0.0 };
-    let mut pic = fresh(a, old, BAR + 2.0 * EDGE, h + 2.0 * EDGE, s)?; let mut zones = vec![]; let pane = [EDGE, EDGE, EDGE + BAR, EDGE + h]; let lit = if b.bad { k.attn } else { k.accent }; let core = [EDGE + 12.0, EDGE + 5.0, 60.0];
+    let mut pic = fresh(a, old, BAR + 2.0 * EDGE, h + 2.0 * EDGE, s)?; let mut zones = vec![]; let pane = [EDGE, EDGE, EDGE + BAR, EDGE + h]; let lit = if b.bad { k.attn } else { k.accent }; let core = if ALONE.get() { [0.0; 3] } else { [EDGE + 12.0, EDGE + 5.0, 60.0] };
     pic.paint(pane, 20.0, k, lit, [EDGE + 42.0, EDGE + 35.0, 190.0], |p| {
         mike(p, EDGE + BAR - 40.0, EDGE + 35.0, k, b.mic); p.only([tx - 2.0, ty, EDGE + BAR - 62.0, ty + shown + 2.0]);
         if b.sel.0 != b.sel.1 { let mut r = [Default::default(); 160]; let mut n = 0; unsafe { let r: &mut [windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS] = &mut r; if t.l.HitTestTextRange(b.sel.0.min(b.sel.1), b.sel.0.abs_diff(b.sel.1), tx, ty - up, Some(r), &mut n).is_ok() { for q in &r[..n as usize] { p.fill([q.left, q.top, q.left + q.width, q.top + q.height], 3.0, k.accent, 0.30) } } } }
@@ -64,7 +67,7 @@ pub fn glass_width(k: Kind) -> f32 { if k == Kind::Ask { 480.0 } else { 372.0 } 
 /// `room`: how high it may get at most. `say`: what stands where the buttons would be, when there are none.
 #[allow(clippy::too_many_arguments)]
 pub fn glass(a: &Art, old: Option<Pic>, s: f32, k: &Look, v: &Show, ask: Option<(&Ask, &str)>, scroll: f32, room: f32, say: Option<&str>, may: bool) -> Result<Out> {
-    let w = glass_width(v.kind); let inner = w - 40.0; let q = v.kind == Kind::Ask; let lit = if q || v.bad { k.attn } else if v.kind == Kind::Done { k.ok } else { k.accent }; let n = if v.kind == Kind::Done { 56.0 } else { 76.0 }; let side = inner - n - 8.0; let pane = |h: f32| [EDGE, EDGE, EDGE + w, EDGE + h];
+    let w = glass_width(v.kind); let inner = w - 40.0; let q = v.kind == Kind::Ask; let lit = if q || v.bad { k.attn } else if v.kind == Kind::Done { k.ok } else { k.accent }; let n = if ALONE.get() { -8.0 } else if v.kind == Kind::Done { 56.0 } else { 76.0 }; let side = inner - n - 8.0; let pane = |h: f32| [EDGE, EDGE, EDGE + w, EDGE + h];
     let head = a.text(&v.head, 14.0, true, side, Fit::One)?; let x = EDGE + 20.0; let hx = x + n + 8.0;
     if let (true, Some((ask, clock))) = (q, ask) {
         let title = a.text(&ask.title, 16.5, true, side, Fit::Wrap)?; let body = a.text(&ask.text, 14.0, false, inner - 40.0, Fit::Wrap)?; let foot = a.text(&v.foot, 12.5, false, inner, Fit::Wrap)?; let more = if v.earlier > 0 { format!("{clock}  {} more after this.", v.earlier) } else { clock.into() }; let tail = a.text(&more, 12.0, false, inner, Fit::One)?; let say = say.map(|t| a.text(t, 13.0, true, inner, Fit::Wrap)).transpose()?;
@@ -76,14 +79,14 @@ pub fn glass(a: &Art, old: Option<Pic>, s: f32, k: &Look, v: &Show, ask: Option<
             if may { button(a, p, yes, "Allow once", k.attn, k.on_attn, true, k.line) } else { button(a, p, yes, if max > 0.5 && at < max - 1.0 { "Scroll to the end first" } else { "Allow once" }, k.attn, k.faint, false, k.line) } button(a, p, no, "Do not allow", k.attn, k.text, false, k.line);
             for (r, t) in [(yes, "Ctrl + Alt + Y"), (no, "Ctrl + Alt + N")] { if let Ok(t) = a.text(t, 11.5, false, 200.0, Fit::One) { p.text(&t, (r[0] + r[2] - t.w) / 2.0, by + 42.0, k.faint) } }
         })?;
-        let mut zones = vec![]; if say.is_none() { if may { zones.push((Id::Yes, yes)) } zones.push((Id::No, no)) } zones.push((Id::Body, pane(h))); return Ok(Out { pic, core: [x - 4.0, EDGE + 10.0, n], zones, max })
+        let mut zones = vec![]; if say.is_none() { if may { zones.push((Id::Yes, yes)) } zones.push((Id::No, no)) } zones.push((Id::Body, pane(h))); return Ok(Out { pic, core: [x - 4.0, EDGE + 10.0, n.max(0.0)], zones, max })
     }
     let words = a.text(&v.words, 13.5, false, side, Fit::Lines(2))?; let list = rows(a, &v.steps, inner)?; let before = a.text(&if v.earlier > 0 { format!("{} earlier {} done", v.earlier, if v.earlier == 1 { "step" } else { "steps" }) } else { String::new() }, 12.0, false, inner, Fit::One)?; let ans = a.text(&v.answer, 13.5, false, inner, Fit::Lines(if v.kind == Kind::Done { 8 } else { 4 }))?; let foot = a.text(&v.foot, 12.0, false, inner, Fit::One)?;
     let gap = |on: bool, h: f32| if on { h } else { 0.0 }; let up = (18.0 + head.h + 2.0 + words.h).max(n + 14.0); let h = up + 10.0 + gap(v.earlier > 0, before.h + 6.0) + gap(!list.is_empty(), tall(&list) + 4.0) + gap(!v.answer.is_empty(), ans.h + 10.0) + gap(!v.foot.is_empty(), foot.h + 8.0) + 6.0; let mut pic = fresh(a, old, w + 2.0 * EDGE, h + 2.0 * EDGE, s)?;
     pic.paint(pane(h), 18.0, k, lit, [x + n / 2.0 - 4.0, EDGE + 8.0 + n / 2.0, 190.0], |p| {
         p.text(&head, hx, EDGE + 18.0, if v.kind == Kind::Done && !v.bad { k.ok } else { lit }); p.text(&words, hx, EDGE + 20.0 + head.h, k.dim); let mut y = EDGE + up + 10.0; if v.earlier > 0 { p.text(&before, x + 22.0, y, k.faint); y += before.h + 6.0 } if !list.is_empty() { y = put(p, &list, x, y, k) + 4.0 }
         if !v.answer.is_empty() { p.text(&ans, x, y, if v.bad { k.attn } else { k.text }); y += ans.h + 10.0 } if !v.foot.is_empty() { p.line(x, y - 2.0, x + inner, y - 2.0, k.line, 0.28, 1.0); p.text(&foot, x, y + 4.0, k.faint) }
-    })?; Ok(Out { pic, core: [x - 6.0, EDGE + 8.0, n], zones: vec![], max: 0.0 })
+    })?; Ok(Out { pic, core: [x - 6.0, EDGE + 8.0, n.max(0.0)], zones: vec![], max: 0.0 })
 }
 
 /* ---------- where Jarvis is about to click or type ---------- */

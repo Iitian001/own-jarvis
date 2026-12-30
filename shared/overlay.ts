@@ -1,4 +1,4 @@
-/** The command bar and the glass display: native/windows-app/src/top.rs draws them, server/overlay answers for them. */
+/** The command bar, the glass display and the small Jarvis on the desktop: native/windows-app/src/top.rs draws them, server/overlay answers for them. */
 export const BAR_KEYS = 'Ctrl+Alt+Space';
 /** Ours already: the big window, and yes and no to a question on the glass display. */
 const TAKEN: ReadonlySet<string> = new Set(['Ctrl+Alt+J', 'Ctrl+Alt+Y', 'Ctrl+Alt+N']);

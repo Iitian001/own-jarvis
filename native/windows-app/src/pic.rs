@@ -69,6 +69,7 @@ impl Pic {
     } }
     /// The core of light at (x, y), `n` points wide. Only this part of the picture changes.
     pub fn core(&mut self, c: &mut glow::Core, x: f32, y: f32, n: f32, look: &Look) {
+        if n <= 0.0 { return }
         let at = [(x * self.s) as i32, (y * self.s) as i32, (n * self.s) as i32]; let w = self.w as usize; if at[0] < 0 || at[1] < 0 || at[0] + at[2] > self.w || at[1] + at[2] > self.h { return } let rows = |i: i32| { let o = (at[1] + i) as usize * w + at[0] as usize; o..o + at[2] as usize };
         if self.under.is_empty() || self.core != at { self.core = at; self.under = (0..at[2]).flat_map(|i| rows(i)).map(|i| self.out.px()[i]).collect() } else { let u = std::mem::take(&mut self.under); for i in 0..at[2] { self.out.px()[rows(i)].copy_from_slice(&u[(i * at[2]) as usize..((i + 1) * at[2]) as usize]) } self.under = u }
         c.draw(self.out.px(), w, at[0] as usize, at[1] as usize, at[2] as usize, look);

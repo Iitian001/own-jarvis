@@ -37,16 +37,16 @@ pub fn pane(out: &mut [u32], w: usize, h: usize, r: [f32; 4], k: f32, s: f32, l:
 }
 
 /* ---------- the core: a small mind ---------- */
-type V = [f32; 3];
+pub type V = [f32; 3];
 const PI: f32 = std::f32::consts::PI; const TAU: f32 = PI * 2.0;
 fn mixv(a: V, b: V, t: f32) -> V { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t] }
-fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
-struct Rnd(u32);
-impl Rnd { fn n(&mut self) -> f32 { self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223); self.0 as f32 / 4294967296.0 } fn dir(&mut self) -> V { let z = self.n() * 2.0 - 1.0; let a = self.n() * TAU; let s = (1.0 - z * z).max(0.0).sqrt(); [s * a.cos(), s * a.sin(), z] } }
+pub fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+pub struct Rnd(pub u32);
+impl Rnd { pub fn n(&mut self) -> f32 { self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223); self.0 as f32 / 4294967296.0 } pub fn dir(&mut self) -> V { let z = self.n() * 2.0 - 1.0; let a = self.n() * TAU; let s = (1.0 - z * z).max(0.0).sqrt(); [s * a.cos(), s * a.sin(), z] } }
 /// The brain of the page (web/src/core/mind.ts), counted out here with fewer points. x: front is left, y: up, z: towards the owner.
-struct Brain { t: Vec<f32> }
+pub struct Brain { t: Vec<f32> }
 impl Brain {
-    fn new() -> Brain { let mut r = Rnd(77); Brain { t: (0..32 * 32 * 32).map(|_| r.n()).collect() } }
+    pub fn new() -> Brain { let mut r = Rnd(77); Brain { t: (0..32 * 32 * 32).map(|_| r.n()).collect() } }
     fn noise(&self, p: V) -> f32 {
         let f = p.map(|v| v.floor()); let i = f.map(|v| v as i32); let u: [f32; 3] = std::array::from_fn(|k| { let a = p[k] - f[k]; a * a * (3.0 - 2.0 * a) });
         let g = |x: i32, y: i32, z: i32| self.t[((i[0] + x) & 31) as usize + ((i[1] + y) & 31) as usize * 32 + ((i[2] + z) & 31) as usize * 1024]; let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
@@ -56,7 +56,7 @@ impl Brain {
         let wx = self.noise([p[0] * 2.1 + q, p[1] * 2.1, p[2] * 2.1]) * 2.2; let wy = self.noise([p[0] * 2.1 + 9.0 + q, p[1] * 2.1 + 4.0, p[2] * 2.1]) * 2.2;
         let a = self.noise([p[0] * f + wx + q, p[1] * f + wy, p[2] * f + wx]); let g = f * 0.8; let b = self.noise([p[0] * g + 40.0 + wy, p[1] * g + q, p[2] * g + wx]); smooth(0.02, 0.2, (2.0 * a - 1.0).abs()).min(smooth(0.01, 0.16, (2.0 * b - 1.0).abs()))
     }
-    fn skin(&self, d: V, side: f32, lobe: bool) -> (V, V, f32) {
+    pub fn skin(&self, d: V, side: f32, lobe: bool) -> (V, V, f32) {
         let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-6); let [dx, dy, dz] = d.map(|v| v / l); let q = if side > 0.0 { 0.0 } else { 31.0 };
         let (p, n) = if lobe { let (s, c) = 0.2f32.sin_cos(); let u = dx * 0.6; let w = dy * (0.185 + 0.03 * dx); ([-0.1 + u * c - w * s, -0.262 + u * s + w * c, 0.27 + dz * 0.23], [dx / 0.6, dy / 0.185, dz / 0.23]) }
             else { let mut y = dy * 0.7; if y < 0.0 { y *= 0.42 + 0.25 * smooth(0.2, 0.9, dx) } y += 0.1 - 0.13 * dx * dx - if dx > 0.0 { 0.05 * dx } else { 0.0 }; ([dx, y, (0.05 + dz * 0.47) * (1.0 - 0.16 * (1.0 - smooth(-1.0, 0.2, dx)))], [dx, dy / 0.6, dz / 0.47]) };
@@ -67,7 +67,7 @@ impl Brain {
 #[derive(Clone, Copy)]
 struct Dot { p: V, n: V, w: f32, a: f32, b: f32, /** its place in the question mark */ q: V }
 /// Places that light up: seeing at the back, hearing at the side, planning in front, moving at the top, as in people. The same as on the page.
-const PLACES: [V; 7] = [[0.93, 0.1, 0.36], [0.1, 0.1, 1.0], [-0.66, 0.06, 0.72], [-0.86, 0.34, 0.5], [-0.6, 0.62, 0.6], [0.04, 0.9, 0.5], [0.75, -0.2, 0.6]];
+pub const PLACES: [V; 7] = [[0.93, 0.1, 0.36], [0.1, 0.1, 1.0], [-0.66, 0.06, 0.72], [-0.86, 0.34, 0.5], [-0.6, 0.62, 0.6], [0.04, 0.9, 0.5], [0.75, -0.2, 0.6]];
 const POINTS: usize = 2600; const FIRES: usize = 5;
 pub struct Core { dots: Vec<Dot>, at: Vec<V>, /** what burns: place, and for how long already */ fire: Vec<(usize, f32)>, next: f32, turnof: usize, steps: usize, pub shape: Shape, /** 0 = the mind, 1 = the question mark */ ask: f32, time: f32, light: Vec<[f32; 4]>, soft: Vec<[f32; 4]> }
 impl Core {

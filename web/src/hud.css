@@ -21,7 +21,7 @@ a{color:var(--accent);text-underline-offset:3px;overflow-wrap:anywhere}
 .icon.on{color:var(--accent)}
 :focus-visible{outline:2px solid var(--text);outline-offset:2px}
 ::selection{background:var(--accent);color:var(--on-accent)}
-::placeholder{color:var(--text-3);opacity:1}
+::placeholder{color:var(--text-3);opacity:1} textarea::placeholder{white-space:nowrap}
 .num,pre,.mono,code{font-family:var(--mono);font-stretch:87%;font-variant-numeric:tabular-nums}
 .muted{color:var(--text-3);font-size:var(--t-sm)}
 .ok{color:var(--ok)}.bad{color:var(--attn)}.tag.attn{color:var(--accent)}

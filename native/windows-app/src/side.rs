@@ -40,6 +40,6 @@ impl Side {
     /// Opens the bar. False: it is not running right now.
     pub fn show(&self) -> bool { self.window().is_some_and(|(w, pid)| unsafe { let _ = AllowSetForegroundWindow(pid); PostMessageW(Some(w), show_msg(), WPARAM(1), LPARAM(0)).is_ok() }) }
 }
-/// From top.rs: ask the program with the window. 1 = open it, 4 = say what is wrong with the shortcut.
+/// From top.rs: ask the program with the window. 1 = open it, 4 = say what is wrong with the shortcut, 5 = put it away.
 /// Nothing in here waits. It must come before the bar goes away: only the program in front may hand over the front.
 pub fn main_window(what: usize) { unsafe { if let Some(w) = crate::other() { let mut pid = 0; GetWindowThreadProcessId(w, Some(&mut pid)); let _ = AllowSetForegroundWindow(pid); let _ = PostMessageW(Some(w), ui::ask_msg(), WPARAM(what), LPARAM(0)); } } }

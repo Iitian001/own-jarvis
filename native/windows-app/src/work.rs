@@ -1,4 +1,5 @@
 //! What Jarvis is doing right now, made only from the real events of our server. Nothing of Windows is in here.
+use crate::pal::{tool_of, Mood, Tool};
 use serde_json::Value;
 use std::{collections::HashMap, time::{Duration, Instant}};
 
@@ -15,7 +16,7 @@ pub struct Ask { pub id: String, pub digest: String, pub title: String, pub kind
 pub struct Mark { pub rect: [i32; 4], pub what: String, pub at: Instant }
 #[derive(Default)]
 struct Mission { goal: String, live: bool, agents: HashMap<String, bool> }
-pub struct Work { pub turns: Vec<Turn>, pub asks: Vec<Ask>, pub mark: Option<Mark>, pub screen: String, pub note: String, pub theme: String, pub auto: bool, pub calm: bool, pub halted: bool, pub online: bool, missions: HashMap<String, Mission>, /** what comes next on the screen, until it is done */ next: String, /** what the microphone does: listening, hearing ... */ pub voice: String, /** the words heard so far */ pub heard: String, /** something went wrong with what the bar sent */ pub error: Option<String>, /** the shortcut of the bar, empty when there is none */ pub keys: String, /** the camera is on; true: it reads hand signs */ pub eye: Option<bool>, /** what the last hand sign did */ sign: Option<(String, Instant)> }
+pub struct Work { pub turns: Vec<Turn>, pub asks: Vec<Ask>, pub mark: Option<Mark>, pub screen: String, pub note: String, pub theme: String, pub auto: bool, pub calm: bool, pub halted: bool, pub online: bool, missions: HashMap<String, Mission>, /** what comes next on the screen, until it is done */ next: String, /** what the microphone does: listening, hearing ... */ pub voice: String, /** the words heard so far */ pub heard: String, /** something went wrong with what the bar sent */ pub error: Option<String>, /** the shortcut of the bar, empty when there is none */ pub keys: String, /** the camera is on; true: it reads hand signs */ pub eye: Option<bool>, /** what the last hand sign did */ sign: Option<(String, Instant)>, /** the tool that works now: its name and what it is about */ pub tool: Option<(String, String)> }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { Work, Ask, Done }
@@ -50,13 +51,23 @@ fn ask(a: &Value, now: Instant) -> Option<Ask> {
 }
 
 impl Work {
-    pub fn new() -> Work { Work { turns: vec![], asks: vec![], mark: None, screen: "off".into(), note: String::new(), theme: "halcyon".into(), auto: false, calm: false, halted: false, online: false, missions: Default::default(), next: String::new(), voice: String::new(), heard: String::new(), error: None, keys: String::new(), eye: None, sign: None } }
+    pub fn new() -> Work { Work { turns: vec![], asks: vec![], mark: None, screen: "off".into(), note: String::new(), theme: "halcyon".into(), auto: false, calm: false, halted: false, online: false, missions: Default::default(), next: String::new(), voice: String::new(), heard: String::new(), error: None, keys: String::new(), eye: None, sign: None, tool: None } }
     /// The connection is gone: nothing that was "in progress" can be trusted, and no question can be answered.
-    pub fn lost(&mut self, now: Instant) { self.online = false; self.asks.clear(); self.mark = None; self.next.clear(); self.voice.clear(); self.heard.clear(); self.eye = None; self.sign = None; self.screen = "off".into(); self.missions.clear(); for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); t.bad = true; if t.answer.is_empty() { t.answer = "The connection to Jarvis was lost.".into() } } }
+    pub fn lost(&mut self, now: Instant) { self.online = false; self.tool = None; self.asks.clear(); self.mark = None; self.next.clear(); self.voice.clear(); self.heard.clear(); self.eye = None; self.sign = None; self.screen = "off".into(); self.missions.clear(); for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); t.bad = true; if t.answer.is_empty() { t.answer = "The connection to Jarvis was lost.".into() } } }
     fn at(&mut self, f: impl Fn(&Turn) -> bool) -> Option<&mut Turn> { self.turns.iter_mut().rev().find(|t| f(t)) }
     fn add(&mut self, talk: String, run: String, words: String) -> &mut Turn { self.turns.push(Turn { talk, id: String::new(), run, words, steps: vec![], status: "thinking".into(), note: String::new(), answer: String::new(), bad: false, screen: false, end: None }); if self.turns.len() > LIVE { self.turns.remove(0); } self.turns.last_mut().unwrap() }
     /// The newest turn of one conversation.
     pub fn of(&self, talk: &str) -> Option<&Turn> { self.turns.iter().rev().find(|t| t.talk == talk) }
+    /// How many helpers of a mission work right now.
+    pub fn helpers(&self) -> usize { self.missions.values().filter(|m| m.live).map(|m| m.agents.values().filter(|x| **x).count()).sum() }
+    /// What the small Jarvis looks like now.
+    pub fn mood(&self, now: Instant) -> (Mood, Option<Tool>, usize) {
+        if !self.online || self.halted { return (Mood::Offline, None, 0) } if let Some(a) = self.asks.first() { return (Mood::Ask, Some(if a.kind.starts_with("Sends") { Tool::Letter } else { Tool::Question }), 0) } match self.voice.as_str() { "listening" | "hearing" => return (Mood::Listen, None, 0), "speaking" => return (Mood::Speak, None, 0), _ => {} }
+        let n = self.helpers(); if let Some(t) = self.turns.iter().rev().find(|t| t.end.is_none()) { let (name, about) = self.tool.as_ref().map(|(a, b)| (a.as_str(), b.as_str())).unwrap_or(if self.using_screen() { ("screen_do", "") } else { ("", "") }); let shape = if t.status == "writing" { None } else { tool_of(name, &format!("{about} {} {}", self.next, t.words)) }; return if n > 1 && shape.is_none() { (Mood::Work, None, n) } else if name.is_empty() && shape.is_none() { (Mood::Think, None, 0) } else { (if t.status == "writing" { Mood::Think } else { Mood::Work }, shape, 0) } }
+        if n > 1 { return (Mood::Work, None, n) } if self.busy() { return (if self.using_screen() { Mood::Work } else { Mood::Think }, self.using_screen().then_some(Tool::Pointer), 0) }
+        // Just done: what it was about, or a tick.
+        if let Some(t) = self.turns.last() { if t.end.is_some_and(|e| now.saturating_duration_since(e) < Duration::from_millis(2600)) { return if t.bad { (Mood::Idle, None, 0) } else { (Mood::Work, Some(tool_of("", &t.words).filter(|_| t.steps.is_empty()).unwrap_or(Tool::Tick)), 0) } } } if self.eye.is_some() { return (Mood::Listen, Some(Tool::Eye), 0) } (Mood::Idle, None, 0)
+    }
     pub fn using_screen(&self) -> bool { matches!(self.screen.as_str(), "running" | "owner-has-control" | "waiting-for-ok") }
     /// Something is going on that the owner should see.
     pub fn busy(&self) -> bool { !self.asks.is_empty() || self.using_screen() || self.turns.iter().any(|t| t.end.is_none()) || self.missions.values().any(|m| m.live) }
@@ -79,7 +90,7 @@ impl Work {
             "tool.start" => {
                 if e["agentId"].is_string() || e["missionId"].is_string() { return false } let (run, call, name) = (s(&e["runId"]), s(&e["callId"]), s(&e["name"]));
                 if !self.turns.iter().any(|t| t.run == run) { let Some(c) = e["conversationId"].as_str().map(String::from) else { return false }; match self.at(|t| t.talk == c && t.end.is_none() && t.run.is_empty()) { Some(t) => t.run = run.clone(), None => { self.add(c, run.clone(), String::new()); } } }
-                let Some(t) = self.at(|t| t.run == run) else { return false }; t.status = "working".into();
+                let Some(t) = self.at(|t| t.run == run) else { return false }; t.status = "working".into(); let about = format!("{} {}", s(&e["title"]), s(&e["preview"])); if name != "find_tools" { self.tool = Some((name.clone(), about)) } let Some(t) = self.at(|t| t.run == run) else { return false };
                 if name.starts_with("screen_") { t.note = s(&e["title"]); return true } // its steps come one by one as screen.action
                 let p = s(&e["preview"]); let text = line(&match name.as_str() { "find_tools" => return false, _ if p.is_empty() || p.starts_with('{') => s(&e["title"]).trim_end_matches('?').to_string(), _ => format!("{}: {}", s(&e["title"]).trim_end_matches('?'), p) }, 160); t.steps.push(Step { call, text, is: Is::Now })
             }
@@ -92,7 +103,7 @@ impl Work {
             "screen.target" => { let r: Vec<i32> = e["rect"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as i32)).collect()).unwrap_or_default(); self.mark = if r.len() == 4 && r[2] > 0 && r[3] > 0 { Some(Mark { rect: [r[0], r[1], r[2], r[3]], what: line(e["what"].as_str().unwrap_or(""), 90), at: now }) } else { None }; self.next = line(e["what"].as_str().unwrap_or(""), 90) }
             "approval.request" => { let Some(a) = ask(&e["approval"], now) else { return false }; self.asks.retain(|x| x.id != a.id); self.asks.push(a) }
             "approval.resolved" => { let id = s(&e["id"]); self.asks.retain(|a| a.id != id); if e["status"] != "approved" && e["status"] != "used" { self.mark = None } }
-            "stopped" => { self.asks.clear(); self.mark = None; for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); if t.answer.is_empty() { t.answer = "Stopped.".into() } } }
+            "stopped" => { self.tool = None; self.asks.clear(); self.mark = None; for t in self.turns.iter_mut().filter(|t| t.end.is_none()) { t.end = Some(now); if t.answer.is_empty() { t.answer = "Stopped.".into() } } }
             "mission" => { let m = &e["mission"]; let x = self.missions.entry(s(&m["id"])).or_default(); x.goal = s(&m["goal"]); x.live = m["state"] == "running" || m["state"] == "planning"; x.agents = m["agents"].as_array().map(|l| l.iter().map(|a| (s(&a["id"]), a["state"] == "running")).collect()).unwrap_or_default(); self.missions.retain(|_, m| m.live) }
             "agent" => { let a = &e["agent"]; let Some(m) = self.missions.get_mut(a["missionId"].as_str().unwrap_or("")) else { return false }; m.agents.insert(s(&a["id"]), a["state"] == "running"); }
             "camera" => { let c = &e["state"]; self.eye = (c["on"] == true).then_some(c["hands"] == true); if self.eye != Some(true) { self.sign = None } }
@@ -101,7 +112,7 @@ impl Work {
             _ => return false,
         } true
     }
-    fn settle(&mut self) { for t in self.turns.iter_mut().filter(|t| t.end.is_some()) { for x in t.steps.iter_mut().filter(|x| x.is == Is::Now) { x.is = Is::Bad } } }
+    fn settle(&mut self) { if self.turns.iter().all(|t| t.end.is_some()) { self.tool = None } for t in self.turns.iter_mut().filter(|t| t.end.is_some()) { for x in t.steps.iter_mut().filter(|x| x.is == Is::Now) { x.is = Is::Bad } } }
     fn look(&mut self, v: &Value) { if let Some(t) = v["look"]["theme"].as_str() { self.theme = t.into() } self.calm = v["look"]["reducedMotion"] == true || v["look"]["quality"] == "still" }
     fn safe(&mut self, v: &Value) { self.auto = v["mode"] == "auto"; self.halted = v["halted"] == true; if self.halted { self.asks.clear(); self.mark = None } }
     /// As in the page: auto mode turns everything red, so it can never be on without showing.
@@ -170,6 +181,12 @@ mod tests {
         let on = |h: bool| json!({"type":"camera","state":{"on":true,"hands":h}}); let t = Instant::now(); let mut w = play(&[]); assert_eq!(w.show(None, t), None); w.hear(&on(false), t); let v = w.show(None, t).unwrap(); assert_eq!(v.head, "Camera on"); assert!(v.bad);
         w.hear(&on(true), t); w.hear(&json!({"type":"camera.sign","text":"Next","ok":true}), t); assert_eq!(w.show(None, t).unwrap().words, "Next"); assert_eq!(w.show(None, t + Duration::from_secs(3)).unwrap().words, "I read your hand signs.");
         w.hear(&said("type hello"), t); assert!(w.show(None, t).unwrap().foot.starts_with("Camera on.")); w.hear(&question("a"), t); assert!(w.show(None, t).unwrap().foot.starts_with("Camera on.")); w.hear(&json!({"type":"camera","state":{"on":false}}), t); assert!(!w.show(None, t).unwrap().foot.contains("Camera")); w.hear(&on(true), t); w.lost(t); assert_eq!(w.eye, None);
+    }
+    #[test] fn the_small_one_shows_what_is_true() {
+        let t = Instant::now(); let m = |w: &Work| w.mood(t); assert_eq!(Work::new().mood(t).0, Mood::Offline); let mut w = play(&[]); assert_eq!(m(&w), (Mood::Idle, None, 0)); w.hear(&said("how are you"), t); assert_eq!(m(&w), (Mood::Think, None, 0));
+        w.hear(&json!({"type":"turn.start","conversationId":"c","turnId":"t","runId":"r","source":"typed"}), t); w.hear(&json!({"type":"tool.start","runId":"r","callId":"k","name":"web_search","title":"Search the web","preview":"cats"}), t); assert_eq!(m(&w), (Mood::Work, Some(Tool::Lens), 0)); w.hear(&json!({"type":"tool.start","runId":"r","callId":"l","name":"screen_do","title":"Use the screen","preview":""}), t); assert_eq!(m(&w).1, Some(Tool::Pointer)); w.hear(&json!({"type":"screen.target","rect":[1,2,30,40],"what":"Click Brush in Paint"}), t); assert_eq!(m(&w).1, Some(Tool::Brush));
+        w.hear(&question("a"), t); assert_eq!(m(&w), (Mood::Ask, Some(Tool::Letter), 0)); w.hear(&json!({"type":"approval.resolved","id":"a","status":"denied"}), t); w.hear(&json!({"type":"turn.text","turnId":"t","delta":"Hi"}), t); assert_eq!(m(&w), (Mood::Think, None, 0)); w.hear(&json!({"type":"turn.end","turnId":"t","conversationId":"c","reason":"done","text":"Hi"}), t); assert_eq!(m(&w).1, Some(Tool::Tick)); assert_eq!(w.mood(t + Duration::from_secs(5)), (Mood::Idle, None, 0));
+        w.hear(&json!({"type":"mission","mission":{"id":"m","goal":"g","state":"running","agents":[{"id":"1","state":"running"},{"id":"2","state":"running"},{"id":"3","state":"done"}]}}), t + Duration::from_secs(5)); assert_eq!(w.mood(t + Duration::from_secs(5)), (Mood::Work, None, 2)); w.hear(&said("play a song"), t); w.hear(&json!({"type":"lane","conversationId":"c","result":{"handled":true,"ok":true,"say":"Playing."}}), t); w.lost(t); assert_eq!(m(&w).0, Mood::Offline);
     }
     #[test] fn plain_words() { assert_eq!(plain("## Title\n- **one** `two`\n```js\nlet a = `x`;\n```"), "Title\n• one two\nlet a = `x`;"); }
     #[test] fn places_on_every_screen() {

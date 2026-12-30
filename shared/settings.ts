@@ -78,7 +78,7 @@ export const Settings = z.object({
   /** Owner only. When no rule knows a sentence or a button: who picks one that exists, before the big model is asked. off = nobody. words = by its words, no model, at once. jev, local = then also a small model that already runs on this computer at that port (docs/research/pick.md). */
   pick: z.object({ way: z.enum(['off', 'words', 'jev', 'local']).default('words'), /** also for a button that no rule finds */ buttons: z.boolean().default(false), jevPort: z.number().int().min(1024).max(65535).default(9931), localPort: z.number().int().min(1024).max(65535).default(9932), limitMs: z.number().int().min(100).max(15_000).default(900) }).prefault({}),
   /** On top of every program, only on Windows: the command bar and the glass display. */
-  overlay: z.object({ bar: z.boolean().default(true), glass: z.boolean().default(true), keys: z.string().max(40).refine((k) => barKeys(k) === k, 'That shortcut cannot be used.').default(BAR_KEYS) }).prefault({}),
+  overlay: z.object({ bar: z.boolean().default(true), glass: z.boolean().default(true), /** the small Jarvis on the desktop */ pal: z.boolean().default(true), keys: z.string().max(40).refine((k) => barKeys(k) === k, 'That shortcut cannot be used.').default(BAR_KEYS) }).prefault({}),
 });
 export type Settings = z.output<typeof Settings>;
 export type SettingsSection = keyof Settings;
