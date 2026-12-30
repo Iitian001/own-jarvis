@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import type { Msg } from '../../server/screen/hands.ts';
 import { block, num, readPng, writePng, type Pixels } from '../../server/poster/picture.ts';
 import { FakeDesk } from '../screen/fake-desk.ts';
+import { jpeg } from './small-jpeg.ts';
 
 type Item = [number, string, string, string, string, number, number, number, number, number]; type P = [number, number];
 const PRESS = 16, TEXT = 64, TOOLS = ['Rectangle', 'Oval', 'Polygon', 'Text', 'Color picker', 'Fill', 'Brush'], SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
@@ -13,7 +14,9 @@ export class FakePaint extends FakeDesk {
   constructor(old: boolean) { super(); this.old = old; const p = old ? { path: 'C:\\Windows\\System32\\mspaint.exe', pkg: '' } : { path: 'C:\\Program Files\\WindowsApps\\Microsoft.Paint_11\\PaintApp\\mspaint.exe', pkg: 'Microsoft.Paint_8wekyb3d8bbwe' }; this.on1['app:Paint'] = () => { this.main = this.win('mspaint.exe', 'Untitled - Paint', [], { class: 'MSPaintApp', ...p }).hwnd; }; }
   get mine(): boolean { return !!this.main && (this.front?.hwnd === this.main || (!!this.box && this.front?.hwnd === this.other)); }
   private get z(): number { return (this.zoom / 100) * this.shown; }
-  private get at(): P { const z = this.z, s = this.scale, [w, h] = this.room; return this.old ? [5, 144] : [Math.round((w - this.pic.w * z) / 2), Math.max(173 * s + 1, Math.round(173 * s + (h - 211 * s - this.pic.h * z) / 2))]; }
+  /** how far the sheet is scrolled, when more of it is there than can be seen, and how far one notch of the wheel goes */ scrolled = 0; notch = 97; seen = 0; /** the owner turns the wheel when they take the mouse */ jolt = 0;
+  private get over(): number { return Math.max(0, this.pic.h * this.z + 60 - (this.room[1] - 211 * this.scale)); }
+  private get at(): P { const z = this.z, s = this.scale, [w, h] = this.room; if (!this.old && this.over) return [Math.round((w - this.pic.w * z) / 2), Math.round(173 * s + 30 - Math.max(0, Math.min(this.over, this.scrolled)))]; return this.old ? [5, 144] : [Math.round((w - this.pic.w * z) / 2), Math.max(173 * s + 1, Math.round(173 * s + (h - 211 * s - this.pic.h * z) / 2))]; }
   private pt2(x: number, y: number): P { const [a, b] = this.at, z = this.z; return [(x - a) / z, (y - b) / z]; }
   private inside(x: number, y: number): boolean { const [a, b] = this.pt2(x, y); return a >= 0 && b >= 0 && a < this.pic.w && b < this.pic.h; }
   /** Right at a handle a corner of a form is swallowed (laptop, 29 Dec 2026). */
@@ -39,18 +42,26 @@ export class FakePaint extends FakeDesk {
   private hit(x: number, y: number): Item | undefined { return this.items().find((i) => x >= i[6] && y >= i[7] && x < i[6] + i[8] && y < i[7] + i[9]); }
   override async ask(op: string, m: Msg = {}): Promise<Msg> {
     if (op === 'windows') { const r = await super.ask(op, m); for (const w of r.windows as Msg[]) { w.rect = [0, 0, ...this.room]; w.pid = w.hwnd === this.main || w.hwnd === this.other ? 77 : 1; } return r; }
-    if (op === 'shot' || !this.mine) return super.ask(op, m); const w = this.front!;
+    if (op === 'shot' && !this.old && this.mine && (m.rect as number[])[2]! > 200) { this.seen++; return this.eye(m.rect as number[], m.half === true); } if (op === 'shot' && !this.old && this.mine && this.over) return this.spot(m.rect as number[]); if (op === 'shot' || !this.mine) return super.ask(op, m); const w = this.front!;
     if (op === 'list') return { hwnd: w.hwnd, app: w.app, title: w.title, items: this.items().map((i) => this.told(i)) };
     if (op === 'facts') return { facts: await Promise.all((m.steps as Msg[]).map((step) => this.ask('fact', { step }))) };
     if (op === 'fact') { const s = m.step as Msg, p = s.do === 'drag' ? s.from : [s.x, s.y], i = s.id !== undefined ? this.items().find((k) => k[0] === s.id) : s.x !== undefined || s.do === 'drag' ? this.hit(p[0], p[1]) : undefined; return s.id !== undefined && !i ? { err: 'gone' } : { app: w.app, title: w.title, class: w.class, hwnd: w.hwnd, path: w.path, pkg: w.pkg, item: ((k) => (k ? this.told(k) : null))(i ?? this.focusItem()), doc: null, fields: [], free: true, ...(s.do === 'drag' ? { same: true } : {}) }; }
     return super.ask(op, m);
   }
+  /** What the screen shows of the sheet, and grey around it. */
+  private eye([x, y, w, h]: number[], half: boolean): Msg { const k = half ? 2 : 1, W = Math.floor(w! / k), H = Math.floor(h! / k), d = new Uint8Array(W * H * 3).fill(238); for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) { const [a, b] = this.pt2(x! + u * k + k / 2, y! + v * k + k / 2); if (a >= 0 && b >= 0 && a < this.pic.w && b < this.pic.h) { const i = (Math.floor(b) * this.pic.w + Math.floor(a)) * 3; d.set(this.pic.data.subarray(i, i + 3), (v * W + u) * 3); } } return { jpeg: jpeg({ w: W, h: H, data: d }).toString('base64'), w: W, h: H, rect: [x, y, w, h], mode: 'fake' }; }
+  /** From near also a small spot can be looked at: the two colours of the toolbar, the sheet, and the window for colours with its bar. */
+  private spot(q: number[]): Msg {
+    const x = q[0]! + q[2]! / 2, y = q[1]! + q[3]! / 2, s = this.scale, flat = (c: number[]): Msg => { const data = new Uint8Array(q[2]! * q[3]! * 3); for (let i = 0; i < data.length; i++) data[i] = c[i % 3]!; return { jpeg: jpeg({ w: q[2]!, h: q[3]!, data }).toString('base64'), w: q[2]!, h: q[3]!, rect: q, mode: 'fake' }; };
+    if (this.box) { const a = (x - this.room[0] / 2) / s, b = (y - this.room[1] / 2) / s - 12; return flat(Math.abs(a + 18) < 12 && Math.abs(b + 129) < 12 ? num(this.focused === 'code' ? `#${this.field.replace(/^#/, '')}` : this.code) : [20, 230, 20]); }
+    const i = this.hit(x, y), k = /^Color (\d)/.exec(i?.[2] ?? ''); return k ? flat(num(this.colors[+k[1]! - 1]!)) : this.eye(q, false);
+  }
   private focusItem(): Item | undefined { const f = this.focused; return this.items().find((i) => (f === 'file' ? i[1] === 'edit' : f === 'text' ? i[2] === 'Text edit box' : f === 'size' ? (this.old ? i[2] === 'RichEdit Control' && i[9] === 15 && i[8] === 26 : i[2] === 'Font size') : f === 'font' ? i[2] === (this.old ? 'RichEdit Control' : this.menu ? this.family : 'Font family') : false)); }
   override async do(steps: Msg[], m?: Msg): Promise<Msg> {
     void m; for (const s of steps) {
       if (s.do === 'open' || s.do === 'front' || s.do === 'win' || !this.mine) { const r = await super.do([s]); if (r.fail) return r; continue; } await new Promise((r) => setImmediate(r)); if (this.stopped) return { fail: { err: 'stopped' } }; if (this.paused) return { fail: { err: 'paused' } };
-      if (++this.n === this.moveOwnerAt) { this.touch(); setTimeout(() => { this.paused = false; }, 30); return { fail: { err: 'paused', clean: true } }; } this.log.push(`${s.do} ${s.keys ?? s.text ?? (s.from ? `${s.from}>${s.to}` : `${s.x},${s.y}`)}`);
-      if (s.do === 'key') this.key(s.keys); else if (s.do === 'type') this.type(s.text); else if (s.do === 'set') { const i = this.items().find((k) => k[0] === s.id)!; if (/^Width/.test(i[2])) this.width = s.text; else if (/^Height/.test(i[2])) this.height = s.text; } else if (s.do === 'drag') this.drag(s.from, s.to); else if (s.do === 'click') this.click(s.x, s.y, s.count);
+      if (++this.n === this.moveOwnerAt) { this.touch(); this.scrolled = Math.max(0, Math.min(this.over, this.scrolled + this.jolt)); setTimeout(() => { this.paused = false; }, 30); return { fail: { err: 'paused', clean: true } }; } this.log.push(`${s.do} ${s.keys ?? s.text ?? (s.from ? `${s.from}>${s.to}` : `${s.x},${s.y}`)}`);
+      if (s.do === 'wheel') { this.scrolled = Math.max(0, Math.min(this.over, this.scrolled - (s.dy / 120) * this.notch)); this.gen++; } else if (s.do === 'key') this.key(s.keys); else if (s.do === 'type') this.type(s.text); else if (s.do === 'set') { const i = this.items().find((k) => k[0] === s.id)!; if (/^Width/.test(i[2])) this.width = s.text; else if (/^Height/.test(i[2])) this.height = s.text; } else if (s.do === 'drag') this.drag(s.from, s.to); else if (s.do === 'click') this.click(s.x, s.y, s.count);
     }
     return { ok: true };
   }
@@ -61,7 +72,7 @@ export class FakePaint extends FakeDesk {
   private key(k: string): void {
     if (this.unread(k)) return;
     if (k === 'ctrl+o') return this.dialog('Open'); if (k === 'f12') { this.end(); return this.dialog('Save As'); } if (k === 'ctrl+s') { this.end(); fs.writeFileSync(this.file, writePng(this.pic)); return; } if (k === 'ctrl+e') { this.end(); this.box = 'props'; this.other = 0; this.width = String(this.pic.w); this.height = String(this.pic.h); return; }
-    if (/^ctrl\+page/.test(k)) { const l = this.old ? [25, 50, 100, 200] : [25, 30, 40, 50, 60, 70, 80, 90, 100, 200], i = l.indexOf(this.zoom); this.zoom = l[Math.max(0, Math.min(l.length - 1, i + (k.endsWith('up') ? 1 : -1)))]!; return; }
+    if (/^ctrl\+page/.test(k)) { const l = this.old ? [25, 50, 100, 200] : [25, 30, 40, 50, 60, 70, 80, 90, 100, 200], i = l.indexOf(this.zoom); this.zoom = l[Math.max(0, Math.min(l.length - 1, i + (k.endsWith('up') ? 1 : -1)))]!; this.scrolled = this.over / 2; return; }
     if (k === 'ctrl+z') { const u = this.undo.pop(); if (u) this.pic = u; return; } if (k === 'esc') { this.menu = ''; this.poly = undefined; return; }
     if (k === 'ctrl+a') { if (this.focused === 'file') this.field = ''; if (this.focused === 'size') this.sizeText = ''; if (this.focused === 'font') this.size = ''; return; }
     if (this.menu === 'fonts' && k.length === 1) { const l = ['Calibri', 'Impact', 'Ink Free', 'Segoe UI'].filter((f) => f[0]!.toLowerCase() === k); if (l.length) this.family = l[(l.indexOf(this.family) + 1) % l.length]!; return; }
