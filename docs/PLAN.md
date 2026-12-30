@@ -110,7 +110,12 @@ Times to beat, laptop, 29 Dec: IIT gate in Blender 407 s, IIT main building in P
 - [x] `paint_from_file`: "build my logo 1b" finds a picture of the owner by words of its name or folder (Pictures three folders deep, Downloads, Desktop) and paints it again in Paint. A flat picture is copied by its exact outlines (`server/poster/outline.ts`: colours, patches, corners, curves, true circles and boxes) and also saved as an SVG; a photo goes to the many painters as before. Nothing is read before the gate, the original stays
 - [x] Corners closer than 14 points: two clicks so near are a double click for Paint and end the form, which tore every small letter. Such a corner is now pulled there from far away: button down elsewhere, up exactly on the corner. The practice Paint in the tests knows double clicks now
 - [x] A seal that was drawn 2.5% too tall is made round, rings share one middle, slivers of the soft edges are given to their neighbours
-- [ ] Live on the laptop: the three logos of the owner, one after another
+- [x] Paint also ends a form when a click comes within 14 points of the sheet from the form's FIRST corner, at any zoom: that made the tails and torn letters, not the speed. Jarvis begins a form where nothing is near, or beside it
+- [x] More than 50 steps go in portions: the helper keeps 200 permits, and a form with hundreds of corners used up more ("That yes was used already")
+- [x] A logo is painted from near (100%), so its corners are exact to one point; forms too high for the screen are cut in pieces. The place of the sheet is read from the mouse place in Paint's status bar; by the picture alone half a logo was left out once. What cannot be done from near is painted from far and said
+- [x] After painting, Jarvis measures how much of the sheet is like the original and says it; before, it doubted a perfect copy and wanted to copy the file instead
+- [x] Live on the laptop: logo 4a, 100 forms, 3 minutes, complete and clean; logo 1b, 123 forms, 3 1/4 minutes (before the exact place of the sheet)
+- [ ] Live on the laptop: logo 5b, and 1b once more with the exact place
 
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**

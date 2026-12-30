@@ -7,8 +7,9 @@ import { after, test } from 'node:test';
 import type { ModuleContext } from '../../server/core/module.ts';
 import fastlane from '../../server/fastlane/module.ts';
 import poster from '../../server/poster/module.ts';
-import { onSheet, outlines, svg } from '../../server/poster/outline.ts';
+import { drawnPart, onSheet, outlines, svg } from '../../server/poster/outline.ts';
 import { readPng, writePng, type Pixels } from '../../server/poster/picture.ts';
+import { pieces } from '../../server/poster/paint.ts';
 import type { P, Shape } from '../../server/poster/scene.ts';
 import { render, resized } from '../../server/poster/touch.ts';
 import { screenModule } from '../../server/screen/module.ts';
@@ -49,4 +50,14 @@ test('the owner\'s own logo is painted in Paint by its outlines, close corners t
   const out = path.join(home, 'Pictures', 'Jarvis'), got = readPng(fs.readFileSync(path.join(out, 'Club.png'))); if (process.env.POSTER_OUT) fs.copyFileSync(path.join(out, 'Club.png'), path.join(process.env.POSTER_OUT, 'club.png')); assert.deepEqual(d.spoiled, []); assert.deepEqual(d.asks, []); assert.deepEqual(fs.readdirSync(out).sort(), ['Club.png', 'Club.svg']); assert.ok(fs.readFileSync(path.join(dir, '1b.png')).equals(before), 'the original stays as it is');
   // the drawn part with its margin, on the sheet
   const like = render(onSheet(outlines(src), got.w, got.h, .5, [6, 6, 488, 488].map((v, i) => (i < 2 ? 50 - 20 : 440)) as [number, number, number, number]), got.w, got.h), off = wrong(like, got); assert.ok(off < .02, `${(off * 100).toFixed(2)}% is wrong`);
+});
+test('a form that is too high for the screen from near is cut, and its pieces together are the form', () => {
+  const ring: P[] = Array.from({ length: 60 }, (_, i): P => [300 + 200 * Math.cos((i * Math.PI) / 30), 550 + 480 * Math.sin((i * Math.PI) / 30)]), u: Shape = { k: 'poly', c: '#024b13', p: [[600, 100], [700, 100], [700, 900], [760, 900], [760, 100], [860, 100], [860, 1000], [600, 1000]] }, whole: Shape[] = [{ k: 'poly', c: '#024b13', p: ring }, u], cut = pieces(whole, 600);
+  assert.equal(cut.length, 4); for (const s of cut) { assert.ok(s.k === 'poly'); const y = s.p.map((q) => q[1]); assert.ok(Math.max(...y) - Math.min(...y) <= 600); } const off = wrong(render(whole, 900, 1100), render(cut, 900, 1100)); assert.ok(off < .0005, `${off}`);
+});
+test('a high shield with much white around it: Jarvis asks Paint where the mouse stands, and nothing is left out', { timeout: 240_000 }, async () => {
+  const d = new FakePaint(false); let x!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { x = c; return d; } }), tools, fastlane, poster]); ends.push(() => app.close()); x.db.prepare("insert into conversations(id,title,created,updated) values('c','t',0,0)").run();
+  const shield = (m: number): P[] => [[28 + m, 6 + m], [72 - m, 6 + m], [72 - m, 45], [66 - m, 58], [50, 72 - m * 1.4], [34 + m, 58], [28 + m, 45]], n = 600, src = resized(render([{ k: 'rect', c: '#ffffff', at: [0, 0, 100, 100] }, { k: 'poly', c: '#024b13', p: shield(0) }, { k: 'poly', c: '#ffffff', p: shield(1.5) }, { k: 'rect', c: '#f39e03', at: [44, 20, 12, 8] }, ...[20, 32, 44, 56, 68].map((a): Shape => ({ k: 'rect', c: '#024b13', at: [a, 84, 8, 8] }))], n * 3, n * 3, (n * 3) / 100), n, n);
+  const dir = path.join(home, 'Pictures', 'My logos'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'shield.png'), writePng(src)); const run = x.runs.create({ origin: 'owner', conversationId: 'c', ownerText: 'build my logo', title: 't' }), said = JSON.stringify(await run.exec({ callId: 'p1', name: 'paint_from_file', input: { file: 'shield', name: 'Shield' } })).slice(0, 900); run.finish('done');
+  assert.match(said, /Painted and saved/); assert.doesNotMatch(said, /Mind:/); assert.match(said, /(99\.[6-9]|100\.0)% of the sheet has the same colour.*nothing is missing/); assert.deepEqual(d.spoiled, []); const o = outlines(src), got = readPng(fs.readFileSync(path.join(home, 'Pictures', 'Jarvis', 'Shield.png'))), off = wrong(render(onSheet(o, got.w, got.h, .12, drawnPart(o)), got.w, got.h), got); assert.ok(off < .004, `${(off * 100).toFixed(2)}% is wrong`);
 });
