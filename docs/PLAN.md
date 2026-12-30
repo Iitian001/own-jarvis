@@ -48,7 +48,7 @@ On the laptop: close Jarvis, `git fetch origin lab`, `git checkout lab`, `npm ru
 - [x] **Then measured from the log: 2,729 single corner clicks were 7.8 of those 14 minutes,** because after each the helper waited for a change that cannot be seen before a form is closed. The corners of a form now go together (`corners`, `together`): each is still checked, allowed and written down by itself. In the real Paint 68 to 85 ms for a corner instead of 171.
 - [x] The check after painting repainted everything from the first faulty form on, nearly the whole picture twice. Now only the faulty forms and what lies on them (`mend`): 63 of 317. The same forms come out the same way each time, so nothing is repaired twice (this last step has tests, but was not repeated live).
 - [x] **Portrait from the camera, finished and saved by Jarvis alone:** 317 forms, then 8 strokes of its own for the eyes, 13:47 minutes for the whole order. The first pass took 9 minutes on a large sheet, 7:20 on a smaller one.
-- [ ] Still slow in Paint: 0.07 s for each corner is mostly our own check of the place. Fewer corners, or one check for a whole form, would be the next step.
+- [x] Slow in Paint: 0.07 s for each corner was mostly our own check of the place. Since 30 Dec one question to the helper covers a whole form, and several forms of one colour go together
 - [ ] The Excel sort by price was not repeated live after the repair.
 - [x] **Several agents at the same time (owner's order of 29 Dec):** the best model (Astra) builds in Blender, paints and writes code; three testers, one of each model (Luna, Sol, Astra), look at the result together and the majority decides (`server/brain/jury.ts`). Up to eight agents at once (was four). The use of the plan is no concern to the owner.
 - [x] **Blender with several builders** (`build_scene_together`, `server/blender/together.ts`): the lead only plans, two to eight builders write their parts at the same time, one question with every word of the code, and it grows in the one open Blender. A broken step no longer stops the others: it is taken away and repaired by its own builder, with a new question.
@@ -66,6 +66,16 @@ On the laptop: close Jarvis, `git fetch origin lab`, `git checkout lab`, `npm ru
 - [ ] When the plan has room again: the order with Word and slides once more live, to see `make_document` used by the model.
 - Note for testers: never end Office by its process. It restores the unsaved files at every later start, and that looks as if Jarvis opened it three or four times. Close it with `Quit`.
 - [x] `tests/windows/office-live.ts`: 50 of 50 with the real Office (it had never run to the end before).
+
+### More agents on one task, 30 Dec 2026 (owner: 3D, painting and coding are too slow)
+Times to beat, laptop, 29 Dec: IIT gate in Blender 407 s, IIT main building in Paint 476 s, bakery website 381 s.
+- [x] Up to 16 agents at the same time instead of 8 (`limits.agentsAtOnce`). More agents use more words, so the limits went up too: 600,000 tokens for one task (was 300,000) and 3,000,000 for one day (was 900,000). Research keeps 8 scouts
+- [x] 3D: 10 to 14 small parts for a scene, up to 16 builders, half as much code for each; the growing show takes at most about 25 s for a big order
+- [x] Painting: new tool `paint_together` (`server/poster/team.ts`). The lead only plans; up to 12 painters write their strokes at the same time while Paint opens and the colours are mixed; three testers look; up to 8 agents write the repairs at the same time, painted in the same go with the same pots
+- [x] Painting: strokes are sorted by colour where they do not touch (`order.ts`), so the brush is dipped far less often; the picture stays the same (test compares every place)
+- [x] Coding: up to 12 writers with small files of equal length instead of 6, a shorter plan, and up to 4 repairers at the same time instead of one
+- [ ] **Not timed live yet**: 3D and painting in the real programs with ChatGPT. The first try in the real Paint (30 Dec, 08:08) was ended by a double Esc after 28 s. Before that, 20 colours stood in their pots after 47 s
+- [ ] Opening Paint took 15 to 26 s in these two tries (little free memory: 1 to 2 GB). Look why
 
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**

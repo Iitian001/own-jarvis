@@ -62,7 +62,7 @@ fn put(u: &Uia, i: Option<&Item>, text: &str, front: isize, at: At) -> R<usize> 
     if let Some(i) = i.filter(|i| !i.password && matches!(i.role, "edit" | "document" | "combo") && !win::info(front).pkg.is_empty()) { if let Some(r) = crate::sure::type_sure(u, i, text, front, at) { return r.map_err(|x| json!({"err":x.1,"typed":x.0})) } }
     input::type_text(text, front, &mut heard(u, i)).map_err(|x| json!({"err":x.1,"typed":x.0}))
 }
-fn drag_what(u: &Uia, a: (i32, i32), b: (i32, i32)) -> String { format!("{},{} to {},{} onto \"{}\"", a.0, a.1, b.0, b.1, eyes::at(u, b.0, b.1).map(|j| j.name).unwrap_or_default()) }
+fn drag_what(u: &Uia, s: &Value, a: (i32, i32), b: (i32, i32)) -> String { format!("{},{} to {},{} onto \"{}\"", a.0, a.1, b.0, b.1, under(u, s, b.0, b.1).map(|j| j.name).unwrap_or_default()) }
 /// Lets a step through, or says what it needs. Returns how long reading the form took, in ms (0 = not read).
 fn gate(u: &Uia, s: &Value, dry: bool, act: &str, i: Option<&Item>, h: isize, text: &str) -> R<f64> {
     let w = win::info(h); if win::off_limits(&w) { return Err(e("off_limits")) }
@@ -106,10 +106,20 @@ fn can_act(h: isize) -> R<()> {
     if h != 0 && win::glass(h) { return Err(e("covered")) }
     if h != 0 && win::above_us(h) { return Err(e("admin_window")) } Ok(())
 }
+thread_local! { /// The sheet of a painting program that the last step of this same list lay on, its window, and when it was read.
+    static SHEET: std::cell::RefCell<Option<(Instant, isize, Item)>> = const { std::cell::RefCell::new(None) }; }
+fn new_list() { SHEET.with(|m| *m.borrow_mut() = None) }
+/// What lies under a point. Corners of one form lie on one sheet, and asking Paint for it took 30 ms for each corner, twice. So within one list of the painter's steps (`calm`) the sheet is asked for once:
+/// a point well inside it counts as on it, as long as the same window is under the point. The owner's hand stops the list, so nothing else can open over it meanwhile. Everything else is asked for each time.
+fn under(u: &Uia, s: &Value, x: i32, y: i32) -> Option<Item> {
+    if s["calm"] != true { return eyes::at(u, x, y) } let root = win::at(x, y);
+    let known = SHEET.with(|m| m.borrow().as_ref().filter(|(t, h, i)| t.elapsed().as_millis() < 1500 && *h == root && root != 0 && x > i.rect.left && x < i.rect.right && y > i.rect.top && y < i.rect.bottom).map(|(_, _, i)| i.clone())); if known.is_some() { return known }
+    let i = eyes::at(u, x, y); SHEET.with(|m| *m.borrow_mut() = i.as_ref().filter(|i| i.role == "group" && i.name.to_lowercase().ends_with(" tool on canvas")).map(|i| (Instant::now(), root, i.clone()))); i
+}
 fn point(u: &Uia, s: &Value) -> R<(i32, i32, Option<Item>)> { // returns what is truly under the point
     let (x, y, want) = if s["x"].is_i64() && s["y"].is_i64() { (s["x"].as_i64().unwrap() as i32, s["y"].as_i64().unwrap() as i32, None) } else { let i = target(u, s, true)?; let c = center(&i); (c.0, c.1, Some(i)) };
     can_act(win::at(x, y))?;
-    let got = eyes::at(u, x, y);
+    let got = under(u, s, x, y);
     if let Some(w) = want { match &got { Some(g) if g.id == w.id || (g.name == w.name && g.role == w.role) => {}, _ => return Err(json!({"err":"covered","want":line(&w),"found":got.as_ref().map(line)})) } }
     Ok((x, y, got))
 }
@@ -167,7 +177,7 @@ fn step(u: &Uia, s: &Value, dry: bool) -> R<Value> {
         "move" | "wheel" => { if dry { return Ok(json!({})) } let (x, y) = if s["x"].is_i64() { (s["x"].as_i64().unwrap_or(0) as i32, s["y"].as_i64().unwrap_or(0) as i32) } else if act == "wheel" && s["id"].is_null() && s["q"].is_null() { input::cursor() } else { center(&target(u, s, true)?) }; can_act(win::at(x, y))?;
             if act == "move" { input::move_to(x, y).map_err(e)? } else { input::wheel(x, y, s["dx"].as_i64().unwrap_or(0) as i32, s["dy"].as_i64().unwrap_or(0) as i32).map_err(e)? } Ok(json!({})) }
         "drag" => { let n = |k: &str, j: usize| s[k][j].as_i64().unwrap_or(0) as i32; let (a, b) = ((n("from", 0), n("from", 1)), (n("to", 0), n("to", 1))); let h = win::at(a.0, a.1); can_act(h)?; can_act(win::at(b.0, b.1))?;
-            let i = eyes::at(u, a.0, a.1); gate(u, s, dry, "drag", i.as_ref(), h, &drag_what(u, a, b))?; if dry { return Ok(json!({})) } input::drag(a, b, s["ms"].as_u64().unwrap_or(120)).map_err(e)?; Ok(json!({})) }
+            let i = under(u, s, a.0, a.1); gate(u, s, dry, "drag", i.as_ref(), h, &drag_what(u, s, a, b))?; if dry { return Ok(json!({})) } input::drag(a, b, s["ms"].as_u64().unwrap_or(120)).map_err(e)?; Ok(json!({})) }
         "front" => { if dry { return Ok(json!({})) } seen()?; win::front(s["hwnd"].as_i64().unwrap_or(0) as isize).map_err(e)?; Ok(json!({})) }
         "win" => { let h = match s["hwnd"].as_i64() { Some(h) if h != 0 => h as isize, _ => win_front() }; let what = s["what"].as_str().unwrap_or(""); can_act(h)?;
             if what == "close" { need(s, dry, &print("close", None, h, &win::info(h), ""), "", None, None)?; }
@@ -223,11 +233,11 @@ pub fn run(u: &Uia, m: &Value) -> Value {
     // The owner's hand is on the mouse right now: wait until it rests instead of fighting it.
     let quiet = m["quiet"].as_u64().unwrap_or(150); let t = Instant::now();
     while OWNER_LAST.load(Relaxed) != 0 && now_ms().saturating_sub(OWNER_LAST.load(Relaxed)) < quiet { if t.elapsed().as_millis() > 3000 { return json!({"ok":false,"done":0,"err":"owner_busy"}) } std::thread::sleep(Duration::from_millis(5)) }
-    RUNNING.store(no, SeqCst); crate::guard::acting(true); tickets::BATCH.store(tickets::ACTS.load(SeqCst), SeqCst);
+    RUNNING.store(no, SeqCst); crate::guard::acting(true); tickets::BATCH.store(tickets::ACTS.load(SeqCst), SeqCst); new_list();
     let mut out = vec![]; let mut fail = Value::Null;
     for (k, s) in steps.iter().enumerate() {
         if halted() { fail = json!({"err":halt_reason(),"at":k}); break } if !watched() { fail = json!({"err":"no_watcher","at":k,"clean":true}); break }
-        let was = snap(); let t = now_us(); let r = step(u, s, false).and_then(|v| if s["calm"] == true { // a corner of a form that is not closed yet: there is nothing to see before the last one, so only Paint gets the time to take it
+        let calm = s["calm"] == true; let was = if calm { (0, 0, String::new()) } else { snap() }; let t = now_us(); let r = step(u, s, false).and_then(|v| if calm { // a corner of a form that is not closed yet: there is nothing to see before the last one, so only Paint gets the time to take it
             if nap(12) { Ok(v) } else { Err(e(halt_reason())) } } else { landed(s["do"].as_str().unwrap_or(""), was).map(|_| v) }); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
         match r { Ok(mut v) => { v["ms"] = json!(ms); out.push(v) } Err(mut v) => { v["at"] = json!(k); v["ms"] = json!(ms); fail = v; break } }
     }
@@ -239,6 +249,10 @@ pub fn run(u: &Uia, m: &Value) -> Value {
     r
 }
 
+/// The same for a list of the painter's steps, in one question. Each gets a ticket of its own.
+pub fn facts(u: &Uia, m: &Value) -> Value {
+    new_list(); let l: Vec<Value> = m["steps"].as_array().map(|a| a.iter().take(150).map(|s| { let mut s = s.clone(); s["calm"] = json!(true); fact(u, &json!({"step":s})) }).collect()).unwrap_or_default(); new_list(); json!({"facts":l})
+}
 /// Everything code needs to judge a step, read from Windows now, plus the ticket to do exactly that. Touches nothing.
 /// `fresh`: a question to the owner is being prepared. Then every field is read from the window itself, and the ticket covers all of them.
 pub fn fact(u: &Uia, m: &Value) -> Value {
@@ -247,7 +261,7 @@ pub fn fact(u: &Uia, m: &Value) -> Value {
         "click" => { let (x, y, i) = point(u, s)?; text = click_what(s, x, y); Ok((i, win::at(x, y))) }
         "press" | "set" => { let i = target(u, s, s["ms"].is_u64())?; let h = root_of(&i); can_act(h)?; Ok((Some(i), h)) }
         "type" | "key" => { let h = win::work(); can_act(h)?; Ok((eyes::focused(u), h)) }
-        "drag" => { let n = |k: &str, j: usize| s[k][j].as_i64().unwrap_or(0) as i32; let (a, b) = ((n("from", 0), n("from", 1)), (n("to", 0), n("to", 1))); let h = win::at(a.0, a.1); can_act(h)?; can_act(win::at(b.0, b.1))?; one = win::at(b.0, b.1) == h; text = drag_what(u, a, b); Ok((eyes::at(u, a.0, a.1), h)) }
+        "drag" => { let n = |k: &str, j: usize| s[k][j].as_i64().unwrap_or(0) as i32; let (a, b) = ((n("from", 0), n("from", 1)), (n("to", 0), n("to", 1))); let h = win::at(a.0, a.1); can_act(h)?; can_act(win::at(b.0, b.1))?; one = win::at(b.0, b.1) == h; text = drag_what(u, s, a, b); Ok((under(u, s, a.0, a.1), h)) }
         "win" => Ok((None, match s["hwnd"].as_i64() { Some(h) if h != 0 => h as isize, _ => win::work() })),
         o => Err(e(format!("unknown_step {o}"))) } })();
     let (i, h) = match r { Ok(x) => x, Err(v) => return v }; let text = text.as_str();

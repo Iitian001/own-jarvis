@@ -7,7 +7,8 @@ import type { Win } from '../screen/desktop.ts';
 import { readJpeg } from '../blender/jpeg.ts';
 import { Moved, OwnerMoved, Refused, Replan, sleep, Stopped, nothing, type Easel, type Found, type Step, type Who } from '../screen/types.ts';
 import { pictureIn } from '../screen/review.ts';
-import { find, mend, missing, readPng, type font } from './picture.ts';
+import { find, mend, missing, readPng, type font, type Pixels } from './picture.ts';
+import { byColour } from './order.ts';
 import { H, W, type Line, type P, type Poster, type Shape } from './scene.ts';
 
 /** Under the poster the sheet has a strip with paint pots: one block of every colour. The brush is dipped there with Paint's own colour picker. At the end the strip is cut off. */
@@ -19,6 +20,8 @@ export const EDGE = 4;
 export const pots = (p: Poster): Map<string, P> => new Map([...new Set([...p.shapes, ...p.lines].map((s) => s.c.toLowerCase()))].map((c, i) => [c, [i * POT + POT / 2 + 8, p.h + STRIP / 2]]));
 type Letters = ReturnType<typeof font>; type Role = RegExp;
 const BUTTON: Role = /^(button|splitbutton|item|radio)\b/;
+/** Painters who write while Paint opens: the colours they may use, their strokes, and what is to be repaired once somebody has looked at the picture. */
+export type Team = { colours: string[]; first: Promise<Shape[]>; then: (png: Pixels) => Promise<Shape[]> };
 /** The owner or another program came in between. What was begun has to be done again from its start. */
 class Again extends Error {}
 const exact = (s: string): string => s.replace(/[\u200b-\u200f\u202a-\u202e]/g, '').trim();
@@ -201,8 +204,18 @@ export class Painter {
   /** Has this colour been mixed before, so that it stands in a pot under the picture? Dipping there takes a fraction of the time that "Edit colours" takes. A portrait of 320 forms changes its colour far more than a hundred times (laptop, 29 Dec 2026: 14 minutes, most of it in that window). */
   private async fromPot(c: string): Promise<boolean> {
     const pot = this.potted.get(c); if (!pot) return false; const [into, on] = this.fills, want = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), good = (d?: number[]): boolean => !d || want.every((v, i) => Math.abs(v - d[i]!) < 12); /* no picture to look at: the saved file is checked at the end */
-    await this.colour(into); await this.button(/^Colou?r picker$/); this.tool = ''; await this.click(...this.on(...pot)); const sample = this.spots.get(`^Colou?r ?${into}\\b`); let got = sample && (await this.dot(sample)); for (let i = 0; i < 10 && !good(got); i++) { await this.nap(40); got = sample && (await this.dot(sample)); }
+    if (!(await this.press([into === this.slot ? undefined : this.slotName(into), /^Colou?r picker$/]))) { await this.colour(into); await this.button(/^Colou?r picker$/); } this.slot = into; this.tool = ''; await this.holding(/colou?r/i); await this.click(...this.on(...pot)); const sample = this.spots.get(`^Colou?r ?${into}\\b`); let got = sample && (await this.dot(sample)); for (let i = 0; i < 10 && !good(got); i++) { await this.nap(40); got = sample && (await this.dot(sample)); }
     if (!good(got)) { this.note(`the pot of ${c} gave ${got?.join(' ') ?? 'nothing'}`); this.potted.delete(c); return false; } await this.colour(on); this.dipped = c; return true;
+  }
+  private slotName(slot: 1 | 2): RegExp { return slot === 1 ? /^Colou?r ?1\b/ : /^Colou?r ?2\b/; }
+  /** Several buttons of the toolbar in one go, when their places are known. False: nothing was pressed, or not surely all of them. */
+  private async press(names: (RegExp | undefined)[]): Promise<boolean> {
+    const l = names.filter((n): n is RegExp => !!n), at = l.map((n) => this.spots.get(n.source)); if (this.old || l.length < 2 || at.some((p) => !p)) return false;
+    return (await this.send(at.map((p) => ({ do: 'press', at: { x: Math.round(p![0]), y: Math.round(p![1]) } }) as Step), (f) => { for (const [i, x] of f.entries()) if (!l[i]!.test(exact(x.name))) { this.spots.clear(); throw new Again(`"${x.name}" is where a button was`); } })) === l.length;
+  }
+  /** Waits until the sheet itself says that this tool is on. Paint tells it a moment after the press. */
+  private async holding(tool: RegExp): Promise<void> {
+    if (this.old) return; const [x, y] = this.on(this.wide * 0.37, this.high * 0.41), s: Step = { do: 'press', at: { x: Math.round(x), y: Math.round(y) } }; for (let n = 0; n < 14; n++) { const name = await this.c.desktop.fact(s, this.signal).then((f) => /^using (.+) tool on canvas$/i.exec(exact(f.name))?.[1], () => undefined); if (name === undefined || tool.test(name)) return; await this.nap(20); }
   }
   /** Puts the colour that is on the brush into a pot of its own, when it is needed again later. The strip with the pots is cut off at the end. */
   private async fillPot(c: string): Promise<void> {
@@ -226,6 +239,26 @@ export class Painter {
       const c = some[n % some.length]!, want = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); this.fills = [...way]; this.dipped = ''; await this.shape({ k: 'rect', c, at: [650, this.high + 6, 90, STRIP - 12] }, map); await this.nap(200); const got = await this.dot(this.on(695, this.high + STRIP / 2)); if (!got || want.every((v, i) => Math.abs(v - got[i]!) < 30)) { this.tried = true; this.note(`forms take colour ${way[0]}, with colour ${way[1]} on`); return; } this.note(`with colour ${way.join(' and ')} a form came out as ${got.join(' ')}, not ${want.join(' ')}`);
     }
     throw new Refused('now', 'Paint does not fill forms with the colour I choose.');
+  }
+  /** A list of steps in one go. Each is checked, allowed and written down by itself. Gives back how many are done; 0 when they have to go one by one. */
+  private async send(l: Step[], sure?: (f: Found[]) => void): Promise<number> {
+    const { n, err } = await this.c.together(l, this.who, sure).catch((e: unknown) => { if (e instanceof Stopped || e instanceof Refused || this.signal.aborted || !(e instanceof Error)) throw e; return { n: -1, err: e }; });
+    if (err) { if (err instanceof Stopped || err instanceof Refused) throw err; await this.back(err); await this.front(); throw err instanceof Again ? err : new Again(err.message); } return n;
+  }
+  /** A whole form in the new Paint: pulled, closed, and finished with a click beside the sheet, all in one go. Waiting after each click took three quarters of its time (laptop, 29 Dec 2026). */
+  private steps(s: Shape): Step[] {
+    const at = (p: P): { x: number; y: number } => { const [x, y] = this.on(...p); return { x: Math.round(x), y: Math.round(y) }; }, out = (16 * this.big) / this.zoom, edge = ([x, y]: P): P => [x <= 0 ? -out : x >= this.wide ? this.wide + out : x, y <= 0 ? -out : y], pull = (a: P, b: P, ms: number): Step => ({ do: 'drag', from: at(a), to: at(b), ms }), press = (p: P): Step => ({ do: 'press', at: at(p) }), rest: Step = { do: 'press', at: { x: Math.round(this.rest[0]), y: Math.round(this.rest[1]) } };
+    if (s.k === 'rect') {
+      const [x, y, w, h] = s.at, free = (v: number, max: number): boolean => v > 8 && v < max - 8, from = (a: number, len: number, max: number, split = false): [number, number[]] => (!split && free(a, max) ? [a, [a + len]] : !split && free(a + len, max) ? [a + len, [a]] : [Math.round(a + len * 0.4), [a, a + len]]);
+      let [sx, ex] = from(x, w, this.wide); const [sy, ey] = from(y, h, this.tall); if (this.handle(sx, sy, 26)) [sx, ex] = from(x, w, this.wide, true); return ex.flatMap((a) => ey.flatMap((b) => [pull([sx, sy], edge([a, b]), 48), rest]));
+    }
+    if (s.k === 'oval') { const [x, y, w, h] = s.at, c: P[] = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]], i = Math.max(0, c.findIndex(([a, b]) => a >= 0 && b >= 0 && a < this.wide - EDGE && b < this.high && !this.handle(a, b))); return [pull(c[i]!, c[3 - i]!, 48), rest]; }
+    const inner = this.besideHandles(s.p.map(([x, y]): P => [Math.max(0, Math.min(this.wide - EDGE, x)), Math.max(1 / this.zoom, y)])), first = Math.max(0, inner.findIndex(([a, b]) => !this.handle(a, b, 26))), p = [...inner.slice(first), ...inner.slice(0, first)]; return [pull(p[0]!, p[1]!, 40), ...p.slice(2).map(press), press(p[0]!), rest];
+  }
+  /** As many of these forms as fit into one go: they have the same colour and the same tool. Gives back how many are painted; fewer than one: the first has to be painted step by step. */
+  private async several(l: Shape[]): Promise<number> {
+    const tool = l[0]!.k === 'rect' ? 'Rectangle' : l[0]!.k === 'oval' ? 'Oval' : 'Polygon', list: Step[] = [], ends: number[] = []; for (const s of l) { const x = this.steps(s); if (ends.length && list.length + x.length > 60) break; list.push(...x); ends.push(list.length); }
+    const n = await this.send(list, (f) => { const t = /^using (\w+) tool on canvas$/i.exec(exact(f[0]!.name))?.[1]; if (t && t.toLowerCase() !== tool.toLowerCase()) { this.tool = ''; throw new Again(`Paint holds the ${t} tool.`); } }); const done = ends.filter((e) => e <= n).length; if (n > 0 && !ends.includes(n)) { await this.keys('esc'); await this.settle(); } return done;
   }
   /** The corners between the first side and the last corner, sent to the helper together: each one is checked, allowed and written down by itself, only nobody waits for a change of the picture that cannot come before the form is closed. That wait was more than half of the time of a portrait (laptop, 29 Dec 2026). Gives back how many are done. */
   private async corners(l: P[]): Promise<number> {
@@ -251,6 +284,22 @@ export class Painter {
     for (let n = 0; ; n++) try { await this.dip(s.c.toLowerCase(), map); await this.take(s.k === 'rect' ? 'Rectangle' : s.k === 'oval' ? 'Oval' : 'Polygon'); await this.stroke(s); return; } catch (e) {
       if (!(e instanceof Again) || n > 6) throw e; this.note(`again: ${e.message}`); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); await this.keys('esc'); await this.settle();
     }
+  }
+  /** All these forms, in their order. In the new Paint those of one colour go together. */
+  private async all(l: Shape[], map: Map<string, P>, say: (n: number) => void = () => {}, each: (i: number) => Promise<void> = async () => {}): Promise<void> {
+    for (let i = 0, slips = 0; i < l.length; ) {
+      const s = l[i]!, c = s.c.toLowerCase(); let k = 0; if (!this.old && slips < 3) try {
+        await this.dip(c, map); const tool = s.k === 'rect' ? 'Rectangle' : s.k === 'oval' ? 'Oval' : 'Polygon'; if (this.tool !== tool) { await this.take(tool); await this.holding(new RegExp(`^${tool}$`, 'i')); }
+        let to = i + 1; while (to < l.length && to - i < 12 && l[to]!.k === s.k && l[to]!.c.toLowerCase() === c) to++; k = await this.several(l.slice(i, to)); if (k) slips = 0;
+      } catch (e) { if (!(e instanceof Again)) throw e; slips++; this.note(`again: ${e.message}`); await this.over(); continue; }
+      if (k < 1) { await this.shape(s, map); k = 1; } for (let n = 0; n < k; n++) await each(i + n); i += k; say(i);
+    }
+  }
+  /** Something came in between: nothing that was known of Paint's buttons and colours counts any more, and the form that was begun is dropped. */
+  private async over(): Promise<void> { this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); await this.keys('esc'); await this.settle(); }
+  /** Mixes the colours of a team into their pots while the painters still write, so that nobody waits for it later. */
+  private async premix(colours: string[]): Promise<void> {
+    for (const c of new Set(colours.map((x) => x.toLowerCase()))) { this.later.set(c, 1); for (let n = 0; n < 2 && !this.potted.has(c); n++) try { await this.mix(c); await this.fillPot(c); } catch (e) { if (!(e instanceof Again)) throw e; this.note(`again: ${e.message}`); await this.over(); } }
   }
   /** Saves under the planned name, which is new, so nothing is ever replaced. After that Ctrl+S keeps the same file. */
   private async save(file: string): Promise<ReturnType<typeof readPng>> {
@@ -300,13 +349,16 @@ export class Painter {
   private wrote(a: ReturnType<typeof readPng>, b: ReturnType<typeof readPng>, t: Line): ReturnType<typeof find> { const m = { w: b.w, h: b.h, data: new Uint8Array(b.data.length) }; for (let i = 0; i < b.data.length; i += 3) if (Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!) > 40) m.data[i] = 255; void t; return find(m, '#ff0000', [0, 0, this.wide, this.high]); }
 
   /** The whole poster. No `sheet`: on an empty sheet, or on what is already there, with colours mixed by their code. Gives back what is not as planned, in plain words; empty when all is right. */
-  async paint(p: Poster, sheet: string, file: string, face: string, letters: Letters, say: (s: string) => void = () => {}): Promise<string[]> {
-    const map = pots(p), bad: string[] = (this.bad = []); await (sheet ? this.sheet(sheet) : this.blank()); await this.style(); await this.learn(map); let n = 0; this.later.clear(); const fresh = (i: number): boolean => p.shapes[i]!.c.toLowerCase() !== p.shapes[i - 1]?.c.toLowerCase(), left = (c: string, by: number): void => { this.later.set(c, (this.later.get(c) ?? 0) + by); }; for (const [i, s] of p.shapes.entries()) if (fresh(i)) left(s.c.toLowerCase(), 1);
-    for (const [i, s] of p.shapes.entries()) { const c = s.c.toLowerCase(); await this.shape(s, map); if (fresh(i)) { left(c, -1); try { await this.fillPot(c); } catch (e) { if (!(e instanceof Again)) throw e; this.note(`no pot: ${e.message}`); this.spots.clear(); this.dipped = this.tool = ''; this.slot = undefined; await this.front(); await this.keys('esc'); } } if (++n % 10 === 0) say(`${n} of ${p.shapes.length} shapes`); }
-    let pic = await this.save(file); const done = new Set<number>(); /* repaired once and still so: Paint makes it this way, and a third time looks the same (laptop, 29 Dec 2026) */ for (let tries = 0; ; tries++) {
+  async paint(p: Poster, sheet: string, file: string, face: string, letters: Letters, say: (s: string) => void = () => {}, team?: Team): Promise<string[]> {
+    const map = pots(p), bad: string[] = (this.bad = []); await (sheet ? this.sheet(sheet) : this.blank()); await this.style(); await this.learn(map); this.later.clear();
+    if (team) { const t = Date.now(); say('mixing the colours'); await this.premix(team.colours); this.note(`${this.potted.size} of ${team.colours.length} colours stand in their pots after ${Math.round((Date.now() - t) / 1000)} s`); p.shapes = await team.first; this.note(`the strokes were there ${Math.round((Date.now() - t) / 1000)} s after the first colour`); } if (this.plain) p.shapes = byColour(p.shapes); this.later.clear(); const fresh = (i: number): boolean => p.shapes[i]!.c.toLowerCase() !== p.shapes[i - 1]?.c.toLowerCase(), left = (c: string, by: number): void => { this.later.set(c, (this.later.get(c) ?? 0) + by); }; for (const [i, s] of p.shapes.entries()) if (fresh(i)) left(s.c.toLowerCase(), 1);
+    await this.all(p.shapes, map, (n) => say(`${n} of ${p.shapes.length} shapes`), async (i) => { if (!fresh(i)) return; const c = p.shapes[i]!.c.toLowerCase(); left(c, -1); if (this.dipped === c) try { await this.fillPot(c); } catch (e) { if (!(e instanceof Again)) throw e; this.note(`no pot: ${e.message}`); await this.over(); } });
+    let pic = await this.save(file), done = new Set<number>(); /* repaired once and still so: Paint makes it this way, and a third time looks the same (laptop, 29 Dec 2026) */ for (let tries = 0; ; tries++) {
       const gone = missing(pic, p.shapes); if (!gone.length) break; const again = tries === 2 ? [] : mend(p.shapes, gone.filter((g) => !done.has(g.i)), this.wide * this.high); for (const g of gone) if (again.includes(g.i)) done.add(g.i); this.note(`not as planned: ${gone.map(({ i, area }) => `${i}:${p.shapes[i]!.k} ${Math.round(area)}`).join(', ')}; ${again.length} of ${p.shapes.length} are painted again`); if (!again.length) { bad.push(`${gone.length} of ${p.shapes.length} shapes look a little different than planned`); break; }
-      this.styled = tries < 1 && gone.length < p.shapes.length / 2; this.dipped = this.tool = ''; await this.style(); for (const i of again) await this.shape(p.shapes[i]!, map); pic = await this.save(file); // what lies on top of it is drawn again too
+      this.styled = tries < 1 && gone.length < p.shapes.length / 2; this.dipped = this.tool = ''; await this.style(); await this.all(again.map((i) => p.shapes[i]!), map); pic = await this.save(file); // what lies on top of it is drawn again too
     }
+    // Somebody looks at it while the pots still stand under it, so the repairs need no new colours.
+    if (team) { const t = Date.now(); say('looking at the picture'); const more = byColour(await team.then(pic)); this.note(`${more.length} strokes to repair, thought out in ${Math.round((Date.now() - t) / 1000)} s`); if (more.length) { await this.front(); await this.all(more, map, (n) => say(`repairing: ${n} of ${more.length}`)); p.shapes = [...p.shapes, ...more]; pic = await this.save(file); done = new Set(); const gone = missing(pic, p.shapes).filter((g) => g.i >= p.shapes.length - more.length); if (gone.length) { await this.all(mend(p.shapes, gone, this.wide * this.high).map((i) => p.shapes[i]!), map); pic = await this.save(file); } } }
     say('the title'); for (const t of p.lines) pic = await this.line(t, map, face, letters, file, pic);
     // The strip with the pots is cut off by giving the picture its final height.
     if (!this.old) { if (!(await this.resize(this.wide - EDGE, this.high))) bad.push('the strip under it is still there'); this.spots.clear(); await this.front(); await this.save(file); return bad; }

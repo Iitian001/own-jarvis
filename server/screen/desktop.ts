@@ -247,6 +247,11 @@ export class Desktop implements Driver {
     const r = await this.h.ask('fact', { step, ...(fresh ? { fresh } : {}) }); if (r.err) throw trouble(r); const f = this.read(s, step, r);
     if (s.do === 'press' && f.class === '#32770' && /^(save as|open)$/i.test(f.title)) { const v = (await this.items(signal, MANY)).items.filter((i) => i[1] === 'edit' && /^file name:?$/i.test(i[2])); if (v.length === 1) f.saveAs = v[0]![3]; } return f;
   }
+  /** Our painter's steps, all looked up in one question: places on its sheet and in its own window, nothing with letters. Undefined: this helper cannot do that, or a window for files is open. */
+  async facts(list: Step[], signal: AbortSignal): Promise<Found[] | undefined> {
+    this.bind(signal); await this.aside(signal); const steps = list.map((s) => this.step(s)), r = await this.h.ask('facts', { steps }); if (!Array.isArray(r.facts) || r.facts.length !== list.length) return undefined;
+    const out: Found[] = []; for (const [i, k] of (r.facts as Msg[]).entries()) { if (k.err) { if (!i) throw trouble(k); break; } const f = this.read(list[i]!, steps[i]!, k); if (f.class === '#32770') return undefined; out.push(f); } return out;
+  }
   private read(s: Step, step: Msg, r: Msg): Found {
     const app = r.app as string, title = one(r.title as string), i = r.item as Item | null, doc = r.doc as [string, string] | null, web = BROWSERS.test(app) || /^https?:\/\/(127\.|localhost|\[::1\])/i.test(doc?.[1] ?? ''); // our own page counts as a page in whatever shows it
     const content = (r.fields as [string, string][]).filter(([, v]) => v !== doc?.[1]).map(([n, v]) => `  ${one(n) || 'field'}: ${block(v)}`).join('\n');
@@ -289,8 +294,8 @@ export class Desktop implements Driver {
       if (f.mustAsk) throw trouble({ err: 'must_ask', why: f.mustAsk });
       const t = f.ticket;
       if (s.do === 'scroll') { const w = (await this.windows()).windows.find((x) => String(x.hwnd) === t.windowId), r = w?.rect; steps.push({ do: 'wheel', dy: -Math.round(s.dy / 100) * 120 || (s.dy > 0 ? -120 : 120), ...(r ? { x: Math.round(r[0]! + r[2]! / 2), y: Math.round(r[1]! + r[3]! / 2) } : {}) }); }
-      else steps.push({ ...this.with(t.step!, t), ...(blind && s.do === 'press' ? { calm: true } : {}) });
-      if (t.box) void this.h.ask('box', { rect: t.box });
+      else steps.push({ ...this.with(t.step!, t), ...(blind && (s.do === 'press' || s.do === 'drag') ? { calm: true } : {}) });
+      if (t.box && !(blind && steps.length > 1)) void this.h.ask('box', { rect: t.box });
     }
     const gen = blind ? 0 : (await this.mark()).gen ?? 0, stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });
     try { return await this.run(steps, signal, blind ? {} : { observe: gen, settle: 120 }); }

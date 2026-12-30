@@ -41,6 +41,7 @@ export class FakePaint extends FakeDesk {
     if (op === 'windows') { const r = await super.ask(op, m); for (const w of r.windows as Msg[]) { w.rect = [0, 0, ...this.room]; w.pid = w.hwnd === this.main || w.hwnd === this.other ? 77 : 1; } return r; }
     if (op === 'shot' || !this.mine) return super.ask(op, m); const w = this.front!;
     if (op === 'list') return { hwnd: w.hwnd, app: w.app, title: w.title, items: this.items().map((i) => this.told(i)) };
+    if (op === 'facts') return { facts: await Promise.all((m.steps as Msg[]).map((step) => this.ask('fact', { step }))) };
     if (op === 'fact') { const s = m.step as Msg, p = s.do === 'drag' ? s.from : [s.x, s.y], i = s.id !== undefined ? this.items().find((k) => k[0] === s.id) : s.x !== undefined || s.do === 'drag' ? this.hit(p[0], p[1]) : undefined; return s.id !== undefined && !i ? { err: 'gone' } : { app: w.app, title: w.title, class: w.class, hwnd: w.hwnd, path: w.path, pkg: w.pkg, item: ((k) => (k ? this.told(k) : null))(i ?? this.focusItem()), doc: null, fields: [], free: true, ...(s.do === 'drag' ? { same: true } : {}) }; }
     return super.ask(op, m);
   }

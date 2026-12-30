@@ -104,6 +104,10 @@ def box(things):
     if not p: return None
     lo, hi = Vector([min(v[i] for v in p) for i in range(3)]), Vector([max(v[i] for v in p) for i in range(3)]); return (lo + hi) / 2, max((hi - lo).length, 0.5)
 
+def pace(many):
+    """How long one step takes to appear. All steps of an order share about 25 seconds: with 24 steps the show took two minutes while everything stood there already (laptop, 29 Dec 2026)."""
+    return min(0.6 + 0.12 * many, 9.0, max(0.7, 25.0 / max(1, len((state.get('job') or {}).get('steps', [])))))
+
 def grow(new):
     """What a step made is hidden, and comes back piece by piece in the order it was made, so that one sees it being built."""
     new = sorted((o for o in new if not o.hide_get()), key=lambda o: o.session_uid)
@@ -111,7 +115,7 @@ def grow(new):
     v = view3d(); r = v[1].spaces.active.region_3d if v else None
     if v: light_view(v[1].spaces.active)
     if r and r.view_perspective == 'CAMERA': r.view_perspective = 'PERSP'
-    state.update(new=new, shown=0, began=time.time(), takes=min(9.0, 0.6 + 0.12 * len(new)), turn=state.get('turn', 0.6))
+    state.update(new=new, shown=0, began=time.time(), takes=pace(len(new)), turn=state.get('turn', 0.6))
 
 def growing():
     """One more look at it. False when everything stands there."""
@@ -210,7 +214,7 @@ def tick():
         if i < len(job['steps']):
             if state.get('new'):
                 if growing(): return 0.05
-                state['new'] = []; state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': job['steps'][i]['what']}); return 0.5
+                state['new'] = []; state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': job['steps'][i]['what']}); return 0.5 if len(job['steps']) < 7 else 0.1
             s = job['steps'][i]; old = {o.session_uid for o in bpy.context.scene.objects}
             if s.get('why'): state['out']['failed'].append({'at': i, 'what': s['what'], 'why': s['why']}); state['i'] += 1; return 0.02
             space.update(pbr=looks.pbr, daylight=looks.daylight, tree=looks.tree, meadow=looks.meadow, scatter=looks.scatter) # whatever a builder called something of its own
@@ -224,7 +228,7 @@ def tick():
             state['out']['done'].append(s['what']); bpy.context.view_layer.update(); refined(job)
             new = [o for o in bpy.context.scene.objects if o.session_uid not in old]
             if new: grow(new); return 0.05
-            state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': s['what']}); return 0.35
+            state['i'] += 1; show(); put(f'now-{state["n"]}.json', {'at': i + 1, 'what': s['what']}); return 0.35 if len(job['steps']) < 7 else 0.1
         if not job.get('looked'):
             job['looked'] = True; left = job.get('look') or []
             if left: show(True); return 0.4

@@ -63,7 +63,7 @@ test('token budget: agents together never pass it, and checked facts are still d
     const s = swarmOf(x), id = (await s.launch({ goal: 'Compare heat pumps', by: 'owner', budget: { tokens: 24_000 } })).id, m = await ended(() => s.get(id)); assert.equal(m.state, 'done', m.error); assert.match(m.answer!, /Not complete: The token budget/); assert.match(m.answer!, /alpha\.example/);
     assert.equal(m.budget.tokens, 24_000);
     // Daily limit, and a caller cannot ask for more than the owner's limits.
-    const big = await s.launch({ goal: 'Another one please', by: 'model', budget: { tokens: 99_000_000 } }); assert.equal(big.budget.tokens, 300_000); s.stop(big.id); await ended(() => s.get(big.id));
+    const big = await s.launch({ goal: 'Another one please', by: 'model', budget: { tokens: 99_000_000 } }); assert.equal(big.budget.tokens, 600_000); s.stop(big.id); await ended(() => s.get(big.id));
     x.app.core.settings.ownerPatch({ limits: { missionTokensPerDay: 1000 } }); await assert.rejects(s.launch({ goal: 'One more', by: 'owner' }), /daily limit/);
   } finally { await x.end(); }
 });

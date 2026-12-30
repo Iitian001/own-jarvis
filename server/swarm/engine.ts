@@ -48,6 +48,7 @@ const isLimit = (e: unknown): boolean => /^(plan-limit|quota|rate-limit)$/.test(
 const cannotRetry = (e: unknown): boolean => /^(signed-out|auth|plan-limit|private-data|quota|blocked-address|model-not-found|aborted|budget)$/.test(kindOf(e)) || /not running|background/i.test(errorText(e));
 const until = <T>(signal: AbortSignal, p: Promise<T>): Promise<T> => new Promise((ok, no) => { const out = () => no(signal.reason as Error); if (signal.aborted) { p.catch(() => {}); return out(); } signal.addEventListener('abort', out, { once: true }); p.then(ok, no).finally(() => signal.removeEventListener('abort', out)); });
 const textOf = (r: ToolResult): string => r.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+/** Agents that search at the same time. More of them only find the same pages again; a team that builds something may be larger. */ const SCOUTS = 8;
 
 export class Swarm implements SwarmService {
   private c: ModuleContext; private live = new Map<string, Live>(); private slots: Slots; private late = new Map<string, NodeJS.Timeout>(); private agentOf = new Map<string, { missionId: string; id: string }>(); private waiting = new Map<string, string>();
@@ -82,9 +83,9 @@ export class Swarm implements SwarmService {
     if (this.live.size >= 2) throw new Error('Two missions are already running. Stop one or wait.');
     if (this.dayLeft() < 5000) throw new BudgetError('day');
     const origin = o.parent?.origin ?? 'owner'; if (BACKGROUND_ORIGINS.has(origin) && !c.settings.get().background.enabled) throw new Error('Background work is off. The owner can turn it on in Settings.');
-    const most = Math.max(6, lim.agentsAtOnce), width = o.width === undefined ? 0 : Math.min(most, Math.max(3, Math.round(o.width))), b = o.budget ?? {}, top = (v: number | undefined, d: number, max: number) => Math.max(1, Math.min(Math.round(v ?? d), max));
+    const most = Math.max(6, lim.agentsAtOnce), width = o.width === undefined ? 0 : Math.min(SCOUTS, most, Math.max(3, Math.round(o.width))), b = o.budget ?? {}, top = (v: number | undefined, d: number, max: number) => Math.max(1, Math.min(Math.round(v ?? d), max));
     // A model may ask for less than the owner's limits, never for more.
-    const budget: Budget = { tokens: top(b.tokens, lim.missionTokens, lim.missionTokens), toolCalls: top(b.toolCalls, 80, 200), wallMs: top(b.wallMs, lim.missionMinutes * 60_000, lim.missionMinutes * 60_000), agents: top(b.agents, most + 4, 12), depth: 1 };
+    const budget: Budget = { tokens: top(b.tokens, lim.missionTokens, lim.missionTokens), toolCalls: top(b.toolCalls, 80, 200), wallMs: top(b.wallMs, lim.missionMinutes * 60_000, lim.missionMinutes * 60_000), agents: top(b.agents, most + 10, 32), depth: 1 };
     const spent: Spent = { tokens: 0, toolCalls: 0, agents: 0, startedAt: Date.now(), activeMs: 0 }, id = randomUUID(), goal = o.goal.trim(); if (goal.length < 3) throw new Error('The goal is empty.');
     const setup: Setup = { by: o.by, origin, labels: o.parent?.labels ?? NO_LABELS, width, ...(o.kind ? { kind: o.kind, data: o.data } : {}) };
     c.db.prepare('insert into missions(id,goal,finish_test,plan,budget,spent,state,conversation_id,created,deadline) values(?,?,?,?,?,?,?,?,?,?)').run(id, goal, o.finishTest ?? null, JSON.stringify(setup), JSON.stringify(budget), JSON.stringify(spent), 'planning', o.conversationId ?? o.parent?.conversationId ?? null, Date.now(), Date.now() + budget.wallMs);
@@ -208,9 +209,9 @@ export class Swarm implements SwarmService {
 
     const plan = await this.once(l, 'plan', lead, 'none', async () => {
       const acts = c.tools.info().filter((t) => t.available === true && t.risk !== 0 && !NOT_FOR_AGENTS.has(t.name)).map((t) => `${t.name}: ${t.title}`).slice(0, 120);
-      const ask = `GOAL (from the owner):\n${m.goal}\n\n${m.finishTest ? `FINISH TEST: ${m.finishTest}\n\n` : ''}Number of tasks: ${l.setup.width ? l.setup.width : `as few as the goal needs, between 3 and ${this.most}`}.\nReach that works now: ${[canWeb.length && 'web', canLocal.length && 'laptop'].filter(Boolean).join(', ')}.\nTools for an action:\n${acts.join('\n') || '(none)'}`;
+      const ask = `GOAL (from the owner):\n${m.goal}\n\n${m.finishTest ? `FINISH TEST: ${m.finishTest}\n\n` : ''}Number of tasks: ${l.setup.width ? l.setup.width : `as few as the goal needs, between 3 and ${Math.min(SCOUTS, this.most)}`}.\nReach that works now: ${[canWeb.length && 'web', canLocal.length && 'laptop'].filter(Boolean).join(', ')}.\nTools for an action:\n${acts.join('\n') || '(none)'}`;
       const p = await this.ask(l, lead, { system: say.planner(today()) + this.guide(m.goal, 'missions'), input: ask, schema: Plan, tier: 'smart', max: 2500 });
-      const tasks = p.tasks.filter((t) => t.task.trim()).slice(0, Math.max(1, Math.min(this.most, m.budget.agents - 4, l.setup.width || this.most))).map((t) => ({ ...t, name: cut(t.name.trim() || 'Scout', 40), reach: t.reach === 'laptop' ? (canLocal.length ? 'laptop' as const : 'web' as const) : (canWeb.length ? 'web' as const : 'laptop' as const) }));
+      const tasks = p.tasks.filter((t) => t.task.trim()).slice(0, Math.max(1, Math.min(SCOUTS, this.most, m.budget.agents - 4, l.setup.width || this.most))).map((t) => ({ ...t, name: cut(t.name.trim() || 'Scout', 40), reach: t.reach === 'laptop' ? (canLocal.length ? 'laptop' as const : 'web' as const) : (canWeb.length ? 'web' as const : 'laptop' as const) }));
       if (!tasks.length) throw new Error('I could not make a plan for this goal.');
       // Tools for the action are fixed now, before any outside text is read.
       return { ...p, tasks, action: p.action?.trim() || null, actionTools: p.action ? [...new Set(p.actionTools)].filter((t) => c.tools.usable(t) === true && !NOT_FOR_AGENTS.has(t)).slice(0, 8) : [] };

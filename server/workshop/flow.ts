@@ -36,7 +36,7 @@ export function lines(p: string, before: string | null, after: string | null): s
 
 export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
   // The page of the project shows what the lead does, so it hears of every change.
-  const c: Crew = { ...crew, set: (id, x) => { crew.set(id, x); if (id.endsWith(':lead')) shop.told((crew.data as Job).project); } }, job = c.data as Job, r = shop.need(job.project), folder = r.kind === 'folder', most = Math.min(6, c.most); r.busy = { missionId: c.id };
+  const c: Crew = { ...crew, set: (id, x) => { crew.set(id, x); if (id.endsWith(':lead')) shop.told((crew.data as Job).project); } }, job = c.data as Job, r = shop.need(job.project), folder = r.kind === 'folder', most = Math.min(12, c.most); r.busy = { missionId: c.id };
   let x = r.rounds.find((y) => y.missionId === c.id); if (!x) { x = { version: r.version, words: job.words, state: 'working', made: Date.now(), from: r.version, files: 0, checks: [], missionId: c.id }; r.rounds.unshift(x); } x.state = 'working'; shop.save(r); c.running(job.words);
   if (folder) c.root.mark({ untrusted: true, private: true, sites: ['laptop'] }); // whoever wrote these files, it was not the owner speaking now
   const lead = c.agent('lead', folder ? 'Reader' : 'Planner', job.words); c.set(lead, { state: 'running', doing: job.mode === 'look' ? 'reading the folder' : 'making a plan', started: Date.now() });
@@ -124,15 +124,21 @@ export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
       try { t = page ? await tryPage({ files, dir: r.dir, also, entry: plan.entry, checks: checks as never, signal: c.signal, note }) : await tryProgram(shop.box, { files, entry: plan.entry, checks: checks as ProgramCheck[], signal: c.signal, note }); } catch (e) { c.signal.throwIfAborted(); t = { results: [], blind: errorText(e) }; } 
       const picture = t.picture && shop.c.artifacts.save({ name: `${r.name}.jpg`, mime: 'image/jpeg', data: Buffer.from(t.picture, 'base64') }).id, more = (t.more ?? []).map((m, i) => shop.c.artifacts.save({ name: `${r.name} ${i + 2}.jpg`, mime: 'image/jpeg', data: Buffer.from(m, 'base64') }).id); return { results: [first, ...t.results], ...(picture ? { picture } : {}), ...(more.length ? { more } : {}), ...(t.moves === undefined ? {} : { moves: t.moves }), ...(t.blind ? { blind: t.blind } : {}) };
     };
-    const bad = (s: Seen) => s.results.filter((k) => !k.ok), keep = (s: Seen) => { x!.checks = s.results; shop.put(r, x!, files, { ...meta(), ...(s.picture ? { picture: s.picture } : {}) }); };
-    const mend = async (key: string, what: string): Promise<void> => {
-      const id = c.agent('fixer', 'Repairer', 'Repair what the tester found.', lead); c.set(lead, { doing: 'waiting for the repair' }); c.set(id, { state: 'running', doing: 'repairing', started: Date.now() });
+    const line = (k: CheckResult): string => `${k.name}: ${k.detail ?? 'failed'}`, bad = (s: Seen) => s.results.filter((k) => !k.ok), keep = (s: Seen) => { x!.checks = s.results; shop.put(r, x!, files, { ...meta(), ...(s.picture ? { picture: s.picture } : {}) }); };
+    /** Several things are wrong: each gets an agent of its own, all at the same time, and everybody knows what the others do. They change only what belongs to their own thing, and those changes are put into the files one after the other. */
+    const mend = async (key: string, found: string[], before = ''): Promise<void> => {
+      const n = Math.min(4, found.length, most), groups = Array.from({ length: n }, (_, i) => found.filter((_, k) => k % n === i)); c.set(lead, { doing: n > 1 ? `waiting for ${n} repairs` : 'waiting for the repair' }); const now = { ...files }; if (n < 2) return fix(key, 'fixer', before + list(found), now);
+      const ends = await Promise.allSettled(groups.map((g, i) => fix(`${key}-p${i + 1}`, `fixer-${i + 1}`, `${before}${list(g)}\n\nOther agents repair these at this moment, so leave them alone:\n${list(groups.filter((_, k) => k !== i).flat())}\nUse EDIT with short OLD pieces, never a whole FILE that is there already, or the work of the others is lost.`, now))); c.signal.throwIfAborted();
+      const bad = ends.flatMap((e) => (e.status === 'rejected' ? [e.reason as unknown] : [])), hold = bad.find((e) => waits(e, c.signal)) ?? bad.find((e) => e instanceof BudgetError); if (hold) throw hold; if (bad.length === n) throw bad[0];
+    };
+    const fix = async (key: string, who: string, what: string, files: Files): Promise<void> => {
+      const id = c.agent(who, 'Repairer', 'Repair what the tester found.', lead); c.set(id, { state: 'running', doing: 'repairing', started: Date.now() });
       const t = await c.once(key, id, () => c.write(id, { system: say.mender, input: `WHAT THE OWNER WANTS:\n${job.words}\n\nCONTRACT:\n${meta().contract}\n\nTHE CHECKS:\n${JSON.stringify(checks)}\n\nWHAT WAS FOUND:\n${wrapOutside(what, 'tester')}\n\nTHE FILES:\n${wrapOutside(size(files) > READ * 1.5 ? `${show(files, Object.keys(files).filter((p, i, l) => l.slice(0, i + 1).reduce((n, q) => n + files[q]!.length, 0) < READ * 1.5))}\nNot shown: ${Object.keys(files).join(', ')}` : show(files), 'files of the project')}`, tier: 'build', max: 20_000, ms: LONG, onText: pace(id, 'repairing') })), a = readAnswer(t);
       // An agent may say that a check is wrong. It is then left out, and the owner reads that. Never more than half of them.
       for (const w of a.wrong) { if (dropped.length + 1 > Math.max(1, Math.floor((checks.length + dropped.length) / 2))) break; const k = checks.find((y) => y.name.trim() === w.name.trim()); if (k) { checks = checks.filter((y) => y !== k); dropped.push(`${k.name}: ${w.why.replace(/\s+/g, ' ')}`); } } use(a); c.set(id, { state: 'done', doing: undefined, ended: Date.now() });
     };
     let seen = await look('check-0'), best = { files, checks, seen, n: dropped.length }; keep(seen);
-    for (let go = 1; go <= ROUNDS && bad(seen).length; go++) { await mend(`fix-${go}`, bad(seen).map((k) => `- ${k.name}: ${k.detail ?? 'failed'}`).join('\n')); seen = await look(`check-${go}`); keep(seen); if (bad(seen).length <= bad(best.seen).length) best = { files, checks, seen, n: dropped.length }; }
+    for (let go = 1; go <= ROUNDS && bad(seen).length; go++) { await mend(`fix-${go}`, bad(seen).map(line)); seen = await look(`check-${go}`); keep(seen); if (bad(seen).length <= bad(best.seen).length) best = { files, checks, seen, n: dropped.length }; }
     if (best.seen !== seen) back(); function back(): void { ({ files, checks, seen } = best); dropped.length = best.n; keep(seen); }
     // Code cannot see whether it looks right, so an agent looks at the picture. Two rounds at most, and only when they do no harm.
     for (let go = 1; page && go <= 2 && seen.picture && !bad(seen).length; go++) { let better = false; const again = go > 1 ? `-${go}` : '';
@@ -145,7 +151,7 @@ export const build = (shop: Shop) => async (crew: Crew): Promise<void> => {
         }, (e) => waits(e, c.signal) || e instanceof BudgetError || c.signal.aborted);
       }).catch((e: unknown) => { if (e instanceof BudgetError) return undefined; throw e; });
       const v = still ? { ok: false, problems: [`Hardly anything moves: only ${seen.moves} things while somebody scrolled from top to bottom. Build the motion the contract describes: a first scene that lives by itself, every section coming into view in its own way, layers that follow the scroll, and an answer to the pointer.`, ...(judged && !judged.ok ? judged.problems : [])] } : judged;
-      if (v && !v.ok && v.problems.length) { try { await mend(`fix-look${again}`, `The checks passed, but in the picture somebody sees:\n${list(v.problems.slice(0, 6))}`); seen = await look(`check-look${again}`); if (bad(seen).length) back(); else { better = true; best = { files, checks, seen, n: dropped.length }; keep(seen); } } catch (e) { if (!(e instanceof BudgetError)) throw e; back(); } }
+      if (v && !v.ok && v.problems.length) { try { await mend(`fix-look${again}`, v.problems.slice(0, 6), 'The checks passed, but in the picture somebody sees:\n'); seen = await look(`check-look${again}`); if (bad(seen).length) back(); else { better = true; best = { files, checks, seen, n: dropped.length }; keep(seen); } } catch (e) { if (!(e instanceof BudgetError)) throw e; back(); } }
       if (!better) break;
     }
     const wrong = bad(seen), good = seen.results.length - wrong.length, sure = !wrong.length && !blind; c.set(test, { state: 'done', doing: undefined, ended: Date.now(), result: blind || `${good} of ${seen.results.length} checks passed.` });

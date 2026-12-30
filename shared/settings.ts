@@ -46,11 +46,11 @@ export const Settings = z.object({
   }).prefault({}),
   limits: z.object({
     toolCallsPerTurn: z.number().int().min(1).max(200).default(40),
-    missionTokens: z.number().int().min(1000).max(5_000_000).default(300_000),
+    missionTokens: z.number().int().min(1000).max(5_000_000).default(600_000),
     /** All missions of one day together. */
-    missionTokensPerDay: z.number().int().min(1000).max(50_000_000).default(900_000),
+    missionTokensPerDay: z.number().int().min(1000).max(50_000_000).default(3_000_000),
     missionMinutes: z.number().int().min(1).max(240).default(20),
-    agentsAtOnce: z.number().int().min(1).max(8).default(8),
+    agentsAtOnce: z.number().int().min(1).max(16).default(16),
   }).prefault({}),
   /** Owner only. Jarvis working on its own code. */
   improve: z.object({

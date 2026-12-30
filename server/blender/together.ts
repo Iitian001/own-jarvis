@@ -5,7 +5,7 @@ import { wrapOutside } from '../core/runs.ts';
 
 export const part = z.object({
   name: z.string().trim().min(1).max(40).describe('short name, such as "Roof" or "Light and camera"'),
-  task: z.string().trim().min(10).max(2500).describe('what this builder makes, with all details that make it good to look at'),
+  task: z.string().trim().min(10).max(2500).describe('what this builder makes and the details that make it good to look at, in at most about 500 letters: the builder is an artist too, and everybody waits for you'),
   where: z.string().trim().min(3).max(600).describe('its place and room in metres: x, y and z from ... to ..., and what it touches'),
 });
 export type Part = z.infer<typeof part>;
@@ -15,12 +15,12 @@ const Answer = z.object({ steps: z.array(z.object({ what: z.string().trim().min(
 const SHAPE = z.toJSONSchema(Answer, { target: 'draft-2020-12' });
 
 const RULES = `You are one of several builders of one 3D scene in Blender. All of you write at the same time and cannot see each other's work, so the common plan is law: its sizes, places, colours and directions. Build your own part completely, and nothing of the others.
-Answer with JSON: {"steps":[{"what":"what gets built, in plain words","code":"Python for Blender"}]}, one to four steps, each something one can see grow.
+Answer with JSON: {"steps":[{"what":"what gets built, in plain words","code":"Python for Blender"}]}, one or two steps (three at most), each something one can see grow.
 How to write the code:
 - It runs in the open Blender (version 4 or 5) after the parts of others. Every step begins with its own imports. Allowed: bpy, bmesh, mathutils, math, random, colorsys, itertools, functools, collections. Nothing else, no files, no render, no bpy.ops.wm, no operators for UV.
 - Begin the name of every object, mesh, material, collection and of every function and variable at the top level with the short name of your part. Names from your earlier steps are still there in your later ones; names of other builders are not yours. Never delete, move or change what others made, and never clear the scene.
-- Prefer bpy.data and bmesh over bpy.ops. Link new objects to bpy.context.scene.collection. Equal things share one mesh. All together at most about 400 objects and 150,000 faces for your part.
-- Get the richness from loops, helper functions and random numbers with a fixed seed, not from long lists: at most about 9,000 letters of code in all your steps together. Everybody waits for the longest answer.
+- Prefer bpy.data and bmesh over bpy.ops. Link new objects to bpy.context.scene.collection. Equal things share one mesh. All together at most about 250 objects and 100,000 faces for your part.
+- Get the richness from loops, helper functions and random numbers with a fixed seed, not from long lists: at most about 5,000 letters of code in all your steps together. Everybody waits for the longest answer, so write without comments and without long thinking.
 - Surfaces: these helpers are there without an import. Nothing real is one flat colour, so every surface comes from pbr(): it has colour, roughness and bump that vary in real measures, and gives the material back.
   pbr(kind, colour, second=None, scale=1.0, wear=0.35, rough=None, moves=False, name=None), colours as "#8A4B2F". kind is one of: brick, tiles, paving, roof, stone, rock, concrete, plaster, marble, wood, bark, metal, rust, paint, plastic, asphalt, gravel, sand, soil, grass, snow, leaves, fabric, leather, skin, water, ceramic. second: colour of the joints. scale 2: pattern twice as large. wear 0 to 1: dirt. moves=True for what is animated. Make each surface once and use it for many objects.
   Only glass, lamps, screens and things of a special kind get a material of your own: use_nodes, the node of type 'BSDF_PRINCIPLED' found by its type, inputs by name and only after looking whether the name is there ("Emission Color" and "Emission Strength", "Transmission Weight").

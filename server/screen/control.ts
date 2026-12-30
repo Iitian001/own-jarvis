@@ -511,12 +511,13 @@ export class ScreenControl {
     finally { if (!ok) this.cover = undefined; if (!ok && ['open', 'app', 'path'].includes(s.do)) this.opening = undefined; const ms = performance.now() - t0; this.x.bus.emit({ type: 'screen.action', runId: run.id, text: describe(s, f), ms: Math.round(ms), ok }); this.time(`${lane}.${s.do}`, asked ? 'asked' : who.by, ms, ok); }
   }
   /** Steps that need no new question, sent as one helper call with a look at the end. Stops at the first pause, approval or changed target. A half-done step is never retried. */
-  async together(steps: Step[], who: Who): Promise<{ n: number; err?: Error }> {
+  async together(steps: Step[], who: Who, /** our painter: everything as it should be? Throws before anything is done. */ sure?: (f: Found[]) => void): Promise<{ n: number; err?: Error }> {
     const lane: Lane = 'desktop', d = this.desktop, signal = who.signal, run = who.run, ready: { s: Step; f: Found; a: GateAction; p: Policy['paper'] }[] = [];
     const policy: Policy = { ownerText: who.ownerText, by: who.by, ownPort: this.x.config.port, ownLeft: who.ownerText.length * 2 - (this.typed.get(run) ?? 0), naming: this.naming === run, ...(who.easel ? { easel: who.easel } : {}), ...(who.picked ? { picked: true } : {}) };
     if (await this.clear(signal) === 'owner') { this.cover = undefined; throw new Moved(); }
     if (this.stale.has(run)) throw new Replan('Other work used the screen in between, so I look again first.');
-    for (const raw of steps) {
+    const spots = !!who.easel && steps.length > 1 && steps.every((s) => (s.do === 'press' && 'x' in s.at) || (s.do === 'drag' && 'x' in s.from && 'x' in s.to)), known = spots && (await this.arrived(signal, this.openWaitMs)) ? await d.facts(steps, signal).catch((e: unknown) => this.limits(lane, e)) : undefined;
+    for (const [i, raw] of steps.entries()) {
       // A chain of our own counts only in Word, where it stays in the one letter: in Excel a key brings another cell, and what stands there has to be read first. Each ticket names the field, so the helper stops when the cursor is somewhere else.
       // Words come only after a key of ours that set the cursor, with no marking key since: what the owner had marked is let go by then, and nothing marked is ever replaced.
       const keyed = ready.flatMap((x) => (x.s.do === 'keys' ? [chord(x.s.chord)] : [])), chained = !!who.chain && ready.every((x) => WORD.test(x.f.app)) && !keyed.some((k) => MARKS.test(k)) && (raw.do === 'keys' || (raw.do === 'type' && !raw.into && keyed.some((k) => SETS.test(k))));
@@ -524,14 +525,14 @@ export class ScreenControl {
       if (!['press', 'type', 'keys', 'scroll', ...(who.easel ? ['drag'] : [])].includes(raw.do) || (ready.length && loose(raw) && !chained)) break; // where the cursor is after the steps before it, nobody knows yet
       const s = structuredClone(raw);
       try {
-        if (['press', 'type', 'keys', 'scroll', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
+        if (!known && ['press', 'type', 'keys', 'scroll', 'drag'].includes(s.do)) { const what = this.opening?.what; if (!(await this.arrived(signal, this.openWaitMs))) throw new Replan(`${what} did not come to the front.`); }
         if ((s.do === 'type' && !s.into) || (s.do === 'keys' && chord(s.chord) === 'ctrl+v')) await this.cursor(who); // before the field is judged, never after
-        const f = await this.identify(await this.known(s, lane, signal)); if (chained && ready.length && !WORD.test(f.app)) break; policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (this.owes(s, f, run, policy.paper) || (ready.length && policy.paper?.here)) break; /* act() gets the new document first; and a step before it can bring another tab, so whose document it is, is read after that step */ if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
+        if (known && !known[i]) break; const f = await this.identify(known?.[i] ?? (await this.known(s, lane, signal))); if (chained && ready.length && !WORD.test(f.app)) break; policy.marked = this.sel(f); this.whose(policy, await this.sheet(s, f, run, signal)); if (this.owes(s, f, run, policy.paper) || (ready.length && policy.paper?.here)) break; /* act() gets the new document first; and a step before it can bring another tab, so whose document it is, is read after that step */ if (s.do === 'press' && s.is && (f.name !== s.is.name || (s.is.href !== undefined && f.href !== s.is.href))) throw new Replan('The page put something else in this place.');
         if (f.mustAsk) break; const a = this.judge(s, f, policy, run); if (this.x.gate.decide(a, run.labels, undefined, run.origin).do !== 'run') break;
         ready.push({ s, f, a, p: policy.paper }); if (s.do === 'type' && who.by !== 'owner') policy.ownLeft! -= s.text.length;
       } catch (e) { if (e instanceof Moved || e instanceof OwnerMoved || e instanceof Stopped || e instanceof Refused) throw e; if (!ready.length) throw e; break; }
     }
-    if (ready.length < 2) return { n: 0 };
+    if (ready.length < 2) return { n: 0 }; sure?.(ready.map((x) => x.f));
     const t0 = performance.now(); let n = 0, ok = false, sent = false, bad: Error | undefined;
     /** Each step is allowed and logged by itself, all around the one call to the helper, so the log says "done" only of steps the helper did. */
     const from = async (i: number): Promise<void> => {

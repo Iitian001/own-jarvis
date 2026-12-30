@@ -34,7 +34,7 @@ fn main() {
     let hands = lane(move || { let u = u(); Box::new(move |m| match (&u, m["op"].as_str()) { (_, Some("idle")) => Value::Null, (Ok(u), _) => hands::run(u, m), (Err(e), _) => json!({"err":e.to_string()}) }) });
     let look = lane(move || { let u = u(); Box::new(move |m| { let Ok(u) = &u else { return json!({"err":"uia"}) }; match m["op"].as_str().unwrap_or("") {
         "at" => { let (x, y) = (m["x"].as_i64().unwrap_or(0) as i32, m["y"].as_i64().unwrap_or(0) as i32); json!({"line":eyes::at(u, x, y).as_ref().map(eyes::line),"hwnd":win::at(x, y)}) }
-        "fact" => hands::fact(u, m), "ticket" => hands::ticket(m),
+        "fact" => hands::fact(u, m), "facts" => hands::facts(u, m), "ticket" => hands::ticket(m),
         // "of" is the control. "id" is the number of the question itself.
         "text" => eyes::find(&{ let mut q = m.clone(); q["id"] = m["of"].clone(); q }).map(|(i, _)| match eyes::read(u, &i, m["max"].as_i64().unwrap_or(20000) as i32) { Some(t) => { let none = t.is_empty() && eyes::nothing(&i); json!({"text":t,"empty":none}) }, None => json!({"err":"unreadable"}) }).unwrap_or(json!({"err":"not_found"})),
         "read" => { let h = m["hwnd"].as_i64().unwrap_or(0) as isize; let b = eyes::build(u, h); json!({"title":b.title,"app":b.app,"build_ms":b.build_us as f64/1000.0,"lines":b.items.iter().map(eyes::line).collect::<Vec<_>>(),"err":b.err}) }
@@ -75,7 +75,7 @@ fn main() {
             "status" => { let (age, gap) = beats(m["fresh"] == true); answer(&m, t, json!({"beat":age,"gap":gap,"paused":PAUSED.load(SeqCst),"stopped":STOPPED.load(SeqCst),"asked":PAUSE_ASKED.load(SeqCst),"task":TASK_NO.load(SeqCst),"acting":ACTING.load(SeqCst),"hook":hook_ok(),"watched":watched(),"own":OWN_SEEN.load(SeqCst),"owner":OWNER_SEEN.load(SeqCst),"foreign":FOREIGN_SEEN.load(SeqCst),"uia_events":eyes::UIA_EVENTS.load(SeqCst),"desktop_ok":win::normal_desktop(),"cursor":input::cursor(),"overlay":[overlay::HW[0].load(SeqCst),overlay::HW[1].load(SeqCst)]})) }
             "box" => { let n = |k: usize| m["rect"][k].as_i64().unwrap_or(0) as i32; overlay::cmd(if m["rect"].is_array() { overlay::Cmd::Box(windows::Win32::Foundation::RECT { left: n(0), top: n(1), right: n(0) + n(2), bottom: n(1) + n(3) }) } else { overlay::Cmd::Hide }); answer(&m, t, json!({"ok":true})) }
             "do" => { let _ = hands.send((m, t)); }
-            "at" | "text" | "read" | "fact" | "ticket" => { let _ = look.send((m, t)); }
+            "at" | "text" | "read" | "fact" | "facts" | "ticket" => { let _ = look.send((m, t)); }
             "shot" | "settle" => { let _ = shots.send((m, t)); }
             "apps" | "volume" | "media" | "com" => { let _ = route.send((m, t)); }
             _ => answer(&m, t, json!({"err":"unknown_op"})),

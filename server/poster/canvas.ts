@@ -5,7 +5,7 @@ import { H as SH, W as SW, type P, type Poster, type Shape } from './scene.ts';
 
 /** as many paint pots as fit in the strip under the sheet */ export const COLOURS = Math.floor((SW - 20) / POT), MOST_FORMS = 90;
 /** Corners closer than this would be a double click for Paint, and that ends the form. */ const NEAR = 14;
-const n = z.number().min(-200).max(1400);
+const n = z.number().min(-200).max(1700);
 export const stroke = z.object({
   what: z.string().max(60).describe('what it is, a few words'), kind: z.enum(['form', 'line', 'oval', 'box']), colour: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   points: z.array(n).max(80).optional().describe('form (3 or more points, filled) and line (2 or more): x1, y1, x2, y2, ...'), soft: z.boolean().optional().describe('form and line: a smooth curve through the points, else straight edges'),
