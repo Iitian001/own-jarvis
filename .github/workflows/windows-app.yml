@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 3
     outputs: { list: "${{ steps.pick.outputs.list }}" }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0, filter: "blob:none" }
       - id: pick
         env: { GH_TOKEN: "${{ github.token }}", BRANCH: "${{ github.ref_name }}", BASE: "${{ github.event.pull_request.base.sha }}" }
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
@@ -68,7 +68,7 @@ jobs:
     name: ${{ matrix.name }}
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm, architecture: x64 }
       - run: npm ci --no-audit --no-fund

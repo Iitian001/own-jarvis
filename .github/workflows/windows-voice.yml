@@ -18,7 +18,7 @@ jobs:
     env: { JARVIS_MODELS: "${{ github.workspace }}/jarvis voice ü" } # a space and an accent, as in many real user names
     steps:
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm }
       - uses: actions/cache@v4
