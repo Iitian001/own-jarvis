@@ -74,8 +74,15 @@ Times to beat, laptop, 29 Dec: IIT gate in Blender 407 s, IIT main building in P
 - [x] Painting: new tool `paint_together` (`server/poster/team.ts`). The lead only plans; up to 12 painters write their strokes at the same time while Paint opens and the colours are mixed; three testers look; up to 8 agents write the repairs at the same time, painted in the same go with the same pots
 - [x] Painting: strokes are sorted by colour where they do not touch (`order.ts`), so the brush is dipped far less often; the picture stays the same (test compares every place)
 - [x] Coding: up to 12 writers with small files of equal length instead of 6, a shorter plan, and up to 4 repairers at the same time instead of one
-- [ ] **Not timed live yet**: 3D and painting in the real programs with ChatGPT. The first try in the real Paint (30 Dec, 08:08) was ended by a double Esc after 28 s. Before that, 20 colours stood in their pots after 47 s
-- [ ] Opening Paint took 15 to 26 s in these two tries (little free memory: 1 to 2 GB). Look why
+- [x] **Live with the real Jarvis, 30 Dec, only the order given:** "create a Monster energy drink with a crazy animation" in Blender: 209 s for the whole order, 10 builders, writing 38 s (was 78 s), the file saved, animation of 6 s
+- [x] **IIT KGP building in Paint, live, four rounds:** 486 s (298 strokes), 357 s (300), 315 s (285), 239 s (292). On 29 Dec it was 476 s with 158 strokes
+- [x] Why the hand was slow: Windows wakes a program only every 15.6 ms, so each pause of 12 ms took 31 to 50 ms. The helper now asks for the fine clock while it works (`Fine` in `hands.rs`); the pause is 6 ms, tried in the real Paint with 0, 3, 6 and 12
+- [x] The spot beside the sheet that closes a form is asked for once in each list, not for each form; pot, colour and tool are pressed in one go. Real Paint: 0.21 s for a form instead of 0.8 s, 72 of 72 forms right
+- [x] Repainting forms that are "not as planned" cost 48 s and 57 s in two rounds and changed nothing (same numbers before and after): with a team only few and large ones are repainted (up to 15 forms), the testers judge the rest
+- [x] A photo that was not found no longer makes a finished painting "not finished" (`finish.ts`)
+- [ ] Why a few forms differ from the plan is not found: eight test forms that touch the corners were all right. The log now names the corners of the first such form
+- [ ] Brakes left in Paint, in the last round: mixing 23 colours 39 s, painting 206 strokes about 100 s, looking and thinking about repairs 24 s, repairs about 30 s
+- [ ] The coding team (12 writers, 4 repairers) is not timed live yet: the owner wanted 3D and painting first
 
 ## Switching between laptop and cloud
 1. **Only one side works on a branch at a time.**

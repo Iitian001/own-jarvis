@@ -107,14 +107,17 @@ fn can_act(h: isize) -> R<()> {
     if h != 0 && win::above_us(h) { return Err(e("admin_window")) } Ok(())
 }
 thread_local! { /// The sheet of a painting program that the last step of this same list lay on, its window, and when it was read.
-    static SHEET: std::cell::RefCell<Option<(Instant, isize, Item)>> = const { std::cell::RefCell::new(None) }; }
-fn new_list() { SHEET.with(|m| *m.borrow_mut() = None) }
+    static SHEET: std::cell::RefCell<Option<(Instant, isize, Item)>> = const { std::cell::RefCell::new(None) };
+    /// The one spot beside the sheet that finishes a form, pressed again and again in the same list.
+    static BESIDE: std::cell::RefCell<Option<(Instant, isize, (i32, i32), Item)>> = const { std::cell::RefCell::new(None) }; }
+fn new_list() { SHEET.with(|m| *m.borrow_mut() = None); BESIDE.with(|m| *m.borrow_mut() = None) }
 /// What lies under a point. Corners of one form lie on one sheet, and asking Paint for it took 30 ms for each corner, twice. So within one list of the painter's steps (`calm`) the sheet is asked for once:
 /// a point well inside it counts as on it, as long as the same window is under the point. The owner's hand stops the list, so nothing else can open over it meanwhile. Everything else is asked for each time.
 fn under(u: &Uia, s: &Value, x: i32, y: i32) -> Option<Item> {
     if s["calm"] != true { return eyes::at(u, x, y) } let root = win::at(x, y);
     let known = SHEET.with(|m| m.borrow().as_ref().filter(|(t, h, i)| t.elapsed().as_millis() < 1500 && *h == root && root != 0 && x > i.rect.left && x < i.rect.right && y > i.rect.top && y < i.rect.bottom).map(|(_, _, i)| i.clone())); if known.is_some() { return known }
-    let i = eyes::at(u, x, y); SHEET.with(|m| *m.borrow_mut() = i.as_ref().filter(|i| i.role == "group" && i.name.to_lowercase().ends_with(" tool on canvas")).map(|i| (Instant::now(), root, i.clone()))); i
+    let spot = BESIDE.with(|m| m.borrow().as_ref().filter(|(t, h, p, _)| t.elapsed().as_millis() < 1500 && *h == root && root != 0 && *p == (x, y)).map(|(_, _, _, i)| i.clone())); if spot.is_some() { return spot }
+    let i = eyes::at(u, x, y); match i.as_ref() { Some(k) if k.role == "group" && k.name.to_lowercase().ends_with(" tool on canvas") => SHEET.with(|m| *m.borrow_mut() = Some((Instant::now(), root, k.clone()))), Some(k) => BESIDE.with(|m| *m.borrow_mut() = Some((Instant::now(), root, (x, y), k.clone()))), None => {} } i
 }
 fn point(u: &Uia, s: &Value) -> R<(i32, i32, Option<Item>)> { // returns what is truly under the point
     let (x, y, want) = if s["x"].is_i64() && s["y"].is_i64() { (s["x"].as_i64().unwrap() as i32, s["y"].as_i64().unwrap() as i32, None) } else { let i = target(u, s, true)?; let c = center(&i); (c.0, c.1, Some(i)) };
@@ -222,6 +225,9 @@ fn wait_for(s: &Value) -> R<Value> {
         seq = eyes::wait_change(seq, if s["title"].is_string() { 5 } else { 40 }); let _ = HWND::default();
     }
 }
+// Windows wakes a sleeping program only every 15.6 ms, so a pause of 12 ms took 31 to 50: three quarters of the time of a painting (laptop, 30 Dec 2026). While the hands work, and only then, we ask for the fine clock.
+#[link(name = "winmm")] unsafe extern "system" { fn timeBeginPeriod(ms: u32) -> u32; fn timeEndPeriod(ms: u32) -> u32; }
+struct Fine; impl Fine { fn on() -> Fine { unsafe { timeBeginPeriod(1); } Fine } } impl Drop for Fine { fn drop(&mut self) { unsafe { timeEndPeriod(1); } } }
 pub fn run(u: &Uia, m: &Value) -> Value {
     let empty = vec![]; let steps = m["steps"].as_array().unwrap_or(&empty); let dry = m["dry"] == true;
     if dry { // "what will you have to ask me?", answered before anything is touched, so approvals can be grouped and asked early
@@ -233,12 +239,12 @@ pub fn run(u: &Uia, m: &Value) -> Value {
     // The owner's hand is on the mouse right now: wait until it rests instead of fighting it.
     let quiet = m["quiet"].as_u64().unwrap_or(150); let t = Instant::now();
     while OWNER_LAST.load(Relaxed) != 0 && now_ms().saturating_sub(OWNER_LAST.load(Relaxed)) < quiet { if t.elapsed().as_millis() > 3000 { return json!({"ok":false,"done":0,"err":"owner_busy"}) } std::thread::sleep(Duration::from_millis(5)) }
-    RUNNING.store(no, SeqCst); crate::guard::acting(true); tickets::BATCH.store(tickets::ACTS.load(SeqCst), SeqCst); new_list();
+    let _fine = Fine::on(); RUNNING.store(no, SeqCst); crate::guard::acting(true); tickets::BATCH.store(tickets::ACTS.load(SeqCst), SeqCst); new_list();
     let mut out = vec![]; let mut fail = Value::Null;
     for (k, s) in steps.iter().enumerate() {
         if halted() { fail = json!({"err":halt_reason(),"at":k}); break } if !watched() { fail = json!({"err":"no_watcher","at":k,"clean":true}); break }
         let calm = s["calm"] == true; let was = if calm { (0, 0, String::new()) } else { snap() }; let t = now_us(); let r = step(u, s, false).and_then(|v| if calm { // a corner of a form that is not closed yet: there is nothing to see before the last one, so only Paint gets the time to take it
-            if nap(12) { Ok(v) } else { Err(e(halt_reason())) } } else { landed(s["do"].as_str().unwrap_or(""), was).map(|_| v) }); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
+            if nap(s["rest"].as_u64().unwrap_or(12).min(50)) { Ok(v) } else { Err(e(halt_reason())) } } else { landed(s["do"].as_str().unwrap_or(""), was).map(|_| v) }); let ms = (now_us() - t) as f64 / 1000.0; eyes::acted(); if !matches!(s["do"].as_str(), Some("wait" | "nap" | "move" | "front")) { tickets::ACTS.fetch_add(1, SeqCst); }
         match r { Ok(mut v) => { v["ms"] = json!(ms); out.push(v) } Err(mut v) => { v["at"] = json!(k); v["ms"] = json!(ms); fail = v; break } }
     }
     tickets::BATCH.store(u64::MAX, SeqCst); crate::guard::acting(false); if halted() { input::release_all() } RUNNING.store(0, SeqCst);

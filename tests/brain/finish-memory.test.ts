@@ -30,6 +30,7 @@ test('a finish test passes only on what the tool or screen showed', () => {
   assert.equal(finishPassed(plan, [{ name: 'screen_do', ok: true, text: '1 of 1 steps done.\nText editor = "hello"' }]).ok, true);
   assert.equal(finishPassed(plan, [{ name: 'screen_do', ok: true, text: 'Not finished: the field shows something else than I typed.' }]).ok, false);
   assert.equal(finishPassed(defaultPlan('open the shop page'), []).ok, false);
+  const none = { name: 'download_media', ok: false, text: 'I found nothing good and free.', title: 'Download pictures and videos' }, done = { name: 'paint_together', ok: true, text: 'Painted and saved.' }; assert.equal(finishPassed({ ...plan, goal: 'Paint the town hall in Paint', finish: 'Painted and saved' }, [none, done]).ok, true, 'a photo only to paint from'); assert.equal(finishPassed({ ...plan, goal: 'Download a photo of the town hall', finish: 'Painted and saved' }, [none, done]).ok, false);
   assert.equal(claimsDone('Done. The field shows hello.'), true);
   assert.equal(honestAnswer('Done. Typed it.', plan, [{ name: 'screen_do', ok: true, text: 'Not finished: the field shows something else than I typed.' }]).startsWith('Not finished:'), true);
   assert.equal(honestAnswer('Done. The field shows hello.', plan, [{ name: 'screen_do', ok: true, text: 'hello' }]), 'Done. The field shows hello.');

@@ -288,13 +288,14 @@ export class Desktop implements Driver {
   /** Only moves the pointer. */ async point(x: number, y: number, signal: AbortSignal): Promise<void> { await this.run([{ do: 'move', x: Math.round(x), y: Math.round(y) }], signal); }
   /** Several steps that need no new question, in one helper call, then a look. Stops at the first failure. Never retries a step that already ran. */
   /** `blind`: nobody wants to know what changed, so the helper does not wait for that either. */
+  /** Milliseconds Paint gets to take a click inside a form. In the real Paint 6, 3 and 0 lost no corner in 24 forms each, once one form in 24 came out wrong with 6; the look at the saved picture finds that (laptop, 30 Dec 2026). */ static rest = 6;
   async emitMany(list: { s: Step; f: Found }[], signal: AbortSignal, blind = false): Promise<Msg> {
     const steps: Msg[] = [];
     for (const { s, f } of list) {
       if (f.mustAsk) throw trouble({ err: 'must_ask', why: f.mustAsk });
       const t = f.ticket;
       if (s.do === 'scroll') { const w = (await this.windows()).windows.find((x) => String(x.hwnd) === t.windowId), r = w?.rect; steps.push({ do: 'wheel', dy: -Math.round(s.dy / 100) * 120 || (s.dy > 0 ? -120 : 120), ...(r ? { x: Math.round(r[0]! + r[2]! / 2), y: Math.round(r[1]! + r[3]! / 2) } : {}) }); }
-      else steps.push({ ...this.with(t.step!, t), ...(blind && (s.do === 'press' || s.do === 'drag') ? { calm: true } : {}) });
+      else steps.push({ ...this.with(t.step!, t), ...(blind && (s.do === 'press' || s.do === 'drag') ? { calm: true, rest: Desktop.rest } : {}) });
       if (t.box && !(blind && steps.length > 1)) void this.h.ask('box', { rect: t.box });
     }
     const gen = blind ? 0 : (await this.mark()).gen ?? 0, stop = () => { void this.h.ask('pause'); }; signal.addEventListener('abort', stop, { once: true });

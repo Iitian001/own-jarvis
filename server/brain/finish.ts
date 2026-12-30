@@ -51,7 +51,9 @@ function mended(s: Seen, i: number, all: Seen[]): boolean {
 /** The plan itself is not proof of anything: its words are the test, not the result. The sentence is ours and never the tool's text, which can hold a stranger's words. */
 export function finishPassed(plan: Plan, all: Seen[]): { ok: boolean; why: string } {
   const seen = all.filter((s) => s.name !== 'keep_plan'), shown = seen.map((s) => s.text).join('\n');
-  const bad = seen.find((s, i) => failed(s) && !mended(s, i, seen));
+  // A photo looked up only to paint or build from it is a help, not the job. Nothing found is no reason to call a finished painting "not finished" (laptop, 30 Dec 2026).
+  const help = (s: Seen): boolean => s.name === 'download_media' && !/\b(download|photos?|pictures?|images?|videos?|wallpapers?)\b/i.test(plan.goal);
+  const bad = seen.find((s, i) => failed(s) && !help(s) && !mended(s, i, seen));
   if (bad) return { ok: false, why: bad.refused === 'rule' ? `One step was refused by a rule${bad.title ? `: "${bad.title}"` : ''}. Please check what was done before you ask again.` : `"${bad.title ?? bad.name}" did not show the asked-for result.` };
   const quoted = [...plan.finish.matchAll(/"([^"]{2,80})"/g)].map((m) => m[1]!);
   if (quoted.length && !quoted.every((q) => shown.toLowerCase().includes(q.toLowerCase()))) {
