@@ -2,7 +2,7 @@
 // Attacks the Windows helper the way a broken or fooled server would. Every line must say "held". Exit code 1 if something gets through.
 // Touches only its own practice windows and opens nothing. Takes about a minute; please keep your hands off the mouse and keyboard.
 // A hand on the mouse pauses the helper, and an attack refused for that reason proves nothing: such a run is said aloud and repeated when the hands rest.
-// It prints only the helper's short codes, never the name or the fields of a window, and ends with a few lines for docs/PLAN.md.
+// It prints only the helper's short codes, never the name or the fields of a window, and ends with a few lines for docs/TESTED.md.
 // On Linux it runs under Wine when JARVIS_WINE names the wine program. JARVIS_HANDS_BIN = a folder with another helper, to see what an older one lets through.
 import '../home.mjs'; // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import { spawn, type ChildProcess } from 'node:child_process';

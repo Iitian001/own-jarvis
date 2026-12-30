@@ -1,11 +1,11 @@
 name: Windows app
-# The type check, all tests and the real app on real Windows. Each push runs only the jobs its changes need, counted from the last run that was all green,
+# The type check, all tests and the real app on real Windows. A pull request runs what its changes need. Each push to main does too, counted from the last run that was all green,
 # so nothing is skipped when a newer push stops an older run. "Run workflow" runs everything. Voice and pictures have their own files.
 on:
   workflow_dispatch:
   push:
-    branches: ["**"] # a version tag would otherwise start this too: GitHub ignores "paths" for tags
-    paths:
+    branches: [main, lab]
+    paths: &paths
       - "server/**"
       - "shared/**"
       - "web/**"
@@ -18,6 +18,8 @@ on:
       - "tsconfig.json"
       - "THIRD_PARTY_NOTICES.md"
       - ".github/workflows/windows-app.yml"
+  pull_request:
+    paths: *paths
 concurrency: { group: "windows-app-${{ github.ref }}", cancel-in-progress: true }
 permissions:
   contents: read
@@ -32,10 +34,12 @@ jobs:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0, filter: "blob:none" }
       - id: pick
-        env: { GH_TOKEN: "${{ github.token }}", BRANCH: "${{ github.ref_name }}" }
+        env: { GH_TOKEN: "${{ github.token }}", BRANCH: "${{ github.ref_name }}", BASE: "${{ github.event.pull_request.base.sha }}" }
         run: |
           good=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow windows-app.yml --branch "$BRANCH" --status success --limit 1 --json headSha --jq '.[0].headSha' || true)
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$good" ] && git merge-base --is-ancestor "$good" HEAD; then
+          if [ -n "$BASE" ]; then
+            list=$(git diff --name-only --no-renames "$BASE"...HEAD | node scripts/ci-jobs.mjs)
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$good" ] && git merge-base --is-ancestor "$good" HEAD; then
             list=$(git diff --name-only --no-renames "$good" HEAD | node scripts/ci-jobs.mjs)
           else
             list=$(node scripts/ci-jobs.mjs $([ "$GITHUB_EVENT_NAME" = push ] && echo all || echo full))

@@ -90,3 +90,8 @@ test('a real run: the file and its result are named; stopped in the middle it sa
   const left = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d) && d !== String(process.pid)).filter((d) => { try { return fs.readFileSync(`/proc/${d}/environ`, 'utf8').includes(MARK); } catch { return false; } }).map((d) => { try { return fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').replaceAll('\0', ' '); } catch { return d; } });
   assert.deepEqual(left, [], 'no test file and nothing a test started keeps running after the stop');
 });
+
+test('shares of a run: together everything, nothing twice, and a wrong share is said', () => {
+  const all = Array.from({ length: 11 }, (_, i) => `core/${String(i).padStart(2, '0')}.test.ts`), parts = [1, 2, 3, 4].map((n) => plan.pick(all, [`--part=${n}/4`]));
+  assert.deepEqual(parts.flat().sort(), plan.pick(all, [])); assert.ok(parts.every((p) => p.length >= 2)); for (const bad of ['5/4', '0/4', 'x', '']) assert.throws(() => plan.pick(all, [`--part=${bad}`]), /not a share/);
+});

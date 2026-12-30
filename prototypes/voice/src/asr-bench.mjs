@@ -1,7 +1,0 @@
-import {asr} from './asr-engines.mjs'; import {read16k,wer} from './util.mjs'; import q from './quiet.cjs'; import {readFileSync} from 'node:fs';
-const D=new URL('../corpus/',import.meta.url).pathname; const L=JSON.parse(readFileSync(D+'list.json')).filter(x=>x.kind==='cmd'); const [,,name,T='4']=process.argv;
-const cache=L.map(x=>read16k(D+x.f)); const noisy=cache.map(s=>{let r=0;for(const v of s)r+=v*v;r=Math.sqrt(r/s.length)/Math.sqrt(10);let seed=7,p=0;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647)*2-1;return s.map(v=>{p=0.9*p+0.44*rnd();return v+p*r*1.7})});
-const e=asr(name,+T); await e.run(cache[0]); const out={};
-for(const [k,set] of [['clean',cache],['noisy10dB',noisy]]){let err=0,n=0,bad=[];for(let i=0;i<set.length;i++){const h=await e.run(set[i]);const w=wer(L[i].text,h);err+=w.err;n+=w.n;if(w.err&&bad.length<4)bad.push(L[i].text+' => '+h)}out[k]={wer:(100*err/n).toFixed(1)+'%',bad}}
-const by={};const idx=[...cache.keys()].sort((a,b)=>cache[a].length-cache[b].length);const t=[];for(const i of [idx[4],idx[idx.length>>1],idx[idx.length-3]]){const m=await q.best(()=>e.run(cache[i]),2,6,3000);const d=cache[i].length/16000;t.push(`${d.toFixed(1)}s:${m.ms|0}ms rtf ${(m.ms/1000/d).toFixed(3)} cpu ${(m.cpuMs/1000/d).toFixed(3)} bg${m.bgCores.toFixed(1)}`)}
-console.log(JSON.stringify({name,T,loadMs:e.loadMs|0,rssMB:(process.memoryUsage().rss/1e6)|0,t,...out},null,1));

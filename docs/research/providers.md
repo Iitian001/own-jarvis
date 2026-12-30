@@ -1,6 +1,6 @@
 # Track: providers ("add base URL + API key")
 
-Date: 24 Dec 2026. Lab: `/tmp/claude-0/s/764899734250/scratchpad/lab/providers/`. No real provider was called with a key; every streaming result below is against a local fake server, plus keyless probes of real endpoints. VERIFIED = I ran it or read it in the primary source named. UNVERIFIED = judgement, or not reproduced.
+Date: 24 Dec 2026. Lab: `lab/providers/`. No real provider was called with a key; every streaming result below is against a local fake server, plus keyless probes of real endpoints. VERIFIED = I ran it or read it in the primary source named. UNVERIFIED = judgement, or not reproduced.
 
 ## 1. Recommendation
 

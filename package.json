@@ -2,7 +2,12 @@
   "name": "jarvis",
   "version": "0.1.0",
   "private": true,
-  "description": "A personal AI assistant that runs on your own laptop.",
+  "description": "A personal AI assistant that runs on your own Windows computer, with the AI you choose, and works on the real screen.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Iitian001/own-jarvis.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.13.0"

@@ -1,5 +1,5 @@
 # Fast Windows eyes and hands (track win-hands)
-24 Dec 2026. Code: `/tmp/claude-0/s/764899734250/scratchpad/lab/win-hands`
+24 Dec 2026. Code: `lab/win-hands`
 
 ## The answer
 Use **one small Rust helper**, `jarvis-hands.exe` (0.8 MB, no installer, no runtime). Node starts it once and talks to it in JSON lines. It is written and it compiles.

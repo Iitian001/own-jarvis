@@ -1,9 +1,0 @@
-/** One reply that plans across pages (named targets + expect lines), and the same plan with one wrong guess in the middle. */
-import { rig } from "./src/rig.ts"; import { Loop } from "./src/loop.ts"; import { FakeBrain } from "./src/brain.ts"; import { GOAL, order } from "./tasks.ts"; import { writeFileSync } from "node:fs";
-const r = await rig(+(process.env.D ?? 141)); const rows: any[] = [];
-for (const [mn, sp] of Object.entries({ none: { ttft: 0, tps: 0 }, "Luna none": { ttft: 1090, tps: 119 }, "Luna low": { ttft: 1910, tps: 116 }, "Terra low": { ttft: 3710, tps: 59 } })) for (const miss of [false, true]) { const ms: number[] = []; let last: any;
-  for (let i = 0; i < 3; i++) { await r.page.goto(r.app.url + "/"); await new Promise((s) => setTimeout(s, 200)); r.app.state.orders.length = 0; const b = new FakeBrain(order(), sp); b.pages = 9;
-    if (miss) { const good = b.steps, bad = structuredClone(order()).map((s, k) => ({ ...good[k], actions: s.actions.map((a: any) => a.at?.name === "Continue to checkout" ? { ...a, at: { role: "button", name: "Add to basket" } } : a) })); const real = b.next.bind(b); let n = 0; b.next = (a, s) => { b.steps = n++ ? good : bad; return real(a, s); }; }
-    const l = new Loop(r.eyes, r.hands, r.world, undefined, { ahead: false, settleMax: 500 }); l.approve = async () => true; last = await l.run(GOAL(), b); if (last.status !== "done" || r.app.state.orders.length !== 1) { console.log("BAD", last.status, last.why); continue; } ms.push(last.ms); }
-  ms.sort((a, b) => a - b); const row = { model: mn, oneWrongGuess: miss, p50_s: +(ms[ms.length >> 1] / 1000).toFixed(2), runs: ms.length, calls: last.calls }; rows.push(row); console.log(JSON.stringify(row)); }
-writeFileSync("out/horizon.json", JSON.stringify(rows, null, 1)); await r.close(); process.exit(0);

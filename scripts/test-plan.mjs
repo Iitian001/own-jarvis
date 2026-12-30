@@ -2,10 +2,11 @@
 import path from 'node:path';
 
 const norm = (f) => f.replaceAll('\\', '/');
-/** The test files of a run, always in the same order. A word picks the files whose path contains it; --not=word leaves files out; --e2e: the tests that need a browser. */
+/** The test files of a run, always in the same order. A word picks the files whose path contains it; --not=word leaves files out; --part=2/4 is the second of four shares, together they are everything; --e2e: the tests that need a browser. */
 export function pick(all, args) {
-  const e2e = args.includes('--e2e'), want = args.filter((a) => !a.startsWith('--')), not = args.filter((a) => a.startsWith('--not=')).map((a) => a.slice(6));
-  return all.filter((f) => (e2e ? /\.e2e\.ts$/ : /\.test\.ts$/).test(f)).map((f) => path.join('tests', f)).filter((f) => !want.length || want.some((w) => norm(f).includes(w))).filter((f) => !not.some((w) => norm(f).includes(w))).sort();
+  const e2e = args.includes('--e2e'), want = args.filter((a) => !a.startsWith('--')), not = args.filter((a) => a.startsWith('--not=')).map((a) => a.slice(6)), share = args.find((a) => a.startsWith('--part='))?.slice(7), [nth, of] = (/^(\d+)\/(\d+)$/.exec(share ?? '1/1') ?? []).slice(1).map(Number);
+  if (!(nth >= 1 && nth <= of)) throw new Error(`--part=${share} is not a share, write for example --part=1/4.`);
+  return all.filter((f) => (e2e ? /\.e2e\.ts$/ : /\.test\.ts$/).test(f)).map((f) => path.join('tests', f)).filter((f) => !want.length || want.some((w) => norm(f).includes(w))).filter((f) => !not.some((w) => norm(f).includes(w))).sort().filter((_, i) => i % of === nth - 1);
 }
 
 /** The quick look takes these parts first. */

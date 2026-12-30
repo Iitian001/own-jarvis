@@ -1,58 +1,82 @@
 # Jarvis
 
-A personal AI assistant for one person's Windows laptop: chat, voice, memory, reminders, a team of agents, and fast control of the screen. It runs on your own ChatGPT subscription, and you can add other AI providers by address and key.
+**A personal AI assistant that lives on your own Windows computer, talks with you, and does the work on your real screen.**
 
-**Status: all planned parts are built.** What was really tested, what only ran with a practice AI, and what to try on your laptop is in `docs/TESTED.md`.
+You say "open YouTube and play some jazz", "make a presentation about tides in PowerPoint" or "paint this photo in Paint", and Jarvis moves the mouse, types, looks at the result and tells you honestly how it went. It runs in its own window, on your computer, with the AI you choose.
 
-## Install on Windows
+[![Checks](https://github.com/Iitian001/own-jarvis/actions/workflows/checks.yml/badge.svg)](https://github.com/Iitian001/own-jarvis/actions/workflows/checks.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+![Jarvis](docs/images/jarvis.jpg)
+
+> **Early software.** It controls a real mouse and keyboard. Start with small things, and stay at the computer until you trust it. What is really tested, and what is not, is written down line by line in [docs/TESTED.md](docs/TESTED.md).
+
+## What it can do
+| | |
+|---|---|
+| **Screen control** | Opens programs, reads windows, clicks, types and checks the result. Two tasks side by side. Move the mouse and it pauses, press Esc twice and it stops |
+| **Voice** | "Hey Jarvis", speech understood and spoken on your own computer. English, and simple orders in Hinglish |
+| **Office** | Whole Excel sheets, Word documents and PowerPoint decks in the real programs, with undo |
+| **Pictures and 3D** | Paints photos and logos in Microsoft Paint stroke by stroke, builds scenes in Blender, cuts and makes videos |
+| **A team of agents** | Up to 16 at once on one big task, with a token budget and a stop button |
+| **Web, mail, reminders, routines** | Searches, downloads, drafts mail, starts whole routines with one sentence |
+| **Camera** | One look when you ask: "what am I holding?", "paint what you see" |
+| **Skills** | 40 ready-made guides, and your own as simple text files |
+| **Improves itself** | Can propose a change to its own code, test it in a copy, and go back if it does not work. You say yes first |
+
+## Choose your AI
+Nothing is built in and nothing is shared. Each person uses their own:
+
+| | How |
+|---|---|
+| **ChatGPT account** | "Continue with ChatGPT" uses the plan you already pay for. You sign in on OpenAI's own page, Jarvis never sees the password |
+| **Any provider** | Address (base URL) and key: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek, Mistral, or anything that is OpenAI compatible |
+| **A local model** | [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) on your computer, no key and no internet. Small models are fine for talking and weak at controlling the screen |
+
+You can add several, set which one goes first, and choose a model for each kind of work.
+
+## What it knows about you: only what you decide
+A fresh Jarvis knows nothing about anybody. In the setup, or later on the page **Memory**, you type, paste or open a text about yourself. You see every line first, choose what is kept and where it belongs, and can change, copy out or forget it at any time. "Learn from what I say" can be switched off. Passwords, keys and card numbers are refused.
+
+All of it lies in one folder on your computer (`%LOCALAPPDATA%\Jarvis`, or the folder you name in `JARVIS_DATA`), never in this repository. What a task needs is sent to the AI you chose; with a local model nothing leaves your computer.
+
+## Install on Windows 10 or 11
 1. Install [Git](https://git-scm.com/download/win) and [Node.js 24 LTS](https://nodejs.org). Then open a **new** Command Prompt (`cmd`; PowerShell may block `npm`).
 2. Run:
    ```
-   git clone https://github.com/Iitian001/own-jarvis
-   cd own-jarvis
+   git clone https://github.com/Iitian001/own-jarvis jarvis
+   cd jarvis
    npm run app
    ```
    The first time this gets the packages (about 200 MB). If the connection breaks off, run `npm run app` again: it goes on where it stopped.
-   Git opens your browser once to sign in to GitHub, because this repository is private.
-3. Jarvis opens in its own window. Follow the setup, then choose **Sign in with ChatGPT**. You type your password only on OpenAI's page.
+3. Jarvis opens in its own window and asks for a name, your AI, and what it may know about you. Every step can be skipped.
 
-Your data is in `%LOCALAPPDATA%\Jarvis`, not in this folder. Voice downloads about 125 MB the first time you switch it on.
+Voice downloads about 125 MB the first time you switch it on. Something does not work? `npm run doctor` says in plain words what works on this computer and what does not. It prints nothing private.
 
-## The Jarvis program
-- It runs in its own window, not in the browser. Closing the window keeps it running: its icon is next to the clock, maybe behind the small arrow. **Ctrl+Alt+J** opens it from anywhere.
-- It starts by itself when you sign in to Windows, and starts its server again after a crash or a hang. Right-click the icon to turn "Start with Windows" off, stop everything, restart or quit.
-- **While the laptop sleeps, nothing runs.** "Keep awake while plugged in" in the same menu stops it from falling asleep by itself (off at first). Closing the lid still puts it to sleep.
-- `npm run app:remove` takes the program, its Start menu entry and "start with Windows" away again. Your chats stay.
-- Links to other websites, and the ChatGPT sign-in, open in your normal browser.
-- What went wrong is in `%LOCALAPPDATA%\Jarvis\logs\app.log`. `npm start -- --browser` still runs Jarvis the old way, in a terminal and the browser.
+**On Linux** `npm start` opens Jarvis in the browser: chat, voice, agents and all pages. Screen control works on Windows only. On a Mac nobody has tried it yet: tell us.
 
-## Good to know
-- Your own orders run at once. Deleting, overwriting, sending, paying, passwords and commands always ask you first (Settings, Safety: "Do what I say without asking"). Start with small things until you trust it.
-- Move the mouse to pause Jarvis. Press Esc twice to stop it.
-- **Update:** `npm run update`. It gets everything first, while Jarvis goes on running, and closes it only for the moment in which the files change places. On a bad network nothing changes and one sentence says what to do; run it again later. By hand: Quit, `git checkout -- package-lock.json` (an older `npm install` can have changed that file, and then git refuses to update), `git pull --ff-only origin main`, `npm run app`.
-- **Jarvis can improve its own code** (page Improve). It asks once, tests the change and restarts. Go back on that page, or with `npm start -- --previous` or `npm start -- --original` if the page does not open.
-- **Email** works with an app password for Gmail, Yahoo, iCloud and some Zoho accounts. Paste it only in Settings, Mail. Outlook does not work yet.
-- Windows may block `jarvis.exe` or `native/bin/jarvis-hands.exe`, because they are not signed. Without the first there is no window (`npm start -- --browser` still works), without the second no control of other apps.
-- Something does not work? `npm run doctor` says in plain words what works on this laptop and what does not. It prints nothing private. It looks at voice files, speech engines, start health and the last provider Test. It does not open the microphone. Settings, Status shows the same voice and start health.
+## Every day
+- **Ctrl+Alt+J** opens it from anywhere. Closing the window keeps it running next to the clock.
+- Your own orders run at once. Deleting, overwriting, sending, paying, passwords and commands always ask first (Settings, Safety).
+- Update: `npm run update`. Remove the program again: `npm run app:remove`. Your chats stay.
+- Windows may warn about `jarvis.exe` and `jarvis-hands.exe`, because they are not signed. Both are built from `native/` with `node native/build.mjs`, and checked against `native/bin/SHA256SUMS` before every start.
+- What went wrong is in `%LOCALAPPDATA%\Jarvis\logs`. Read a log before you share it.
 
-## Continue the work with Claude Code
-In this folder run `claude`, then say: **Read docs/HANDOFF.md and continue.**
+## Build with us
+You do not need Windows, Rust or a paid AI to help: most of Jarvis runs and is tested on Linux with a practice AI.
 
-## Checks
-| Command | What it does |
-|---|---|
-| `npm run typecheck` | Checks the code without running it |
-| `npm test` | Tests without a browser |
-| `npm run test:e2e` | Tests with a browser |
-| `node tests/windows/start-smoke.mjs` | Start, key storage, clean stop |
-| `node --import tsx tests/windows/hands-selftest.ts` | The Windows helper. Hands off the mouse for about a minute |
-| `node --import tsx tests/windows/hands-watch.ts` | The watcher for the mouse and keyboard under heavy load, frozen and ended. Hands off the mouse for about a minute |
-| `node --import tsx tests/windows/hands-attack.ts` | Attacks the Windows helper. Hands off the mouse for about a minute |
-| `node --import tsx tests/windows/screen-live.ts` | The whole of screen control |
-| `node --import tsx tests/windows/app-live.ts` | The Jarvis program: window, crash, hang, quit, start with Windows. Only where it is not set up |
-| `node tests/windows/tools-smoke.mjs` | Volume, clipboard, apps and other laptop tools |
-| `node tests/windows/voice-smoke.mjs` | Voice (downloads about 125 MB) |
-| `npx tsx tests/stage/chain.ts short --models=<voice files> --out=<folder>` | Linux only: speaks a chain of instructions to the real Jarvis, one after the other, in a visible Chromium on real websites, and records it (film, log, pictures). The Windows helper and Notepad are stand-ins, and the voice is a made one. Without a name it lists the chains; own ones: `--say="open youtube / search for lofi / scroll down"`, with `--typed` to write them instead of saying them |
+```
+npm ci
+npm run typecheck
+npm run test:quick
+```
 
-## Where things are
-`server/` the program, `web/` the page, `shared/` what both agree on, `native/` the Windows programs and their source, `tests/`, `docs/`. `prototypes/` holds old experiments; the app does not use them.
+- [CONTRIBUTING.md](CONTRIBUTING.md): your first change, step by step
+- [docs/ROADMAP.md](docs/ROADMAP.md): what is open, from small to big
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the parts fit together
+- [docs/RULES.md](docs/RULES.md): the rules that keep people safe
+- [SECURITY.md](SECURITY.md): found a hole? Please report it privately
+
+## Licence and names
+The code is under the [MIT License](LICENSE). Work by others, with its own licences, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Two things to know: some guides in `skills/packs/security` are CC BY-SA 4.0, and the voice uses the npm package `phonemizer`, which holds eSpeak NG under the GPL. Whoever passes on Jarvis as a finished download together with that package has to follow the GPL for it.
+
+This is an independent project by its contributors. It is not connected to, or approved by, Marvel, Disney, OpenAI, Microsoft or any other company named here. All names belong to their owners.

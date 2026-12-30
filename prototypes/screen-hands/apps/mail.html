@@ -1,5 +1,0 @@
-<!doctype html><title>Demo Mail</title><style>body{font:15px sans-serif;margin:16px}li{padding:4px}#list{height:300px;overflow:auto;border:1px solid #999}</style>
-<h1>Inbox</h1><label>Search <input id=q></label> <button id=compose>Compose</button><ul id=list></ul>
-<form id=f hidden><label>To <input id=to></label><br><label>Message <textarea id=msg rows=4 cols=50></textarea></label><br><button type=button id=draft>Save draft</button> <button type=button id=send>Send</button> <button type=button id=del>Delete</button></form><p id=st role=status>Ready</p>
-<script>const $=i=>document.getElementById(i);window.log=[];for(let i=1;i<=200;i++){const l=document.createElement('li');l.innerHTML=`<a href="#m${i}">Message ${i} from Person ${i%17}</a> <button>Archive</button>`;$('list').append(l)}
-$('compose').onclick=()=>{$('f').hidden=false;$('st').textContent='Composing'};for(const b of['draft','send','del'])$(b).onclick=()=>{$('st').textContent=b+' done';log.push(b)}</script>

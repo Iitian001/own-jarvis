@@ -1,5 +1,5 @@
 # Track: chatgpt-auth
-24 Dec 2026. Lab: `/tmp/claude-0/s/764899734250/scratchpad/lab/chatgpt-auth` (called LAB below).
+24 Dec 2026. Lab: `lab/chatgpt-auth` (called LAB below).
 Tested: `@openai/codex` 0.180.0 and `@openai/codex-sdk` 0.180.0; source tag `rust-v0.180.0`, commit cc8ab2e.
 VERIFIED = I ran it, or read it in the primary source cited. "Fake" = my local Responses server, not OpenAI.
 

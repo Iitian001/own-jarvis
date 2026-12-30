@@ -153,7 +153,7 @@ Speech in Hindi or Hinglish needs another recogniser; the rules handle it only a
 Do not advertise "faster than Skydive". After test 12 we may say it for the kinds of command where it is true.
 
 ## 10. Interfaces
-Type-checked against `contracts.ts` in strict mode: `/tmp/claude-0/s/764899734250/scratchpad/lab/speed-verify/spec/speed.ts`. **These change `contracts.ts`:** `HandsApproval`/`approved` is replaced by `ticket`, and `task` and `do` carry a number. `Door`, `LaneDriver` and `ScreenService` stay.
+Type-checked against `contracts.ts` in strict mode: `lab/speed-verify/spec/speed.ts`. **These change `contracts.ts`:** `HandsApproval`/`approved` is replaced by `ticket`, and `task` and `do` carry a number. `Door`, `LaneDriver` and `ScreenService` stay.
 ```ts
 /** Changes to the helper messages in contracts.ts. `approved` (HandsApproval) goes away. */
 export interface HandsGuard {
@@ -254,7 +254,7 @@ Record middle and slowest-5% times, with app loading shown separately. Tests 1-7
 - One plan written blind will sometimes be wrong. How often is unknown until test 10.
 
 ## 14. Files
-In `/tmp/claude-0/s/764899734250/scratchpad/lab/speed-verify/`:
+In `lab/speed-verify/`:
 - `fb/src/`: fixed router. `fb/attack.ts` its attack test, `fb/fresh.ts` my 51 phrasings, `fb/patch.py` every change
 - `helper/src/`: fixed helper. `patch.py` every change. `wh2/`: built programs, `client.ts`, `selftest.ts`, `attack.ts` (written to run on Windows too; not tried there)
 - `fb0/own.ts`: router time with pretend-desktop waits removed

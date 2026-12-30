@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { PushPin, PushPinSlash } from '@phosphor-icons/react';
 import type { Memory, MemoryArea } from '../../../../shared/index.ts';
 import { defineView } from '../../lib/define-view.ts';
+import { AREAS, asText } from '../../lib/facts.ts';
 import { when } from '../../lib/format.ts';
 import { fail, part, toast, useStore } from '../../lib/store.ts';
-import { Empty, Loading, Page, Sure, Switch, Trouble, useLoad } from '../../parts/ui.tsx';
+import { AboutYou } from '../../parts/about.tsx';
+import { Empty, Fold, Loading, Page, Sure, Switch, Trouble, useLoad } from '../../parts/ui.tsx';
 
-const AREAS: [MemoryArea, string][] = [['about', 'About you'], ['preferences', 'What you like'], ['people', 'People'], ['routines', 'Routines'], ['projects', 'Projects'], ['corrections', 'Things you corrected']];
 function Row({ m, again }: { m: Memory; again(): void }) {
   const [edit, setEdit] = useState<string | null>(null); const change = (body: { text?: string; pinned?: boolean }) => part('PATCH /api/memory/:id', { params: { id: m.id }, body }).then((r) => { if (r.ok === false) toast(r.why ?? 'That could not be saved.', 'warn'); setEdit(null); again(); }, fail);
   if (edit !== null) return <li><form className="edit-line" onSubmit={(e) => { e.preventDefault(); if (edit.trim()) void change({ text: edit.trim() }); }}><textarea autoFocus className="field" rows={2} aria-label="Change this memory" value={edit} onChange={(e) => setEdit(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setEdit(null)} /><div className="row"><button className="primary">Save</button><button type="button" className="quiet" onClick={() => setEdit(null)}>Cancel</button></div></form></li>;
@@ -31,8 +32,9 @@ function MemoryView() {
     {tab === 'notes' ? <Notes /> : <>
     {error && !data ? <Trouble what="Memory could not be opened." why={error} retry={again} /> : <>
       <form className="add-line" onSubmit={(e) => { e.preventDefault(); add(); }}><input className="field" placeholder="Something to remember" aria-label="New memory" value={neu} maxLength={600} onChange={(e) => setNeu(e.target.value)} /><select className="field" aria-label="Kind" value={area} onChange={(e) => setArea(e.target.value as MemoryArea)}>{AREAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select><button className="primary" disabled={!neu.trim()}>Remember</button></form>
+      <Fold title="Add several things at once" note="Type, paste or open a text file"><AboutYou saved={again} /></Fold>
       {data && (list!.length > 6 || q) ? <input className="field" type="search" placeholder="Search memory" aria-label="Search memory" value={q} onChange={(e) => setQ(e.target.value)} /> : null}
       {!data ? <Loading what="memory" /> : !list!.length ? <Empty title={q ? 'Nothing found' : 'Nothing saved yet'}>{q ? 'Try other words.' : 'When you mention something lasting, such as a name or a habit, Jarvis saves it and tells you. You can undo that right away.'}</Empty> : AREAS.map(([v, l]) => { const own = list!.filter((m) => m.area === v); return own.length ? <section key={v} className="group"><h3>{l}</h3><ul className="list">{own.map((m) => <Row key={m.id} m={m} again={again} />)}</ul></section> : null; })}</>}
-    {st.data ? <div><Switch label="Learn from what I say" hint="Off: nothing new is saved by itself. What is saved stays." on={!st.data.paused} set={(on) => pause(!on)} />{list?.length ? <Sure sure="Yes, forget everything for good" run={() => { void part('POST /api/memory-wipe', { body: { sure: true } }).then((r) => { toast(`Forgotten: ${r.n} memories.`); again(); }, fail); }}>Forget everything</Sure> : null}</div> : null}</>}</Page>;
+    {st.data ? <div><Switch label="Learn from what I say" hint="Off: nothing new is saved by itself. What is saved stays." on={!st.data.paused} set={(on) => pause(!on)} />{list?.length && !q ? <button className="quiet" onClick={() => void navigator.clipboard.writeText(asText(list)).then(() => toast('Copied as text. Put it in again on any computer with "Add several things at once".'), () => toast('The clipboard is not free right now. Try again.', 'warn'))}>Copy all as text</button> : null}{list?.length ? <Sure sure="Yes, forget everything for good" run={() => { void part('POST /api/memory-wipe', { body: { sure: true } }).then((r) => { toast(`Forgotten: ${r.n} memories.`); again(); }, fail); }}>Forget everything</Sure> : null}</div> : null}</>}</Page>;
 }
 export default defineView({ id: 'memory', title: 'Memory', order: 50, Component: MemoryView, keywords: ['remember', 'forget', 'about me'] });

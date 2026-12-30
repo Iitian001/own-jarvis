@@ -259,8 +259,8 @@ Run on the owner's system. The desktop lane stays off until 1 to 9 pass.
 
 ## 10. Files
 
-- Rules, facts, door: `/tmp/claude-0/s/764899734250/scratchpad/lab/screen-challenge/cc/review.ts`, `facts.ts`, `door.ts`
+- Rules, facts, door: `lab/screen-challenge/cc/review.ts`, `facts.ts`, `door.ts`
 - Tests in the same folder: `attack.ts` (run with `LAB_NO_REVIEW=1` for the control), `cua-door.ts`, `cua2.ts` (comparison), `cua-guard.ts`, `abort.ts`, `type-ours.ts`, `cua-type.ts`, `askrate.ts`
-- Earlier checker's rule attack: `/tmp/claude-0/s/764899734250/scratchpad/lab/screen-challenge/ch/attack-policy.ts`
-- Virtual desktop: `N=178 /tmp/claude-0/s/764899734250/scratchpad/lab/screen-challenge/screen-hands/desk.sh up`, then `. run/env.sh`. GTK apps need `python3.12`
-- Prototypes: `/tmp/claude-0/s/764899734250/scratchpad/lab/screen-hands`, `/tmp/claude-0/s/764899734250/scratchpad/lab/screen-brain`
+- Earlier checker's rule attack: `lab/screen-challenge/ch/attack-policy.ts`
+- Virtual desktop: `N=178 `lab/screen-challenge/screen-hands/desk.sh` up`, then `. run/env.sh`. GTK apps need `python3.12`
+- Prototypes: `lab/screen-hands`, `lab/screen-brain`

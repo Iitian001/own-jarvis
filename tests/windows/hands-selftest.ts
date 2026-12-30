@@ -2,7 +2,7 @@
 // Tests the Windows helper alone, without the server. On Linux it runs under Wine when JARVIS_WINE names the wine program.
 // Clicks only inside its own practice window, and presses nothing while another window is in front. Please keep your hands off the mouse and keyboard for about two minutes.
 // Touching them pauses the helper, as it should: a check that failed while a hand moved does not count and is repeated when the hands rest.
-// It prints the helper's short codes and its own words, never the name or the fields of a window, and ends with a few lines for docs/PLAN.md.
+// It prints the helper's short codes and its own words, never the name or the fields of a window, and ends with a few lines for docs/TESTED.md.
 import '../home.mjs' // first: a home in the temporary folder for this test, and the guard in front of the owner's real one
 import { spawn } from 'node:child_process'
 import { writeFileSync } from 'node:fs'

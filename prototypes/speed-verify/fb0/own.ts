@@ -1,3 +1,0 @@
-import { setup, server, med } from "./bench-lanes.ts"; import { CMDS } from "./commands.ts";
-const s = await server(), t: number[] = []; let bad = 0; for (let k = 0; k < 5; k++) for (const c of CMDS) { const x = await setup(c, s.port, {}); const r = await x.e.run(c.say); if (r.lane === "instant" || r.lane === "recipe") { t.push(r.ms); if (r.status !== "done" || !c.ok(x.d)) { bad++; if (!k) console.log("not done", c.say, r.why); } } x.b.close(); }
-t.sort((a, b) => a - b); console.log(`our code only, desktop delays set to zero: n=${t.length} median ${med(t).toFixed(2)} p95 ${t[Math.floor(t.length * .95)].toFixed(2)} max ${t.at(-1)!.toFixed(2)} ms, bad ${bad}`); s.kill();

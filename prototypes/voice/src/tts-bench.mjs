@@ -1,5 +1,0 @@
-import {engine,so} from './tts-engines.mjs'; import q from './quiet.cjs'; import {fileURLToPath} from 'node:url';
-const [,,e,T='4',voice]=process.argv; await q.waitQuiet();
-const en=engine(e,+T,{voice}); const texts=['Good evening, sir.','All systems are online, and your first meeting is at half past nine.','Jarvis here. I have rescheduled the Kubernetes migration, emailed Siobhan about the OAuth token, and the battery is at 87 percent.'];
-await en.say('Warm up.'); const res=[]; for(const [i,t] of texts.entries()){const m=await q.best(()=>en.say(t),2,3); const d=m.v.samples.length/en.sampleRate; res.push(`${d.toFixed(2)}s audio: ${m.ms|0}ms rtf ${(m.ms/1000/d).toFixed(2)} cpu-rtf ${(m.cpuMs/1000/d).toFixed(2)} bg ${m.bgCores.toFixed(1)} (${m.clean}/${m.runs} clean)`); so.writeWave(fileURLToPath(new URL(`../out/b-${e}${voice?'-'+voice:''}-${i}.wav`,import.meta.url)),{samples:m.v.samples,sampleRate:m.v.sampleRate});}
-console.log(`${e} T=${T} load ${en.loadMs|0}ms rss ${(process.memoryUsage().rss/1e6)|0}MB\n  `+res.join('\n  '));

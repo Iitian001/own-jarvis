@@ -1,7 +1,0 @@
-import { defineConfig, type Plugin } from 'vite'; import react from '@vitejs/plugin-react'; import os from 'os'; import fs from 'fs';
-// REAL numbers from this machine. The product's server should expose the same shape over its WebSocket.
-const telemetry = (): Plugin => { let p = os.cpus(), n0 = net(), t0 = Date.now();
-  function net() { try { return fs.readFileSync('/proc/net/dev', 'utf8').split('\n').slice(2).filter(l => l && !/^\s*lo:/.test(l)).map(l => l.split(':')[1].trim().split(/\s+/).map(Number)).reduce((a, f) => [a[0] + f[0], a[1] + f[8]], [0, 0]); } catch { return null; } }
-  return { name: 'telemetry', configureServer(s) { s.middlewares.use('/api/telemetry', (_q, r) => { const c = os.cpus(); let idle = 0, tot = 0; c.forEach((x, i) => { for (const k in x.times) { const d = (x.times as any)[k] - (p[i].times as any)[k]; tot += d; if (k === 'idle') idle += d; } }); p = c;
-    const n = net(), dt = (Date.now() - t0) / 1000 || 1; const d = fs.statfsSync('/'); const out = { cpu: tot ? 1 - idle / tot : null, memUsed: os.totalmem() - os.freemem(), memTotal: os.totalmem(), diskFree: d.bavail * d.bsize, diskTotal: d.blocks * d.bsize, down: n && n0 ? (n[0] - n0[0]) / dt : null, up: n && n0 ? (n[1] - n0[1]) / dt : null, uptime: os.uptime() }; n0 = n; t0 = Date.now(); r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(out)); }); } }; };
-export default defineConfig({ plugins: [react(), telemetry()], build: { rollupOptions: { input: { hud: 'index.html', core: 'core.html' } }, chunkSizeWarningLimit: 900 } });

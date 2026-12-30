@@ -1,4 +1,4 @@
-/** What the other parts asked the page for (docs/BUILD-REPORTS.md), in the real page. */
+/** What the other parts asked the page for, in the real page. */
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';

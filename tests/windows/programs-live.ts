@@ -3,7 +3,7 @@
 // Every job is tried twice: by the sentence an owner says ("said"), and by the steps a chat model sends through screen_do ("steps"). No model is asked here; the steps are written in this file.
 // It answers Jarvis's questions by itself and counts them, works in files with a name of its own, removes them, and closes what it opened. Keep your hands off the mouse for about four minutes. Ends with exit code 1 if anything fails.
 // On the owner's own laptop (no CI in the environment) it works only in windows it opened itself: a program that was open before is left alone and its checks are skipped, and Notepad is typed into only when it comes up with an empty tab.
-// When Jarvis says that the mouse or keyboard was used, the test waits until they rest and asks the same again. It never prints the text of a window or a document, only its length and a short hash, and it ends with a few lines for docs/PLAN.md.
+// When Jarvis says that the mouse or keyboard was used, the test waits until they rest and asks the same again. It never prints the text of a window or a document, only its length and a short hash, and it ends with a few lines for docs/TESTED.md.
 import { ownerEnv } from '../home.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

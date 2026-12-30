@@ -1,4 +1,4 @@
-/** The six holes of docs/research/challenge.md section 5 (first shown by prototypes/fact-check/kernel-holes.ts), tried on the real gate, runs, chat and memory. */
+/** The six holes of docs/research/challenge.md section 5, tried on the real gate, runs, chat and memory. */
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import * as z from 'zod';

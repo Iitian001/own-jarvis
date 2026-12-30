@@ -1,0 +1,35 @@
+name: Checks
+# For every pull request, also from a fork, and for main: types, all tests that need no Windows, the page, and nothing private in the files.
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+concurrency: { group: "checks-${{ github.ref }}", cancel-in-progress: true }
+permissions:
+  contents: read
+jobs:
+  types:
+    name: Types and page
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+  tests:
+    name: "Tests ${{ matrix.part }} of 4"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm test -- --part=${{ matrix.part }}/4

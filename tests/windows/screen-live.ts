@@ -2,7 +2,7 @@
 // The whole screen part for real: server, gate, helper, watcher, fast lane and Jarvis's own Edge or Chrome window. Ends with exit code 1 if anything fails.
 // It uses its own practice window, the Calculator and a local test page, answers Jarvis's questions by itself, and sends nothing. Keep your hands off the mouse and keyboard for about two minutes.
 // On the owner's own laptop (no CI in the environment) it types, presses and scrolls only while a window of its own is in front, and leaves a Calculator alone that was open before. When Jarvis says that the mouse or keyboard was used, it waits until they rest and asks again.
-// It never prints the text of a window it did not make, only its length and a short hash, and it ends with a few lines for docs/PLAN.md.
+// It never prints the text of a window it did not make, only its length and a short hash, and it ends with a few lines for docs/TESTED.md.
 // On Linux it runs the practice window part under Wine when JARVIS_WINE names the wine program. That is not a test of Windows.
 import { ownerEnv } from '../home.mjs';
 import assert from 'node:assert/strict';

@@ -4,12 +4,12 @@
 
 Measured 24 Dec 2026 on 4 cores of a 2.3 GHz Xeon, no GPU. All test speech was **synthetic**. Nobody has tested a real person, a real microphone, macOS or Windows. VERIFIED means I ran it or read the source.
 
-Code: `/tmp/claude-0/s/764899734250/scratchpad/lab/voice/kit` (TypeScript, runs directly on Node 22.18+, type-checks clean).
+Code: `lab/voice/kit` (TypeScript, runs directly on Node 22.18+, type-checks clean).
 
 ## Run it
 ```bash
-cd /tmp/claude-0/s/764899734250/scratchpad/lab/voice/kit
-export JARVIS_MODELS_DIR=/tmp/claude-0/s/764899734250/scratchpad/lab/voice/kit-models   # already downloaded; unset = ~/.jarvis/models
+cd `lab/voice/kit`
+export JARVIS_MODELS_DIR=`lab/voice/kit-models`   # already downloaded; unset = ~/.jarvis/models
 npm test          # 7 fast checks, no models
 npm run demo      # fake microphone in Chromium, about 60 s
 npm start         # http://localhost:8791, for a real microphone
@@ -117,7 +117,7 @@ Add 0.42 s of silence before a pause is noticed. So on this CPU the full setup t
 **Weak laptops:** at start the server times one Kokoro sentence. If work per second exceeds 0.7, it switches to Piper cori + Moonshine tiny. Below that, use push-to-talk and the browser's built-in `speechSynthesis` (not built). Do not use Chrome's speech recognition as a silent fallback: it can send audio to Google.
 
 ## Files to copy
-All under `/tmp/claude-0/s/764899734250/scratchpad/lab/voice/kit/`:
+All under `lab/voice/kit/`:
 - `shared/protocol.ts`, `shared/chunker.ts`, `shared/wake-text.ts`, `shared/smart-turn-features.ts`
 - `web/voice-client.ts`, `web/player.ts` (has an analyser for the orb), `web/turn.worker.ts`
 - `server/speech.ts`, `server/voice-session.ts`, `server/phonemize.ts`, `server/models.ts`, `server/manifest.json`
@@ -126,7 +126,7 @@ All under `/tmp/claude-0/s/764899734250/scratchpad/lab/voice/kit/`:
 
 To connect the brain, pass `brain(text, signal)` that yields text; `signal` fires on interruption. `announce(text)` speaks reminders (type-checked, not run).
 
-Voice samples: `/tmp/claude-0/s/764899734250/scratchpad/lab/voice/out/voice-sample-{jarvis,bm_george,bf_emma,cori}.wav`
+Voice samples: `lab/voice/out/voice-sample-{jarvis,bm_george,bf_emma,cori}.wav`
 
 Ignore the older `lab/voice/src` and `lab/voice/app`: they use the non-commercial openWakeWord model.
 

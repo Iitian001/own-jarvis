@@ -4,14 +4,14 @@ import { repositoryPath, webTasks } from '../../server/fastlane/web-tasks.ts';
 
 test('separate the music, repository and portfolio before building any URL', () => {
   for (const input of [
-    'open YouTube play jadugarni song and open github read own jarvis repo and check my portfolio Shreyashmishra.in',
-    'Open YouTube, play Jadugarni song, and open GitHub, read own Jarvis repo, and check my portfolio Shreyashmishra.in.',
-    'Open YouTube and play Jadugarni song then open GitHub and read own-jarvis repository then check my portfolio shreyashmishra dot in',
-    'Play Jadugarni song on YouTube and read own Jarvis repo on GitHub and visit shreyashmishra.in'
+    'open YouTube play jadugarni song and open github read tide tables repo and check my portfolio samharbour.org',
+    'Open YouTube, play Jadugarni song, and open GitHub, read tide tables repo, and check my portfolio samharbour.org.',
+    'Open YouTube and play Jadugarni song then open GitHub and read tide tables repository then check my portfolio samharbour dot org',
+    'Play Jadugarni song on YouTube and read tide tables repo on GitHub and visit samharbour.org'
   ]) assert.deepEqual(webTasks(input), [
     { kind: 'youtube', query: 'jadugarni song', play: true },
-    { kind: 'repository', name: 'own-jarvis' },
-    { kind: 'inspect', host: 'shreyashmishra.in' }
+    { kind: 'repository', name: 'tide-tables' },
+    { kind: 'inspect', host: 'samharbour.org' }
   ], input);
 });
 

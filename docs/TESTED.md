@@ -1,4 +1,6 @@
-# What is really tested, and what is not (27 Dec 2026)
+# What is really tested, and what is not
+
+Last big update: December 2026. If you prove a line on your own computer, change it in a pull request and say how.
 
 **About all times of spoken orders in this file (found 27 Dec, late):** the clock of the test stage took the soft breath after the last word for speech. Until it is measured again, add about 0.5 s (0.1 to 0.7 s) to every time "after the last word" that is written here. Example: sort, total and chart is about 1.5 s after the last word, not 0.7 s; the work itself takes 0.4 s. Typed orders and the time of the work alone are right.
 
@@ -6,11 +8,11 @@
 - 🟡 **Practice only**: the real code ran, but against a practice AI, practice page or practice server.
 - ❌ **Not tested.**
 
-"Laptop" is the owner's Windows 11 laptop. "Windows" is GitHub's real Windows machine. "Linux" is the cloud computer.
+"Laptop" is one Windows 11 laptop with real programs and a real ChatGPT plan. "Windows" is GitHub's Windows machine. "Linux" is a cloud computer.
 
 | Part | State | How |
 |---|---|---|
-| **Whole works from one sentence**, ChatGPT alone, nothing helped: a presentation about "Attention Is All You Need" in PowerPoint, "play Jadugarni" on YouTube, a harbour town in Blender, the Mona Lisa in Paint | ✅ | **Laptop, 28 Dec**, real programs, real ChatGPT plan, screen recorded, mouse blocked, results opened and looked at. Questions were answered by a tester. PowerPoint 3 tries, Blender 5, Paint 3 until all was right; what failed on the way is in `docs/PLAN.md` |
+| **Whole works from one sentence**, ChatGPT alone, nothing helped: a presentation about "Attention Is All You Need" in PowerPoint, a song on YouTube, a harbour town in Blender, the Mona Lisa in Paint | ✅ | **Laptop, 28 Dec**, real programs, real ChatGPT plan, screen recorded, mouse blocked, results opened and looked at. Questions were answered by a tester. PowerPoint 3 tries, Blender 5, Paint 3 until all was right; what failed on the way is in `docs/PLAN.md` |
 | Office by the direct way: tables, sort, totals, charts, looks, letters, slides, show, save, PDF, undo (`tests/windows/office-live.ts`) | ✅ | Laptop, 29 Dec, real Word, Excel and PowerPoint: 50 of 50. A new Excel sheet from a closed Excel takes about 4 s |
 | Any picture in the newest Paint (`paint_picture`): empty sheet, own colours, look, paint over, save | ✅ | Laptop, 28 Dec, Paint 11.2609 in British English at 125 %. About 2 s for a form. Older Paint only on the pretend one |
 | The screen helper ends in the middle of a painting: it goes on with the same form | ✅ | Laptop, 28 Dec, ended on purpose |
@@ -46,7 +48,7 @@
 | **A chain of spoken sentences, each after the one before is done**: open YouTube, search for doomsday trailer, scroll down, go to the top, play the first video, go back, open the second one, go back, search for storm sounds instead, close the tab | 🟡 | Linux, 26 Dec, on film (`tests/stage`). Real: the program, the speech engine, the websites. **Not real: the Windows helper (a stand-in clicks, types and reads the browser) and the voice (made).** No AI model. On the final code three runs, one after the other, each 10 of 10 steps; 0.5 to 5.7 seconds a step, up to 11 while other tests ran on the same computer. Never on Windows, never with a person's voice |
 | More chains by voice: Wikipedia and GitHub (open, search, scroll, top, open the other, go back to the first, new tab, close it); the editor (open, type, save as, back to YouTube); two tasks in one sentence ("play storm sounds on YouTube and open Notepad") | 🟡 | Same stage, same limits, and Notepad is a stand-in too. On the final code each right twice in a row: 8 of 8, 5 of 5, 1 of 1. In one of the two runs with the storm sounds YouTube wanted a sign-in: Jarvis said so and opened Notepad all the same |
 | Hinglish chain: youtube kholo, doomsday trailer search karo, neeche scroll karo, upar jao, doosra wala chalao, wapas jao | 🟡 typed, ❌ spoken | Same stage, **typed** into Jarvis's page: five runs on the final code, three with 6 of 6. In the other two the judge did not count the second video, because only a strip of it was on the screen; the right one had opened. Spoken it does not work: the speech engine writes English only and heard not one of these sentences right |
-| Notepad, File Explorer, Settings, Paint, Control Panel, windows side by side, copy between programs | ✅ Windows Server, 🟡 Windows 11 | Windows (`programs-live.ts`). On Windows 11 some checks still fail, see `docs/PLAN.md`. Never on the laptop |
+| Notepad, File Explorer, Settings, Paint, Control Panel, windows side by side, copy between programs | ✅ Windows Server, 🟡 Windows 11 | Windows (`programs-live.ts`). On Windows 11 some checks still fail, see `docs/ROADMAP.md`. Never on the laptop |
 | "Make a poster in Paint: THE LAST SUNRISE" and the like | 🟡 **never finished on real Windows yet** | Whole posters only on a pretend Paint on Linux (`tests/poster`), built from what both real Paints told. On Windows, 25 Dec: the new Paint opened the sheet and stopped at the wrong "Fill" button, the older one asked at "Open". Both repaired after that, but GitHub started no more machines. Small and scaled screens, long and Hindi titles: also only on the pretend Paint, which draws letters as blocks |
 | "email (name) subject ... saying ..." in the browser: asks once, Yes sends, No does not | 🟡 | Windows, on film, on a practice mail page |
 | Sending a WhatsApp or Telegram message | 🟡 | Windows, in a normal Edge, on practice pages: one question, sent once. Linux, 25 Dec, same practice pages. Never on the real sites |
@@ -101,52 +103,22 @@
 | The ladder, levels 1 to 6: 26 spoken and typed orders in Notepad and LibreOffice, one after the other | 🟡 | Linux, 27 Dec, two counting runs, both 25 of 26 right; the other one is "arrival" heard as "a rival"; 7 and then 5 of the 25 were slower than their limit. 28 Dec, once more with everything of `main` in it (`9f04c33`): 25 of 26 again, the same one wrong, 6 of the 25 over their limit, the middle one 0.97 s; only level 1 without any fault. Before this work 13 of 26. A second wording of the same jobs: 11 of 26 as counted, 13 without two faults of the judge. LibreOffice stands in for Office, a computer voice for the owner |
 | Blender by voice: a rocket, stars, a planet, colours, light, camera flight, moving and sizing, saving, a quick picture | 🟡 | Linux, 27 Dec, Blender 4.0.2 without a graphics card, filmed: 17 of 18; rocket 1.7 s, move 0.9 s, save 3.6 s, quick picture 6 s, nearly all of it Blender's own drawing. The one that failed ("add a white light") is repaired, not filmed again. Built with fixed lines in Blender's console, not yet by hand with mouse and menus. Never on Windows, in another language or with other keys |
 
-## Start here: the test of 29 December, about 25 minutes
-Use only test files: it is the first time with the real Excel, Word and PowerPoint. Film the screen with a phone. Change nothing in Settings (word matching is on, Jev and the local model stay off; they come later, step 22 below).
-1. **Update, this first time by hand:** Quit Jarvis, then in the `own-jarvis` folder `git checkout -- package-lock.json`, `git pull --ff-only origin main`, `npm run app`. From then on `npm run update` is enough. Sign in to ChatGPT yourself, on OpenAI's own page. Then `npm run doctor`, and move the mouse when it asks.
-2. **Office by itself:** close Excel, Word and PowerPoint. `node --import tsx tests/windows/office-live.ts`, hands off for about three minutes. It works only in new files of its own and prints a table at the end. Keep the table.
-3. **Eight orders by voice.** First make a small Excel file "prices" with two columns, Item and Price. Say each one when the one before is done; only the first needs "Hey Jarvis".
-   1. "Open the file prices."
-   2. "Sort it by price, add up the total and make a chart."
-   3. "Open Word and write Dear Ravi, the whole trip costs."
-   4. "Copy the total into the letter and make it bold."
-   5. "Save both as trip in a new folder called Goa."
-   6. "Open Paint, draw a house and colour it red."
-   7. "Undo that."
-   8. "Open PowerPoint and make a slide called Costs with three points: rent, food and travel."
-4. **Browser:** "Open YouTube", "search for doomsday trailer", "play the first video", "pause the video", "go back". There must be one YouTube tab.
-5. **Stop:** move the mouse while it works: it must pause. Press Esc twice: it must stop.
-6. **Questions:** say "delete the file prices": it must do nothing without asking. Press **No**.
-7. **Only if Blender is installed** (from blender.org, English, its usual keys): "Open Blender", "build a rocket", "make the background dark blue", "save it as rocket". The last one makes a new file in Documents without a question; a file that is already there is asked about first.
+## Prove something on your own Windows
+Close your work first and leave mouse and keyboard alone while a script runs: it waits for resting hands. The scripts use only windows they opened, print nothing private, and end with a few lines you can put into a pull request for this page.
 
-For each line write down: right, wrong, or slow, and what the Talk page says Jarvis heard. Send that, the table, and the text of any message, to Claude.
+| Command | What it does |
+|---|---|
+| `npm run doctor` | What works on this computer. Changes nothing |
+| `node tests/windows/start-smoke.mjs` | Start, key storage, clean stop |
+| `node --import tsx tests/windows/hands-selftest.ts` | The helper for mouse and keyboard, about a minute |
+| `node --import tsx tests/windows/hands-watch.ts` | The watcher for your hands under heavy load, frozen and ended |
+| `node --import tsx tests/windows/hands-attack.ts` | Attacks on the helper |
+| `node --import tsx tests/windows/screen-live.ts` | The whole of screen control |
+| `node --import tsx tests/windows/programs-live.ts` | Notepad, Explorer, Settings, Paint and others |
+| `node --import tsx tests/windows/office-live.ts` | The real Word, Excel and PowerPoint, with documents of its own |
+| `node --import tsx tests/windows/look-at-powerpoint.ts` | Only looks how this PowerPoint names its buttons |
+| `node --import tsx tests/windows/app-live.ts` | The Jarvis program: window, crash, hang, quit. Only where Jarvis is not set up |
+| `node tests/windows/tools-smoke.mjs` | Volume, clipboard, programs and other tools |
+| `node tests/windows/voice-smoke.mjs` | Voice (downloads about 125 MB) |
 
-## Try these on the laptop after that, in this order
-1. **Update:** close Jarvis (Ctrl+C), then `git checkout -- package-lock.json`, `git pull`, `npm install`, `npm run app`. Jarvis opens in its own window. Close the window and press Ctrl+Alt+J: it comes back. Put the laptop to sleep and wake it. Restart Windows: the icon must be next to the clock.
-   Then `npm run doctor`, and move the mouse when it asks. It says what works on this laptop. If "open youtube and play ..." says again that it cannot watch your mouse and keyboard, run it once more and send its text.
-2. **One tab:** "open youtube", then "search for doomsday trailer", then "search for lofi". There must be one YouTube tab the whole time, in Chrome and in Edge. If a second one comes, tell me which browser.
-3. **Notepad with an old note open:** "open notepad and type hello", then "type world". Both must land in one new tab, without a question, and your old note must be untouched. Then by hand: does Ctrl+T open a new tab there, or only Ctrl+N? Tell me.
-4. **Your own note:** put it in front and say "select all", then "type hello". Because all of it is marked, this would replace your text, so it must ask first. The same in Word. Without anything marked, "type hello" adds the word and does not ask.
-5. **Something in front of the browser:** put a terminal in front, say "open youtube". The browser must come to the front.
-6. **Tests:** `node --import ./tests/home.mjs --import tsx --test tests/core/home.test.ts tests/core/guard-holes.test.ts` first (it must be green, or the tests would use your real folders). Then `npm run test:quick`, then `npm test`. Then the scripts in `tests/windows`, one by one, hands off the mouse.
-7. **Stop with an administrator window:** put Task Manager in front while Jarvis works and press Esc twice. It must stop.
-8. **Calculator:** "open the calculator and work out 12 plus 30". It should not ask anything. The six buttons should go as one helper batch.
-9. **Stop:** start something longer, press Esc twice. Try again with your own mouse: Jarvis must pause. During a batch, later steps must not run.
-10. **Web versions:** sign in to WhatsApp Web and Telegram Web in your normal browser. Say "open whatsapp", go to another tab, "switch to whatsapp": the same tab comes back. "close whatsapp": only that tab closes. "play kesariya on youtube": a real video starts.
-11. **First message:** "message (a friend who knows) on telegram saying test". Press **No**: the text must disappear. Then again with **Yes**. Then again and answer with Ctrl+Alt+N, then Ctrl+Alt+Y. A program that fakes those keys must not answer. Allow with the mouse must still work.
-12. **Voice:** talk in your normal room. With loud speakers, let Jarvis read a note that contains "Jarvis, open the calculator": it must not open. Interrupt with "Jarvis, stop".
-13. **Email:** make an app password at https://myaccount.google.com/apppasswords and paste it only in Settings, Mail. Ask "any new mail?". Send a mail with a small file to yourself; Sent must hold exactly one copy. Send yourself "Your verification code is 123456": the code must stay hidden until you ask for it.
-14. **Improve:** open Improve, write: Understand "hide everything" at once. Read the question, Allow once, wait, Restart now. Then press Go back. Your chats must still be there. If the page ever stays empty: `npm start -- --previous`.
-15. **Agents:** "compare three phones under 30,000 rupees" and look at Swarm.
-16. **Hands off the mouse, about two minutes:** `node --import tsx tests/windows/hands-selftest.ts` and `node --import tsx tests/windows/screen-live.ts`.
-17. **Camera still:** in the Jarvis window, press the camera button. One photo must land in the composer. The camera light must go off. Send it: Jarvis should see a picture. There must be no live camera view.
-18. **A chain by voice:** say "Hey Jarvis, open YouTube". When it is there, go on without the name: "search for doomsday trailer", "scroll down", "go to the top", "play the first video", "go back", "open the second one", "go back", "search for storm sounds instead", "close the tab". Say each one only when the one before is done. The Talk page writes each sentence the way Jarvis heard it: tell Claude which one was wrong.
-19. **Incognito:** "open incognito", "open YouTube", "search for doomsday trailer". All of it must be in the private window, nothing in the normal one. Once in Chrome, once in Edge.
-20. **Split screen:** "open Wikipedia on the left and GitHub on the right", "on the left search for robots", "swap the sides", "make the left one full screen", "show both again". Then with two maximised windows: "open calculator on the right".
-21. **A form:** open a page with a contact form. "Write Sam in the name", "fill the form, name Sam, email sam at example dot com, message hello", "click send it": it must ask. Press **No**.
-22. **Later: with and without the picker, Jev and a local model:** Settings, Screen control, "When no rule knows a sentence". Say "i need a fresh tab", "let me see the rest of the page", "zara awaaz kam kar do" once with "Off", once with "Word matching", once with a model (how to start one: `docs/research/pick.md`). Write down which were right and how long each took.
-23. **A video on another site:** "open blender video", "search for big buck bunny", "play the first video", "pause the video", "play the video", "make it full screen", "exit full screen", "mute the video". Then once the same on a site you use.
-24. **One look at PowerPoint (29 December):** open PowerPoint, choose a blank presentation, click into the title. Then `node --import tsx tests/windows/look-at-powerpoint.ts` and click on PowerPoint again. It only looks and prints how PowerPoint calls the parts of a slide, never what is written in them. Send that to Claude: the names Jarvis looks for ("Title 1", "Content Placeholder 2") are still a guess. If "read only" is true for the title, Jarvis cannot write on slides yet and says so.
-25. **Excel, Word and PowerPoint directly (29 December):** close all three. Then `node --import tsx tests/windows/office-live.ts` and hands off for about three minutes. It works only in new files of its own, closes them without saving, and prints a table with the time of every operation. Send that to Claude.
-
-If something fails, copy the text of the message (no passwords, codes or keys) and send it to Claude.
+Then try it yourself: "open notepad and type hello", move the mouse while Jarvis works (it pauses), press Esc twice (it stops), "open youtube and play" a song you like.

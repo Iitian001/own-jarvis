@@ -1,6 +1,6 @@
 # Track: challenge (what survives, what breaks, which report wins)
 24 Dec 2026. **VERIFIED** = I ran it here, or read it live today at the source linked. **UNVERIFIED** = reasoning or memory.
-Lab: `/tmp/claude-0/s/764899734250/scratchpad/lab/challenge` (called LAB). No real account, model, microphone or owner's laptop was used.
+Lab: `lab/challenge` (called LAB). No real account, model, microphone or owner's laptop was used.
 `00-OWNER-DECISIONS.md` (Windows first, speed, auto mode, few questions) overrides every report, and this one.
 
 ## 1. Verdict

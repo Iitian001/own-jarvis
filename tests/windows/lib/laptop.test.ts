@@ -67,7 +67,7 @@ test('a check during which the owner moved does not count: it is run again when 
   runs = 0; const fine = await untouched(status, async () => { runs++; d.touch(); return 'ok'; }, { still: 30, say: () => {}, counts: (r) => r === 'ok' }); assert.deepEqual([runs, fine.disturbed], [1, false]); // the caller may say that a result holds although a hand moved
 });
 
-test('the lines for docs/PLAN.md: counts, the failed checks with one line each, nothing private', () => {
+test('the lines for docs/TESTED.md: counts, the failed checks with one line each, nothing private', () => {
   const t = new Tally('programs-live.ts', 'worked'), me = os.userInfo().username, home = os.homedir(); t.add('Notepad: open and write (said)', 'ok'); t.add('Sound: volume', 'ok', 'works, 20');
   t.add('Notepad: save (said)', 'failed', `no file in ${path.join(home, 'Documents', 'x.txt')} of ${me} on ${os.hostname()}\nsecond line ${'y'.repeat(400)}`); t.add('Windows: show the desktop (said)', 'skipped', 'it would minimise your own windows'); t.pauses = 2; t.left.push('Task Manager is still open');
   const l = t.lines(), all = l.join('\n'); assert.match(l[1]!, /^programs-live\.ts, \d{4}-\d\d-\d\d, .*: 2 worked, 1 failed, 1 skipped, paused 2 times/);
@@ -170,19 +170,19 @@ async function broken(how: 'throw' | 'reject' | 'ctrl-c' | 'slow' | 'hang' | 'ex
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 }
 test('a script that breaks in the middle still tidies up and prints its lines', async () => {
-  for (const how of ['throw', 'reject'] as const) { const r = await broken(how); assert.equal(r.code, 1, r.out); assert.match(r.out, /TIDY[\s\S]*--- for docs\/PLAN\.md[\s\S]*broken\.ts, [\s\S]*1 ok, 1 failed, 0 skipped\nfailed: the script itself: it broke outside a check: The database connection is not open/, r.out); assert.match(r.out, /left for you: Notepad is still open/); assert.equal(r.out.split('for docs/PLAN.md').length, 2, 'the lines are printed once, also when tidying breaks too'); }
+  for (const how of ['throw', 'reject'] as const) { const r = await broken(how); assert.equal(r.code, 1, r.out); assert.match(r.out, /TIDY[\s\S]*--- for docs\/PLAN\.md[\s\S]*broken\.ts, [\s\S]*1 ok, 1 failed, 0 skipped\nfailed: the script itself: it broke outside a check: The database connection is not open/, r.out); assert.match(r.out, /left for you: Notepad is still open/); assert.equal(r.out.split('for docs/TESTED.md').length, 2, 'the lines are printed once, also when tidying breaks too'); }
 });
 test('Ctrl+C: the same tidying and the same lines, and a tidying that hangs does not hold them back', async () => {
   const c = await broken('ctrl-c'); assert.equal(c.code, 130, c.out); assert.match(c.out, /TIDY[\s\S]*1 ok, 0 failed, 0 skipped\n[\s\S]*note: stopped with Ctrl\+C before its end/, c.out);
   const s = await broken('slow'); assert.equal(s.code, 1, s.out); assert.ok(!s.out.includes('TIDY')); assert.match(s.out, /1 ok, 1 failed/);
 });
 test('a script that breaks after its lines were printed says so and prints them again; Ctrl+C then prints nothing twice', async () => {
-  const l = await broken('late'); assert.equal(l.code, 1, l.out); assert.equal(l.out.split('for docs/PLAN.md').length, 3, l.out); assert.match(l.out, /1 ok, 0 failed, 0 skipped[\s\S]*TIDY[\s\S]*1 ok, 1 failed, 0 skipped\nfailed: the script itself: it broke outside a check: The database connection is not open[\s\S]*note: the script broke after it had printed its lines, while it was closing: these lines replace the ones above/, l.out);
-  const c = await broken('late-ctrl-c'); assert.equal(c.code, 130, c.out); assert.match(c.out, /TIDY/); assert.equal(c.out.split('for docs/PLAN.md').length, 2, c.out); assert.ok(!c.out.includes('stopped with Ctrl+C'), c.out);
+  const l = await broken('late'); assert.equal(l.code, 1, l.out); assert.equal(l.out.split('for docs/TESTED.md').length, 3, l.out); assert.match(l.out, /1 ok, 0 failed, 0 skipped[\s\S]*TIDY[\s\S]*1 ok, 1 failed, 0 skipped\nfailed: the script itself: it broke outside a check: The database connection is not open[\s\S]*note: the script broke after it had printed its lines, while it was closing: these lines replace the ones above/, l.out);
+  const c = await broken('late-ctrl-c'); assert.equal(c.code, 130, c.out); assert.match(c.out, /TIDY/); assert.equal(c.out.split('for docs/TESTED.md').length, 2, c.out); assert.ok(!c.out.includes('stopped with Ctrl+C'), c.out);
 });
 test('a script that ends some other way before its last line leaves its lines too', async () => {
-  const h = await broken('hang'); assert.equal(h.code, 13, h.out); assert.match(h.out, /1 ok, 0 failed, 0 skipped\n[\s\S]*note: the script ended before its last line \(exit code 13\)/, h.out); assert.equal(h.out.split('for docs/PLAN.md').length, 2);
-  const e = await broken('exit'); assert.equal(e.code, 3, e.out); assert.match(e.out, /note: the script ended before its last line \(exit code 3\)/, e.out); assert.equal(e.out.split('for docs/PLAN.md').length, 2);
+  const h = await broken('hang'); assert.equal(h.code, 13, h.out); assert.match(h.out, /1 ok, 0 failed, 0 skipped\n[\s\S]*note: the script ended before its last line \(exit code 13\)/, h.out); assert.equal(h.out.split('for docs/TESTED.md').length, 2);
+  const e = await broken('exit'); assert.equal(e.code, 3, e.out); assert.match(e.out, /note: the script ended before its last line \(exit code 3\)/, e.out); assert.equal(e.out.split('for docs/TESTED.md').length, 2);
 });
 test('what ran before the script started is the owner\'s: only what came after is the script\'s own', () => {
   assert.deepEqual(pidsIn('"Notepad.exe","4312","Console","1","41,220 K"\r\n"Notepad.exe","9120","Console","1","38,004 K"\r\n'), [4312, 9120]); assert.deepEqual(pidsIn('INFO: No tasks are running which match the specified criteria.\r\n'), []); assert.deepEqual(pidsIn(''), []);
@@ -195,7 +195,7 @@ test('what ran before the script started is the owner\'s: only what came after i
 
 /* ---------- the scripts themselves: they cannot run here, so their text is read ---------- */
 const dir = path.join(import.meta.dirname, '..'), scripts = fs.readdirSync(dir).filter((f) => /\.(ts|mjs)$/.test(f)), text = (f: string): string => fs.readFileSync(path.join(dir, f), 'utf8');
-test('every script says how long the hands must rest, and ends with the lines for docs/PLAN.md', () => {
+test('every script says how long the hands must rest, and ends with the lines for docs/TESTED.md', () => {
   assert.ok(scripts.length >= 14); for (const f of scripts) { const s = text(f); assert.match(s, /lib\/laptop\.ts/, `${f} does not use lib/laptop.ts`); assert.match(s, /\bannounce\(/, `${f} does not say what it will do`); assert.match(s, /\.print\(\)/, `${f} prints no summary`); }
 });
 /** Decided script by script (27 Dec 2026). `hands` true: it sends mouse or key input, or fetches a window, so it waits until mouse and keyboard rest and goes on after a pause. `hands` false: it needs less, and `why` is the reason: its first words then say what the owner should still mind. A new script must be written into this list. */

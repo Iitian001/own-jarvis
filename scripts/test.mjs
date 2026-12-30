@@ -1,4 +1,4 @@
-// "npm test [word...] [--not=word]": unit and server tests. "npm run test:e2e": tests that need a browser (files ending .e2e.ts).
+// "npm test [word...] [--not=word] [--part=1/4]": unit and server tests. "npm run test:e2e": tests that need a browser (files ending .e2e.ts).
 // "npm run test:quick": about two minutes, a little of every part (--seconds=N for another length).
 // While it runs it says which files run and how far it is. Ctrl+C stops it at any moment and still says what passed and failed so far.
 import { spawn, spawnSync } from 'node:child_process';

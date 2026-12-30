@@ -1,5 +1,5 @@
 /**
- * docs/research/challenge.md section 7 and the list "MUST READ for screen control" in docs/HANDOFF.md, line by line, against the real code.
+ * docs/research/challenge.md section 7 and the list "Screen control" in docs/RULES.md, line by line, against the real code.
  * Everything runs twice: in the normal mode and in auto mode. Auto mode may never do more on the screen.
  */
 import assert from 'node:assert/strict';

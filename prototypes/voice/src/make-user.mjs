@@ -1,2 +1,0 @@
-import {engine,so} from './tts-engines.mjs'; const e=engine('supertonic3',4,{sid:3,steps:8}); const U=new URL('../user/',import.meta.url).pathname;
-for(const [n,t] of Object.entries({neg:'I went to the shops and then we had lunch at the harbour.',weather:'Jarvis, what is the weather like in Edinburgh today?',time:'Hey Jarvis, what time is it?',stop:'Stop talking.',jstop:'Jarvis, stop.',long:'No, wait. Tell me about tomorrow instead.'})){const a=await e.say(t);so.writeWave(U+n+'.wav',{samples:a.samples,sampleRate:e.sampleRate})} process.exit(0)

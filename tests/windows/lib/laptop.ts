@@ -1,6 +1,6 @@
 /**
  * What every script in tests/windows shares, so that it is safe and truthful on the owner's own laptop:
- * what may be printed, waiting for resting hands, and the few lines for docs/PLAN.md at the end.
+ * what may be printed, waiting for resting hands, and the few lines for docs/TESTED.md at the end.
  * Nothing here needs Windows: laptop.test.ts next to it runs on Linux. It has a folder of its own because every file directly in tests/windows must be a script that a workflow runs.
  */
 import assert from 'node:assert/strict';
@@ -136,7 +136,7 @@ export function hide(s: string): string {
 /** Windows as they may be printed: the program's name, and the title only of the test's own programs. The other windows are the owner's: a length and a hash. */
 export const wins = (l: readonly { app?: unknown; name?: unknown; title?: unknown }[], ours = /^(jarvis|testapp)(\.exe)?$/i): string => l.map((w) => { const a = String(w.app ?? w.name ?? '?'); return `${a} ${ours.test(a) ? JSON.stringify(w.title ?? '') : sig(String(w.title ?? ''))}`; }).join(' | ') || 'no window';
 export type Row = { name: string; state: 'ok' | 'failed' | 'skipped'; why: string };
-/** Counts the checks of one script and writes the few lines for docs/PLAN.md. */
+/** Counts the checks of one script and writes the few lines for docs/TESTED.md. */
 export class Tally {
   rows: Row[] = []; /** how often it waited for the owner's hands */ pauses = 0; /** what it could not close or put back, each as a whole plain sentence */ left: string[] = []; /** what else the owner should know about this run */ notes: string[] = [];
   constructor(readonly script: string, /** the word for a check that went well: "held" for attacks, "ok" or "worked" elsewhere */ private good = 'ok') {}
@@ -147,7 +147,7 @@ export class Tally {
   lines(): string[] {
     const line = (s: string): string => { const t = hide(s.replace(/\s+/g, ' ').trim()); return t.length > 300 ? `${t.slice(0, 299)}…` : t; };
     const n = this.pauses, head = `${this.script}, ${new Date().toISOString().slice(0, 10)}, ${process.platform === 'win32' ? `Windows ${os.release()}` : os.platform()}: ${this.count('ok')} ${this.good}, ${this.failed} failed, ${this.count('skipped')} skipped${n ? `, paused ${n} time${n === 1 ? '' : 's'} for your mouse or keyboard` : ''}`;
-    return ['--- for docs/PLAN.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left for you: ${x}`), ...this.notes.map((x) => `note: ${x}`), '---'].map(line);
+    return ['--- for docs/TESTED.md (nothing private in it) ---', head, ...this.rows.filter((r) => r.state !== 'ok').map((r) => `${r.state}: ${r.name}${r.why ? `: ${r.why}` : ''}`), ...this.left.map((x) => `left for you: ${x}`), ...this.notes.map((x) => `note: ${x}`), '---'].map(line);
   }
   /** The lines went out: no second copy at the very end. */ printed = false;
   print(): void { this.printed = true; console.log(`\n${this.lines().join('\n')}`); }

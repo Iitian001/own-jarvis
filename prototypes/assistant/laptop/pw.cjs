@@ -1,8 +1,0 @@
-const pw=require('playwright');(async()=>{console.log('pw',require('playwright/package.json').version);
-const ctx=await pw.chromium.launchPersistentContext('/tmp/claude-0/s/764899734250/scratchpad/lab/agent/laptop/profile',{args:['--no-sandbox','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--auto-select-desktop-capture-source=Entire screen'],viewport:{width:1280,height:800}});
-const p=ctx.pages()[0]||await ctx.newPage(); await p.route('**/*',r=>r.continue()); await p.goto('http://127.0.0.1:4601/');
-let s;try{s=await p.ariaSnapshot({mode:'ai'})}catch(e){s='ERR '+e.message.slice(0,200)} console.log(s);
-const ref=/button "Send"[^\n]*\[ref=(\w+)\]/.exec(s)?.[1];console.log('ref',ref);if(ref){await p.locator('aria-ref='+ref).click();console.log('clicked',await p.title())}
-const cam=await p.evaluate(async()=>{const o={secure:isSecureContext};const grab=async st=>{const v=document.createElement('video');v.muted=true;v.srcObject=st;await v.play();await new Promise(r=>setTimeout(r,400));const c=document.createElement('canvas');const k=Math.min(1,1280/v.videoWidth);c.width=v.videoWidth*k;c.height=v.videoHeight*k;c.getContext('2d').drawImage(v,0,0,c.width,c.height);st.getTracks().forEach(t=>t.stop());const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.75));return [c.width,c.height,b.size,b.type]};
-try{o.cam=await grab(await navigator.mediaDevices.getUserMedia({video:true}))}catch(e){o.cam=String(e)} try{o.screen=await grab(await navigator.mediaDevices.getDisplayMedia({video:true}))}catch(e){o.screen=String(e)} return o});console.log(cam);
-await ctx.close()})().catch(e=>{console.error(e.message);process.exit(1)})

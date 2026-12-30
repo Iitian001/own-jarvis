@@ -1,22 +1,22 @@
 # Work by other people in Jarvis
 
-Jarvis itself is private. It stands on the work below. Nothing here limits using it on your own laptop.
-It matters when you give Jarvis to someone else: then these names and licences must go along, and the next section must be settled first.
+The code of Jarvis itself is under the MIT License (`LICENSE`). It stands on the work below, which keeps its own licences. Nothing here limits using it on your own computer.
+It matters when you pass Jarvis on: then these names and licences go along.
 
 The lists between the marks are written by `node scripts/notices.mjs`. A test fails when a package, crate or model is missing.
 
-## Needs care if Jarvis is ever shared
+## Needs care when you pass Jarvis on
 
 | What | Why | What to do |
 |---|---|---|
 | **ffmpeg** (this build: GPL-3.0) | Not part of Jarvis. When the computer has none, Jarvis gets it after the owner's yes from its publisher ([gyan.dev](https://www.gyan.dev/ffmpeg/builds/), version 9.1) and starts it as a program of its own. | Do not put it into a download of Jarvis. Whoever does must also offer its source code and keep its `LICENSE`. Its H.264 encoder can need a patent licence when videos are sold in large numbers. |
 | **eSpeak NG** (GPL-3.0-or-later), inside the npm package `phonemizer` | `phonemizer` calls itself Apache-2.0, but its file holds a compiled copy of eSpeak NG, which is under the GPL. Jarvis uses it to turn text into sounds for the Kokoro and Piper voices. Giving Jarvis away with it can mean the whole of Jarvis must be offered under the GPL, with source. | Before sharing: leave the package out and let the other computer download it, or replace it with a word list under a free licence, or accept the GPL. Get advice if money is involved. |
-| **MPL-2.0**: `ical.js` (calendars), `lightningcss` (builds the page) | Fine next to private code. Changes to their own files must be published. | Use them unchanged, as now. Say where their source is (the links below do). |
+| **MPL-2.0**: `ical.js` (calendars), `lightningcss` (builds the page) | Fine next to MIT code. Changes to their own files must be published. | Use them unchanged, as now. Say where their source is (the links below do). |
 | **CC-BY-4.0**: the Parakeet speech model, by NVIDIA | Credit is a condition, also in the app. | Keep this line: "Speech recognition by NVIDIA Parakeet TDT 0.6B v3, CC-BY-4.0, converted for sherpa-onnx (int8)". |
 | **IJG**: the Rust crate `jpeg-encoder` in the screen helper | One sentence must go with the program file. | Keep this line: "This software is based in part on the work of the Independent JPEG Group." |
 | **OFL-1.1**: the two fonts | Free to ship. They may not be sold on their own, and a changed font may not keep its name. | Ship them unchanged with their licence file. "Mona" is a reserved name. |
 | **Apache-2.0 with a NOTICE file**: `@livekit/wakeword`, `playwright-core` | The NOTICE text must go along. | The LiveKit text is below. For Playwright ship `NOTICE` and `ThirdPartyNotices.txt` from its folder. |
-| **The names "Jarvis" and "Ultron"** | They are Marvel characters. This is about trademarks, not code licences. The "Hey Jarvis" wake model has the same name in it. | Rename before publishing or selling. |
+| **The names "Jarvis" and "Ultron"** | They are Marvel characters. This is about trademarks, not code licences. The "Hey Jarvis" wake model has the same name in it. | The README says that this project is not connected to Marvel or Disney. Choose another name before selling anything. |
 | **Piper voice "cori"** | Its page says the recordings are public domain and the voice was trained from scratch. I did not check the recordings themselves. | Read the voice's page again before selling. |
 
 The licence text of each npm package is in its folder in `node_modules`. If Jarvis is ever sent as one download, keep those files in it.

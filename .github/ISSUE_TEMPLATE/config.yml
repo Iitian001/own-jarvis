@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A hole in the safety
+    url: https://github.com/Iitian001/own-jarvis/security/advisories/new
+    about: Please report it privately. Only the maintainers can read it.
