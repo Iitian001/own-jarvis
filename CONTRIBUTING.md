@@ -56,7 +56,7 @@ For something big, open an issue first, so nobody builds it twice.
 - **It is real.** No mock-ups and no stubs in the app. If something cannot work yet, it says so in plain words.
 - **It is tested, and honest about it.** Say in the pull request what you ran, on which system, and what you could not try.
 - **Nothing private.** No real names, addresses, keys, logs, recordings or screenshots of your own life. In tests the owner is "Sam", addresses end in `.example`. `tests/tools/open.test.ts` looks for the common slips.
-- **Exact versions.** `npm install --save-exact <package>`, a good reason, and a licence that fits: run `node scripts/notices.mjs` afterwards. A package that needs an install script does not fit (`.npmrc`).
+- **Exact versions.** `npm install --save-exact <package>`, a good reason, and a licence that fits (MIT, ISC, BSD, Apache-2.0; no GPL): run `node scripts/notices.mjs` afterwards. A package that needs an install script does not fit (`.npmrc`).
 - **Plain words.** The page and the messages are written in short, simple sentences without jargon.
 
 ## The Windows programs
@@ -66,6 +66,6 @@ Only for changes in `native/`: install [Rust](https://rustup.rs) and "Desktop de
 Welcome. `AGENTS.md` and `CLAUDE.md` tell it the rules. You answer for what you send in: read it, run it, and understand it first.
 
 ## Licence
-By sending in a change you agree that it is published under the [MIT License](LICENSE) of this project, and that you have the right to give it. Work by others keeps its own licence and goes into `THIRD_PARTY_NOTICES.md`.
+By sending in a change you agree that it is published under the [licence of this project](LICENSE) (PolyForm Noncommercial 1.0.0: free to use, change and share, not to sell), and that you have the right to give it. Work by others keeps its own licence and goes into `THIRD_PARTY_NOTICES.md`.
 
 Please be kind: the [Code of Conduct](CODE_OF_CONDUCT.md) holds everywhere here.

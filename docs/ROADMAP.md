@@ -27,7 +27,7 @@ What is open, from small to big. Take a point, say so in an issue, and change th
 - [ ] A closed box around code that Jarvis wrote for itself. Today it runs with the owner's normal rights after the yes
 - [ ] Microsoft sign-in for Outlook mail
 - [ ] A signed installer, so that Windows does not warn
-- [ ] Another voice engine without eSpeak NG, so that a finished download can be MIT as a whole
+- [ ] Another voice engine without eSpeak NG, so that Jarvis can be passed on as one finished download. The GPL of eSpeak NG does not allow that together with our licence
 - [ ] Using Jarvis from a phone, without opening the computer to the internet
 - [ ] A fair race against other screen agents on the same tasks. Until then nobody writes "faster than"
 

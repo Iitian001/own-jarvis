@@ -1,6 +1,6 @@
 # Work by other people in Jarvis
 
-The code of Jarvis itself is under the MIT License (`LICENSE`). It stands on the work below, which keeps its own licences. Nothing here limits using it on your own computer.
+The code of Jarvis itself is under the PolyForm Noncommercial License 1.0.0 (`LICENSE`): free to use, change and share, not to sell. It stands on the work below, which keeps its own licences. Nothing here limits using it on your own computer.
 It matters when you pass Jarvis on: then these names and licences go along.
 
 The lists between the marks are written by `node scripts/notices.mjs`. A test fails when a package, crate or model is missing.
@@ -10,8 +10,8 @@ The lists between the marks are written by `node scripts/notices.mjs`. A test fa
 | What | Why | What to do |
 |---|---|---|
 | **ffmpeg** (this build: GPL-3.0) | Not part of Jarvis. When the computer has none, Jarvis gets it after the owner's yes from its publisher ([gyan.dev](https://www.gyan.dev/ffmpeg/builds/), version 9.1) and starts it as a program of its own. | Do not put it into a download of Jarvis. Whoever does must also offer its source code and keep its `LICENSE`. Its H.264 encoder can need a patent licence when videos are sold in large numbers. |
-| **eSpeak NG** (GPL-3.0-or-later), inside the npm package `phonemizer` | `phonemizer` calls itself Apache-2.0, but its file holds a compiled copy of eSpeak NG, which is under the GPL. Jarvis uses it to turn text into sounds for the Kokoro and Piper voices. Giving Jarvis away with it can mean the whole of Jarvis must be offered under the GPL, with source. | Before sharing: leave the package out and let the other computer download it, or replace it with a word list under a free licence, or accept the GPL. Get advice if money is involved. |
-| **MPL-2.0**: `ical.js` (calendars), `lightningcss` (builds the page) | Fine next to MIT code. Changes to their own files must be published. | Use them unchanged, as now. Say where their source is (the links below do). |
+| **eSpeak NG** (GPL-3.0-or-later), inside the npm package `phonemizer` | `phonemizer` calls itself Apache-2.0, but its file holds a compiled copy of eSpeak NG, which is under the GPL. Jarvis uses it to turn text into sounds for the Kokoro and Piper voices. Giving Jarvis away with it can mean the whole of Jarvis must be offered under the GPL, with source. | Never pass on Jarvis with this package inside: our licence forbids selling, the GPL forbids such a limit. Let each computer download it, as `npm` does now, or replace it with a word list under a free licence. |
+| **MPL-2.0**: `ical.js` (calendars), `lightningcss` (builds the page) | Fine next to our own code. Changes to their own files must be published. | Use them unchanged, as now. Say where their source is (the links below do). |
 | **CC-BY-4.0**: the Parakeet speech model, by NVIDIA | Credit is a condition, also in the app. | Keep this line: "Speech recognition by NVIDIA Parakeet TDT 0.6B v3, CC-BY-4.0, converted for sherpa-onnx (int8)". |
 | **IJG**: the Rust crate `jpeg-encoder` in the screen helper | One sentence must go with the program file. | Keep this line: "This software is based in part on the work of the Independent JPEG Group." |
 | **OFL-1.1**: the two fonts | Free to ship. They may not be sold on their own, and a changed font may not keep its name. | Ship them unchanged with their licence file. "Mona" is a reserved name. |

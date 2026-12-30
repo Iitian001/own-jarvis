@@ -4,7 +4,7 @@
 
 You say "open YouTube and play some jazz", "make a presentation about tides in PowerPoint" or "paint this photo in Paint", and Jarvis moves the mouse, types, looks at the result and tells you honestly how it went. It runs in its own window, on your computer, with the AI you choose.
 
-[![Checks](https://github.com/Iitian001/own-jarvis/actions/workflows/checks.yml/badge.svg)](https://github.com/Iitian001/own-jarvis/actions/workflows/checks.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![Checks](https://github.com/Iitian001/own-jarvis/actions/workflows/checks.yml/badge.svg)](https://github.com/Iitian001/own-jarvis/actions/workflows/checks.yml) [![License: free, not for sale](https://img.shields.io/badge/license-free%2C_not_for_sale-blue.svg)](LICENSE) [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 ![Jarvis](docs/images/jarvis.jpg)
 
@@ -77,6 +77,12 @@ npm run test:quick
 - [SECURITY.md](SECURITY.md): found a hole? Please report it privately
 
 ## Licence and names
-The code is under the [MIT License](LICENSE). Work by others, with its own licences, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Two things to know: some guides in `skills/packs/security` are CC BY-SA 4.0, and the voice uses the npm package `phonemizer`, which holds eSpeak NG under the GPL. Whoever passes on Jarvis as a finished download together with that package has to follow the GPL for it.
+**Free to use, not to sell.** The code is under the [PolyForm Noncommercial License 1.0.0](LICENSE). In short, and only the licence itself counts:
+- **You may** download it, use it for yourself, study it, change it, and share it with others for free, with the licence and its first line. Schools, universities, charities and public institutions may use it too.
+- **You may not** sell it, or use it or a changed version for anything commercial.
+
+The source is open for everybody to read and improve. Because selling is not allowed, it is not "open source" in the strict sense of the [Open Source Initiative](https://opensource.org/osd).
+
+Work by others, with its own licences, is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Two things to know: some guides in `skills/packs/security` are CC BY-SA 4.0, and the voice uses the npm package `phonemizer`, which holds eSpeak NG under the GPL. It is not in this repository; `npm` gets it when you install Jarvis. Do not pass on Jarvis as one finished download together with that package: the GPL and a licence that forbids selling do not go together.
 
 This is an independent project by its contributors. It is not connected to, or approved by, Marvel, Disney, OpenAI, Microsoft or any other company named here. All names belong to their owners.
