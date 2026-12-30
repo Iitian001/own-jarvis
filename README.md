@@ -6,7 +6,18 @@ You say "open YouTube and play some jazz", "make a presentation about tides in P
 
 [![Checks](https://github.com/Iitian001/own-jarvis/actions/workflows/checks.yml/badge.svg)](https://github.com/Iitian001/own-jarvis/actions/workflows/checks.yml) [![License: free, not for sale](https://img.shields.io/badge/license-free%2C_not_for_sale-blue.svg)](LICENSE) [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-![Jarvis](docs/images/jarvis.jpg)
+<p align="center"><img src="docs/images/film.webp" width="360" alt="A one minute film: scenes in Blender, a building and a portrait in Microsoft Paint, a website and a presentation, made with Jarvis"></p>
+
+## See it work
+**"There is a picture on my wall. Paint it in Paint."** The camera sees Vermeer's painting, Jarvis finds its edges, takes the shapes and colours out of it and paints them one by one. Five minutes, shown in 18 seconds.
+
+![Jarvis paints the Girl with a Pearl Earring, shape by shape](docs/images/paint.webp)
+
+**"Build a rocket. Build a planet with a ring. Add stars."** Real Blender at real speed. The number is the time from the last spoken word until it is done.
+
+![A rocket and a planet built in Blender by voice](docs/images/blender.webp)
+
+<sub>The film at the top is from the maker's own computer. The other two were recorded on our test desktop on Linux: real Blender and a real microphone line, a stand-in for the Windows screen helper, and for the painting a practice version of Paint and a practice AI. How that works and what it proves is in <a href="docs/TESTED.md">docs/TESTED.md</a>.</sub>
 
 > **Early software.** It controls a real mouse and keyboard. Start with small things, and stay at the computer until you trust it. What is really tested, and what is not, is written down line by line in [docs/TESTED.md](docs/TESTED.md).
 
@@ -18,6 +29,7 @@ You say "open YouTube and play some jazz", "make a presentation about tides in P
 | **Office** | Whole Excel sheets, Word documents and PowerPoint decks in the real programs, with undo |
 | **Pictures and 3D** | Paints photos and logos in Microsoft Paint stroke by stroke, builds scenes in Blender, cuts and makes videos |
 | **A team of agents** | Up to 16 at once on one big task, with a token budget and a stop button |
+| **Your computer** | Windows side by side, folders and files, volume, brightness, settings, and the wallpaper: "change my wallpaper to a mountain lake" finds a free picture and sets it |
 | **Web, mail, reminders, routines** | Searches, downloads, drafts mail, starts whole routines with one sentence |
 | **Camera** | One look when you ask: "what am I holding?", "paint what you see" |
 | **Skills** | 40 ready-made guides, and your own as simple text files |
@@ -44,7 +56,7 @@ All of it lies in one folder on your computer (`%LOCALAPPDATA%\Jarvis`, or the f
 ## Choose how it looks
 Brain, cosmos, galaxy, planet, helix, lotus, crystal, jellyfish or tree, each in four colours. Pick one in the setup or in Settings, Look, or just say "look like a galaxy". All of them are calculated points and threads of light, no downloaded models, so [adding your own](web/src/core/shapes.ts) is a good first change.
 
-![Four of the looks](docs/images/looks.jpg)
+![The nine looks, one after the other](docs/images/looks.webp)
 
 ## Install on Windows 10 or 11
 1. Install [Git](https://git-scm.com/download/win) and [Node.js 24 LTS](https://nodejs.org). Then open a **new** Command Prompt (`cmd`; PowerShell may block `npm`).

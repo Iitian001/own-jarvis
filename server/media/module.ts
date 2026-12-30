@@ -4,6 +4,7 @@ import type { LookupFunction } from 'node:net';
 import path from 'node:path';
 import * as z from 'zod';
 import { defineTool } from '../../shared/index.ts';
+import { kv } from '../core/db.ts';
 import { defineModule } from '../core/module.ts';
 import { safeGet } from '../tools/net.ts';
 import { laptop } from '../tools/os/os.ts';
@@ -15,6 +16,7 @@ import { credit, get, type Got } from './get.ts';
 import { fileName, mb, save, sniff, sweep, type Saved } from './save.ts';
 import { isPicture, pictureOn } from './onpage.ts';
 import { plain, type Item, type Kind, type look } from './sources.ts';
+import { THEMES, wallWish } from './wall.ts';
 import { closedSay, closedSite, DOOM, FILM, hear, MOST, type Want } from './words.ts';
 
 const count = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`, both = (p: number, v: number): string => [p && count(p, 'picture'), v && count(v, 'video')].filter(Boolean).join(' and ');
@@ -82,6 +84,26 @@ export const mediaModule = (fake: Fake = {}) => defineModule({
         return `Saved as ${path.basename(s.path)}, ${mb(s.bytes)}.`;
       },
       undo: async (d) => bin((d as { files: { path: string; bytes: number }[] }).files),
+    }));
+    /** The one before the last change is kept over a restart, for "change it back". */
+    const WAS = 'wallpaper.before', wallpaper = async (file: string): Promise<string> => { const f = places().allow(file), head = Buffer.alloc(64); if (!fs.existsSync(f)) throw new Error('The picture is not there any more.'); const h = fs.openSync(f, 'r'); try { fs.readSync(h, head); } finally { fs.closeSync(h); } const t = sniff(head); if (t?.kind !== 'picture' || !/^\.?(?:jpe?g|png)$/i.test(t.ext)) throw new Error('Only a JPG or PNG picture can be the wallpaper.'); const r = await laptop().wallpaper(f); if (path.resolve(r.path).toLowerCase() !== path.resolve(f).toLowerCase()) throw new Error('The desktop did not take this picture.'); kv.set(ctx.db, WAS, r.before); return r.before; };
+    ctx.tools.register(defineTool({
+      name: 'set_wallpaper', title: 'Change the wallpaper', risk: 1, kind: 'write', reversible: true, timeoutMs: 4 * 60_000, flow: { egress: true, persists: true }, available: () => laptop().can('wallpaper'),
+      description: 'Change the picture behind the desktop of the laptop. Give "path" (a JPG or PNG on the laptop), or "about" (2 to 4 plain words, such as "mountain lake") and a free wide picture of it is downloaded and set. "it" takes the picture that was downloaded last in this chat, "back" the wallpaper from before.',
+      input: z.object({ path: z.string().min(1).max(1000).optional(), about: z.string().trim().max(120).optional(), it: z.boolean().optional(), back: z.boolean().optional() }),
+      preview: (a) => (a.back ? 'Bring back the wallpaper from before' : a.path ? `Make ${a.path} the wallpaper` : a.it ? 'Make the last picture the wallpaper' : `Find a free picture${a.about ? ` of ${a.about}` : ''} and make it the wallpaper`),
+      run: async (a, c) => {
+        let file = a.path, note = '';
+        if (a.back) { file = kv.get(ctx.db, WAS) || undefined; if (!file) throw new Error('I do not know which wallpaper was there before.'); }
+        else if (a.it) { file = recent(c.conversationId ?? '')?.files.filter((f) => /\.(?:jpe?g|png)$/i.test(f)).at(-1); if (!file) throw new Error('Which picture? I have not downloaded one in this chat. Say for example "change my wallpaper to a mountain lake".'); }
+        else if (!file) {
+          const n = Number(kv.get(ctx.db, 'wallpaper.turn') ?? 0), about = a.about || THEMES[n % THEMES.length]!; if (!a.about) kv.set(ctx.db, 'wallpaper.turn', String(n + 1)); await sweep(dir('picture')); const want: Want = { about, pictures: 1, videos: 0, shape: 'wide' };
+          const r = await get(want, { signal: c.signal, dir, had: had(), report: (s) => c.report(s), note: (n2, why) => ctx.log.warn('media', `${n2}: ${why}`), lookup: fake.lookup, look: fake.look, seed: fake.seed, saved: (g) => write(g) });
+          if (!r.got.length) throw new Error(`I found nothing good and free for "${about}". Try other words, for example what is to be seen in it.`); file = r.got[0]!.path; keepChat(c.conversationId, [file], want); note = ` The picture is ${short(file)}, and who made it is in ${NOTES}.`;
+        }
+        const before = await wallpaper(file); if (before) c.undoable({ before }); return a.back ? 'Your old wallpaper is back.' : `Your wallpaper is now "${path.basename(file).replace(/\.\w+$/, '')}".${note}`;
+      },
+      undo: async (d) => { await wallpaper((d as { before: string }).before); },
     }));
     /** A small preview in the chat, from the small picture that the source offers. Nice to have, so nothing waits for it. */
     const show = async (g: Got, runId: string, conversationId?: string): Promise<void> => { if (!g.item.thumb || !conversationId) return; try { const r = await safeGet(g.item.thumb, { signal: AbortSignal.timeout(15_000), max: 600_000, lookup: fake.lookup, headers: { 'user-agent': 'JarvisPersonal/0.1 (personal assistant, one user)' } }), t = sniff(r.body); if (r.status !== 200 || t?.kind !== 'picture') return; const id = ctx.artifacts.save({ name: path.basename(g.path), mime: `image/${t.ext === 'jpg' ? 'jpeg' : t.ext}`, data: r.body, runId, untrusted: true }).id; ctx.bus.emit({ type: 'card', conversationId, card: { id: `media-${id}`, kind: 'image', title: path.basename(g.path), data: { artifactId: id }, source: g.item.from } }); } catch { /* no preview */ } };

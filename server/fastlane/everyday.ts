@@ -4,6 +4,7 @@
  * in front is looked at when the step runs (player.ts), because the title of a window tells nothing for sure.
  */
 import { BROWSERS } from '../screen/types.ts';
+import { wallWish } from '../media/wall.ts';
 import type { Act, Ctx, Hit } from './grammar.ts';
 
 export type PlayerAct = Extract<Act, { do: 'player' }>;
@@ -47,6 +48,7 @@ export function everyday(t: string, x: Ctx): Hit | undefined {
   if (R(`(?:continue|resume|keep) playing|(?:continue|resume) (?:${VIDEO}|the music|the song)|play ${KARO}|(?:video|music|song) (?:ko )?(?:chalu ${KARO}|chalao|chala do|play ${KARO}|resume ${KARO})|(?:wapas|phir se) (?:chalao|chala do|play ${KARO})`)) return act([{ do: 'media', what: 'play' }], 'media');
   if (R(`(?:play )?(?:the )?(next|previous) (?:one|wala)|(agla|agli|pichla|pichli|pichhla) (?:wala|video|gaana|gana|song|track)(?: (?:chalao|chala do|lagao|laga do|bajao|play ${KARO}))?`)) return act([{ do: 'media', what: m![1] === 'next' || /^agl/.test(m![2] ?? '') ? 'next' : 'prev' }], 'media');
 
+  const wall = wallWish(t); if (wall) return act([{ do: 'tool', name: 'set_wallpaper', input: wall }], 'wallpaper');
   // A private window needs no browser in front: it is fetched, or started. The ear and the owner write the word in many ways.
   if (R(`(?:open |start |use |go )?(?:up )?(?:to |in |into )?(?:a |an |the )?(?:new )?(?:${MASK}(?: (?:mode|window|tab|browser|page))?|private (?:mode|window|tab|browsing|browser))|(?:${MASK}|private window)(?: (?:mode|window|tab|browser|me|mein))? (?:kholo|khol do|chalu ${KARO}|open ${KARO}|jao)|open (?:google chrome|chrome|edge|microsoft edge|firefox|brave|(?:the |my )?browser) in ${MASK}(?: mode| window)?`)) return act([{ do: 'mask' }], 'tab');
 

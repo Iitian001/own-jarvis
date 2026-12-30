@@ -19,7 +19,7 @@ import { Film } from './film.ts';
 import { nap, Screen } from './screen.ts';
 import { Owner, Sound } from './sound.ts';
 
-const [wall, where, out, order = 'Jarvis, there is an Iron Man poster on my wall. Paint it in Paint.'] = process.argv.slice(2); if (!wall || !where || !out) throw new Error('WALL.jpg "x,y x,y x,y x,y" OUT.mp4');
+const [wall, where, out, order = 'Jarvis, there is a picture on my wall. Paint it in Paint.'] = process.argv.slice(2); if (!wall || !where || !out) throw new Error('WALL.jpg "x,y x,y x,y x,y" OUT.mp4');
 const ON = 'Jarvis, turn on the camera.', models = process.env.STAGE_MODELS!, dist = process.env.JARVIS_TEST_DIST!, SIDE = 620, work = tempDir(), log = (s: string): void => console.log(`${((Date.now() - T0) / 1000).toFixed(1)} s  ${s}`), T0 = Date.now();
 /** The practice Paint, and where its mouse is. */
 class Shown extends FakePaint { mouse: [number, number] = [960, 500]; down = 0; override async do(steps: Msg[], m?: Msg): Promise<Msg> { for (const s of steps) { const p = s.do === 'drag' ? s.to : s.x !== undefined ? [s.x, s.y] : undefined; if (p) { this.mouse = p as [number, number]; this.down++; } } return super.do(steps, m); } }
@@ -42,7 +42,7 @@ const server = http.createServer((q, r) => {
 
 /* ---- the practice AI: it sees the camera's picture and answers as a model would, some percent beside the true corners ---- */
 const fake = await new FakeModel().start(), px = where.split(/\s+/).map((c) => c.split(',').map(Number) as [number, number]), off = [[1.6, -1.3], [-1.8, 1.7], [1.2, 1.9], [-1.5, -1.6]], corners = px.flatMap(([x, y], i) => [(x / 1280) * 100 + off[i]![0]!, (y / 720) * 100 + off[i]![1]!].map((v) => +v.toFixed(1))), care = JSON.parse(process.env.CARE ?? '[]') as number[][]; let answered = '';
-fake.script((r) => { if (JSON.stringify(r.body).includes('Painted and saved')) return { text: 'Your Iron Man poster is painted.' }; const seen = JSON.stringify(r.body).includes('image'); answered = seen ? 'with a picture' : 'WITHOUT a picture'; return seen ? { text: 'I see it. I start painting.', toolCalls: [{ name: 'paint_what_you_see', args: { name: 'Iron Man', corners, detail: process.env.DETAIL ?? 'finest', care } }] } : { text: 'I got no picture.' }; });
+fake.script((r) => { if (JSON.stringify(r.body).includes('Painted and saved')) return { text: 'Your picture is painted.' }; const seen = JSON.stringify(r.body).includes('image'); answered = seen ? 'with a picture' : 'WITHOUT a picture'; return seen ? { text: 'I see it. I start painting.', toolCalls: [{ name: 'paint_what_you_see', args: { name: process.env.NAME ?? 'From my wall', corners, of: 'flat', detail: process.env.DETAIL ?? 'finest', care } }] } : { text: 'I got no picture.' }; });
 
 process.env.HOME = path.join(work, 'home'); for (const f of ['Pictures', 'Documents', 'Desktop', 'Downloads']) fs.mkdirSync(path.join(process.env.HOME, f), { recursive: true });
 const screen = await Screen.open(work, [1920, 1080], SIDE, undefined, true), ends: (() => unknown)[] = [() => screen.close(), () => server.close(), () => fake.stop()]; let bad = 1;

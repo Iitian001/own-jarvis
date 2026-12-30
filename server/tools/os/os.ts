@@ -2,6 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { htmlTable, rtfTable, tabs, type Rows } from './rich.ts';
 
 export type Folders = Partial<Record<'desktop' | 'documents' | 'pictures' | 'music' | 'videos' | 'downloads', string>>;
@@ -24,7 +25,7 @@ type Host = {
   toast: [{ title: string; body: string; stay?: boolean; silent?: boolean }, { setting: string; id: string }];
   apps: [object, { apps: AppEntry[] }]; 'open.app': [{ id: string }, object]; open: [{ what: string }, object]; show: [{ path: string }, object];
   windows: [object, { windows: { pid: number; name: string; title: string }[] }]; close: [{ pid: number; name: string }, { closed: boolean }];
-  lock: [object, object]; sleep: [object, object]; brightness: [{ level?: number }, { level: number; before: number }];
+  lock: [object, object]; sleep: [object, object]; brightness: [{ level?: number }, { level: number; before: number }]; wallpaper: [{ path?: string }, { path: string; before: string }];
   battery: [object, { has: boolean; percent?: number; plugged?: boolean; secondsLeft?: number }]; folders: [object, Folders];
   'bin.ok': [{ paths: string[] }, { bad: string[] }]; 'bin.restore': [{ paths: string[] }, { left: string[] }];
   'files.search': [{ words: string[]; folders: string[]; max: number }, { hits: { path: string; size: number; changed: number }[] | { path: string; size: number; changed: number } }];
@@ -87,7 +88,7 @@ const need = (...cmds: string[]): true | string => (cmds.some(has) ? true : `nee
 /** What the laptop tools need from the system. Windows is complete; Linux covers what common tools give, so tests and developers can use it. */
 export interface Laptop {
   /** true, or why this ability is missing here. */
-  can(what: 'volume' | 'media' | 'clipboard' | 'notify' | 'apps' | 'open' | 'windows' | 'lock' | 'power' | 'brightness'): true | string;
+  can(what: 'volume' | 'media' | 'clipboard' | 'notify' | 'apps' | 'open' | 'windows' | 'lock' | 'power' | 'brightness' | 'wallpaper'): true | string;
   volume(a: { level?: number; change?: number; mute?: boolean }): Promise<{ level: number; muted: boolean; before: { level: number; muted: boolean } }>;
   media(what: string): Promise<void>; playing(): Promise<Host['playing'][1]>;
   readClipboard(): Promise<Host['clip.get'][1]>; writeClipboard(text: string): Promise<void>;
@@ -97,6 +98,7 @@ export interface Laptop {
   apps(): Promise<AppEntry[]>; openApp(a: AppEntry): Promise<void>; open(what: string): Promise<void>; show(file: string): Promise<void>;
   windows(): Promise<Host['windows'][1]['windows']>; closeWindow(w: { pid: number; name: string }): Promise<boolean>;
   lock(): Promise<void>; power(what: 'sleep' | 'restart' | 'shutdown' | 'sign_out' | 'cancel'): Promise<void>; brightness(level?: number): Promise<{ level: number; before: number }>;
+  /** The picture behind the desktop, and the one before (empty: a plain colour, or not known). */ wallpaper(path?: string): Promise<{ path: string; before: string }>;
   battery(): Promise<Host['battery'][1]>; folders(): Promise<Folders>;
   notInBin(paths: string[]): Promise<string[]>; restore(paths: string[]): Promise<string[]>;
   searchFiles?(q: { words: string[]; folders: string[]; max: number }): Promise<{ path: string; size: number; changed: number }[]>;
@@ -118,7 +120,7 @@ function windows(host = new WindowsHost()): Laptop {
     windows: async () => (await host.ask('windows')).windows, closeWindow: async (w) => (await host.ask('close', { pid: w.pid, name: w.name })).closed,
     lock: async () => { await host.ask('lock'); },
     power: async (w) => { if (w === 'sleep') { void host.ask('sleep').catch(() => {}); return; } await run(sys('shutdown.exe'), w === 'cancel' ? ['/a'] : w === 'sign_out' ? ['/l'] : [w === 'restart' ? '/r' : '/s', '/t', '30', '/c', 'Jarvis: you asked for this. Say "cancel" to stop it.']); },
-    brightness: (level) => host.ask('brightness', { level }), battery: () => host.ask('battery'), folders: async () => { const h = plainHome(); return h ? usualIn(h) : host.ask('folders'); },
+    brightness: (level) => host.ask('brightness', { level }), wallpaper: (p) => host.ask('wallpaper', { path: p }), battery: () => host.ask('battery'), folders: async () => { const h = plainHome(); return h ? usualIn(h) : host.ask('folders'); },
     notInBin: async (paths) => (await host.ask('bin.ok', { paths })).bad ?? [], restore: async (paths) => (await host.ask('bin.restore', { paths }, 60_000)).left ?? [],
     searchFiles: async (q) => { const r = await host.ask('files.search', q, 8_000), h = r.hits; return !h ? [] : Array.isArray(h) ? h : [h]; },
     readNotifications: (q) => host.ask('notes.read', q, 15_000),
@@ -133,9 +135,9 @@ function linux(): Laptop {
   let kept: { type: string; data: Buffer } | undefined; const wl = !!process.env.WAYLAND_DISPLAY, raw = (args: string[]): Promise<Buffer> => new Promise((ok) => { execFile(wl ? 'wl-paste' : 'xclip', args, { timeout: 3000, encoding: 'buffer', maxBuffer: 64 << 20 }, (e, out) => ok(e ? Buffer.alloc(0) : out)); });
   const clipNow = async (): Promise<{ type: string; data: Buffer }> => { const l = (await raw(wl ? ['-l'] : ['-selection', 'clipboard', '-t', 'TARGETS', '-o'])).toString().split('\n'), type = l.includes('image/png') ? 'image/png' : wl ? 'text/plain' : 'UTF8_STRING'; return { type, data: await raw(wl ? ['-n', '-t', type] : ['-selection', 'clipboard', '-t', type, '-o']) }; };
   const clipSet = (type: string, data: string | Buffer): Promise<void> => (wl ? hold('wl-copy', ['-t', type], data) : hold('xclip', ['-selection', 'clipboard', '-t', type, '-i'], data));
-  const display = !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+  const display = !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY), gnome = /gnome|unity/i.test(process.env.XDG_CURRENT_DESKTOP ?? ''); let wall = '';
   return {
-    can: (w) => ({ volume: need('wpctl'), media: need('playerctl'), clipboard: display ? need('wl-copy', 'xclip') : 'there is no desktop here', notify: display ? need('notify-send') : 'there is no desktop here', apps: display ? need('gtk-launch') : 'there is no desktop here', open: display ? need('xdg-open') : 'there is no desktop here', windows: 'only on Windows', lock: need('loginctl'), power: 'only on Windows', brightness: need('brightnessctl') })[w],
+    can: (w) => ({ volume: need('wpctl'), media: need('playerctl'), clipboard: display ? need('wl-copy', 'xclip') : 'there is no desktop here', notify: display ? need('notify-send') : 'there is no desktop here', apps: display ? need('gtk-launch') : 'there is no desktop here', open: display ? need('xdg-open') : 'there is no desktop here', windows: 'only on Windows', lock: need('loginctl'), power: 'only on Windows', brightness: need('brightnessctl'), wallpaper: !display ? 'there is no desktop here' : gnome ? need('gsettings') : need('hsetroot', 'feh') })[w],
     volume: async (a) => { const before = await vol(), to = a.level ?? (a.change !== undefined ? before.level + a.change : undefined); if (to !== undefined) await run('wpctl', ['set-volume', '@DEFAULT_AUDIO_SINK@', String(Math.max(0, Math.min(100, to)) / 100)]); if (a.mute !== undefined) await run('wpctl', ['set-mute', '@DEFAULT_AUDIO_SINK@', a.mute ? '1' : '0']); return { ...(await vol()), before }; },
     media: async (d) => { await run('playerctl', [d === 'toggle' ? 'play-pause' : d]); },
     playing: async () => { try { const [status, title, artist, album] = (await run('playerctl', ['metadata', '--format', '{{status}}\n{{title}}\n{{artist}}\n{{album}}'])).split('\n'); return { playing: status === 'Playing', title, artist, album }; } catch { return { playing: false }; } },
@@ -150,6 +152,11 @@ function linux(): Laptop {
     openApp: (a) => go('gtk-launch', [a.id]), open: (w) => go('xdg-open', [w]), show: (p) => go('xdg-open', [path.dirname(p)]),
     windows: no('This works on Windows only.'), closeWindow: no('This works on Windows only.'), lock: async () => { await run('loginctl', ['lock-session']); }, power: no('This works on Windows only.'),
     brightness: async (level) => { const get = async () => Number((await run('brightnessctl', ['-m'])).split(',')[3]?.replace('%', '')); const before = await get(); if (level !== undefined) await run('brightnessctl', ['set', `${level}%`]); return { level: await get(), before }; },
+    wallpaper: async (p) => {
+      const key = ['org.gnome.desktop.background', 'picture-uri'], uri = (o: string): string => { try { return fileURLToPath(o.trim().replace(/^'|'$/g, '')); } catch { return ''; } }, now = async (): Promise<string> => (gnome ? uri(await run('gsettings', ['get', ...key])) : wall), before = await now();
+      if (p && gnome) for (const k of [key[1]!, 'picture-uri-dark']) await run('gsettings', ['set', key[0]!, k, pathToFileURL(p).href]); else if (p) { await (has('hsetroot') ? run('hsetroot', ['-cover', p]) : run('feh', ['--no-fehbg', '--bg-fill', p])); wall = p; }
+      return { path: await now(), before };
+    },
     battery: async () => { const d = '/sys/class/power_supply'; for (const n of await fs.promises.readdir(d).catch(() => [])) if (n.startsWith('BAT')) { const r = (f: string) => fs.promises.readFile(path.join(d, n, f), 'utf8'); return { has: true, percent: Number(await r('capacity')), plugged: !(await r('status')).includes('Discharging') }; } return { has: false }; },
     folders: async () => usualIn(plainHome() ?? home),
     readNotifications: async () => { throw new Error('Windows notifications can only be read on Windows.'); },

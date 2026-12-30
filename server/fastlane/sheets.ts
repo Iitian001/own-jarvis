@@ -51,7 +51,7 @@ export function tables(t: string, raw: string, x: Ctx): Hit | undefined {
   }
   if (excel || exe(open[0]) === 'winword') {
     const from = win('excel'), to = win('winword');
-    if (R(`(?:make|colou?r|paint|fill) (?:the |its |my )?(?:headers?|heading|header row|top row|first row|headings|column names)(?: row)?(?: in)? (?:bold and )?(${Object.keys(HUES).join('|')})(?: and bold)?`) || R(`(?:header|heading|pehli line)(?: ko)? (${Object.keys(HUES).join('|')}) ${DO}`)) return hit([{ do: 'work', what: 'crown', colour: m[1]! }]);
+    if (R(`(?:make|colou?r|paint|fill) (?:the |its |my )?(?:headers?|head a|header a|head of|heading|header row|top row|first row|headings|column names)(?: row)?(?: in)? (?:bold and )?(${Object.keys(HUES).join('|')})(?: and bold)?`) || R(`(?:header|heading|pehli line)(?: ko)? (${Object.keys(HUES).join('|')}) ${DO}`)) return hit([{ do: 'work', what: 'crown', colour: m[1]! }]);
     if (R('(?:copy|put|write|bring) the (?:total|sum) (?:from (?:the )?(?:excel|table) )?(?:in|into|to) (?:the |my )?(?:letter|word|document)(?: in word)?(?: and (?:then )?(?:make it|in) (bold))?') || R(`total (?:ko )?(?:copy (?:karke|kar ke) )?(?:letter|word) (?:me|mein|main) (?:da?alo|daal do|likho|paste ${DO}|copy ${DO})(?: aur (?:use |ise |isko )?(bold) ${DO})?`)) return from && to ? hit([{ do: 'focus', windowId: from }, { do: 'work', what: 'lift' }, { do: 'focus', windowId: to }, { do: 'work', what: 'drop', ...(m[1] ? { bold: true as const } : {}) }], 'paste') : undefined;
   }
   // Two documents, one new folder. Each is saved under its own kind, so the same name does not hit the other.

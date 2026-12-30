@@ -55,7 +55,7 @@ function part(s: string): { n: number; video: boolean; about: string; shape?: 'w
   if (after && b === after && a && !/^(?:hd|4k)$/.test(after)) return undefined;
   return { n: n ?? (plural ? (isVideo(w) ? 2 : 3) : 1), video: isVideo(w), about: tidy(`${a} ${b}`), ...(/^(?:wallpaper|background)/.test(w) ? { shape: 'wide' as const } : {}) };
 }
-const topic = (s: string): string => tidy(tidy(english(s).replace(EMPTY, ' ')).replace(/ type$/, '').replace(/(?<![\p{L}])(?:inspired|related|based)(?: (?:by|from|to|on))?(?![\p{L}])/gu, ' ').replace(/^(?:(?:a|an|the|of|about|by|from|to|with|on|for)(?: |$))+/u, '').replace(/(?: (?:a|an|the|of|about|by|from|to|with|on|for|ki|ke|ka))+$/u, ''));
+export const topic = (s: string): string => tidy(tidy(english(s).replace(EMPTY, ' ')).replace(/ type$/, '').replace(/(?<![\p{L}])(?:inspired|related|based)(?: (?:by|from|to|on))?(?![\p{L}])/gu, ' ').replace(/^(?:(?:a|an|the|of|about|by|from|to|with|on|for)(?: |$))+/u, '').replace(/(?: (?:a|an|the|of|about|by|from|to|with|on|for|ki|ke|ka))+$/u, ''));
 
 const ADDRESS = /\bhttps?:\/\/[^\s<>"'`]+|(?<![\w@./-])(?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,24}\/[^\s<>"'`]+/i;
 /** What may stand around an address. With any other word ("do not download ...", "... and mail it to Priya") the sentence is about more than this, and goes on. */

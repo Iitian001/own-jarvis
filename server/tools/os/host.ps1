@@ -861,6 +861,9 @@ namespace JarvisOs {
     [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
     [DllImport("user32.dll")] public static extern bool LockWorkStation();
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SystemParametersInfo(uint what, uint n, string path, uint how);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "SystemParametersInfoW")] public static extern bool ReadParametersInfo(uint what, uint n, System.Text.StringBuilder path, uint how);
+    public static string Wall() { var b = new System.Text.StringBuilder(1024); return ReadParametersInfo(0x73, 1024, b, 0) ? b.ToString() : ""; }
     public static void Press(byte k) { keybd_event(k, 0, 1, UIntPtr.Zero); keybd_event(k, 0, 3, UIntPtr.Zero); }
   }
 }
@@ -970,6 +973,10 @@ $todo = @{
     try { $now = (Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness } catch { throw 'This screen does not let Windows change its brightness.' }
     if ($null -ne $a.level) { $m = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods | Select-Object -First 1; [void](Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = [byte]$a.level }) }
     @{ level = $(if ($null -ne $a.level) { $a.level } else { $now }); before = $now } }
+  # 20: set the picture behind the desktop. 3: keep it after a restart, and tell every window.
+  'wallpaper'    = { param($a)
+    $was = [JarvisOs.Keys]::Wall(); if ($a.path) { if (-not (Test-Path -LiteralPath $a.path -PathType Leaf)) { throw 'The picture is not there any more.' }; if (-not [JarvisOs.Keys]::SystemParametersInfo(20, 0, $a.path, 3)) { throw 'Windows did not take this picture.' } }
+    @{ path = [JarvisOs.Keys]::Wall(); before = $was } }
   'battery'      = { param($a) $b = [System.Windows.Forms.SystemInformation]::PowerStatus; if ($b.BatteryChargeStatus.ToString() -match 'NoSystemBattery|Unknown') { return @{ has = $false } }; @{ has = $true; percent = [int][Math]::Round($b.BatteryLifePercent * 100); plugged = ($b.PowerLineStatus.ToString() -eq 'Online'); secondsLeft = $b.BatteryLifeRemaining } }
   'folders'      = { param($a) Folders }
   'bin.ok'       = { param($a) @{ bad = @($a.paths | Where-Object { (New-Object System.IO.DriveInfo ([System.IO.Path]::GetPathRoot($_))).DriveType -ne 'Fixed' }) } }

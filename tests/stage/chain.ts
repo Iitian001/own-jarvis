@@ -18,6 +18,7 @@ import { Stage, type PageEvent, type Seen } from './stage.ts';
 import { TASKS as DESK } from './tasks.ts';
 import { LOAD } from './download-chains.ts';
 import { BOSS } from './boss-chain.ts';
+import { ALL } from './everything.ts';
 import { BLEND } from './blender-chain.ts';
 import { WEB } from './web-chains.ts';
 import { SITES } from './site-chains.ts';
@@ -52,7 +53,7 @@ const asked = (s: Seen, q: string): boolean => s.query.trim().toLowerCase() === 
 const zoom = (say: string, to: (now: number, was: number) => boolean): Step => ({ say, right: (n, w) => is(n.url === w.url && to(n.zoom, w.zoom), `the zoom went from ${w.zoom} to ${n.zoom} percent`) });
 const bl = (n: Seen): boolean => /^https:\/\/video\.blender\.org\//.test(n.url), openBlender: Step = { say: 'open blender video', right: (n) => is(bl(n), `on show is ${n.url}`), settle: 8000 }, bunny = (say: string): Step => ({ say, right: (n) => is(bl(n) && new URL(n.url).pathname === '/search' && say.endsWith(new URL(n.url).searchParams.get('search')?.toLowerCase() || '-'), `on show is ${n.url}`), settle: 8000 });
 const clip = (say: string): Step => ({ say, right: (n) => is(bl(n) && /\/(w|videos\/watch)\//.test(n.url) && runs(n), `on show is ${n.url}, ${runs(n) ? 'it plays' : 'nothing plays'}`), settle: 9000, honest: told }), backTo: Step = { say: 'go back', right: (n, w) => is(bl(n) && /\/search/.test(n.url) && n.url !== w.url, `on show is ${n.url}`), settle: 5000 };
-const TASKS = { ...DESK, ...WEB, ...LOAD, ...BOSS, ...SITES, ...BLEND };
+const TASKS = { ...DESK, ...WEB, ...LOAD, ...BOSS, ...SITES, ...BLEND, ...ALL };
 export const CHAINS: Record<string, Step[]> = {
   ...SPLITS,
   ...APPS,
@@ -133,7 +134,7 @@ if (import.meta.filename === process.argv[1]) {
   const out = path.resolve(arg('out') ?? path.join(os.tmpdir(), 'jarvis-stage', name || 'own')); fs.mkdirSync(out, { recursive: true }); console.log(`Building the stage. Results go to ${out}`);
   const clean = process.argv.includes('--clean'); // the film shows only the desktop, 1600x900 or --size=1280x960; Jarvis's window stands outside the picture
   const [wide, high] = (arg('size') ?? '1600x900').split('x').map(Number) as [number, number];
-  const page = builtPage(), s = await Stage.open({ models, page, voices: path.join(out, '..', 'voices'), ...(arg('hearing') ? { hearing: arg('hearing')! } : {}), ...(arg('voice') ? { voice: arg('voice')! } : {}), ...(arg('pick') ? { pick: { way: arg('pick')!, buttons: arg('pick') !== 'off', ...(arg('pick-port') ? { jevPort: +arg('pick-port')!, localPort: +arg('pick-port')! } : {}), ...(arg('pick-limit') ? { limitMs: +arg('pick-limit')! } : {}) } } : {}), ...(clean ? { size: [wide + 440, high] as const, desk: true } : {}), ...(process.argv.includes('--silent') ? { silent: true } : {}), ...(real ? { programs: true } : {}), ...(name in BLEND ? { blender: arg('blender') ?? 'blender' } : {}) }); let film: Film | undefined, code = 1; const stop = async (): Promise<void> => { await film?.stop().catch(() => {}); await s.close(); }; process.once('SIGINT', () => void stop().then(() => process.exit(130))); process.once('SIGTERM', () => void stop().then(() => process.exit(143)));
+  const page = builtPage(), s = await Stage.open({ models, page, voices: path.join(out, '..', 'voices'), ...(arg('hearing') ? { hearing: arg('hearing')! } : {}), ...(arg('voice') ? { voice: arg('voice')! } : {}), ...(arg('pick') ? { pick: { way: arg('pick')!, buttons: arg('pick') !== 'off', ...(arg('pick-port') ? { jevPort: +arg('pick-port')!, localPort: +arg('pick-port')! } : {}), ...(arg('pick-limit') ? { limitMs: +arg('pick-limit')! } : {}) } } : {}), ...(clean ? { size: [wide + 440, high] as const, desk: true } : {}), ...(process.argv.includes('--silent') ? { silent: true } : {}), ...(real ? { programs: true } : {}), ...(name in BLEND || name in ALL ? { blender: arg('blender') ?? 'blender' } : {}) }); let film: Film | undefined, code = 1; const stop = async (): Promise<void> => { await film?.stop().catch(() => {}); await s.close(); }; process.once('SIGINT', () => void stop().then(() => process.exit(130))); process.once('SIGTERM', () => void stop().then(() => process.exit(143)));
   try {
     await TASKS[name]?.setup?.(s); SETUP[name]?.(s.home); await s.owner.learn(steps.filter((x) => !x.typed).flatMap((x) => [...(x.meanwhile ? [plain(x.meanwhile.say)] : []), `Hey Jarvis, ${x.say}.`, `${x.say[0]!.toUpperCase()}${x.say.slice(1)}.`])); if (!process.argv.includes('--no-film')) film = await Film.start(s.screen, path.join(out, 'raw.mkv'), clean ? 25 : 15, clean); await nap(1500);
     const log = await run(s, steps, film, console.log, async (n, before) => { fs.writeFileSync(path.join(out, `wrong-${n}.json`), JSON.stringify({ after: await s.view(), ...(before ? { before } : {}) })); }); await nap(1500); await film?.stop(); fs.writeFileSync(path.join(out, 'log.json'), JSON.stringify({ chain: name || 'own', date: new Date().toISOString(), hands: 'stand-in for the Windows helper', ...(real ? { programs: Desk.stands } : {}), ...(TASKS[name] ? { task: TASKS[name].what } : {}), steps: log }, null, 1));
