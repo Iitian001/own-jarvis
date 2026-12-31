@@ -77,6 +77,19 @@ Voice downloads about 125 MB the first time you switch it on. Something does not
 
 **On Linux** `npm start` opens Jarvis in the browser: chat, voice, agents and all pages. Screen control works on Windows only. On a Mac nobody has tried it yet: tell us.
 
+## Auto mode
+In **Settings, Safety** you choose how much Jarvis asks:
+
+| | |
+|---|---|
+| **Careful** | The normal mode. Small, harmless things run at once |
+| **Auto** | Also does what can be undone, without asking, for 30 minutes to 8 hours. Then it ends by itself |
+| **Look only** | Reads and answers, changes nothing |
+
+**In every mode it still asks** before deleting or overwriting, sending or posting anything in your name, paying, using passwords and running commands. Say "turn on auto mode" and Jarvis opens this page; you click it yourself, so no web page or mail can do it for you.
+
+![Settings, Safety: Careful, Auto and Look only](docs/images/auto.jpg)
+
 ## Every day
 - **Ctrl+Alt+J** opens it from anywhere. Closing the window keeps it running next to the clock.
 - Your own orders run at once. Deleting, overwriting, sending, paying, passwords and commands always ask first (Settings, Safety).

@@ -2,6 +2,7 @@ import { namesIn, openLike, saveLike } from './sounds.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as z from 'zod';
+import { autoWish } from './auto-mode.ts';
 import { defineTool, errorText, SHAPE_IDS, SHAPES, shapeWish, type FastResult, type GateAction, type Labels, type Look, type RunHandle, type Said } from '../../shared/index.ts';
 import { GateRefused } from '../core/gate.ts';
 import { defineModule, type ModuleContext } from '../core/module.ts';
@@ -167,6 +168,10 @@ export default defineModule({
       if (STOP.test(o.text.trim()) || STOP.test(key) || (c?.busy && STOPPISH.test(o.text) && key.split(' ').length <= 5)) { drop(); if (!c?.busy && !ctx.runs.active().length) return no; c?.stop('You said stop.'); for (const r of ctx.runs.active()) r.stop('You said stop.'); return { handled: true, lane: 'instant', say: 'Stopped.', ok: true, ms: ms() }; }
       const back = ctx.services.tryGet('improve')?.heard(o.text) ?? ctx.services.tryGet('overlay')?.heard(o.text) ?? ctx.services.tryGet('skills')?.heard(o.text) ?? ctx.services.tryGet('journal')?.heard(o.text); if (back) { drop(); return { handled: true, lane: 'instant', say: back.say, ok: back.ok, ms: ms() }; }
       const look = shapeWish(o.text); if (look) { drop(); if (look === 'which') ctx.bus.emit({ type: 'ui', do: 'open-view', value: 'settings/look' }); else ctx.settings.patch({ look: { shape: look } }); return { handled: true, lane: 'instant', say: look === 'which' ? `I can look like a ${SHAPE_IDS.map((x) => SHAPES[x].name.toLowerCase()).join(', ')}. Click one, or say: look like a galaxy.` : `${SHAPES[look].name}. Done.`, ok: true, ms: ms() }; }
+      const auto = autoWish(o.text); if (auto) { // only the owner's own click changes the mode: here the page is opened, nothing more
+        drop(); const on = ctx.safety.state.mode === 'auto'; ctx.bus.emit({ type: 'ui', do: 'open-view', value: 'settings/safety' });
+        return { handled: true, lane: 'instant', say: auto === 'off' ? (on ? 'Click Careful here to switch auto mode off.' : 'Auto mode is already off.') : on ? 'Auto mode is already on. Here you can change how long it lasts.' : 'Click Auto here to switch it on. Only your own click can do that.', ok: true, ms: ms() };
+      }
       const eyes = await ctx.services.tryGet('camera')?.heard(o); if (eyes) { drop(); return { handled: true, lane: 'instant', say: eyes.say, ok: eyes.ok, ms: ms() }; }
       const shop = ctx.services.tryGet('workshop'), made = await shop?.heard(o); if (made) { drop(); return { handled: true, lane: 'instant', say: made.say, ok: made.ok, ms: ms() }; }
       const fetched = await ctx.services.tryGet('media')?.heard(o); if (fetched) { drop(); return { handled: true, lane: 'instant', say: fetched.say, ok: fetched.ok, long: true, ...(fetched.why ? { why: fetched.why } : {}), ms: ms() }; }

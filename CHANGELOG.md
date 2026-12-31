@@ -5,6 +5,7 @@ What is new for people who use Jarvis. The form follows [Keep a Changelog](https
 ## Not released yet
 ### New
 - Change the wallpaper by voice: "change my wallpaper to a mountain lake", "change it back", "set it as my wallpaper".
+- "Turn on auto mode" opens the setting, where you click it yourself.
 - Nine looks for Jarvis to choose from, in Settings or by saying it.
 - The project is open: licence, contributing guide, code of conduct, security policy, and any AI by sign-in, by address and key, or on your own computer.
 
