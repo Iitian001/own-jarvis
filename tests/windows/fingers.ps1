@@ -49,6 +49,8 @@ public static class Fingers {
   }
   public static void Click(int x, int y) { Safe(); SetCursorPos(x, y); Thread.Sleep(60); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(40); mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(250); }
   public static void Undo(int n) { for (int i = 0; i < n; i++) { Safe(); keybd_event(17, 0, 0, UIntPtr.Zero); keybd_event(90, 0, 0, UIntPtr.Zero); keybd_event(90, 0, 2, UIntPtr.Zero); keybd_event(17, 0, 2, UIntPtr.Zero); Thread.Sleep(45); } Thread.Sleep(250); }
+  /** How far the white of the sheet goes to the right and down from this point. */
+  public static int[] White(int x, int y, int right, int bottom) { using (var b = Shot(x, y, right - x, bottom - y)) { int u = 0, v = 0; while (u < b.Width && b.GetPixel(u, 0).GetBrightness() > .99) u++; while (v < b.Height && b.GetPixel(0, v).GetBrightness() > .99) v++; return new int[] { x + u, y + v }; } }
   public static Bitmap Shot(int x, int y, int w, int h) { var b = new Bitmap(w, h); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, new Size(w, h)); return b; }
   static bool Other(Color a, Color b) { return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) > 90; }
   /** How many of these lines are on the screen now and were not before. */
@@ -79,7 +81,7 @@ $code = 0
 try {
   $s = Sheet; if (!$s) { throw 'I cannot find the sheet of this Paint.' }
   $w = New-Object Fingers+RC; [void][Fingers]::GetWindowRect($l[0], [ref]$w)
-  $x0 = [int][Math]::Max($s.Left, $w.left) + 40; $y0 = [int][Math]::Max($s.Top, $w.top) + 40; $x1 = [int][Math]::Min($s.Right, $w.right) - 60; $y1 = [int][Math]::Min($s.Bottom, $w.bottom - 90) - 40; $wide = $x1 - $x0; $high = $y1 - $y0
+  $x0 = [int][Math]::Max($s.Left, $w.left) + 40; $y0 = [int][Math]::Max($s.Top, $w.top) + 40; $x1 = [int][Math]::Min($s.Right, $w.right) - 60; $y1 = [int][Math]::Min($s.Bottom, $w.bottom - 90) - 40; $e = [Fingers]::White($x0, $y0, $x1, $y1); $x1 = [Math]::Min($x1, $e[0] - 20); $y1 = [Math]::Min($y1, $e[1] - 20); $wide = $x1 - $x0; $high = $y1 - $y0
   Say "Sheet: $wide x $high points can be used"; if ($wide -lt 300 -or $high -lt 200) { throw 'The sheet is too small on this screen.' }
   if (![Fingers]::Begin()) { throw "Windows does not let a program play fingers here (error $([Fingers]::LastError))." }
   # Lines that lie well apart, in `cols` columns.
@@ -93,6 +95,7 @@ try {
   $m = Lines 1; $mouse1 = Try-It 'Mouse, 1 line' $m { [Fingers]::Mouse($m, 12, 8) }
   $f = Lines 1; $one = Try-It '1 finger' $f { [Fingers]::Touch($f, 12, 8) }
   foreach ($n in 2, 5, 10) { $f = Lines $n; [void](Try-It "$n fingers together" $f { [Fingers]::Touch($f, 12, 8) }) }
+  $m = Lines 10; [void](Try-It 'Mouse, the same 10 lines one by one' $m { [Fingers]::Mouse($m, 12, 8) })
   # The same 40 lines both ways.
   $m = Lines 40 2; [void](Try-It 'Speed: 40 lines, mouse' $m { [Fingers]::Mouse($m, 4, 4) })
   [void](Try-It 'Speed: 40 lines, 4 times 10 fingers' $m { $ok = $true; for ($i = 0; $i -lt 40; $i += 10) { $ok = [Fingers]::Touch([int[][]]$m[$i..($i + 9)], 4, 4) -and $ok; Start-Sleep -Milliseconds 20 }; $ok })
