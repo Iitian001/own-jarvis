@@ -120,6 +120,7 @@ Close your work first and leave mouse and keyboard alone while a script runs: it
 | `node --import tsx tests/windows/office-live.ts` | The real Word, Excel and PowerPoint, with documents of its own |
 | `node --import tsx tests/windows/look-at-powerpoint.ts` | Only looks how this PowerPoint names its buttons |
 | `node --import tsx tests/windows/app-live.ts` | The Jarvis program: window, crash, hang, quit. Only where Jarvis is not set up |
+| `powershell -ExecutionPolicy Bypass -File tests\windows\fingers.ps1` | Whether Paint can be painted in by up to ten fingers at once. Close Paint first; about a minute |
 | `node tests/windows/tools-smoke.mjs` | Volume, clipboard, programs and other tools |
 | `node tests/windows/voice-smoke.mjs` | Voice (downloads about 125 MB) |
 

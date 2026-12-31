@@ -13,6 +13,7 @@ What is open, from small to big. Take a point, say so in an issue, and change th
 ## Needs a real Windows computer
 - [ ] **Paint from close up:** for faces Jarvis zooms in and finds the place by looking. Only tried in the practice Paint: zoom steps, wheel, and the free grey beside the sheet need the real one
 - [ ] The new Notepad of Windows 11 lost keys while Jarvis typed. There is a repair, it needs proof (`tests/windows/programs-live.ts`)
+- [ ] **Several hands in Paint:** can the Paint of Windows 11 be painted in by several fingers at once? `tests/windows/fingers.ps1` tells. The older Paint (Windows Server, 31 Dec 2026) cannot: one finger draws, two or more draw nothing, while the mouse drew all of the same lines
 - [ ] A logo with very many forms, painted from near with the exact place of the sheet: once more on a real Paint
 - [ ] Slow pages like Canva: a press that shows nothing for a while
 - [ ] Voice with a real microphone in a real room, and "Hey Jarvis" from across it
