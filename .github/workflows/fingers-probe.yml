@@ -9,6 +9,18 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
+      - if: matrix.os == 'windows-11-arm'
+        continue-on-error: true
+        run: |
+          winget install --id 9PCFS5B6T72H --source msstore --accept-package-agreements --accept-source-agreements --disable-interactivity | Select-Object -Last 6
+          Get-AppxPackage *Paint* | Select-Object Name, Version
+      - run: |
+          $p = Start-Process mspaint -PassThru; Start-Sleep 6
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $r = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'MSPaintApp')))
+          $r.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.BoundingRectangle.Width -gt 150 } | ForEach-Object { "$($_.Current.ClassName) | $($_.Current.Name) | $($_.Current.AutomationId) | $($_.Current.BoundingRectangle)" } | Select-Object -First 25
+          Get-Process mspaint | Stop-Process
+        continue-on-error: true
       - run: powershell -ExecutionPolicy Bypass -File tests\windows\fingers.ps1
         shell: cmd
         continue-on-error: true

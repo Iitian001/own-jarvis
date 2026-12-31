@@ -62,7 +62,7 @@ function Say([string]$s) { $out.Add($s); Write-Host $s }
 $paints = [Fingers]::Paints(); if ($paints.Count) { Write-Host 'Paint is open. Save your picture, close Paint and start this once more. Nothing was done.'; exit 2 }
 [Fingers]::Exact()
 Say "Windows $([Environment]::OSVersion.Version)"
-Start-Process mspaint; $end = (Get-Date).AddSeconds(30); while (![Fingers]::Paints().Count -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 200 }
+try { Start-Process mspaint } catch { Say 'There is no Paint on this computer.'; exit 1 }; $end = (Get-Date).AddSeconds(30); while (![Fingers]::Paints().Count -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 200 }
 $l = [Fingers]::Paints(); if (!$l.Count) { Say 'Paint did not open.'; exit 1 }
 [Fingers]::Paint = $l[0]; Start-Sleep 2; [Fingers]::Front()
 $A = [System.Windows.Automation.AutomationElement]; $root = $A::FromHandle($l[0])
@@ -71,6 +71,8 @@ $all = [System.Windows.Automation.TreeScope]::Descendants
 function Sheet {
   $e = $root.FindFirst($all, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'image')))
   if (!$e) { $e = $root.FindAll($all, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match 'canvas$' } | Select-Object -Last 1 }
+  # The older Paint does not name its sheet: it lies in the upper left corner of the grey pane, 5 points from its edge.
+  if (!$e) { $e = $root.FindAll($all, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -like 'Afx:*' } | Sort-Object { $_.Current.BoundingRectangle.Width * $_.Current.BoundingRectangle.Height } | Select-Object -Last 1 }
   if ($e) { $e.Current.BoundingRectangle }
 }
 $code = 0
