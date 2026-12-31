@@ -3,18 +3,19 @@ import { byColour } from './order.ts';
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { EDGE, type Size } from './paint.ts';
-import { readPng, type Pixels } from './picture.ts';
+import { partsOf, PARTS, type Parts } from './parts.ts';
+import { num, readPng, type Pixels } from './picture.ts';
 import { drawnPart, onSheet, outlines, svg } from './outline.ts';
-import type { P, Shape } from './scene.ts';
-import { render, resized, touches, type Touch } from './touch.ts';
+import { dice, type P, type Shape } from './scene.ts';
+import { render, resized, tones, touches, type Touch } from './touch.ts';
 import { boxIn, sheetFor, snap, straighten, trace, type Corners } from './trace.ts';
 
 export type Detail = 'quick' | 'good' | 'finest';
 export type Job = { png: Uint8Array; /** percent of the picture: top left x, y, top right, bottom right, bottom left */ corners: number[]; /** x, y, width, height in percent */ care: number[][]; detail: Detail; /** all strokes together, when the owner named a number */ strokes?: number; /** a person or the room, not something flat on a wall */ room?: boolean; /** a picture file of the owner with this title: a flat one (a logo) is copied by its outlines */ file?: string };
 type Care = [number, number, number, number][];
-/** What a painting shall look like, on a sheet of its size: kept so that it can be compared and touched up again. */ export type Source = { like: Pixels; care: Care };
+/** What a painting shall look like, on a sheet of its size: kept so that it can be compared and touched up again. */ export type Source = { like: Pixels; care: Care; /** where hair, eyes, nose and mouth are, when the small model saw them */ parts?: Parts };
 export type Read = { shapes: Shape[]; size: Size; source?: Source; /** the outlines as a vector file */ svg?: string };
-type More = { touch: Touch };
+type More = { touch: Touch } | { look: { p: Pixels; care: Care; model: string } };
 const MOST = { quick: 60, good: 140, finest: 200 }, COLOURS = { quick: 12, good: 16, finest: 16 }, /** small strokes afterwards; none = no limit, until one more would no longer be seen */ TOUCH = { good: 160, finest: undefined };
 /** A logo, a sign, a drawing on the computer: few flat colours. Its outlines are copied exactly; small strokes would tear every letter. Undefined: it is a photo or a painting. */
 function logo(p: Pixels, title: string): Read | undefined {
@@ -44,21 +45,42 @@ export async function crew(o: { like: Pixels; now: Pixels; have: string[]; care:
   const less = byColour(all), changes = (l: Shape[]): number => l.filter((s, i) => s.c !== l[i - 1]?.c).length; return changes(less) < changes(all) ? less : all;
 }
 /** A piece of the sheet seen from near, with Paint zoomed in: places in points of the sheet. */
-export async function closeup(o: { like: Pixels; now: Pixels; have: string[]; box: [number, number, number, number]; apart: number }, signal: AbortSignal): Promise<Shape[]> {
+export async function closeup(o: { like: Pixels; now: Pixels; have: string[]; box: [number, number, number, number]; apart: number; parts?: Parts }, signal: AbortSignal): Promise<Shape[]> {
   const M = 12, { like, now } = o, [x0, y0] = [Math.max(0, Math.round(o.box[0]) - M), Math.max(0, Math.round(o.box[1]) - M)], w = Math.min(like.w, Math.round(o.box[2]) + M) - x0, h = Math.min(like.h, Math.round(o.box[3]) + M) - y0; if (w < 40 || h < 40) return [];
   const cut = (p: Pixels): Pixels => { const data = new Uint8Array(w * h * 3); for (let y = 0; y < h; y++) data.set(p.data.subarray(((y0 + y) * p.w + x0) * 3, ((y0 + y) * p.w + x0 + w) * 3), y * w * 3); return { w, h, data }; };
-  const l = await beside<Shape[]>({ touch: { like: cut(like), now: cut(now), have: o.have, colours: 26, area: [M / w, M / h, 1 - M / w, 1 - M / h], near: { grid: 1, apart: o.apart } } }, signal, 240_000);
+  const l = await beside<Shape[]>({ touch: { like: cut(like), now: cut(now), have: [...o.have, ...lips(like, o.parts, 6, [x0, y0, x0 + w, y0 + h])], colours: 26, area: [M / w, M / h, 1 - M / w, 1 - M / h], near: { grid: 1, apart: o.apart } } }, signal, 240_000);
   return l.map((s): Shape => (s.k === 'poly' ? { ...s, p: s.p.map(([x, y]): P => [x + x0, y + y0]) } : { ...s, at: [s.at[0] + x0, s.at[1] + y0, s.at[2], s.at[3]] }));
 }
-export async function readBeside(j: Job, signal: AbortSignal): Promise<Read> {
-  const r = await beside<Read>(j, signal, 60_000); if (r.svg || !r.source || (j.detail === 'quick' && !j.strokes)) return r; const most = j.strokes ? Math.max(20, j.strokes - r.shapes.length) : j.detail === 'good' ? TOUCH.good : undefined;
-  return { ...r, shapes: [...r.shapes, ...(await crew({ ...r.source, now: render(r.shapes, r.source.like.w, r.source.like.h), have: [...new Set(r.shapes.map((s) => s.c))], whole: true, ...(most ? { most } : {}), ...(j.detail === 'finest' ? { faces: 500 } : {}) }, signal))] };
+/** Colours for the mouth alone. It is so small that no colour is mixed for it otherwise, and the lips got that of the cheeks (31 Dec 2026). Tried too: a painter for each part (hair, skin, eyes) instead of squares. That was not nearer to the photo and changed the colour twice as often. */
+function lips(like: Pixels, parts: Parts | undefined, many: number, [x0, y0, x1, y1]: Care[number] = [0, 0, like.w, like.h]): string[] {
+  if (!parts) return []; const k = PARTS.indexOf('mouth'), on = new Float32Array(like.w * like.h); let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (parts.at[y * like.w + x] === k) { on[y * like.w + x] = 1; n++; }
+  return n < 60 ? [] : tones(like, on, many, dice(3)).map(code);
+}
+const code = (c: ArrayLike<number>): string => `#${[0, 1, 2].map((k) => Math.round(c[k]!).toString(16).padStart(2, '0')).join('')}`;
+/** Each quarter of the sheet in the colour that most of its edge has, before the forms: they stay clear of the corners, and there the white of a shirt showed (31 Dec 2026). */
+export function grounded(shapes: Shape[], w: number, h: number): Shape[] {
+  if (!shapes.length) return shapes; const whole = shapes.findIndex((s) => !(s.k === 'rect' && s.at[2] >= w - 1 && s.at[3] >= h - 1)), first = whole < 0 ? shapes.length : whole; // one box in the commonest colour lies under all of it
+  const p = render(shapes, w, h, 1), W = Math.round(w / 2), H = Math.round(h / 2), four = [[0, 0], [1, 0], [0, 1], [1, 1]].flatMap(([a, b]): Shape[] => {
+    const many = new Map<string, number>(), see = (x: number, y: number): void => { const i = (y * w + x) * 3, c = code(p.data.subarray(i, i + 3)); many.set(c, (many.get(c) ?? 0) + 1); }; for (let x = 24; x < W; x += 4) see(a ? w - 1 - x : x, b ? h - 25 : 24); for (let y = 24; y < H; y += 4) see(a ? w - 25 : 24, b ? h - 1 - y : y);
+    const c = [...many].sort((q, r) => r[1] - q[1])[0]![0]; return num(c).every((v) => v > 236) ? [] : [{ k: 'rect', c, at: [a ? W : 0, b ? H : 0, a ? w - W : W, b ? h - H : H] }];
+  }); return [...shapes.slice(0, first), ...four, ...shapes.slice(first)];
+}
+/** The places to go near to: each face with all its hair, as the model sees it. */
+function faces({ w, h, at }: Parts, care: Care): Care {
+  return (care.length ? care : [[0, 0, 1, 1] as Care[number]]).map(([a, b, c, d]) => { const px = (c - a) * .25, py = (d - b) * .15, box: Care[number] = care.length ? [a, b, c, d] : [1, 1, 0, 0]; for (let y = Math.max(0, Math.floor((b - py) * h)); y < Math.min(h, (d + py) * h); y += 2) for (let x = Math.max(0, Math.floor((a - px) * w)); x < Math.min(w, (c + px) * w); x += 2) if (['hair', 'eyes', 'mouth', 'nose'].includes(PARTS[at[y * w + x]!]!)) { box[0] = Math.min(box[0], x / w); box[1] = Math.min(box[1], y / h); box[2] = Math.max(box[2], x / w); box[3] = Math.max(box[3], y / h); } return box; });
+}
+/** `model`: gets the file of the small model that finds hair, eyes and mouth; only asked for a photo that is painted finely. Without it the painting is made all the same. */
+export async function readBeside(j: Job, signal: AbortSignal, model?: () => Promise<string | undefined>): Promise<Read> {
+  const r = await beside<Read>(j, signal, 60_000); if (r.svg || !r.source) return r; const { like } = r.source, shapes = grounded(r.shapes, like.w, like.h); if (j.detail === 'quick' && !j.strokes) return { ...r, shapes };
+  const most = j.strokes ? Math.max(20, j.strokes - shapes.length) : j.detail === 'good' ? TOUCH.good : undefined, file = j.room && (most ?? Infinity) >= 1000 ? await model?.() : undefined;
+  const parts = file ? await beside<Parts | undefined>({ look: { p: like, care: r.source.care, model: file } }, signal, 60_000).catch((e: unknown) => { if (signal.aborted) throw e; return undefined; }) : undefined, source: Source = parts ? { like, care: faces(parts, r.source.care), parts } : r.source;
+  return { ...r, source, shapes: [...shapes, ...(await crew({ like, care: source.care, now: render(shapes, like.w, like.h), have: [...new Set([...shapes.map((s) => s.c), ...lips(like, parts, 4)])], whole: true, ...(most ? { most } : {}), ...(j.detail === 'finest' ? { faces: 500 } : {}) }, signal))] };
 }
 function beside<T>(j: Job | More, signal: AbortSignal, ms: number): Promise<T> {
   return new Promise((ok, no) => {
     if (signal.aborted) return no(new Error('Stopped.')); const w = new Worker(new URL(import.meta.url), { workerData: { trace: j }, execArgv: ['--import', 'tsx'], resourceLimits: { maxOldGenerationSizeMb: 768 } }); let over = false;
     const end = (f: () => void): void => { if (over) return; over = true; clearTimeout(t); signal.removeEventListener('abort', stop); void w.terminate(); f(); }, stop = (): void => { end(() => { no(new Error('Stopped.')); }); }, t = setTimeout(() => { end(() => { no(new Error('Reading the picture took too long.')); }); }, ms); signal.addEventListener('abort', stop, { once: true });
-    w.on('message', (m: { ok?: T; no?: string }) => { end(() => { if (m.ok) ok(m.ok); else no(new Error(m.no)); }); }); w.on('error', (e) => { end(() => { no(e); }); }); w.on('exit', () => { end(() => { no(new Error('Reading the picture was stopped.')); }); });
+    w.on('message', (m: { ok?: T; no?: string }) => { end(() => { if (m.no === undefined) ok(m.ok as T); else no(new Error(m.no)); }); }); w.on('error', (e) => { end(() => { no(e); }); }); w.on('exit', () => { end(() => { no(new Error('Reading the picture was stopped.')); }); });
   });
 }
-const mine = (workerData as { trace?: Job | More } | null)?.trace; if (!isMainThread && mine) { try { parentPort!.postMessage({ ok: 'touch' in mine ? touches(mine.touch) : readShapes(mine) }); } catch (e) { parentPort!.postMessage({ no: (e as Error).message }); } }
+const mine = (workerData as { trace?: Job | More } | null)?.trace; if (!isMainThread && mine) { try { parentPort!.postMessage({ ok: 'touch' in mine ? touches(mine.touch) : 'look' in mine ? await partsOf(mine.look.p, mine.look.care, mine.look.model) : readShapes(mine) }); } catch (e) { parentPort!.postMessage({ no: (e as Error).message }); } }

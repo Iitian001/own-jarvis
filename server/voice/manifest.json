@@ -154,5 +154,17 @@
     "sha256": "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
    }
   ]
+ },
+ "parts": {
+  "use": "where hair, skin, eyes, mouth and clothes of a person are in a photo that is painted (never who it is)",
+  "licence": "MIT (BiSeNet, zllrunning/face-parsing.PyTorch); trained with CelebAMask-HQ, a data set for non-commercial research",
+  "files": [
+   {
+    "path": "faceparsing.onnx",
+    "url": "https://huggingface.co/mlboydaisuke/BiSeNet-Face-Parsing-OpenVINO/resolve/d4d2a677715e850913a01a129c69f36578bf2281/faceparsing.onnx",
+    "size": 52684930,
+    "sha256": "8247c4cfcd7b1656a8d38a38cbfe760403afba5fffd7a8c27710e79bdeb88c2c"
+   }
+  ]
  }
 }

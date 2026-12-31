@@ -30,7 +30,11 @@ type Saved = { baseURL: string; model: string; voice?: string };
 /** Plain http only inside the owner's own network: a key or a voice must not travel unprotected. */
 function safeUrl(u: string): boolean { try { const x = new URL(u), h = x.hostname; if (x.username || x.password) return false; return x.protocol === 'https:' || (x.protocol === 'http:' && (h === 'localhost' || (/^\d+\.\d+\.\d+\.\d+$/.test(h) && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h)) || h === '[::1]' || h.endsWith('.local'))); } catch { return false; } }
 
-const LIGHT: [SttId, TtsId] = ['moonshine-tiny', 'piper-cori'], FULL: [SttId, TtsId] = ['moonshine-base', 'kokoro'];
+const LIGHT: [SttId, TtsId] = ['moonshine-tiny', 'piper-cori'], FULL: [SttId, TtsId] = ['moonshine-base', 'kokoro'], BEST: [SttId, TtsId] = ['parakeet-v3', 'kokoro'];
+/** What a computer gets when the owner chose nothing. In a noisy room (real people reading English, 31 Dec 2026) the standard hearing had 41 of 100 words wrong, Parakeet 10, Whisper turbo 12; a short order took 0.08, 0.15 and 1.2 s. Parakeet needs about 1 GB of memory. */
+export const automatic = (memory: number, cores: number, voiceSpeed?: number): [SttId, TtsId] => (memory <= 7.4e9 || cores < 4 || (voiceSpeed ?? 0) > 0.7 ? LIGHT : memory > 12e9 ? BEST : FULL);
+/** What can be used right away: the wanted ones when they are here, else the best that is. */
+export const usable = (wanted: [SttId, TtsId], has: (id: ModelId) => boolean): [SttId, TtsId] => [wanted, [FULL[0], wanted[1]] as [SttId, TtsId]].find((l) => l.every((id) => has(id))) ?? LIGHT;
 /** Never by voice, whatever the settings say. */
 const CLICK_ONLY = new Set(['send', 'buy', 'delete', 'secret', 'shell', 'unclear']);
 
@@ -46,12 +50,11 @@ class Voice implements VoiceService {
   private get cpu() { return `${os.cpus()[0]?.model ?? '?'} x${os.cpus().length}`; }
   /** Work per second of speech for the full voice, measured on this laptop earlier. */
   private measured(): number | undefined { try { const j = JSON.parse(fs.readFileSync(this.speedFile, 'utf8')) as { cpu: string; perSecond: number }; return j.cpu === this.cpu && j.perSecond > 0 ? j.perSecond : undefined; } catch { return undefined; } }
-  private strong(): boolean { const m = this.measured(); return os.totalmem() > 7.4e9 && os.cpus().length >= 4 && (m === undefined || m <= 0.7); }
   /** `best` is what this laptop should end up with; `now` is what can be used right away. */
   private plan(): { now: [SttId, TtsId]; best: [SttId, TtsId] } {
-    const c = this.cfg, stt = HEARING.find((h) => h.id === c.sttModel)?.id, tts = VOICES.find((v) => v.id === c.voiceId)?.engine, auto = this.strong() ? FULL : LIGHT;
-    const best: [SttId, TtsId] = [stt ?? auto[0], tts ?? auto[1]]; const ready = best.every((id) => this.store.has(id)) && (tts || best[1] !== 'kokoro' || this.measured() !== undefined);
-    return { best, now: ready ? best : LIGHT };
+    const c = this.cfg, stt = HEARING.find((h) => h.id === c.sttModel)?.id, tts = VOICES.find((v) => v.id === c.voiceId)?.engine, auto = automatic(os.totalmem(), os.cpus().length, this.measured());
+    const best: [SttId, TtsId] = [stt ?? auto[0], tts ?? auto[1]]; const known = tts || best[1] !== 'kokoro' || this.measured() !== undefined;
+    return { best, now: known ? usable(best, (id) => this.store.has(id)) : LIGHT };
   }
   /** Fetch and load what is needed. The light voice comes first, so Jarvis can talk soon; the full one follows quietly. */
   prepare(): Promise<void> { return (this.getting ??= this.load().then(() => { this.error = undefined; }, (e: Error) => { this.error = e.message; throw e; }).finally(() => { this.getting = undefined; this.loading = false; this.push(); })); }

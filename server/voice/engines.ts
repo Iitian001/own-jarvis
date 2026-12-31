@@ -13,7 +13,7 @@ export const VOICES: { id: string; label: string; engine: TtsId }[] = [
   { id: 'jarvis', label: 'Jarvis (British, our own blend)', engine: 'kokoro' }, { id: 'bm_george', label: 'George (British)', engine: 'kokoro' }, { id: 'bm_lewis', label: 'Lewis (British)', engine: 'kokoro' },
   { id: 'bm_daniel', label: 'Daniel (British)', engine: 'kokoro' }, { id: 'bm_fable', label: 'Fable (British)', engine: 'kokoro' }, { id: 'bf_emma', label: 'Emma (British)', engine: 'kokoro' },
   { id: 'bf_isabella', label: 'Isabella (British)', engine: 'kokoro' }, { id: 'cori', label: 'Cori (British, light and quick)', engine: 'piper-cori' }];
-export const HEARING: { id: SttId; label: string }[] = [{ id: 'moonshine-tiny', label: 'Light and quick (English)' }, { id: 'moonshine-base', label: 'Standard (English)' }, { id: 'parakeet-v3', label: 'Best hearing (25 European languages, needs 16 GB of memory)' }];
+export const HEARING: { id: SttId; label: string }[] = [{ id: 'moonshine-tiny', label: 'Light and quick (English)' }, { id: 'moonshine-base', label: 'Standard (English)' }, { id: 'parakeet-v3', label: 'Best hearing (English and 24 other European languages, best in noise, needs 16 GB of memory)' }];
 
 /** Reports a failure and passes it on. */
 export const noted = (stt: Stt, onFail: (e: unknown) => void): Stt => ({ id: stt.id, transcribe: async (p) => { try { return await stt.transcribe(p); } catch (e) { onFail(e); throw e; } } });

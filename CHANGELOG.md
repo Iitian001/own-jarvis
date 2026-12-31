@@ -9,7 +9,11 @@ What is new for people who use Jarvis. The form follows [Keep a Changelog](https
 - Nine looks for Jarvis to choose from, in Settings or by saying it.
 - The project is open: licence, contributing guide, code of conduct, security policy, and any AI by sign-in, by address and key, or on your own computer.
 
+- Better hearing by itself: with 16 GB of memory Jarvis now uses the hearing that is best in noise. The first time it is fetched quietly.
+- Photos of people: a small model on your computer finds hair, eyes and mouth, so lips get their own colour and the close-up takes in all of the hair. Fetched once (53 MB); it never says who it is.
+
 ### Repaired
+- No white corners in a painted photo.
 - A portrait before a smooth wall is painted with fine strokes, no longer in flat patches like a logo.
 - "Make the header blue" is understood also when the ear writes "make the head a blue".
 

@@ -29,7 +29,7 @@ You say "open YouTube and play some jazz", "make a presentation about tides in P
 | | |
 |---|---|
 | **Screen control** | Opens programs, reads windows, clicks, types and checks the result. Two tasks side by side. Move the mouse and it pauses, press Esc twice and it stops |
-| **Voice** | "Hey Jarvis", speech understood and spoken on your own computer. English, and simple orders in Hinglish |
+| **Voice** | "Hey Jarvis", speech understood and spoken on your own computer, in English. Typed, simple orders in Hinglish work too |
 | **Office** | Whole Excel sheets, Word documents and PowerPoint decks in the real programs, with undo |
 | **Pictures and 3D** | Paints photos and logos in Microsoft Paint stroke by stroke, builds scenes in Blender, cuts and makes videos |
 | **A team of agents** | Up to 16 at once on one big task, with a token budget and a stop button |
@@ -73,7 +73,7 @@ Brain, cosmos, galaxy, planet, helix, lotus, crystal, jellyfish or tree, each in
    The first time this gets the packages (about 200 MB). If the connection breaks off, run `npm run app` again: it goes on where it stopped.
 3. Jarvis opens in its own window and asks for a name, your AI, and what it may know about you. Every step can be skipped.
 
-Voice downloads about 125 MB the first time you switch it on. Something does not work? `npm run doctor` says in plain words what works on this computer and what does not. It prints nothing private.
+Voice downloads about 125 MB the first time you switch it on. On a stronger computer the better voice and hearing follow quietly (0.5 GB, or 1 GB with 16 GB of memory). Something does not work? `npm run doctor` says in plain words what works on this computer and what does not. It prints nothing private.
 
 **On Linux** `npm start` opens Jarvis in the browser: chat, voice, agents and all pages. Screen control works on Windows only. On a Mac nobody has tried it yet: tell us.
 

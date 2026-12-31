@@ -21,7 +21,7 @@ export function resized(p: Pixels, w: number, h: number): Pixels {
   const out = new Uint8Array(w * h * 3); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const x0 = Math.floor((x * p.w) / w), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * p.w) / w)), y0 = Math.floor((y * p.h) / h), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * p.h) / h)); let r = 0, g = 0, b = 0, n = 0; for (let v = y0; v < Math.min(p.h, y1); v++) for (let u = x0; u < Math.min(p.w, x1); u++) { const o = (v * p.w + u) * 3; r += p.data[o]!; g += p.data[o + 1]!; b += p.data[o + 2]!; n++; } const o = (y * w + x) * 3; out[o] = r / n; out[o + 1] = g / n; out[o + 2] = b / n; } return { w, h, data: out };
 }
 /** The few colours that this part of the picture needs most, the same ones each time. */
-function tones(p: Pixels, weigh: Float32Array, many: number, r: () => number): number[][] {
+export function tones(p: Pixels, weigh: Float32Array, many: number, r: () => number): number[][] {
   const some: number[] = [], total = weigh.reduce((a, b) => a + b, 0), step = total / 6000; let run = step * r(); for (let i = 0; i < weigh.length; i++) { run += weigh[i]!; while (run >= step) { some.push(i * 3); run -= step; } }
   const d = p.data, off = (i: number, c: number[]): number => (d[i]! - c[0]!) ** 2 + 1.6 * (d[i + 1]! - c[1]!) ** 2 + (d[i + 2]! - c[2]!) ** 2, c: number[][] = [[...d.subarray(some[0]!, some[0]! + 3)]], near = new Float64Array(some.length).fill(Infinity);
   while (c.length < many) { let sum = 0; for (const [j, i] of some.entries()) sum += near[j] = Math.min(near[j]!, off(i, c.at(-1)!)); if (sum < some.length * 12) break; let want = sum * r(), at = 0; for (; at < some.length - 1 && (want -= near[at]!) > 0; at++); c.push([...d.subarray(some[at]!, some[at]! + 3)]); }

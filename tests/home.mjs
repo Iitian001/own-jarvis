@@ -38,6 +38,8 @@ export const real = state.real;
 // The variable can be left behind in a shell with the values of another day, or made up. It may name more places, never fewer: the home the system itself names for this user is always one of them.
 { let user = ''; try { user = path.resolve(os.userInfo().homedir); } catch { /* no entry for this user */ } if (user && path.parse(user).root !== user && !real.roots.includes(user)) real.roots.push(user); }
 process.env.JARVIS_TEST_REAL ??= JSON.stringify(real);
+/** No test fetches a model by itself; one that is there already is used. */
+process.env.JARVIS_DOWNLOADS ??= 'off';
 /** What went wrong in this process: a write into the real home, a database used after it was closed. Not empty = the run ends red. */
 export const problems = state.problems;
 const said = (text) => { try { F.writeSync(2, `\n[tests/home.mjs] ${text}\n`); } catch { /* no place to say it */ } const f = process.env.JARVIS_TEST_PROBLEMS; if (f) try { F.appendFileSync(f, `${text.replaceAll('\n', '\n    ')}\n`); } catch { /* the run folder is gone */ } };

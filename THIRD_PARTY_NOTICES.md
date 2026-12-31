@@ -75,6 +75,7 @@ Downloaded on first use, not part of the source. Checked against the checksums i
 | kokoro | model.onnx, voices.bin, tokens.txt, lexicon-gb-en.txt | Apache-2.0 | https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0 |
 | piper-cori | model.onnx, tokens.txt | public-domain dataset, trained from scratch | https://huggingface.co/csukuangfj/vits-piper-en_GB-cori-medium |
 | hands | hand_landmarker.task | Apache-2.0 (Google MediaPipe) | https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task |
+| parts | faceparsing.onnx | MIT (BiSeNet, zllrunning/face-parsing.PyTorch); trained with CelebAMask-HQ, a data set for non-commercial research | https://huggingface.co/mlboydaisuke/BiSeNet-Face-Parsing-OpenVINO |
 <!-- end:models -->
 
 Who made them: hey_jarvis by LiveKit; Smart Turn by Daily; Moonshine by Useful Sensors; Parakeet by NVIDIA; Kokoro by hexgrad; the conversions for sherpa-onnx by the k2-fsa project. The Silero voice detector (MIT, (c) 2020-present Silero Team) comes inside `@ricky0123/vad-web`.

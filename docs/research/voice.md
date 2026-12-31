@@ -74,6 +74,17 @@ In the kit, which leaves one core free, Kokoro ran at about 0.4-0.5.
 
 Some "errors" are only spelling. Offer Parakeet v3 as "better hearing" with 16 GB of memory or more. It covers 25 European languages; Moonshine base here is English only.
 
+**Once more with Whisper** (31 Dec 2026; 25 sentences of about 9 s read by real people, FLEURS `en_us` dev, 3 threads, white noise at 6 dB):
+
+| Engine | Word errors, quiet | In noise | Time for 9.3 s | Time for 2.5 s | Memory |
+|---|---|---|---|---|---|
+| Moonshine base | 7.2% | 40.8% | 0.20 s | 0.08 s | 0.4 GB |
+| **Parakeet v3** | 6.5% | **10.5%** | 0.5 s | **0.15 s** | 1.2 GB |
+| Whisper small | **5.1%** | 24.6% | 2.1 s | not measured | 1.3 GB |
+| Whisper large v3 turbo | 5.9% | 12.4% | 2.2 s | 1.2 s | 2.1 GB |
+
+So Parakeet is automatic with 16 GB of memory. 25 sentences are few: a difference of one or two points means nothing. Whisper would be the way to Hindi (not in Parakeet), but it is slow without a graphics card. Not tried: a real microphone, Indian accents.
+
 **Wake word** (threshold 0.5; Moonshine base for the text check):
 
 | Clips | Model alone | Model + text check |
