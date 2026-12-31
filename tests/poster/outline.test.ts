@@ -11,6 +11,7 @@ import { drawnPart, onSheet, outlines, svg } from '../../server/poster/outline.t
 import { readPng, writePng, type Pixels } from '../../server/poster/picture.ts';
 import { pieces } from '../../server/poster/paint.ts';
 import type { P, Shape } from '../../server/poster/scene.ts';
+import { readShapes } from '../../server/poster/trace-work.ts';
 import { render, resized } from '../../server/poster/touch.ts';
 import { screenModule } from '../../server/screen/module.ts';
 import tools from '../../server/tools/module.ts';
@@ -42,6 +43,11 @@ test('the vector file holds the same forms and nothing that runs', () => {
   const s = svg(outlines(logo(300)), 'A <b> & "c"'); assert.match(s, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 300 300">/); assert.equal((s.match(/<(ellipse|path|rect)\b/g) ?? []).length, 8); assert.doesNotMatch(s, /<b>|NaN|undefined|script|href/);
 });
 test('a photo is no logo', () => { const p: Pixels = { w: 200, h: 200, data: new Uint8Array(200 * 200 * 3) }; let r = 7; for (let i = 0; i < p.data.length; i++) { r = (r * 1103515245 + 12345) & 0x7fffffff; p.data[i] = 60 + ((i / 3) % 200) / 2 + (r >> 16) % 60; } assert.ok(outlines(p).flat < .6); });
+test('a person before a softly lit wall is a photo, however smooth it is, and a logo with grain stays a logo', () => {
+  const n = 300, soft: Pixels = { w: n, h: n, data: new Uint8Array(n * n * 3) }; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const l = 1 - Math.hypot(x - 60, y - 40) / 420, head = Math.hypot((x - 150) / 60, (y - 130) / 80) < 1, shirt = y > 215 && Math.abs(x - 150) < y - 120; soft.data.set((shirt ? [246, 245, 243] : head ? [235, 185, 155] : [165, 160, 150]).map((v) => v * (shirt ? 1 : l)), (y * n + x) * 3); }
+  const grain = logo(n); let r = 7; for (let i = 0; i < grain.data.length; i++) { r = (r * 1103515245 + 12345) & 0x7fffffff; grain.data[i] = Math.max(0, Math.min(255, grain.data[i]! + ((r >> 16) % 17) - 8)); }
+  const read = (p: Pixels) => readShapes({ png: writePng(p), corners: [0, 0, 100, 0, 100, 100, 0, 100], care: [], detail: 'quick', room: true, file: 'mine' }); assert.ok(outlines(soft).flat > .6, 'smooth like a logo'); assert.equal(read(soft).svg, undefined, 'painted with strokes'); assert.ok(read(grain).svg, 'copied by its outlines'); assert.ok(read(logo(n)).svg);
+});
 test('the owner\'s own logo is painted in Paint by its outlines, close corners too, and saved as a vector file', { timeout: 240_000 }, async () => {
   const d = new FakePaint(false); let x!: ModuleContext; const app = await testApp([screenModule({ hands: (c) => { x = c; return d; } }), tools, fastlane, poster]); ends.push(() => app.close()); x.bus.on('approval.request', (e) => { d.asks.push(e.approval.preview); }); x.db.prepare("insert into conversations(id,title,created,updated) values('c','t',0,0)").run();
   const dir = path.join(home, 'Pictures', 'My logos', 'Improved'), src = logo(500); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, '1b.png'), writePng(src)); fs.writeFileSync(path.join(dir, '1a.png'), writePng(logo(200))); const before = fs.readFileSync(path.join(dir, '1b.png'));

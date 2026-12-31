@@ -9,7 +9,7 @@ type Lab = [number, number, number];
 /** One patch: its outline as curves, in points of the picture. */
 /** Nearly white paper is white. */ const shade = (c: ArrayLike<number>): string => (Math.min(c[0]!, c[1]!, c[2]!) > 249 ? '#ffffff' : hex(c as never));
 export type Patch = { c: string; way: Curve[]; /** it is exactly a circle or an ellipse, or an upright box */ is?: { k: 'oval' | 'rect'; at: [number, number, number, number] }; area: number };
-export type Outlines = { w: number; h: number; colours: string[]; patches: Patch[]; /** how much of the picture is flat colour, 0 to 1 */ flat: number };
+export type Outlines = { w: number; h: number; colours: string[]; patches: Patch[]; /** how much of the picture is flat colour, 0 to 1 */ flat: number; /** how much of that really has one of the few colours, 0 to 1: nearly all of a logo, less than half of a photo with soft light */ pure: number };
 
 const lin = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
 const lab = (r: number, g: number, b: number): Lab => { const R = lin[r | 0]!, G = lin[g | 0]!, B = lin[b | 0]!, l = Math.cbrt(.4122214708 * R + .5363325363 * G + .0514459929 * B), m = Math.cbrt(.2119034982 * R + .6806995451 * G + .1073969566 * B), s = Math.cbrt(.0883024619 * R + .2817188376 * G + .6299787005 * B); return [.2104542553 * l + .793617785 * m - .0040720468 * s, 1.9779984951 * l - 2.428592205 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .808675766 * s]; };
@@ -27,6 +27,14 @@ function palette(p: Pixels, most: number): { rgb: number[][]; labs: Lab[]; flat:
     const at = lab(r / n, g / n, b / n), like = groups.find((q) => { const d = gap(q.at, at); return d < .025 || (d < .075 && Math.hypot(q.s[0]! / q.n - r / n, q.s[1]! / q.n - g / n, q.s[2]! / q.n - b / n) < 30); }); /* the grain in a dark green looks like another colour to the eye's measure, orange and brick do not to the screen's: both have to say so */ if (like) { like.n += n; like.s[0]! += r; like.s[1]! += g; like.s[2]! += b; } else groups.push({ n, s: [r, g, b], at });
   }
   const keep = groups.filter((q) => q.n > Math.max(12, all * .00012)).sort((a, b) => b.n - a.n).slice(0, most), rgb = keep.map((q) => q.s.map((v) => v / q.n)); return { rgb, labs: rgb.map((c) => lab(c[0]!, c[1]!, c[2]!)), flat: even / Math.max(1, all) };
+}
+
+/** A blurred wall behind a person is as smooth as a logo, but its colour glides (31 Dec 2026: a portrait was copied like a logo). Measured: logos .99, also with grain; photos .09 to .46. */
+function pure(p: Pixels, rgb: number[][]): number {
+  const { w, h, data } = p; let all = 0, same = 0; for (let y = 4; y < h - 4; y += 2) for (let x = 4; x < w - 4; x += 2) {
+    const o = (y * w + x) * 3; let d = 0; for (const q of [o - 6, o + 6, o - w * 6, o + w * 6]) for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(data[o + k]! - data[q + k]!)); if (d > 16) continue; all++;
+    const m = [0, 0, 0]; for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) for (let k = 0; k < 3; k++) m[k]! += data[o + (v * w + u) * 3 + k]! / 25; /* the mean, so that grain does not count */ if (rgb.some((c) => c.every((v, k) => Math.abs(v - m[k]!) < 6))) same++;
+  } return same / Math.max(1, all);
 }
 
 /** Which colour each point has, on a grid `K` times as fine. A mixed point at an edge belongs to one of the two colours that meet there, never to a third one that only looks like the mixture. */
@@ -106,7 +114,7 @@ function exact(p: P[], box: [number, number, number, number], off: number): Patc
 
 /** Reads the outlines of a flat picture. The patches come in the order in which they are painted: what lies inside or on top comes later, and each reaches a little under its later neighbours, so that no seam shines through. */
 export function outlines(p: Pixels, most = 14): Outlines {
-  const K = Math.max(1, Math.min(3, Math.round(2400 / Math.max(p.w, p.h)))), pal = palette(p, most); if (!pal.rgb.length) return { w: p.w, h: p.h, colours: [], patches: [], flat: pal.flat }; const g = sort(p, pal, K), { label, list } = parts(g, 5 * K * K, 1.3 * K), { w, h } = g;
+  const K = Math.max(1, Math.min(3, Math.round(2400 / Math.max(p.w, p.h)))), pal = palette(p, most); if (!pal.rgb.length) return { w: p.w, h: p.h, colours: [], patches: [], flat: pal.flat, pure: 0 }; const g = sort(p, pal, K), { label, list } = parts(g, 5 * K * K, 1.3 * K), { w, h } = g;
   for (const [i, q] of list.entries()) { // the patch with everything in it
     const [x0, y0, x1, y1] = q.box, W = x1 - x0 + 2, H = y1 - y0 + 2, m = new Uint8Array(W * H), todo = [0]; m[0] = 2; while (todo.length) { const a = todo.pop()!, x = a % W, y = (a / W) | 0; for (const [u, v] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]] as const) { if (u < 0 || v < 0 || u >= W || v >= H) continue; const b = v * W + u; if (m[b]) continue; const X = u + x0 - 1, Y = v + y0 - 1; if (X >= x0 && Y >= y0 && X < x1 && Y < y1 && label[Y * w + X] === i) continue; m[b] = 2; todo.push(b); } }
     let full = 0; for (let k = 0; k < m.length; k++) { m[k] = m[k] === 2 ? 0 : 1; full += m[k]!; } q.full = full; q.mask = m;
@@ -125,7 +133,7 @@ export function outlines(p: Pixels, most = 14): Outlines {
   // Nearly a circle is a circle, and rings around the same middle share it.
   const discs = patches.flatMap((q) => (q.is?.k === 'oval' ? [q.is] : [])); for (const q of discs) { const [x, y, a, b] = q.at; if (Math.abs(a - b) < Math.max(1.5, Math.max(a, b) * .015)) { const d = (a + b) / 2; q.at = [x + (a - d) / 2, y + (b - d) / 2, d, d]; } }
   const free = new Set(discs); for (const q of discs) { if (!free.delete(q)) continue; const mid = (z: { at: number[] }): P => [z.at[0]! + z.at[2]! / 2, z.at[1]! + z.at[3]! / 2], [cx, cy] = mid(q), same = [...free].filter((z) => { const [x, y] = mid(z); return Math.hypot(x - cx, y - cy) < Math.max(1.5, z.at[2] * .008); }); for (const z of same) { free.delete(z); z.at = [cx - z.at[2] / 2, cy - z.at[3] / 2, z.at[2], z.at[3]]; } }
-  return { w: p.w, h: p.h, colours: pal.rgb.map(shade), patches, flat: pal.flat };
+  return { w: p.w, h: p.h, colours: pal.rgb.map(shade), patches, flat: pal.flat, pure: pure(p, pal.rgb) };
 }
 
 /** The corners of an outline for the mouse: as few as show the curve, `off` points of the sheet from it at most. */

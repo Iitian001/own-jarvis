@@ -10,6 +10,7 @@ What is new for people who use Jarvis. The form follows [Keep a Changelog](https
 - The project is open: licence, contributing guide, code of conduct, security policy, and any AI by sign-in, by address and key, or on your own computer.
 
 ### Repaired
+- A portrait before a smooth wall is painted with fine strokes, no longer in flat patches like a logo.
 - "Make the header blue" is understood also when the ear writes "make the head a blue".
 
 ## 0.1.0

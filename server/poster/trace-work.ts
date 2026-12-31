@@ -18,7 +18,7 @@ type More = { touch: Touch };
 const MOST = { quick: 60, good: 140, finest: 200 }, COLOURS = { quick: 12, good: 16, finest: 16 }, /** small strokes afterwards; none = no limit, until one more would no longer be seen */ TOUCH = { good: 160, finest: undefined };
 /** A logo, a sign, a drawing on the computer: few flat colours. Its outlines are copied exactly; small strokes would tear every letter. Undefined: it is a photo or a painting. */
 function logo(p: Pixels, title: string): Read | undefined {
-  const o = outlines(p); if (o.flat < .6 || o.colours.length < 2 || o.patches.length < 2 || o.patches.length > 1500) return undefined;
+  const o = outlines(p); if (o.flat < .6 || o.pure < .7 || o.colours.length < 2 || o.patches.length < 2 || o.patches.length > 1500) return undefined;
   const part = drawnPart(o), k = part[2] / part[3], size: Size = k > .9 && k < 1.15 ? { w: 1200, h: 1140 } : sheetFor({ w: part[2], h: part[3] }); return { shapes: onSheet(o, size.w - EDGE, size.h, .12, part), size, svg: svg(o, title, part) };
 }
 export function readShapes(j: Job): Read {
