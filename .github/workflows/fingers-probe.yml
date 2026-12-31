@@ -1,0 +1,17 @@
+name: Fingers probe
+on:
+  push: { branches: [probe/ten-fingers] }
+permissions: { contents: read }
+jobs:
+  fingers:
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm, windows-latest] } }
+    runs-on: "${{ matrix.os }}"
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - run: powershell -ExecutionPolicy Bypass -File tests\windows\fingers.ps1
+        shell: cmd
+        continue-on-error: true
+      - run: Copy-Item (Join-Path ([IO.Path]::GetTempPath()) jarvis-fingers.png) . -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v7
+        with: { name: "fingers-${{ matrix.os }}", path: jarvis-fingers.png, retention-days: 1, if-no-files-found: warn }
